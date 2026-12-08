@@ -12,17 +12,17 @@
 motion 40 12
 button press left
 button release left
-sleep 500
+wait popup
 
 # Compositor-side dismissal.
 popupdone
-sleep 500
+wait nopopup
 
 # Re-post without any intervening motion, so any pointer-derived state is
 # still the stale state left by the dismissal.
 button press left
 button release left
-sleep 500
+wait popup
 
 # Select an item from the re-posted menu.
 motion 70 47

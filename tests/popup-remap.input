@@ -12,29 +12,29 @@
 motion 40 12
 button press left
 button release left
-sleep 400
+wait popup
 motion 70 47
 sleep 200
 button press left
 button release left
-sleep 300
+wait nopopup
 
 # --- cycle 2 ---
 motion 40 12
 button press left
 button release left
-sleep 400
+wait popup
 motion 70 47
 sleep 200
 button press left
 button release left
-sleep 300
+wait nopopup
 
 # --- cycle 3 ---
 motion 40 12
 button press left
 button release left
-sleep 400
+wait popup
 motion 70 47
 sleep 200
 button press left

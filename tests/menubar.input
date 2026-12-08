@@ -12,7 +12,7 @@ sleep 1500
 motion 31 19
 sleep 400
 button press left
-sleep 700
+wait popup
 motion 26 15
 sleep 500
 button release left
@@ -22,7 +22,7 @@ sleep 1500
 motion 60 19
 sleep 400
 button press left
-sleep 700
+wait popup
 motion 26 15
 sleep 500
 button release left

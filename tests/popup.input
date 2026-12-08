@@ -6,11 +6,12 @@
 # The popup has no titlebar, so its coordinates are used directly.
 
 # Open the File cascade: menubar occupies content y 0..23, so click at
-# surface y=36 (24 titlebar + 12).
+# surface y=36 (24 titlebar + 12).  Then wait for the menu to appear rather
+# than for a fixed time.
 motion 40 12
 button press left
 button release left
-sleep 400
+wait popup
 
 # Move into item 1 ("Beta"): popup-local y = ITEM_Y(4) + 1*ITEM_PITCH(30) + 13
 motion 70 47

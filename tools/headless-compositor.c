@@ -287,7 +287,27 @@ enum mw_action_kind {
 	ACT_RESIZE,
 	ACT_AXIS,
 	ACT_TOUCH,
+	ACT_WAIT,
 };
+
+/* What an ACT_WAIT step waits for: an event the client causes after the
+ * previous step, so a script follows the client instead of a fixed clock. */
+enum mw_wait_kind {
+	WAIT_MAPPED,     /* a surface becomes visible (a window or a popup) */
+	WAIT_UNMAPPED,   /* a surface is unmapped (a menu taken down, say) */
+	WAIT_CONFIGURE,  /* the client acks an xdg_surface.configure */
+	WAIT_COMMIT,     /* the client commits any surface */
+	WAIT_POPUP,      /* state: a popup is mapped (a menu is up) */
+	WAIT_NOPOPUP,    /* state: no popup is mapped */
+};
+
+/* Exit statuses, so a test can tell a bad script or an unmet wait from a
+ * client that merely failed its own checks. */
+#define HC_EXIT_SCRIPT   2   /* the --input script could not be read or parsed */
+#define HC_EXIT_WAIT     3   /* a "wait" step timed out */
+#define HC_EXIT_NOWINDOW 4   /* scripted input, but nothing was ever mapped */
+#define WAIT_DEFAULT_MS  3000
+#define WAIT_POLL_MS     10
 
 struct mw_action {
 	enum mw_action_kind kind;
@@ -298,6 +318,7 @@ struct mw_action {
 	int delay_ms;
 	int has_xy;       /* motion only: the coordinates are meaningful */
 	int resizing;     /* ACT_RESIZE: carry XDG_TOPLEVEL_STATE_RESIZING */
+	int timeout_ms;   /* ACT_WAIT */
 };
 
 struct mw_compositor {
@@ -366,6 +387,13 @@ struct mw_compositor {
 	struct wl_event_source *script_gate;    /* waits for a surface to exist */
 	int script_started;
 	uint64_t script_gate_start_ms;
+
+	/* Event counters for ACT_WAIT, and their values when the previous
+	 * step ran: a wait is met once its counter has moved past that. */
+	uint64_t n_mapped, n_unmapped, n_configured, n_commits;
+	uint64_t snap_mapped, snap_unmapped, snap_configured, snap_commits;
+	uint64_t wait_start_ms;      /* 0 when no wait is in progress */
+	int exit_status;
 };
 
 /* ------------------------------------------------------------------ */
@@ -667,6 +695,11 @@ static void save_screenshot_path(struct mw_compositor *comp, const char *path)
 	} else {
 		fprintf(stderr,
 			"headless-compositor: no mapped surface; writing a blank frame\n");
+		/* Scripted input needs a window to go to; if none was ever
+		 * mapped, every step was silently dropped. */
+		if (comp->action_count > 0 && comp->n_mapped == 0 &&
+		    !comp->exit_status)
+			comp->exit_status = HC_EXIT_NOWINDOW;
 	}
 
 	if (!rgba) {
@@ -814,6 +847,8 @@ static void surface_destroyed(struct wl_resource *resource)
 
 	if (!surface)
 		return;
+	if (surface->mapped && surface->comp)
+		surface->comp->n_unmapped++;   /* for "wait unmapped" */
 
 	if (surface->xdg_surface) {
 		surface->xdg_surface->surface = NULL;
@@ -960,6 +995,7 @@ static void surface_commit(struct wl_client *client,
 		return;
 	comp = surface->comp;
 	xdg = surface->xdg_surface;
+	comp->n_commits++;
 
 	if (surface->pending_attach) {
 		struct mw_buffer *buf;
@@ -1023,6 +1059,8 @@ static void surface_commit(struct wl_client *client,
 			 * ordinary window that merely repainted -- the main
 			 * window redrawing while a dialog was up, say -- took
 			 * the input away from the dialog. */
+			if (!was_mapped)
+				comp->n_mapped++;
 			if (!was_mapped && comp->action_count > 0)
 				script_gate_kick(comp);
 		} else {
@@ -1033,6 +1071,8 @@ static void surface_commit(struct wl_client *client,
 			 * configured across an unmap/re-map).  HC_KWIN_REMAP
 			 * reproduces KWin, so the shim cannot rely on getting a
 			 * second configure. */
+			if (surface->mapped)
+				comp->n_unmapped++;
 			surface->mapped = 0;
 			surface->buf_w = surface->buf_h = 0;
 			if (comp->popup_surface == surface)
@@ -3073,8 +3113,11 @@ static void xdg_surface_ack_configure(struct wl_client *client,
 {
 	struct mw_xdg_surface *xdg = wl_resource_get_user_data(resource);
 	(void)client; (void)serial;
-	if (xdg)
+	if (xdg) {
 		xdg->acked = 1;
+		if (xdg->comp)
+			xdg->comp->n_configured++;
+	}
 }
 
 static void toplevel_destroyed(struct wl_resource *resource)
@@ -3281,29 +3324,41 @@ static uint32_t parse_button_code(const char *s)
 	return (uint32_t)strtoul(s, NULL, 0);
 }
 
-static void parse_script(struct mw_compositor *comp, const char *path)
+/* Parse the --input script.  Returns 0, or -1 after reporting the first
+ * unreadable file, unknown command or malformed line: a script that silently
+ * dropped a step would make its test fail later for a reason nobody can see. */
+static int parse_script(struct mw_compositor *comp, const char *path)
 {
 	FILE *fp = fopen(path, "r");
 	char line[256];
 	int cap = 16;
+	int lineno = 0;
 	int pending_delay = -1;     /* set by "sleep", applies to the next action */
 
 	if (!fp) {
 		fprintf(stderr, "headless-compositor: cannot read %s: %s\n",
 			path, strerror(errno));
-		return;
+		return -1;
 	}
 
 	comp->actions = malloc((size_t)cap * sizeof *comp->actions);
 	if (!comp->actions) {
 		fclose(fp);
-		return;
+		return -1;
 	}
+
+#define BAD_LINE(why) do { \
+		fprintf(stderr, "headless-compositor: %s:%d: %s\n", \
+			path, lineno, why); \
+		fclose(fp); \
+		return -1; \
+	} while (0)
 
 	while (fgets(line, sizeof line, fp)) {
 		char *save = NULL, *tok, *hash = strchr(line, '#');
 		struct mw_action a;
 
+		lineno++;
 		if (hash)
 			*hash = '\0';
 		tok = strtok_r(line, " \t\r\n", &save);
@@ -3324,7 +3379,7 @@ static void parse_script(struct mw_compositor *comp, const char *path)
 			char *x = strtok_r(NULL, " \t\r\n", &save);
 			char *y = strtok_r(NULL, " \t\r\n", &save);
 			if (!x || !y)
-				continue;
+				BAD_LINE("expected X Y");
 			a.kind = ACT_MOTION;
 			a.x = atoi(x);
 			a.y = atoi(y);
@@ -3333,7 +3388,7 @@ static void parse_script(struct mw_compositor *comp, const char *path)
 			char *st = strtok_r(NULL, " \t\r\n", &save);
 			char *btn = strtok_r(NULL, " \t\r\n", &save);
 			if (!st || !btn)
-				continue;
+				BAD_LINE("expected press|release BUTTON");
 			a.kind = ACT_BUTTON;
 			a.state = parse_press_state(st);
 			a.code = parse_button_code(btn);
@@ -3341,7 +3396,7 @@ static void parse_script(struct mw_compositor *comp, const char *path)
 			char *st = strtok_r(NULL, " \t\r\n", &save);
 			char *code = strtok_r(NULL, " \t\r\n", &save);
 			if (!st || !code)
-				continue;
+				BAD_LINE("expected press|release KEYCODE");
 			a.kind = ACT_KEY;
 			a.state = parse_press_state(st);
 			a.code = (uint32_t)strtoul(code, NULL, 0);
@@ -3351,7 +3406,7 @@ static void parse_script(struct mw_compositor *comp, const char *path)
 			char *ax = strtok_r(NULL, " \t\r\n", &save);
 			char *n = strtok_r(NULL, " \t\r\n", &save);
 			if (!ax || !n)
-				continue;
+				BAD_LINE("expected vertical|horizontal NOTCHES");
 			a.kind = ACT_AXIS;
 			a.code = (!strcasecmp(ax, "horizontal") ||
 				  !strcmp(ax, "h")) ? 1 : 0;
@@ -3361,7 +3416,7 @@ static void parse_script(struct mw_compositor *comp, const char *path)
 			char *x = strtok_r(NULL, " \t\r\n", &save);
 			char *y = strtok_r(NULL, " \t\r\n", &save);
 			if (!x || !y)
-				continue;
+				BAD_LINE("expected X Y");
 			a.kind = ACT_TOUCH;
 			a.x = atoi(x);
 			a.y = atoi(y);
@@ -3378,7 +3433,7 @@ static void parse_script(struct mw_compositor *comp, const char *path)
 			char *x = strtok_r(NULL, " \t\r\n", &save);
 			char *y = strtok_r(NULL, " \t\r\n", &save);
 			if (!x || !y)
-				continue;
+				BAD_LINE("expected X Y");
 			a.kind = ACT_RESIZE;
 			a.x = atoi(x);
 			a.y = atoi(y);
@@ -3390,14 +3445,42 @@ static void parse_script(struct mw_compositor *comp, const char *path)
 			char *x = strtok_r(NULL, " \t\r\n", &save);
 			char *y = strtok_r(NULL, " \t\r\n", &save);
 			if (!x || !y)
-				continue;
+				BAD_LINE("expected X Y");
 			a.kind = ACT_RESIZE;
 			a.x = atoi(x);
 			a.y = atoi(y);
 			a.has_xy = 1;
 			a.resizing = 1;
+		} else if (!strcmp(tok, "wait")) {
+			/* wait mapped|unmapped|configure|commit [TIMEOUT_MS]:
+			 * hold the script until the client does that (after the
+			 * previous step), or fail the run when it never does.
+			 * wait popup|nopopup waits for a state instead: a menu
+			 * that is up (or down) already counts. */
+			char *what = strtok_r(NULL, " \t\r\n", &save);
+			char *ms = strtok_r(NULL, " \t\r\n", &save);
+			if (!what)
+				BAD_LINE("expected mapped|unmapped|configure|commit|popup|nopopup");
+			a.kind = ACT_WAIT;
+			if (!strcmp(what, "mapped"))
+				a.code = WAIT_MAPPED;
+			else if (!strcmp(what, "unmapped"))
+				a.code = WAIT_UNMAPPED;
+			else if (!strcmp(what, "configure"))
+				a.code = WAIT_CONFIGURE;
+			else if (!strcmp(what, "commit"))
+				a.code = WAIT_COMMIT;
+			else if (!strcmp(what, "popup"))
+				a.code = WAIT_POPUP;
+			else if (!strcmp(what, "nopopup"))
+				a.code = WAIT_NOPOPUP;
+			else
+				BAD_LINE("unknown wait condition");
+			a.timeout_ms = ms ? atoi(ms) : WAIT_DEFAULT_MS;
+			if (a.timeout_ms <= 0)
+				BAD_LINE("bad wait timeout");
 		} else {
-			continue;
+			BAD_LINE("unknown command");
 		}
 
 		if (comp->action_count == cap) {
@@ -3405,15 +3488,15 @@ static void parse_script(struct mw_compositor *comp, const char *path)
 			cap *= 2;
 			grown = realloc(comp->actions,
 					(size_t)cap * sizeof *comp->actions);
-			if (!grown) {
-				comp->action_count = 0;
-				break;
-			}
+			if (!grown)
+				BAD_LINE("out of memory");
 			comp->actions = grown;
 		}
 		comp->actions[comp->action_count++] = a;
 	}
+#undef BAD_LINE
 	fclose(fp);
+	return 0;
 }
 
 static struct mw_device *pointer_for_surface(struct mw_compositor *comp,
@@ -3649,6 +3732,7 @@ static void execute_action(struct mw_compositor *comp, struct mw_action *a)
 		break;
 	}
 	case ACT_SLEEP:
+	case ACT_WAIT:      /* handled by script_timer_func */
 		break;
 	case ACT_SCREENSHOT:
 		capture_and_exit(comp);
@@ -3687,16 +3771,81 @@ static void execute_action(struct mw_compositor *comp, struct mw_action *a)
 	}
 }
 
+static int popup_mapped(struct mw_compositor *comp)
+{
+	struct mw_surface *s;
+	wl_list_for_each(s, &comp->surfaces, link)
+		if (s->is_popup && s->mapped)
+			return 1;
+	return 0;
+}
+
+static int wait_met(struct mw_compositor *comp, const struct mw_action *a)
+{
+	switch (a->code) {
+	case WAIT_POPUP:     return popup_mapped(comp);
+	case WAIT_NOPOPUP:   return !popup_mapped(comp);
+	case WAIT_MAPPED:    return comp->n_mapped > comp->snap_mapped;
+	case WAIT_UNMAPPED:  return comp->n_unmapped > comp->snap_unmapped;
+	case WAIT_CONFIGURE: return comp->n_configured > comp->snap_configured;
+	case WAIT_COMMIT:    return comp->n_commits > comp->snap_commits;
+	}
+	return 1;
+}
+
+static const char *wait_name(uint32_t code)
+{
+	static const char *const names[] = {
+		"mapped", "unmapped", "configure", "commit", "popup", "nopopup"
+	};
+	return code < sizeof names / sizeof names[0] ? names[code] : "?";
+}
+
+static void snapshot_counters(struct mw_compositor *comp)
+{
+	comp->snap_mapped = comp->n_mapped;
+	comp->snap_unmapped = comp->n_unmapped;
+	comp->snap_configured = comp->n_configured;
+	comp->snap_commits = comp->n_commits;
+}
+
 static int script_timer_func(void *data)
 {
 	struct mw_compositor *comp = data;
+	struct mw_action *a;
 
 	if (comp->captured)
 		return 0;
 	if (comp->action_index >= comp->action_count)
 		return 0;
 
-	execute_action(comp, &comp->actions[comp->action_index++]);
+	a = &comp->actions[comp->action_index];
+	if (a->kind == ACT_WAIT) {
+		if (!comp->wait_start_ms)
+			comp->wait_start_ms = now_ms();
+		if (!wait_met(comp, a)) {
+			if (now_ms() - comp->wait_start_ms < (uint64_t)a->timeout_ms) {
+				wl_event_source_timer_update(comp->script_timer,
+							     WAIT_POLL_MS);
+				return 0;
+			}
+			fprintf(stderr, "headless-compositor: script step %d: "
+				"wait %s timed out after %d ms\n",
+				comp->action_index + 1, wait_name(a->code),
+				a->timeout_ms);
+			comp->exit_status = HC_EXIT_WAIT;
+		} else if (getenv("HC_TRACE")) {
+			fprintf(stderr, "HC: wait %s met after %u ms\n",
+				wait_name(a->code),
+				(unsigned)(now_ms() - comp->wait_start_ms));
+		}
+		comp->wait_start_ms = 0;
+		comp->action_index++;
+	} else {
+		execute_action(comp, &comp->actions[comp->action_index++]);
+	}
+	/* A following wait counts only what the client does from here on. */
+	snapshot_counters(comp);
 
 	if (comp->captured)
 		return 0;
@@ -3716,6 +3865,7 @@ static void start_script(struct mw_compositor *comp)
 	if (comp->script_started || comp->action_count == 0)
 		return;
 	comp->script_started = 1;
+	snapshot_counters(comp);
 	if (getenv("HC_TRACE"))
 		fprintf(stderr, "HC: script start\n");
 	delay = comp->actions[0].delay_ms;
@@ -3837,10 +3987,22 @@ static void usage(const char *argv0)
 		"                    key PRESS|RELEASE KEYCODE\n"
 		"                    axis vertical|horizontal NOTCHES\n"
 		"                    frame\n"
-		"                    sleep MS\n"
-		"                    screenshot\n",
+		"                    touch X Y\n"
+		"                    resize W H | resize_begin W H\n"
+		"                    popupdone\n"
+		"                    sleep MS          (delay before the next step)\n"
+		"                    wait mapped|unmapped|configure|commit [MS]\n"
+		"                                      (until the client does that,\n"
+		"                                       default %d ms, else fail)\n"
+		"                    wait popup|nopopup [MS]\n"
+		"                                      (until a popup is / is not up)\n"
+		"                    screenshot\n"
+		"\n"
+		"Exit status: 0; %d bad script; %d a wait timed out;\n"
+		"%d scripted input but no window was ever mapped.\n",
 		argv0, DEFAULT_SOCKET, DEFAULT_WIDTH, DEFAULT_HEIGHT,
-		DEFAULT_TIMEOUT, DEFAULT_OUTPUT);
+		DEFAULT_TIMEOUT, DEFAULT_OUTPUT, WAIT_DEFAULT_MS,
+		HC_EXIT_SCRIPT, HC_EXIT_WAIT, HC_EXIT_NOWINDOW);
 }
 
 int main(int argc, char **argv)
@@ -3982,8 +4144,11 @@ int main(int argc, char **argv)
 		return 1;
 	}
 
-	if (comp.input_path)
-		parse_script(&comp, comp.input_path);
+	if (comp.input_path && parse_script(&comp, comp.input_path) != 0) {
+		free(comp.actions);
+		wl_display_destroy(comp.display);   /* also unlinks the socket */
+		return HC_EXIT_SCRIPT;
+	}
 
 	comp.timeout_timer = wl_event_loop_add_timer(comp.loop, timeout_func, &comp);
 	if (comp.timeout_timer)
@@ -4028,5 +4193,5 @@ int main(int argc, char **argv)
 	wl_display_destroy_clients(comp.display);
 	wl_display_destroy(comp.display);
 	free(comp.socket_name);
-	return 0;
+	return comp.exit_status;
 }
