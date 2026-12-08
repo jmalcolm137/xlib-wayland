@@ -1044,6 +1044,13 @@ static FcPattern *font_match(FcPattern *pat)
 }
 
 /* Build the raster font from a matched fontconfig pattern. */
+/* cairo's user-data destructor, for the FT_Face a cairo font face owns.
+ * (Casting FT_Done_Face itself calls it through the wrong type.) */
+static void ft_face_destroy(void *face)
+{
+    FT_Done_Face(face);
+}
+
 static MwFont *font_from_match(FcPattern *match, int px_hint, int antialias)
 {
     if (!match) return NULL;
@@ -1075,7 +1082,7 @@ static MwFont *font_from_match(FcPattern *match, int px_hint, int antialias)
          * not by mw_font_destroy. */
         static const cairo_user_data_key_t ft_key;
         if (f->face && cairo_font_face_set_user_data(f->face, &ft_key, f->ft,
-                (cairo_destroy_func_t)FT_Done_Face) == CAIRO_STATUS_SUCCESS)
+                ft_face_destroy) == CAIRO_STATUS_SUCCESS)
             f->ft_owned_by_cairo = true;
     } else {
         f->face = cairo_toy_font_face_create("sans", CAIRO_FONT_SLANT_NORMAL,
