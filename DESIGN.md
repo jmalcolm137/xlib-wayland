@@ -579,11 +579,12 @@ xlib-wayland/
 4. **End-to-end** — build and launch XV and NEdit under the headless compositor; script a few
    interactions; assert exit status and frame hashes.
 
-*As built*, `meson test` runs six programs (`test_core`, `test_internal`, `test_security`,
-`test_render`, `test_ext`, `test_broker`), each under its own headless compositor via
-`tests/with-compositor.sh`. Everything else — the golden-image checks, the Xt/Motif/NEdit/XV
-runs, clipboard, DnD, IME and menu scenarios, and the real X client matrix — is driven by
-`scripts/run-tests.sh`.
+*As built*, everything is a meson test, in suites: `unit` (the C test programs, TAP),
+`abi` (exported symbols), `integration` (scripted scenarios with pixel checks and Wayland
+peers, `tests/integration/*.sh`), and `motif`, `nedit` and `clients`, which skip unless the
+Motif stack, NEdit or the X clients are available. Each test runs under its own headless
+compositor and runtime directory, so they run in parallel. CI runs them through
+`scripts/ci.sh`; see README.md, Testing.
 
 ### 5.4 Milestones
 

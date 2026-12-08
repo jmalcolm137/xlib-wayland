@@ -39,8 +39,8 @@ compositor (`tests/with-compositor.sh`), never the desktop session's:
 - `tests/test_security.c` (added after this review) is a regression suite
   for the November security fixes; see `docs/REVIEW-2026-12.md`.
 
-`scripts/run-tests.sh` still drives the integration tests (Xt, Motif, NEdit,
-XV, clipboard, DnD, IME, menus).
+The integration tests (Xt, Motif, NEdit, XV, clipboard, DnD, IME, menus) are
+now meson tests too, in their own suites; see README.md, Testing.
 
 ## Fixed
 

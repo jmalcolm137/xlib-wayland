@@ -30,16 +30,18 @@ The libraries:
   recent enough to include `staging/pointer-warp` (1.50 is known to work)
 * `xkbcommon`, `cairo`, `pixman-1`, `freetype2`, `fontconfig`
 * `xcb` and `xrender`
-* The X11 development headers (`xorgproto`, and the `libX11`, `libXft`, `libXext`,
-  `libXfixes`, `libXrandr`, `libXrender`, `libXi` development packages). The shim
-  compiles against the system's headers; it installs none of its own.
+* The X11 development headers (`xorgproto`, and the `libX11`, `libXau`, `libXft`,
+  `libXext`, `libXfixes`, `libXrandr`, `libXrender`, `libXi`, `libXcursor`,
+  `libXdamage`, `libXcomposite`, `libXinerama` development packages). The shim
+  compiles against the system's headers, without linking those libraries; it
+  installs no headers of its own.
 
 The test compositor and tests (on by default; `-Dtools=false` / `-Dtests=false`
 turn them off) also need `wayland-server`, `libpng`, `xft` and `xi`.
 
-`scripts/run-tests.sh` additionally needs Python 3 with Pillow, and builds
-libXt, Open Motif, XV and NEdit, which need `make`, `cmake`, `autoconf`,
-`automake`, `libtool`, `bison`/`byacc` and `flex`/`lex`.
+The integration tests' pixel checks need Python 3 with Pillow. Building libXt,
+Open Motif, XV and NEdit for the `motif` and `nedit` suites needs `make`,
+`cmake`, `autoconf`, `automake`, `libtool`, `bison`/`byacc` and `flex`/`lex`.
 
 ### Build and install
 
@@ -80,15 +82,45 @@ Set `MW_TRACE=1` for a trace of what the shim is doing on standard error;
 ## Testing
 
 ```sh
-meson test -C build           # unit, internal, security, render, ext, broker
-scripts/run-tests.sh          # the full suite: the above plus ~40 integration
-                              # scenarios (Xt, Motif, NEdit, XV, clipboard, DnD,
-                              # IME, menus) and real X clients
+meson test -C build                       # everything that can run here
+meson test -C build --suite integration   # one suite
+meson test -C build popup-remap           # one test
+scripts/run-tests.sh                      # build, install, then meson test
 ```
 
-Every test runs against a private headless compositor (`tools/headless-compositor.c`,
-started by `tests/with-compositor.sh`), never the desktop session's, so no
-display is needed.
+Every test runs against its own private headless compositor
+(`tools/headless-compositor.c`), never the desktop session's, so no display is
+needed and the tests run in parallel. The suites:
+
+| Suite | What | Needs |
+|---|---|---|
+| `unit` | the C test programs (TAP: each check is reported) | |
+| `abi` | each library's exports match `tests/abi/*.symbols` | |
+| `integration` | scenarios with scripted input, pixel checks and Wayland peers (`tests/integration/*.sh`) | Python 3 + Pillow for the pixel checks |
+| `motif` | real Open Motif programs | `MW_APPS_PREFIX`: libXt + Motif built against the shim (`scripts/build-stack.sh`) |
+| `nedit` | NEdit end to end | NEdit built under `MW_SRC` |
+| `clients` | real X clients (xev, xdpyinfo, xterm, ...) and the client matrix | the clients installed |
+
+A test whose requirements are missing is skipped, not failed. An export change
+is deliberate only when the symbol lists are regenerated with
+`MW_UPDATE_EXPORTS=1 meson test -C build --suite abi` and the diff committed.
+
+Continuous integration (`.github/workflows/ci.yml`) runs `scripts/ci.sh` in an
+Arch Linux container: gcc and clang builds, a sanitizer build, a coverage
+report and, nightly, the Motif suite on a freshly built stack. The same jobs
+run locally:
+
+```sh
+podman run --rm -v "$PWD:/src:Z" -w /src archlinux:latest \
+    bash -c 'scripts/ci.sh deps && scripts/ci.sh test gcc'
+```
+
+Writing a test: a C program includes `tests/harness.h` (`CHECK`, `NOTE`,
+`return mw_test_done();`) and is registered in `meson.build`; a scenario is a
+`t_<name>` function in a `tests/integration/<area>.sh` file, listed in
+`tests/integration/meson.build`. Scripts for the compositor's `--input` should
+wait for the client (`wait popup`, `wait nopopup`, `wait mapped`, ...) rather
+than sleep; `headless-compositor --help` lists the commands.
 
 There is no drop-in conformance suite for an in-process `libX11`: the X Test
 Suite exercises the X wire protocol (which this shim does not speak), and libX11
@@ -114,11 +146,11 @@ src/xext/ src/xfixes/ src/xdamage/ src/xcomposite/ src/xinerama/ src/xcursor/
                 the extension client libraries (facades over state in libX11)
 protocols/      vendored Wayland protocol XML not yet in wayland-protocols
 tools/          headless-compositor.c (the test compositor), mw-session.c
-tests/          meson tests (test_core, test_internal, test_security,
-                test_render, test_ext, test_broker) and the integration test
-                programs driven by scripts/run-tests.sh
-scripts/        run-tests.sh, run-x11-clients.sh, build-stack.sh (libXt + Motif),
-                build-xv.sh, build-nedit.sh, Firefox helpers
+tests/          C test programs and harness.h; integration/ (the scenario
+                suites), abi/ (exported-symbol lists), *.input compositor scripts
+scripts/        run-tests.sh, ci.sh (the CI jobs), run-x11-clients.sh,
+                build-stack.sh (libXt + Motif), build-xv.sh, build-nedit.sh,
+                Firefox helpers
 docs/           design notes, per-feature status, reviews
 data/           rgb.txt (the source of the colour-name table)
 ```
