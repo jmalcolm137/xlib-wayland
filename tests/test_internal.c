@@ -960,7 +960,11 @@ static void check_key_levels(Display *d, Window w)
     KeySym *map = XGetKeyboardMapping(d, q, 1, &per);
     CHECK(map && per >= 6 && map[0] == XK_q && map[1] == XK_Q && map[4] == XK_at);
     XFree(map);
+    /* The deprecated entry point is still part of the ABI clients use. */
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
     CHECK(XKeycodeToKeysym(d, q, 4) == XK_at && XKeycodeToKeysym(d, q, 1) == XK_Q);
+#pragma GCC diagnostic pop
 
     /* The XkbLookupKeySym and XkbTranslateKeyCode (GTK) paths agree. */
     KeySym xs = 0;
@@ -1253,6 +1257,76 @@ static void check_motif_hints(Display *d, Window root)
     rmdir(dir);
 }
 
+static Bool expose_for(Display *d, XEvent *e, XPointer a)
+{ (void)d; return e->type == Expose && e->xexpose.window == *(Window *)a; }
+
+/* As on X: a window mapped inside an unmapped parent is not viewable and gets
+ * no Expose; mapping the parent exposes it.  (Exposing it at its own map, and
+ * not at the parent's, left Motif-style menu items unpainted.) */
+static void check_expose_on_viewable(Display *d, Window root)
+{
+    Window top = XCreateSimpleWindow(d, root, 0, 0, 120, 120, 0, 0, 0xffffff);
+    XMapWindow(d, top);
+    Window parent = XCreateSimpleWindow(d, top, 10, 10, 80, 80, 0, 0, 0xffffff);
+    Window child = XCreateSimpleWindow(d, parent, 5, 5, 20, 20, 0, 0, 0xffffff);
+    XSelectInput(d, child, ExposureMask);
+    drain(d);
+    XEvent ev;
+    XMapWindow(d, child);
+    XSync(d, False);
+    CHECK(!XCheckIfEvent(d, &ev, expose_for, (XPointer)&child));
+    XMapWindow(d, parent);
+    XSync(d, False);
+    CHECK(XCheckIfEvent(d, &ev, expose_for, (XPointer)&child));
+    XDestroyWindow(d, top);
+    drain(d);
+}
+
+static Bool key_event(Display *d, XEvent *e, XPointer a)
+{ (void)d; (void)a; return e->type == KeyPress; }
+
+/* A passive key grab activates on the focus window or an ancestor of it --
+ * or on a descendant of the focus window that contains the pointer, which is
+ * how Motif's menu accelerators (grabbed on the XmMainWindow, with the focus
+ * on the shell) receive Ctrl+Z. */
+static void check_key_grab_inside_focus(Display *d, Window root)
+{
+    XDisplayImpl *dp = MWD(d);
+    Window shell = XCreateSimpleWindow(d, root, 0, 0, 200, 200, 0, 0, 0xffffff);
+    Window mainw = XCreateSimpleWindow(d, shell, 0, 0, 200, 200, 0, 0, 0xffffff);
+    Window text = XCreateSimpleWindow(d, mainw, 10, 10, 100, 30, 0, 0, 0xffffff);
+    XSelectInput(d, mainw, KeyPressMask);
+    XSelectInput(d, text, KeyPressMask);
+    XMapWindow(d, text);
+    XMapWindow(d, mainw);
+    XMapWindow(d, shell);
+    XSync(d, False);
+    drain(d);
+    KeyCode kc = XKeysymToKeycode(d, XK_z);
+    XGrabKey(d, kc, AnyModifier, mainw, True, GrabModeAsync, GrabModeAsync);
+
+    MwWindow *save_kbd = dp->kbd_focus, *save_ptr = dp->ptr_focus;
+    XEvent ev;
+    dp->kbd_focus = mw_window(d, shell);
+    dp->ptr_focus = mw_window(d, text);          /* pointer over the text */
+    mw_key_send(d, kc, True);
+    mw_key_send(d, kc, False);
+    CHECK(XCheckIfEvent(d, &ev, key_event, NULL) && ev.xkey.window == mainw);
+    drain(d);
+
+    dp->ptr_focus = NULL;                        /* pointer elsewhere */
+    mw_key_send(d, kc, True);
+    mw_key_send(d, kc, False);
+    CHECK(!XCheckIfEvent(d, &ev, key_event, NULL) || ev.xkey.window != mainw);
+    drain(d);
+
+    dp->kbd_focus = save_kbd;
+    dp->ptr_focus = save_ptr;
+    XUngrabKey(d, kc, AnyModifier, mainw);
+    XDestroyWindow(d, shell);
+    drain(d);
+}
+
 int main(void)
 {
     check_write_all();
@@ -1290,6 +1364,8 @@ int main(void)
     check_key_levels(d, w);
     check_round6(d);
     check_motif_hints(d, root);
+    check_expose_on_viewable(d, root);
+    check_key_grab_inside_focus(d, root);
 
     XDestroyWindow(d, w);
     XCloseDisplay(d);

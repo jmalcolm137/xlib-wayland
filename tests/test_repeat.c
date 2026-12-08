@@ -27,7 +27,7 @@ static long now_ms(void)
 int main(void)
 {
     Display *d = XOpenDisplay(NULL);
-    if (!d) { printf("test_repeat: no display\n"); return 1; }
+    if (!d) { printf("test_repeat: no display\n"); return 77;  /* skipped: no display */ }
     int screen = DefaultScreen(d);
     Window w = XCreateSimpleWindow(d, RootWindow(d, screen), 0, 0, 360, 260, 0,
                                    BlackPixel(d, screen), WhitePixel(d, screen));

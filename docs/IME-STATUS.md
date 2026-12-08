@@ -72,13 +72,13 @@ input context is focused it sends a canned preedit then a canned commit.
 
 * `tests/test_xim.c` (callbacks mode) asserts the preedit callbacks fire and
   that `XmbLookupString` returns the committed UTF-8 (`你好`).
-* `tests/test_xim.c position` (Position mode) holds the preedit (`HC_IME_COMMIT=""`)
+* `tests/test_xim.c position` (Position mode) holds the preedit (`--ime-no-commit`)
   and a Pillow check confirms the shim drew it at the spot.
 
 When the compositor does not offer `zwp_text_input_manager_v3`, the shim simply
 has no text-input object and XIM degrades to the old pass-through, so the
 Motif/Xt tests are unaffected (the headless compositor can be told to omit it
-with `HC_NO_TEXTINPUT=1`).
+with `--no-text-input`).
 
 ## Consuming sessions
 

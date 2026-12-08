@@ -119,7 +119,7 @@ static void create_menu(void)
     XSetWindowAttributes attr;
     memset(&attr, 0, sizeof attr);
     attr.override_redirect = True;
-    attr.backing_pixel = 0xf0f0e8;
+    attr.background_pixel = 0xf0f0e8;
 
     popup_w = XCreateWindow(dpy, main_w, POPUP_X, POPUP_Y,
                             POPUP_W, POPUP_H, 0, CopyFromParent,
@@ -135,7 +135,7 @@ static void create_menu(void)
     for (int i = 0; i < NITEMS; i++) {
         XSetWindowAttributes ia;
         memset(&ia, 0, sizeof ia);
-        ia.backing_pixel = 0xd8d8d0;
+        ia.background_pixel = 0xd8d8d0;
         item[i] = XCreateWindow(dpy, popup_w, ITEM_X, ITEM_Y + i * ITEM_PITCH,
                                 ITEM_W, ITEM_H, 0, CopyFromParent,
                                 InputOutput, CopyFromParent,
@@ -196,7 +196,7 @@ int main(int argc, char **argv)
     int armed = -1, selected = -1;
 
     dpy = XOpenDisplay(NULL);
-    if (!dpy) { fprintf(stderr, "cannot open display\n"); return 2; }
+    if (!dpy) { fprintf(stderr, "cannot open display\n"); return 77;  /* skipped: no display */ }
 
     main_w = XCreateWindow(dpy, RootWindow(dpy, DefaultScreen(dpy)), 0, 0,
                            300, 200, 1, CopyFromParent, InputOutput,

@@ -20,7 +20,7 @@ t_xi2_touch() {
     done
     LD_LIBRARY_PATH="$LIBPATH:${LD_LIBRARY_PATH:-}" \
         XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY="$XI_SOCK" \
-        "$BUILD/xi2_touch_x" >"$WORK/xi2.out" 2>&1 && XIRC=0 || XIRC=$?
+        "$BUILD/test_xi2_touch" >"$WORK/xi2.out" 2>&1 && XIRC=0 || XIRC=$?
     kill "$XIHC" 2>/dev/null || true
     wait "$XIHC" 2>/dev/null || true
     if [ "$XIRC" = 0 ] \
@@ -49,7 +49,7 @@ t_xi2_events() {
     done
     LD_LIBRARY_PATH="$LIBPATH:${LD_LIBRARY_PATH:-}" \
         XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY="$XI2E_SOCK" \
-        timeout 8 "$BUILD/xi2_event_x" >"$WORK/xi2e.out" 2>&1 && XI2EC=0 || XI2EC=$?
+        timeout 8 "$BUILD/test_xi2_events" >"$WORK/xi2e.out" 2>&1 && XI2EC=0 || XI2EC=$?
     kill "$XI2EHC" 2>/dev/null || true
     wait "$XI2EHC" 2>/dev/null || true
     if [ "$XI2EC" = 0 ] && grep -q 'XI2EV:RESULT motion=1 button=1 release=1 key=1' \
@@ -81,22 +81,11 @@ t_xim() {
 t_xim_position() {
     say "XIM over-the-spot preedit (XIMPreeditPosition)"
     need_pil
-    # HC_IME_COMMIT="" makes the compositor hold the preedit so the shim's own
+    # --ime-no-commit makes the compositor hold the preedit so the shim's own
     # drawing of the composing string can be captured and checked.
-    HC_IME_COMMIT= HC_TIMEOUT=6 run_headless xim-pos mwximpos 400x300 \
+    HC_OPTS="--ime-no-commit" HC_TIMEOUT=6 run_headless xim-pos mwximpos 400x300 \
         "$WORK/xim-pos.png" "$BUILD/test_xim" position
-    python3 - "$WORK/xim-pos.png" <<'PY'
-import sys
-from PIL import Image
-im = Image.open(sys.argv[1]).convert('RGB')
-px = im.load(); w, h = im.size
-# The spot is (20,40); the shim paints the preedit string there.
-n = sum(1 for y in range(20, min(55, h)) for x in range(15, min(150, w))
-        if sum(px[x, y]) < 720)
-print(("  ok   " if n > 20 else "  FAIL ") +
-      "shim drew the preedit at the spot (%d non-white px)" % n)
-sys.exit(0 if n > 20 else 1)
-PY
+    pixcheck xim-position "$WORK/xim-pos.png"
 }
 
 t_wheel() {

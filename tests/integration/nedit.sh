@@ -20,32 +20,10 @@ t_nedit_cursor() {
         printf 'sleep 2500\n'
     } > "$WORK/maintype.input"
     printf 'hello\nworld\n' > "$WORK/maintype.txt"
-    HC_SMALL=1 HC_TIMEOUT=11 INPUT="$WORK/maintype.input" \
+    HC_OPTS="--capture-smallest" HC_TIMEOUT=11 INPUT="$WORK/maintype.input" \
         run_headless maintype mwmt 1400x900 "$WORK/maintype.png" \
             "$NEDIT_BIN" "$WORK/maintype.txt"
-    python3 - "$WORK/maintype.png" <<'PY'
-import sys
-from PIL import Image
-im = Image.open(sys.argv[1]).convert('RGB')
-W, H = im.size
-if (W, H) != (747, 397):
-    print("SKIP: unexpected main window size %dx%d" % (W, H)); sys.exit(77)
-# The typed line sits at cell rows 61..75 with glyphs in 64..69.  Anything dark
-# on rows 61..63 is a leftover cursor bar (six characters produced ~19 px; a
-# correct erase leaves none).
-cols = [x for x in range(4, 120)
-        if any(sum(im.getpixel((x, y))) < 3 * 128 for y in range(61, 64))]
-# Group contiguous columns.  One group is the text cursor blinking (3px wide);
-# leftovers from the old erase bug showed one group per typed character.
-groups = 0
-for i, x in enumerate(cols):
-    if i == 0 or x != cols[i - 1] + 1:
-        groups += 1
-ok = groups <= 1
-print(("  ok   " if ok else "  FAIL ") +
-      "no cursor remains left behind (%d stray groups of %d px)" % (groups, len(cols)))
-sys.exit(0 if ok else 1)
-PY
+    pixcheck nedit-cursor "$WORK/maintype.png"
 }
 
 t_nedit_dragselect() {
@@ -64,26 +42,10 @@ t_nedit_dragselect() {
         printf 'button release left\nsleep 2500\n'
     } > "$WORK/dragselect.input"
     printf 'hello\nworld\n' > "$WORK/dragselect.txt"
-    HC_SMALL=1 HC_TIMEOUT=11 INPUT="$WORK/dragselect.input" \
+    HC_OPTS="--capture-smallest" HC_TIMEOUT=11 INPUT="$WORK/dragselect.input" \
         run_headless dragselect mwds 1400x900 "$WORK/dragselect.png" \
             "$NEDIT_BIN" "$WORK/dragselect.txt"
-    python3 - "$WORK/dragselect.png" <<'PY'
-import sys
-from PIL import Image
-im = Image.open(sys.argv[1]).convert('RGB')
-if im.size != (747, 397):
-    print("SKIP: unexpected main window size %dx%d" % im.size); sys.exit(77)
-# The drag covers part of the first text line (roughly y=28..46 in the window).
-# NEdit's default selection background is rgb:cc/cc/cc against the widget's
-# lighter grey, so a completed drag leaves a band of those pixels there.  A
-# plain click paints none of them, and before the fix a drag painted none.
-sel = sum(1 for y in range(28, 46) for x in range(0, 120)
-          if im.getpixel((x, y)) == (204, 204, 204))
-ok = sel > 100
-print(("  ok   " if ok else "  FAIL ") +
-      "drag highlighted the selection (%d selection-coloured pixels)" % sel)
-sys.exit(0 if ok else 1)
-PY
+    pixcheck nedit-dragselect "$WORK/dragselect.png"
 
 }
 
@@ -102,24 +64,10 @@ t_nedit_ctrl_keys() {
         printf 'key press 29\nsleep 80\nkey press 53\nkey release 53\nsleep 80\nkey release 29\nsleep 2500\n'
     } > "$WORK/ctrlall.input"
     printf 'hello\nworld\n' > "$WORK/ctrlall.txt"
-    HC_SMALL=1 HC_TIMEOUT=11 INPUT="$WORK/ctrlall.input" \
+    HC_OPTS="--capture-smallest" HC_TIMEOUT=11 INPUT="$WORK/ctrlall.input" \
         run_headless ctrlall mwca 1400x900 "$WORK/ctrlall.png" \
             "$NEDIT_BIN" "$WORK/ctrlall.txt"
-    python3 - "$WORK/ctrlall.png" <<'PY'
-import sys
-from PIL import Image
-im = Image.open(sys.argv[1]).convert('RGB')
-if im.size != (747, 397):
-    print("SKIP: unexpected main window size %dx%d" % im.size); sys.exit(77)
-# Select All covers both text lines; a single-line selection reaches only ~500
-# pixels, so requiring well over that proves the buffer-wide action ran.
-sel = sum(1 for y in range(28, 62) for x in range(0, 120)
-          if im.getpixel((x, y)) == (204, 204, 204))
-ok = sel > 1500
-print(("  ok   " if ok else "  FAIL ") +
-      "Ctrl+slash selected the whole buffer (%d selection-coloured pixels)" % sel)
-sys.exit(0 if ok else 1)
-PY
+    pixcheck nedit-ctrl-keys "$WORK/ctrlall.png"
 
 }
 
@@ -142,29 +90,10 @@ t_nedit_cutpaste() {
         printf 'key press 42\nsleep 100\nkey press 110\nkey release 110\nsleep 150\nkey release 42\nsleep 2200\n'
     } > "$WORK/cutpaste.input"
     printf 'hello\nworld\n' > "$WORK/cutpaste.txt"
-    HC_SMALL=1 HC_TIMEOUT=13 INPUT="$WORK/cutpaste.input" \
+    HC_OPTS="--capture-smallest" HC_TIMEOUT=13 INPUT="$WORK/cutpaste.input" \
         run_headless cutpaste mwcp 1400x900 "$WORK/cutpaste.png" \
             "$NEDIT_BIN" "$WORK/cutpaste.txt"
-    python3 - "$WORK/cutpaste.png" <<'PY'
-import sys
-from PIL import Image
-im = Image.open(sys.argv[1]).convert('L')
-if im.size != (747, 397):
-    print("SKIP: unexpected main window size %dx%d" % im.size); sys.exit(77)
-def ink(y0, y1):
-    cols = [x for x in range(0, 300)
-            if any(im.getpixel((x, y)) < 128 for y in range(y0, y1))]
-    return max(cols) if cols else -1
-l1 = ink(28, 44)   # first text line
-l2 = ink(44, 60)   # second text line
-# Line 1 lost "ello" (its ink no longer reaches the five-glyph "hello" extent)
-# and line 2 gained it, so the clipboard really carried the cut text across.
-cut = l1 < 30
-pasted = l2 > 65
-print(("  ok   " if (cut and pasted) else "  FAIL ") +
-      "cut text left line 1 and pasted into line 2 (ink ends at %d and %d)" % (l1, l2))
-sys.exit(0 if (cut and pasted) else 1)
-PY
+    pixcheck nedit-cutpaste "$WORK/cutpaste.png"
 
 }
 
@@ -236,7 +165,7 @@ t_nedit_paste_wl() {
     } > "$WORK/nepaste.input"
     printf 'hello\nworld\n' > "$WORK/nepaste.txt"
     NPSOCK="mwnepaste$$"
-    HC_TRACE=1 XDG_RUNTIME_DIR="$RUNTIME" "$BUILD/headless-compositor" \
+    XDG_RUNTIME_DIR="$RUNTIME" "$BUILD/headless-compositor" --trace \
         --socket "$NPSOCK" --size 1400x900 --timeout 20 \
         --output "$WORK/nepaste.png" --input "$WORK/nepaste.input" \
         >"$WORK/nepaste.ready" 2>"$WORK/nepaste.hc" &
@@ -264,20 +193,7 @@ t_nedit_paste_wl() {
         "$BUILD/clip_wl" offer 0123456789ABCDEFGHIJ >"$WORK/nepaste.wl" 2>&1
     wait "$NPPID" 2>/dev/null || true
     wait "$NPHC" 2>/dev/null || true
-    python3 - "$WORK/nepaste.png" <<'PY'
-import sys
-from PIL import Image
-im = Image.open(sys.argv[1]).convert('L')
-if im.size != (747, 397):
-    print("SKIP: unexpected main window size %dx%d" % im.size); sys.exit(77)
-cols = [x for x in range(0, 400)
-        if any(im.getpixel((x, y)) < 128 for y in range(30, 46))]
-right = max(cols) if cols else 0
-ok = right > 150
-print(("  ok   " if ok else "  FAIL ") +
-      "NEdit pasted the Wayland clipboard (line 1 ink ends at x=%d)" % right)
-sys.exit(0 if ok else 1)
-PY
+    pixcheck nedit-paste-wl "$WORK/nepaste.png"
 
 }
 
@@ -303,27 +219,11 @@ t_nedit_undo() {
             fi
             printf 'sleep 2000\n'
         } > "$WORK/undo-$variant.input"
-        HC_SMALL=1 HC_TIMEOUT=11 INPUT="$WORK/undo-$variant.input" \
+        HC_OPTS="--capture-smallest" HC_TIMEOUT=11 INPUT="$WORK/undo-$variant.input" \
             run_headless "undo$variant" "mwundo$variant" 1400x900 \
                 "$WORK/undo-$variant.png" "$NEDIT_BIN" "$WORK/undo.txt"
     done
-    python3 - "$WORK/undo-typed.png" "$WORK/undo-undo.png" <<'PY'
-import sys
-from PIL import Image
-a = Image.open(sys.argv[1]).convert('L')
-b = Image.open(sys.argv[2]).convert('L')
-if a.size != (747, 397) or b.size != (747, 397):
-    print("SKIP: unexpected main window size %dx%d" % a.size); sys.exit(77)
-def ink(im):
-    cols = [x for x in range(0, 400)
-            if any(im.getpixel((x, y)) < 128 for y in range(30, 46))]
-    return max(cols) if cols else 0
-typed, undone = ink(a), ink(b)
-ok = typed > 95 and undone < typed - 15
-print(("  ok   " if ok else "  FAIL ") +
-      "Ctrl+Z undid the last insert (line 1 ink %d -> %d)" % (typed, undone))
-sys.exit(0 if ok else 1)
-PY
+    pixcheck nedit-undo "$WORK/undo-typed.png" "$WORK/undo-undo.png"
 }
 
 mw_main "$@"

@@ -1,4 +1,4 @@
-/* xi2_event_x.c — XInput2 pointer/keyboard events from Wayland input.
+/* test_xi2_events.c — XInput2 pointer/keyboard events from Wayland input.
  *
  * Selects XI_Motion / XI_ButtonPress / XI_ButtonRelease / XI_KeyPress /
  * XI_KeyRelease / XI_Enter on a window and checks the compositor's scripted
@@ -16,7 +16,7 @@ int main(void)
 {
     setbuf(stdout, NULL);
     Display *d = XOpenDisplay(NULL);
-    if (!d) { fprintf(stderr, "xi2_event_x: no display\n"); return 2; }
+    if (!d) { fprintf(stderr, "test_xi2_events: no display\n"); return 77;  /* skipped: no display */ }
 
     int opcode = 0, evbase = 0, errbase = 0;
     XQueryExtension(d, "XInputExtension", &opcode, &evbase, &errbase);

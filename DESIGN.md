@@ -822,8 +822,8 @@ coordinates, and the selection fires.
 Still not covered by the harness: the test compositor's `popup_grab` is a
 no-op (no implicit grab, no dismiss-on-outside-click) and its PNG capture
 writes the toplevel buffer only, so an open menu is not visible in a golden
-image.  `tests/test_xm_menu.c` — the same test driven through real Motif —
-exists but is not built here, as libXm is not installed.
+image.  Real Motif menus are covered by the `motif` suite (`xm-menubar`,
+`xm-flow`).
 
 ### 9.5 Remaining work (M5+)
 

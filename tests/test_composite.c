@@ -1,4 +1,4 @@
-/* composite_x.c — the compositing/transparency path:
+/* test_composite.c — the compositing/transparency path:
  * a depth-32 ARGB visual, the _NET_WM_CM_Sn claim GDK uses to decide the screen
  * is composited, alpha-preserving drawing, and the XComposite/XDamage facades.
  */
@@ -17,7 +17,7 @@ int main(void)
 {
     setbuf(stdout, NULL);
     Display *d = XOpenDisplay(NULL);
-    if (!d) { fprintf(stderr, "composite_x: no display\n"); return 2; }
+    if (!d) { fprintf(stderr, "test_composite: no display\n"); return 77;  /* skipped: no display */ }
 
     /* The ARGB visual GTK needs (depth 32, RGB masks 0xff0000/0xff00/0xff). */
     XVisualInfo tmpl;
@@ -62,7 +62,10 @@ int main(void)
         if (e.type == Expose) break;
     }
 
+    /* Registered for its side effect: damage reporting must not disturb the
+     * ARGB path being checked. */
     Damage dm = damage ? XDamageCreate(d, w, XDamageReportBoundingBox) : None;
+    (void)dm;
 
     XImage *img = XCreateImage(d, list[0].visual, 32, ZPixmap, 0,
                                calloc(32 * 32, 4), 32, 32, 32, 0);

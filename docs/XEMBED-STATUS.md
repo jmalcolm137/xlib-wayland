@@ -41,7 +41,7 @@ are in place:
 
 ## Test
 
-`tests/xembed_x.c` (run by `scripts/run-tests.sh`) creates a socket and a plug,
+`tests/test_xembed.c` (run by `scripts/run-tests.sh`) creates a socket and a plug,
 sets `_XEMBED_INFO`, reparents the plug into the socket at (5,5), and checks that
 `ReparentNotify` arrives with the socket as parent, that the plug's attributes
 are socket-relative, that an `_XEMBED` ClientMessage is delivered, and that

@@ -1,4 +1,4 @@
-/* session_x.c — an X client that opts into the session protocol.
+/* test_session.c — an X client that opts into the session protocol.
  *
  * Lists WM_SAVE_YOURSELF and WM_DELETE_WINDOW in WM_PROTOCOLS and reports the
  * ClientMessages the shim relays from a session manager in another process.
@@ -13,7 +13,7 @@ int main(void)
 {
     setbuf(stdout, NULL);
     Display *d = XOpenDisplay(NULL);
-    if (!d) { fprintf(stderr, "session_x: no display\n"); return 2; }
+    if (!d) { fprintf(stderr, "test_session: no display\n"); return 77;  /* skipped: no display */ }
 
     Window root = DefaultRootWindow(d);
     Window w = XCreateSimpleWindow(d, root, 0, 0, 64, 64, 0, 0, 0);

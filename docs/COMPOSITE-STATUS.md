@@ -66,7 +66,7 @@ host sonames (like libXfixes/libXcursor/libXext):
 
 ## Test
 
-`tests/composite_x.c` (run by `scripts/run-tests.sh`) checks the depth-32
+`tests/test_composite.c` (run by `scripts/run-tests.sh`) checks the depth-32
 visual and its Render format, the `_NET_WM_CM_S0` owner, alpha round-tripping
 through a depth-32 window, XComposite, and a delivered `XDamageNotify`.
 The end-to-end GTK2 check (RGBA window, `alpha == 0x80`) is recorded above.

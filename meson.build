@@ -2,7 +2,7 @@ project('xlib-wayland', 'c',
   version: '0.1.0',
   license: 'MIT',
   meson_version: '>=0.60',
-  default_options: ['c_std=gnu11', 'warning_level=1', 'buildtype=release'])
+  default_options: ['c_std=gnu11', 'warning_level=2', 'buildtype=release'])
 
 cc = meson.get_compiler('c')
 
@@ -396,69 +396,69 @@ if get_option('tests')
     install: false)
 
   # X XDND drop target for the XDND bridge test.
-  executable('xdnd_x', 'tests/xdnd_x.c',
+  executable('xdnd_target_x', 'tests/xdnd_target_x.c',
     include_directories: inc,
     link_with: libx11,
     install: false)
 
   # XFIXES / Xcursor facades: selection-owner notification + themed cursors.
-  executable('xfixes_x', 'tests/xfixes_x.c',
+  executable('test_xfixes', 'tests/test_xfixes.c',
     include_directories: inc,
     dependencies: [wl_dep],
     link_with: [libx11, libxfixes, libxcursor],
     install: false)
 
   # libXext facade: MIT-SHM blit, Sync, and XShape via libX11.
-  executable('xext_x', 'tests/xext_x.c',
+  executable('test_xext', 'tests/test_xext.c',
     include_directories: inc,
     dependencies: [wl_dep],
     link_with: [libx11, libxext],
     install: false)
 
   # Compositing path: depth-32 ARGB visual, _NET_WM_CM_S0, XComposite/XDamage.
-  executable('composite_x', 'tests/composite_x.c',
+  executable('test_composite', 'tests/test_composite.c',
     include_directories: inc,
     dependencies: [wl_dep, dependency('xrender')],
     link_with: [libx11, libxcomposite, libxdamage],
     install: false)
 
   # XInput2 touch: device classes from the Wayland seat, XI_Touch* events.
-  executable('xi2_touch_x', 'tests/xi2_touch_x.c',
+  executable('test_xi2_touch', 'tests/test_xi2_touch.c',
     include_directories: inc,
     dependencies: [wl_dep, dependency('xi')],
     link_with: [libx11],
     install: false)
 
   # X11 session protocol: WM_SAVE_YOURSELF / WM_DELETE_WINDOW relayed.
-  executable('session_x', 'tests/session_x.c',
+  executable('test_session', 'tests/test_session.c',
     include_directories: inc,
     dependencies: [wl_dep],
     link_with: [libx11],
     install: false)
 
   # XEmbed primitives (same-process): reparent + ReparentNotify + _XEMBED message.
-  executable('xembed_x', 'tests/xembed_x.c',
+  executable('test_xembed', 'tests/test_xembed.c',
     include_directories: inc,
     dependencies: [wl_dep],
     link_with: [libx11],
     install: false)
 
   # Xft Render-level entry points draw through a Picture.
-  executable('xftrender_x', 'tests/xftrender_x.c',
+  executable('test_xftrender', 'tests/test_xftrender.c',
     include_directories: inc,
     dependencies: [wl_dep, dependency('xrender'), dependency('xft')],
     link_with: [libx11, libxft],
     install: false)
 
   # Xinerama monitors from the Wayland output.
-  executable('xinerama_x', 'tests/xinerama_x.c',
+  executable('test_xinerama', 'tests/test_xinerama.c',
     include_directories: inc,
     dependencies: [wl_dep],
     link_with: [libx11, libxinerama],
     install: false)
 
   # XI2 pointer/keyboard events from Wayland input.
-  executable('xi2_event_x', 'tests/xi2_event_x.c',
+  executable('test_xi2_events', 'tests/test_xi2_events.c',
     include_directories: inc,
     dependencies: [wl_dep, dependency('xi')],
     link_with: [libx11],
@@ -466,21 +466,21 @@ if get_option('tests')
 
   # Clip masks, a transformed masked composite, Xft Render-level glyphs, and
   # XIGetSelectedEvents.
-  executable('render_extra_x', 'tests/render_extra_x.c',
+  executable('test_render_extra', 'tests/test_render_extra.c',
     include_directories: inc,
     dependencies: [wl_dep, dependency('xrender'), dependency('xft'), dependency('xi')],
     link_with: [libx11],
     install: false)
 
   # X XDND drag source (owns XdndSelection) for the X->Wayland XDND path.
-  executable('xdnd_src_x', 'tests/xdnd_src_x.c',
+  executable('xdnd_source_x', 'tests/xdnd_source_x.c',
     include_directories: inc,
     link_with: libx11,
     install: false)
 
   # Wayland drop target for the X->Wayland XDND path: maps a toplevel, accepts
   # the drag and receives the data the X source serves through the shim.
-  executable('drag_target_wl', 'tests/drag_target_wl.c', client_protos,
+  executable('dnd_target_wl', 'tests/dnd_target_wl.c', client_protos,
     include_directories: inc,
     dependencies: [wl_dep],
     install: false)
@@ -497,11 +497,6 @@ if get_option('tests')
     include_directories: inc,
     dependencies: [xrender_dep, dependency('xft')],
     link_with: [libx11, libxft],
-    install: false)
-
-  executable('dnd_wl', 'tests/dnd_wl.c', client_protos,
-    include_directories: inc,
-    dependencies: [wl_dep],
     install: false)
 endif
 

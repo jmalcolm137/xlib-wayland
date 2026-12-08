@@ -384,6 +384,7 @@ MwWindow *mw_create_window(Display *d, Window parent, int x, int y, int w, int h
                            Visual *visual, unsigned long valuemask,
                            XSetWindowAttributes *attr)
 {
+    (void)visual;          /* one TrueColor visual */
     MwWindow *win = calloc(1, sizeof *win);
     if (!win) return NULL;
     win->id = mw_alloc_id(d);
@@ -648,6 +649,8 @@ void mw_set_focus(Display *d, MwWindow *win)
     focus_event(d, win, FocusIn);
 }
 
+static void expose_area_tree(MwWindow *win, int x, int y, int w, int h);
+
 void mw_map_window(Display *d, MwWindow *win, bool raised)
 {
     if (!win || win->mapped) return;
@@ -744,15 +747,21 @@ void mw_map_window(Display *d, MwWindow *win, bool raised)
              * rather than becoming a sibling popup (see mw_popup_anchor). */
             MWD(d)->open_menu = win;
         }
-        mw_window_expose(win, 0, 0, win->w, win->h);
     } else if (win->parent) {
         /* InputOnly windows have no visible surface to build. */
         if (!win->input_only) {
             mw_window_ensure_surface(win);
             mw_window_damage(win);
         }
-        mw_window_expose(win, 0, 0, win->w, win->h);
     }
+    /* As an X server does: a window that becomes viewable is exposed together
+     * with every mapped descendant, which becomes viewable with it.  One with
+     * an unmapped ancestor is not viewable and gets nothing yet -- it is
+     * exposed when that ancestor is mapped.  (Exposing a menu's items when
+     * they were mapped inside the still-unmapped menu, and not when the menu
+     * was posted, left them unpainted.) */
+    if (mw_window_is_viewable(win))
+        expose_area_tree(win, 0, 0, win->w, win->h);
     if (win->parent && (win->parent->event_mask & SubstructureNotifyMask)) {
         /* The parent's SubstructureNotify view of a newly mapped child. */
         XMapEvent me;

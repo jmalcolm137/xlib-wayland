@@ -155,6 +155,7 @@ static bool focus_moving_into_popup(Display *d, MwWindow *w);
 static void kbd_keymap(void *data, struct wl_keyboard *kbd, uint32_t format,
                        int32_t fd, uint32_t size)
 {
+    (void)kbd;
     Display *d = data;
     mw_keymap_init_fd(d, fd, size, format);
     close(fd);
@@ -319,7 +320,20 @@ static void deliver_key(Display *d, KeyCode kc, int type)
             if (g->keycode != AnyKey && g->keycode != kc) continue;
             if (!mw_grab_mods_match(g->modifiers, mods)) continue;
             MwWindow *gw = mw_window(d, g->window);
-            if (gw && focus && is_ancestor(gw, focus)) { target = gw; break; }
+            if (!gw || !focus) continue;
+            /* X activates a passive key grab when its window is the focus
+             * window or an ancestor of it -- or a descendant of the focus
+             * window that contains the pointer.  Motif's accelerators need
+             * the second rule: they are grabbed on the XmMainWindow while
+             * the focus is on the application shell around it, so without
+             * it Ctrl+Z fell through to the text widget as a control
+             * character. */
+            if (is_ancestor(gw, focus) ||
+                (is_ancestor(focus, gw) && dp->ptr_focus &&
+                 is_ancestor(gw, dp->ptr_focus))) {
+                target = gw;
+                break;
+            }
         }
     }
     /* Otherwise the X rule: the event starts at the window under the pointer
@@ -337,9 +351,11 @@ static void deliver_key(Display *d, KeyCode kc, int type)
         ke.subwindow = sub;
     }
     if (MW_TRACE())
-        fprintf(stderr, "MW: kbd_key kc=%u %s target=%lx mask=%lx\n", kc,
-                type == KeyPress ? "press" : "rel",
-                target ? target->id : 0UL, target ? target->event_mask : 0UL);
+        fprintf(stderr, "MW: kbd_key kc=%u %s state=0x%x focus=%lx target=%lx mask=%lx\n", kc,
+                type == KeyPress ? "press" : "rel", ke.state,
+                focus ? focus->id : 0UL,
+                target ? target->id : 0UL,
+                target ? (unsigned long)target->event_mask : 0UL);
     if (target) {
         int wx, wy;
         origin_rel(target, &wx, &wy);
@@ -1524,6 +1540,9 @@ int XGrabKey(Display *d, int keycode, unsigned int modifiers, Window grab_window
         dp->key_grabs = g;
     }
     g->window = grab_window; g->keycode = (KeyCode)keycode; g->modifiers = modifiers;
+    if (MW_TRACE())
+        fprintf(stderr, "MW: XGrabKey kc=%d mods=0x%x win=0x%lx\n",
+                keycode, modifiers, grab_window);
     g->owner_events = owner_events; g->pointer_mode = pointer_mode;
     g->keyboard_mode = keyboard_mode;
     return 1;
@@ -1654,7 +1673,7 @@ static void ptr_warp(Display *d, int root_x, int root_y)
 int XWarpPointer(Display *d, Window src, Window dest, int sx, int sy,
                  unsigned int sw, unsigned int sh, int dx, int dy)
 {
-    (void)src; (void)sy; (void)sw; (void)sh;
+    (void)src; (void)sx; (void)sy; (void)sw; (void)sh;
     MwWindow *w = mw_window(d, dest);
     if (!w) return 1;
     int wx, wy;

@@ -8,7 +8,7 @@
 #
 # Jobs:
 #   deps            install the build and test dependencies (Arch, as root)
-#   test CC         release build with CC (gcc or clang) at warning level 2,
+#   test CC         release build with CC (gcc or clang), warnings as errors,
 #                   then the unit, abi, integration and
 #                   clients suites
 #   sanitize        ASan + UBSan build; unit and integration suites
@@ -81,7 +81,7 @@ deps)
 test)
     cc="${1:-gcc}"
     say "build ($cc)"
-    CC="$cc" setup build-"$cc" -Dbuildtype=release -Dwarning_level=2
+    CC="$cc" setup build-"$cc" -Dbuildtype=release -Dwerror=true
     say "tests"
     run_suites build-"$cc" unit abi integration clients
     ;;

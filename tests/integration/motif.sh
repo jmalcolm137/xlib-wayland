@@ -119,20 +119,7 @@ t_xm_resize() {
         exit 1
     fi
     echo "  ok   resize repaints coalesced ($n_render frames)"
-    python3 - "$WORK/resize.png" <<'PY'
-import sys
-from PIL import Image
-im = Image.open(sys.argv[1]).convert('RGB')
-w, h = im.size
-if (w, h) != (500, 400):
-    print("  FAIL: surface is %dx%d, expected 500x400" % (w, h))
-    sys.exit(1)
-px = [im.getpixel((x, y)) for y in range(0, h, 4) for x in range(0, w, 4)]
-dark = sum(1 for p in px if sum(p) < 150) / len(px)
-print(("  ok   " if dark < 0.05 else "  FAIL ") +
-      "resized content repainted (dark fraction %.2f)" % dark)
-sys.exit(0 if dark < 0.05 else 1)
-PY
+    pixcheck xm-resize "$WORK/resize.png"
 
 }
 
@@ -227,29 +214,16 @@ t_xm_kbd() {
     build_motif test_xm_kbd
     printf 'sleep 1600\nmotion 134 54\nsleep 400\nbutton press left\nbutton release left\nsleep 600\nkey press 48\nkey release 48\nkey press 48\nkey release 48\nsleep 1500\n' \
         > "$WORK/kbd.input"
-    # HC_SMALL captures the dialog; its text field is at rel=(11,35) 246x38.
+    # --capture-smallest captures the dialog; its text field is at rel=(11,35) 246x38.
     # No compositor input method: its canned commit would fill the field.
-    INPUT="$WORK/kbd.input" HC_NO_TEXTINPUT=1 HC_SMALL=1 HC_TIMEOUT=8 \
+    HC_OPTS="--no-text-input --capture-smallest" INPUT="$WORK/kbd.input" HC_TIMEOUT=8 \
         run_headless kbd mwkbd 800x600 "$WORK/kbd.png" "$WORK/test_xm_kbd"
     sed 's/^/  /' "$WORK/kbd.client" || true
     grep -q '^DLG:' "$WORK/kbd.client" || {
         echo "  FAIL: typing never reached the dialog's text field"
         exit 1
     }
-    python3 - "$WORK/kbd.png" <<'PY'
-import sys
-from PIL import Image
-im = Image.open(sys.argv[1]).convert('RGB')
-# Sample the middle of the text field.  It must be the widget's light
-# background, not black: a stippled fill (Motif draws the text cursor that way)
-# used to paint the whole window with the GC foreground, turning every text
-# field black and flickering as the cursor blinked.
-got = im.getpixel((120, 50))
-light = sum(got) > 450
-print(("  ok   " if light else "  FAIL ") +
-      "dialog text field is readable (bg %s)" % (got,))
-sys.exit(0 if light else 1)
-PY
+    pixcheck xm-kbd "$WORK/kbd.png"
     echo "  ok   dialog text field received typed characters"
 
 }
@@ -271,7 +245,7 @@ t_xm_backspace() {
         printf 'sleep 2500\n'
     } > "$WORK/backspace.input"
     # No compositor input method: its canned commit would fill the field.
-    HC_NO_TEXTINPUT=1 HC_SMALL=1 HC_TIMEOUT=12 \
+    HC_OPTS="--no-text-input --capture-smallest" HC_TIMEOUT=12 \
         INPUT="$WORK/backspace.input" \
         run_headless backspace mwbs 800x600 "$WORK/backspace.png" "$WORK/test_xm_kbd"
     # The field moves and shrinks with the font, so take its geometry from the
@@ -280,25 +254,61 @@ t_xm_backspace() {
     read -r DTX DTY DTW DTH < <(awk -F'[ =,]+' \
         '/^GEO:DLGTEXT /{printf "%d %d %d %d\n", $7, $8, $3, $5; exit}' \
         "$WORK/backspace.client")
-    python3 - "$WORK/backspace.png" "${DTX:-11}" "${DTY:-30}" "${DTW:-222}" "${DTH:-33}" <<'PY'
-import sys
-from PIL import Image
-im = Image.open(sys.argv[1]).convert('RGB')
-fx, fy, fw, fh = (int(a) for a in sys.argv[2:6])
-# Look at the field interior, past the 2px border.  Four characters reach a
-# little past the text origin; with them deleted only the cursor remains at
-# the origin.  A character left behind by backspace would keep the rightmost
-# ink well out.  fx defaults match the test's fallback if it printed nothing.
-x0, x1 = fx + 5, min(fx + fw - 2, im.size[0])
-y0, y1 = fy + 6, min(fy + fh - 5, im.size[1])
-cols = [x for x in range(x0, x1)
-        if any(sum(im.getpixel((x, y))) < 3 * 128 for y in range(y0, y1))]
-right = max(cols) if cols else 0
-ok = right < fx + 34
-print(("  ok   " if ok else "  FAIL ") +
-      "field empty after deleting all typed characters (ink ends at x=%d)" % right)
-sys.exit(0 if ok else 1)
-PY
+    pixcheck xm-backspace "$WORK/backspace.png" "${DTX:-11}" "${DTY:-30}" "${DTW:-222}" "${DTH:-33}"
+}
+
+t_xm_hello() {
+    say "a Motif application realizes, paints and exits cleanly"
+    # The whole Xlib -> Xt -> Xm stack in one small program: a shell with a
+    # push button, realized, painted, and closed by its own timer.
+    build_motif test_xm
+    # The compositor fails the run (exit 3) unless the window maps -- that is,
+    # a painted buffer is committed -- within 4 s; the client quits at 3 s.
+    printf 'wait mapped 4000\n' > "$WORK/xmhello.input"
+    INPUT="$WORK/xmhello.input" HC_TIMEOUT=5 \
+        run_headless xmhello mwxmh 400x300 "$WORK/xmhello.png" "$WORK/test_xm"
+    grep -q '^Xm realize OK' "$WORK/xmhello.client" || {
+        sed 's/^/  /' "$WORK/xmhello.client" | tail
+        fail "the Motif shell was never realized"
+    }
+    grep -q '^Xm done' "$WORK/xmhello.client" || fail "the Motif main loop did not finish"
+    echo "  ok   realized, painted and exited"
+}
+
+t_xm_dnd() {
+    say "Motif drag and drop: a Wayland drag drops text into an XmText"
+    # The Motif drop protocol (_MOTIF_DRAG_* atoms, the drop-site database
+    # and the DRAG_AND_DROP ClientMessages) is bridged from the Wayland data
+    # device in src/xlib/dnd.c.  clip_wl starts a Wayland drag; the
+    # compositor's script moves over the XmText and releases; the text widget
+    # then holds the dropped string.
+    build_motif test_xm_dnd
+    printf 'sleep 1500\nmotion 50 15\nsleep 800\nmotion 60 18\nsleep 400\nbutton release left\nsleep 2000\n' \
+        > "$WORK/xmdnd.input"
+    # No compositor input method: its canned commit would fill the field.
+    XDG_RUNTIME_DIR="$RUNTIME" "$BUILD/headless-compositor" --no-text-input \
+        --socket mwxmdnd --size 400x300 --timeout 10 \
+        --output "$WORK/xmdnd.png" --input "$WORK/xmdnd.input" \
+        >"$WORK/xmdnd.ready" 2>"$WORK/xmdnd.err" &
+    wait_ready "$WORK/xmdnd.ready" || fail "the compositor did not start"
+    XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=mwxmdnd \
+        LD_LIBRARY_PATH="$LIBPATH:${LD_LIBRARY_PATH:-}" \
+        "$WORK/test_xm_dnd" >"$WORK/xmdnd.target" 2>&1 &
+    for _ in $(seq 1 100); do
+        grep -q '^READY' "$WORK/xmdnd.target" 2>/dev/null && break; sleep 0.05
+    done
+    XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=mwxmdnd \
+        "$BUILD/clip_wl" drag 'text/plain;charset=utf-8' MOTIF-DND-HELLO \
+        >"$WORK/xmdnd.wl" 2>&1 &
+    for _ in $(seq 1 200); do
+        grep -q '^GOT:.*MOTIF-DND-HELLO' "$WORK/xmdnd.target" 2>/dev/null && break
+        sleep 0.05
+    done
+    if ! grep -q '^GOT:.*MOTIF-DND-HELLO' "$WORK/xmdnd.target"; then
+        sed 's/^/  /' "$WORK/xmdnd.target" | tail
+        fail "the dropped text never reached the XmText"
+    fi
+    echo "  ok   the XmText received the Wayland drag's text"
 }
 
 mw_main "$@"

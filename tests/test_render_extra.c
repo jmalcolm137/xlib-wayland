@@ -1,4 +1,4 @@
-/* render_extra_x.c — the Render/clip additions that have no other test:
+/* test_render_extra.c — the Render/clip additions that have no other test:
  * a depth-1 core clip mask, a Render CPClipMask, a masked composite onto a
  * transformed destination picture, and XIGetSelectedEvents. */
 #include <X11/Xlib.h>
@@ -199,7 +199,7 @@ static int xi_selected(void)
 int main(void)
 {
     d = XOpenDisplay(NULL);
-    if (!d) { printf("RENDERX:NODISPLAY\n"); return 2; }
+    if (!d) { printf("RENDERX:NODISPLAY\n"); return 77;  /* skipped: no display */ }
     root = DefaultRootWindow(d);
 
     int a = core_clip_mask();

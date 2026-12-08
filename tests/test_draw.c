@@ -67,7 +67,7 @@ int main(int argc, char **argv)
     double seconds = argc > 1 ? atof(argv[1]) : 2.0;
 
     Display *d = XOpenDisplay(NULL);
-    if (!d) { fprintf(stderr, "cannot open display\n"); return 1; }
+    if (!d) { fprintf(stderr, "cannot open display\n"); return 77;  /* skipped: no display */ }
 
     int scr = DefaultScreen(d);
     printf("vendor       : %s\n", ServerVendor(d));

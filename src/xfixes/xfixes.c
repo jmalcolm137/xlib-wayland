@@ -24,6 +24,7 @@ extern void   mw_xfixes_change_cursor(Display *, Cursor, Cursor);
 Bool XFixesQueryExtension(Display *dpy, int *event_base_return,
                           int *error_base_return)
 {
+    (void)dpy;
     return mw_xfixes_query(event_base_return, error_base_return);
 }
 

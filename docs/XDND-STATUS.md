@@ -24,7 +24,7 @@ as the XDND **source** to that client:
   `XConvertSelection(XdndSelection, …)`.
 
 The test compositor implements minimal drag routing (`start_drag` +
-`enter`/`motion`/`drop`); `tests/xdnd_x.c` is a raw-Xlib drop target, and
+`enter`/`motion`/`drop`); `tests/xdnd_target_x.c` is a raw-Xlib drop target, and
 `scripts/run-tests.sh` checks a `text/uri-list` drop end to end.
 
 ## X → Wayland (a GDK/GTK2 drag onto a Wayland client)
@@ -38,7 +38,7 @@ shim:
   target and piping the bytes — the same `XConvertSelection` + clip-serve path
   the clipboard source uses.
 
-`tests/xdnd_src_x.c` exercises the detection, the TARGETS query and the drag
+`tests/xdnd_source_x.c` exercises the detection, the TARGETS query and the drag
 start (`MWXDND: started Wayland drag … offered=N`).
 
 ## Choosing XDND vs Motif

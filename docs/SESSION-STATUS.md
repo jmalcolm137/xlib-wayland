@@ -53,7 +53,7 @@ top-level and `SM_CLIENT_ID` on the leader window (`gdkdisplay-x11.c`,
 
 ## Test
 
-`tests/session_x.c` (run by `scripts/run-tests.sh`) lists both atoms in
+`tests/test_session.c` (run by `scripts/run-tests.sh`) lists both atoms in
 `WM_PROTOCOLS`, then `mw-session save` / `mw-session close` are relayed and the
 client reports receiving both ClientMessages.
 

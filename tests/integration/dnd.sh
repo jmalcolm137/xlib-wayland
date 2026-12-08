@@ -13,7 +13,7 @@ t_xdnd_wl_to_x() {
     XDNDSOCK="mwxdnd$$"
     printf 'sleep 1500\nmotion 100 50\nsleep 800\nbutton press left\nbutton release left\nsleep 1500\n' \
         > "$WORK/xdnd.input"
-    HC_TRACE=1 XDG_RUNTIME_DIR="$RUNTIME" "$BUILD/headless-compositor" \
+    XDG_RUNTIME_DIR="$RUNTIME" "$BUILD/headless-compositor" --trace \
         --socket "$XDNDSOCK" --size 400x300 --timeout 8 \
         --output "$WORK/xdnd.png" --input "$WORK/xdnd.input" \
         >"$WORK/xdnd.ready" 2>"$WORK/xdnd.hc" &
@@ -23,7 +23,7 @@ t_xdnd_wl_to_x() {
     done
     XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY="$XDNDSOCK" \
         LD_LIBRARY_PATH="$LIBPATH:${LD_LIBRARY_PATH:-}" \
-        "$BUILD/xdnd_x" >"$WORK/xdnd.target" 2>&1 &
+        "$BUILD/xdnd_target_x" >"$WORK/xdnd.target" 2>&1 &
     XDNDTX=$!
     for _ in $(seq 1 200); do
         grep -q 'HC: script start' "$WORK/xdnd.hc" 2>/dev/null && break; sleep 0.05
@@ -56,7 +56,7 @@ t_xdnd_x_to_wl() {
     XSRCSOCK="mwxsrc$$"
     printf 'sleep 2500\nmotion 100 50\nsleep 800\nbutton press left\nbutton release left\nsleep 1500\n' \
         > "$WORK/xsrc.input"
-    HC_TRACE=1 XDG_RUNTIME_DIR="$RUNTIME" "$BUILD/headless-compositor" \
+    XDG_RUNTIME_DIR="$RUNTIME" "$BUILD/headless-compositor" --trace \
         --socket "$XSRCSOCK" --size 400x300 --timeout 8 \
         --output "$WORK/xsrc.png" --input "$WORK/xsrc.input" \
         >"$WORK/xsrc.ready" 2>"$WORK/xsrc.hc" &
@@ -66,12 +66,12 @@ t_xdnd_x_to_wl() {
     done
     XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY="$XSRCSOCK" \
         LD_LIBRARY_PATH="$LIBPATH:${LD_LIBRARY_PATH:-}" \
-        "$BUILD/xdnd_src_x" >"$WORK/xsrc.src" 2>&1 &
+        "$BUILD/xdnd_source_x" >"$WORK/xsrc.src" 2>&1 &
     XSRC=$!
     sleep 0.6
     XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY="$XSRCSOCK" \
         LD_LIBRARY_PATH="$LIBPATH:${LD_LIBRARY_PATH:-}" \
-        "$BUILD/drag_target_wl" >"$WORK/xsrc.tgt" 2>&1 &
+        "$BUILD/dnd_target_wl" >"$WORK/xsrc.tgt" 2>&1 &
     XSRCT=$!
     for _ in $(seq 1 300); do
         grep -q 'WLDRAG:GOT\|WLDRAG:NONE\|WLDRAG:TIMEOUT' "$WORK/xsrc.tgt" 2>/dev/null && break; sleep 0.05

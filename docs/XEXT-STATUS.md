@@ -67,6 +67,6 @@ in this facade are the `XShape*` family, which libX11 provides.
 
 ## Test
 
-`tests/xext_x.c` (run by `scripts/run-tests.sh`) does a full SHM round trip
+`tests/test_xext.c` (run by `scripts/run-tests.sh`) does a full SHM round trip
 (create → attach → put → detach), checks Sync reports present, and checks SHAPE
 resolves through libX11.

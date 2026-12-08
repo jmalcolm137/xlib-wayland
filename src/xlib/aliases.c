@@ -118,8 +118,6 @@ int XRebindKeysym(Display *d, KeySym keysym, KeySym *list, int mod_count,
                   _Xconst unsigned char *string, int bytes_string)
 { (void)d; (void)keysym; (void)list; (void)mod_count; (void)string; (void)bytes_string; return 1; }
 
-Bool XPeekIfEvent(Display *d, XEvent *event, Bool (*pred)(), XPointer arg);
-
 XStandardColormap *XAllocStandardColormap(void)
 { return calloc(1, sizeof(XStandardColormap)); }
 

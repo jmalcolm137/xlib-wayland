@@ -1,4 +1,4 @@
-/* xinerama_x.c — the libXinerama facade reports the Wayland output.
+/* test_xinerama.c — the libXinerama facade reports the Wayland output.
  *
  * Xinerama is the pre-RandR multi-monitor extension: clients enumerate monitors
  * with XineramaQueryScreens().  This checks the extension is present and that
@@ -14,7 +14,7 @@ int main(void)
 {
     setbuf(stdout, NULL);
     Display *d = XOpenDisplay(NULL);
-    if (!d) { fprintf(stderr, "xinerama_x: no display\n"); return 2; }
+    if (!d) { fprintf(stderr, "test_xinerama: no display\n"); return 77;  /* skipped: no display */ }
 
     int eb = 0, er = 0;
     Bool ext = XineramaQueryExtension(d, &eb, &er);

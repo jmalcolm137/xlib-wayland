@@ -158,7 +158,7 @@ static int run_callbacks(Display *d)
 int main(int argc, char **argv)
 {
     Display *d = XOpenDisplay(NULL);
-    if (!d) { printf("XIM:NO-DISPLAY\n"); return 1; }
+    if (!d) { printf("XIM:NO-DISPLAY\n"); return 77;  /* skipped: no display */ }
     if (argc > 1 && strcmp(argv[1], "position") == 0)
         return run_position(d);
     return run_callbacks(d);

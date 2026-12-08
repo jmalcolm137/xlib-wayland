@@ -149,7 +149,6 @@ static const struct zwp_primary_selection_device_v1_listener pdev_listener = {
 /* ------------------------------------------------------------- offer mode */
 
 static const char *offer_text;
-static int served;
 
 static void src_target(void *d, struct wl_data_source *s, const char *m)
 { (void)d;(void)s;(void)m; }
@@ -164,7 +163,6 @@ static void serve_offer(int32_t fd)
         off += w;
     }
     close(fd);
-    served = 1;
 }
 
 static void src_send(void *d, struct wl_data_source *s, const char *mime, int32_t fd)
@@ -227,7 +225,7 @@ int main(int argc, char **argv)
     if (argc < 2) { fprintf(stderr, "usage: clip_wl receive|offer <text>\n"); return 2; }
 
     struct wl_display *disp = wl_display_connect(NULL);
-    if (!disp) { fprintf(stderr, "clip_wl: cannot connect\n"); return 2; }
+    if (!disp) { fprintf(stderr, "clip_wl: cannot connect\n"); return 77;  /* skipped: no display */ }
     struct wl_registry *reg = wl_display_get_registry(disp);
     wl_registry_add_listener(reg, &reg_listener, NULL);
     wl_display_roundtrip(disp);

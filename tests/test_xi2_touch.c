@@ -1,4 +1,4 @@
-/* xi2_touch_x.c — XInput2 touch, bridged from Wayland.
+/* test_xi2_touch.c — XInput2 touch, bridged from Wayland.
  *
  * The shim reflects the Wayland seat: a touch device with an XITouchClassInfo
  * appears when the seat advertises touch.  This selects XI_TouchBegin/Update/
@@ -16,7 +16,7 @@ int main(void)
 {
     setbuf(stdout, NULL);
     Display *d = XOpenDisplay(NULL);
-    if (!d) { fprintf(stderr, "xi2_touch_x: no display\n"); return 2; }
+    if (!d) { fprintf(stderr, "test_xi2_touch: no display\n"); return 77;  /* skipped: no display */ }
 
     int opcode = 0, evbase = 0, errbase = 0;
     XQueryExtension(d, "XInputExtension", &opcode, &evbase, &errbase);

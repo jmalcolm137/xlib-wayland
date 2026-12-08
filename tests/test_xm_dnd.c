@@ -3,12 +3,8 @@
  *
  * A dropped string is inserted into the text widget, so printing GOT:<text>
  * whenever the contents change makes a successful drop visible in the client
- * log without a screenshot.  Drive it with tests/dnd_wl.c as the drag source
- * and the virtual-pointer tools (press, move, release); see README.md.
- *
- * Build (against the installed shim + Motif):
- *   cc -o build/test_xm_dnd tests/test_xm_dnd.c \
- *      -I$PREFIX/include -L$PREFIX/lib -lXm -lXt -lX11 -Wl,-rpath,$PREFIX/lib
+ * log without a screenshot.  The xm-dnd test (tests/integration/motif.sh)
+ * drives it with clip_wl as the Wayland drag source.
  */
 #include <Xm/Xm.h>
 #include <Xm/Text.h>

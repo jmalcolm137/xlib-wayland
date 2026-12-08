@@ -20,7 +20,7 @@ t_xfixes() {
     done
     XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY="$XFSOCK" \
         LD_LIBRARY_PATH="$LIBPATH:${LD_LIBRARY_PATH:-}" \
-        "$BUILD/xfixes_x" >"$WORK/xfixes.out" 2>&1 && XF=0 || XF=$?
+        "$BUILD/test_xfixes" >"$WORK/xfixes.out" 2>&1 && XF=0 || XF=$?
     kill "$XFHC" 2>/dev/null || true
     wait "$XFHC" 2>/dev/null || true
     if [ "$XF" = 0 ] && grep -q 'XFIXES:GOT' "$WORK/xfixes.out" \
@@ -48,7 +48,7 @@ t_xext() {
     done
     LD_LIBRARY_PATH="$LIBPATH:${LD_LIBRARY_PATH:-}" \
         XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY="$XE_SOCK" \
-        "$BUILD/xext_x" >"$WORK/xext.out" 2>&1 && XE=0 || XE=$?
+        "$BUILD/test_xext" >"$WORK/xext.out" 2>&1 && XE=0 || XE=$?
     kill "$XEHC" 2>/dev/null || true
     wait "$XEHC" 2>/dev/null || true
     if [ "$XE" = 0 ] && grep -Eq \
@@ -78,7 +78,7 @@ t_composite() {
     done
     LD_LIBRARY_PATH="$LIBPATH:${LD_LIBRARY_PATH:-}" \
         XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY="$CP_SOCK" \
-        "$BUILD/composite_x" >"$WORK/composite.out" 2>&1 && CP=0 || CP=$?
+        "$BUILD/test_composite" >"$WORK/composite.out" 2>&1 && CP=0 || CP=$?
     kill "$CPHC" 2>/dev/null || true
     wait "$CPHC" 2>/dev/null || true
     if [ "$CP" = 0 ] && grep -Eq \
@@ -104,7 +104,7 @@ t_xft_render() {
     done
     LD_LIBRARY_PATH="$LIBPATH:${LD_LIBRARY_PATH:-}" \
         XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY="$XFR_SOCK" \
-        timeout 8 "$BUILD/xftrender_x" >"$WORK/xftrender.out" 2>&1 && XFRC=0 || XFRC=$?
+        timeout 8 "$BUILD/test_xftrender" >"$WORK/xftrender.out" 2>&1 && XFRC=0 || XFRC=$?
     kill "$XFRHC" 2>/dev/null || true
     wait "$XFRHC" 2>/dev/null || true
     if [ "$XFRC" = 0 ] && grep -q 'XFT:glyph=[1-9][0-9]* red=1' "$WORK/xftrender.out"; then
@@ -128,7 +128,7 @@ t_xinerama() {
     done
     LD_LIBRARY_PATH="$LIBPATH:${LD_LIBRARY_PATH:-}" \
         XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY="$XIN_SOCK" \
-        timeout 8 "$BUILD/xinerama_x" >"$WORK/xinerama.out" 2>&1 && XINC=0 || XINC=$?
+        timeout 8 "$BUILD/test_xinerama" >"$WORK/xinerama.out" 2>&1 && XINC=0 || XINC=$?
     kill "$XINHC" 2>/dev/null || true
     wait "$XINHC" 2>/dev/null || true
     if [ "$XINC" = 0 ] && grep -q 'XINERAMA:ext=1 ver=1.1 active=1 n=1 screen0=200x200+0+0 root=200x200' \
@@ -153,7 +153,7 @@ t_render_extra() {
     done
     LD_LIBRARY_PATH="$LIBPATH:${LD_LIBRARY_PATH:-}" \
         XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY="$RX_SOCK" \
-        timeout 8 "$BUILD/render_extra_x" >"$WORK/rx.out" 2>&1 && RXC=0 || RXC=$?
+        timeout 8 "$BUILD/test_render_extra" >"$WORK/rx.out" 2>&1 && RXC=0 || RXC=$?
     kill "$RXHC" 2>/dev/null || true
     wait "$RXHC" 2>/dev/null || true
     if [ "$RXC" = 0 ] && \
@@ -176,27 +176,7 @@ t_xft() {
     # reads the private Region layout as BOX, so a mirror stored as XRectangle gave
     # a degenerate clip and blanked the drawing).
     HC_TIMEOUT=4 run_headless xft mwxft 360x260 "$WORK/xft.png" "$BUILD/test_xft"
-    python3 - "$WORK/xft.png" <<'PY'
-import sys
-from PIL import Image
-im = Image.open(sys.argv[1]).convert('RGB')
-w, h = im.size
-dark = lambda p: sum(p) < 3 * 128
-red  = lambda p: p[0] > 150 and p[1] < 100 and p[2] < 100
-def ink(x0, x1, y0, y1, pred):
-    return sum(1 for y in range(y0, min(y1, h)) for x in range(x0, min(x1, w))
-               if pred(im.getpixel((x, y))))
-text = ink(0, w, 0, 55, dark)
-redbox = ink(0, w, 55, 85, red)
-inside = ink(0, 150, 100, 175, dark)
-outside = ink(150, w, 100, 175, dark)
-ok = text > 100 and redbox > 200 and inside > 500 and outside == 0
-print(("  ok   " if ok else "  FAIL ") +
-      "Xft text, XftDrawRect and a Region-clipped triangle "
-      "(text=%d red=%d inside=%d outside=%d)" %
-      (text, redbox, inside, outside))
-sys.exit(0 if ok else 1)
-PY
+    pixcheck xft "$WORK/xft.png"
 }
 
 mw_main "$@"

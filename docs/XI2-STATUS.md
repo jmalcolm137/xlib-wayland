@@ -46,7 +46,7 @@ id, `sourceid` and coordinates all come from Wayland.
 
 The headless compositor now advertises `WL_SEAT_CAPABILITY_TOUCH` and has a
 `touch x y` script action (down, a small motion, up).
-`tests/xi2_touch_x.c` (run by `scripts/run-tests.sh`) checks the touch device
+`tests/test_xi2_touch.c` (run by `scripts/run-tests.sh`) checks the touch device
 appears in `XIQueryDevice` and that all three events arrive with Wayland's
 coordinates.
 
@@ -55,7 +55,7 @@ coordinates.
   `XI_ButtonPress`/`XI_ButtonRelease`, `XI_KeyPress`/`XI_KeyRelease`,
   `XI_Enter`/`XI_Leave` and `XI_FocusIn`/`XI_FocusOut`.  They are delivered as
   `XIDeviceEvent` / `XIEnterEvent` GenericEvent cookies, like touch.
-  `tests/xi2_event_x.c` verifies motion/button/key arrive.
+  `tests/test_xi2_events.c` verifies motion/button/key arrive.
 
 ## Not yet
 

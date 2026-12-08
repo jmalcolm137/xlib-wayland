@@ -1,4 +1,4 @@
-/* xftrender_x.c — the Xft Render-level entry points actually draw.
+/* test_xftrender.c — the Xft Render-level entry points actually draw.
  *
  * XftGlyphSpecRender/GlyphFontSpecRender composite glyphs through Render
  * Pictures (the path pangoxft takes when a caller has installed a source
@@ -17,7 +17,7 @@ int main(void)
 {
     setbuf(stdout, NULL);
     Display *d = XOpenDisplay(NULL);
-    if (!d) { fprintf(stderr, "xftrender_x: no display\n"); return 2; }
+    if (!d) { fprintf(stderr, "test_xftrender: no display\n"); return 77;  /* skipped: no display */ }
     int scr = DefaultScreen(d);
     const int W = 64, H = 64;
 
@@ -57,21 +57,22 @@ int main(void)
     fprintf(stderr, "XFT: rendered\n");
 
     XImage *img = XGetImage(d, w, 0, 0, W, H, AllPlanes, ZPixmap);
-    int hit = 0, nonblack = 0, maxr = 0, maxg = 0, maxb = 0;
+    int hit = 0, nonblack = 0;
+    unsigned maxr = 0, maxg = 0, maxb = 0;
     if (img) {
         for (int y = 0; y < H; y++)
             for (int x = 0; x < W; x++) {
                 unsigned int px = XGetPixel(img, x, y);
                 unsigned r = (px >> 16) & 0xff, g = (px >> 8) & 0xff, b = px & 0xff;
-                if (r) maxr = r > maxr ? (int)r : maxr;
-                if (g) maxg = g > maxg ? (int)g : maxg;
-                if (b) maxb = b > maxb ? (int)b : maxb;
+                if (r > maxr) maxr = r;
+                if (g > maxg) maxg = g;
+                if (b > maxb) maxb = b;
                 if (px & 0xffffff) nonblack++;
                 if (r > 0x40 && g < 0x40 && b < 0x40) hit = 1;
             }
         XDestroyImage(img);
     }
-    printf("XFT:glyph=%u red=%d nonblack=%d maxrgb=%d,%d,%d\n",
+    printf("XFT:glyph=%u red=%d nonblack=%d maxrgb=%u,%u,%u\n",
            (unsigned)glyph, hit, nonblack, maxr, maxg, maxb);
     return (glyph && hit) ? 0 : 1;
 }

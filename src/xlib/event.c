@@ -555,7 +555,7 @@ int XCheckTypedEvent(Display *d, int type, XEvent *event)
     return take_first(d, None, 0, type, event);
 }
 
-Bool XIfEvent(Display *d, XEvent *event, Bool (*pred)(), XPointer arg)
+Bool XIfEvent(Display *d, XEvent *event, Bool (*pred)(Display *, XEvent *, XPointer), XPointer arg)
 {
     for (;;) {
         ensure_event(d);
@@ -573,7 +573,7 @@ Bool XIfEvent(Display *d, XEvent *event, Bool (*pred)(), XPointer arg)
     }
 }
 
-Bool XCheckIfEvent(Display *d, XEvent *event, Bool (*pred)(), XPointer arg)
+Bool XCheckIfEvent(Display *d, XEvent *event, Bool (*pred)(Display *, XEvent *, XPointer), XPointer arg)
 {    mw_process_events(d, false);
     for (int i = 0; i < MWD(d)->qcount; i++) {
         XEvent *e = &MWD(d)->queue[(MWD(d)->qhead + i) % MWD(d)->qcap];
@@ -585,7 +585,7 @@ Bool XCheckIfEvent(Display *d, XEvent *event, Bool (*pred)(), XPointer arg)
     return False;
 }
 
-Bool XPeekIfEvent(Display *d, XEvent *event, Bool (*pred)(), XPointer arg)
+Bool XPeekIfEvent(Display *d, XEvent *event, Bool (*pred)(Display *, XEvent *, XPointer), XPointer arg)
 {
     for (;;) {
         for (int i = 0; i < MWD(d)->qcount; i++) {

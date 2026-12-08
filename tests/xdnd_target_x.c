@@ -1,4 +1,4 @@
-/* xdnd_x.c — an X XDND drop target for the shim's XDND bridge test.
+/* xdnd_target_x.c — an X XDND drop target for the shim's XDND bridge test.
  *
  * Advertises XdndAware, accepts an XDND drag (XdndStatus), and on XdndDrop
  * converts XdndSelection for text/uri-list and prints the bytes.  The shim is
@@ -19,7 +19,7 @@ int main(void)
 {
     setbuf(stdout, NULL);
     Display *d = XOpenDisplay(NULL);
-    if (!d) { fprintf(stderr, "xdnd_x: no display\n"); return 2; }
+    if (!d) { fprintf(stderr, "xdnd_target_x: no display\n"); return 77;  /* skipped: no display */ }
 
     int scr = DefaultScreen(d);
     Window w = XCreateSimpleWindow(d, RootWindow(d, scr), 0, 0, 300, 200, 0, 0, 0);

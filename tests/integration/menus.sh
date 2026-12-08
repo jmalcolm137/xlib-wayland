@@ -36,12 +36,12 @@ t_popup_remap() {
     # (as KWin does) and kills the client with "attached a buffer before
     # configure event" otherwise.  Motif dismisses a menu with XUnmapWindow
     # and re-posts it with XMapWindow, so this is the path a real menu takes.
-    # HC_KWIN_REMAP makes the compositor behave like KWin, which does NOT send
+    # --kwin-remap makes the compositor behave like KWin, which does NOT send
     # a second xdg_popup.configure when an already-configured popup is mapped
     # again.  A shim that waits for one renders nothing on the re-post: the
     # window is there and clicks reach it, but nothing is ever painted, so no
     # menu appears to drop down.
-    HC_KWIN_REMAP=1 MW_TRACE=1 HC_TIMEOUT=8 INPUT="$ROOT/tests/popup-remap.input" \
+    HC_OPTS="--kwin-remap" MW_TRACE=1 HC_TIMEOUT=8 INPUT="$ROOT/tests/popup-remap.input" \
         run_headless popup-remap mwpop 400x300 "$WORK/remap.png" \
             "$BUILD/test_popup" 12 3
     sed 's/^/  /' "$WORK/popup-remap.client" || true
@@ -105,6 +105,20 @@ t_popup_dismiss() {
         exit 1
     }
     echo "  ok   dismissed popup rebuilt and re-anchored, second menu worked"
+}
+
+t_popup_paint() {
+    say "a posted menu is painted, and composited over its window"
+    # Mapping a window inside an unmapped one must not expose it then, but
+    # when the outer window is mapped: the menu items are children of the
+    # menu shell, and exposing them at the wrong time left them unpainted.
+    # The screenshot draws the open popup over its parent, as a user sees it.
+    need_pil
+    printf 'motion 40 12\nbutton press left\nbutton release left\nwait popup\nsleep 500\nscreenshot\n' \
+        > "$WORK/paint.input"
+    INPUT="$WORK/paint.input" HC_TIMEOUT=6 \
+        run_headless paint mwpaint 400x300 "$WORK/paint.png" "$BUILD/test_popup" 8
+    pixcheck popup-paint "$WORK/paint.png"
 }
 
 mw_main "$@"

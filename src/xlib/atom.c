@@ -45,6 +45,8 @@ static const char *atom_file_path(void)
 }
 
 #define MW_ATOM_ID_MAX 65536
+/* XA_LAST_PREDEFINED is an Atom (unsigned); the ids here are signed. */
+#define MW_ATOM_LAST_PREDEF ((int)XA_LAST_PREDEFINED)
 
 static bool atom_table_ensure(Display *d, int id)
 {
@@ -81,7 +83,7 @@ static void atom_file_load(Display *d)
         long id = atol(line);
         char *nm = sp + 1;
         nm[strcspn(nm, "\r\n")] = 0;
-        if (id <= XA_LAST_PREDEFINED || id >= MW_ATOM_ID_MAX || !*nm) continue;
+        if (id <= MW_ATOM_LAST_PREDEF || id >= MW_ATOM_ID_MAX || !*nm) continue;
         if (!atom_table_ensure(d, (int)id)) continue;
         if (!dp->atom_names[id]) dp->atom_names[id] = strdup(nm);
         if ((int)id >= dp->natoms) dp->natoms = (int)id + 1;
@@ -110,7 +112,7 @@ static int atom_file_lookup(const char *name)
         long id = atol(line);
         char *nm = sp + 1;
         nm[strcspn(nm, "\r\n")] = 0;
-        if (id > XA_LAST_PREDEFINED && id < MW_ATOM_ID_MAX &&
+        if (id > MW_ATOM_LAST_PREDEF && id < MW_ATOM_ID_MAX &&
             strcmp(nm, name) == 0) { found = (int)id; break; }
     }
     flock(fd, LOCK_UN);
@@ -143,7 +145,7 @@ static int atom_file_add(const char *name)
         if (id > maxid && id < MW_ATOM_ID_MAX) maxid = (int)id;
         if (strcmp(nm, name) == 0) { found = (int)id; break; }
     }
-    if (found <= XA_LAST_PREDEFINED || found >= MW_ATOM_ID_MAX) found = 0;
+    if (found <= MW_ATOM_LAST_PREDEF || found >= MW_ATOM_ID_MAX) found = 0;
     if (!found && maxid + 1 < MW_ATOM_ID_MAX) {
         found = maxid + 1;
         fseek(f, 0, SEEK_END);
@@ -160,7 +162,7 @@ void mw_init_atoms(Display *d)
     XDisplayImpl *dp = MWD(d);
     dp->atoms_cap = 512;
     dp->atom_names = calloc(dp->atoms_cap, sizeof(char *));
-    for (int i = 1; i <= XA_LAST_PREDEFINED; i++)
+    for (int i = 1; i <= MW_ATOM_LAST_PREDEF; i++)
         dp->atom_names[i] = strdup(predef[i] ? predef[i] : "");
     dp->natoms = XA_LAST_PREDEFINED + 1;
     atom_file_load(d);
@@ -243,7 +245,7 @@ char *mw_atom_name(Display *d, Atom a)
     XDisplayImpl *dp = MWD(d);
     if ((int)a <= 0) return NULL;
     if ((int)a < dp->natoms && dp->atom_names[a]) return dp->atom_names[a];
-    if ((int)a > XA_LAST_PREDEFINED) {
+    if ((int)a > MW_ATOM_LAST_PREDEF) {
         char *nm = atom_file_lookup_id((int)a);
         if (nm) {
             atom_table_ensure(d, (int)a);
@@ -751,6 +753,7 @@ int XSetStandardProperties(Display *d, Window w, _Xconst char *window_name,
                             _Xconst char *icon_name, Pixmap icon_pixmap,
                             char **argv, int argc, XSizeHints *hints)
 {
+    (void)icon_pixmap;     /* no icons on Wayland */
     XTextProperty tp;
     tp.value = (unsigned char *)(window_name ? window_name : (char *)"");
     tp.encoding = XA_STRING; tp.format = 8;

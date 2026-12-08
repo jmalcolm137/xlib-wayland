@@ -1,4 +1,4 @@
-/* drag_target_wl.c — a Wayland drop target for the XDND X->Wayland path.
+/* dnd_target_wl.c — a Wayland drop target for the XDND X->Wayland path.
  *
  * Maps an xdg_toplevel (so the compositor can route a drag to it), accepts the
  * first offered MIME on data_device.enter, and on drop receives the data and
@@ -163,14 +163,14 @@ int main(void)
 {
     setbuf(stdout, NULL);
     struct wl_display *disp = wl_display_connect(NULL);
-    if (!disp) { fprintf(stderr, "drag_target_wl: no display\n"); return 2; }
+    if (!disp) { fprintf(stderr, "dnd_target_wl: no display\n"); return 77;  /* skipped: no display */ }
     g_disp = disp;
     struct wl_registry *reg = wl_display_get_registry(disp);
     wl_registry_add_listener(reg, &reg_listener, NULL);
     wl_display_roundtrip(disp);
     wl_display_roundtrip(disp);
     if (!compositor || !wm_base || !shm || !seat || !dd_mgr) {
-        fprintf(stderr, "drag_target_wl: missing globals\n"); return 2;
+        fprintf(stderr, "dnd_target_wl: missing globals\n"); return 2;
     }
     xdg_wm_base_add_listener(wm_base, &wm_listener, NULL);
 

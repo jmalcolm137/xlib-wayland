@@ -1,4 +1,4 @@
-/* xembed_x.c — the XEmbed primitives in one process.
+/* test_xembed.c — the XEmbed primitives in one process.
  *
  * An XEmbed plug is a window reparented into its socket, carrying an
  * _XEMBED_INFO property and exchanging _XEMBED ClientMessages.  Cross-process
@@ -34,7 +34,7 @@ int main(void)
 {
     setbuf(stdout, NULL);
     Display *d = XOpenDisplay(NULL);
-    if (!d) { fprintf(stderr, "xembed_x: no display\n"); return 2; }
+    if (!d) { fprintf(stderr, "test_xembed: no display\n"); return 77;  /* skipped: no display */ }
     Window root = DefaultRootWindow(d);
 
     Window sock = XCreateSimpleWindow(d, root, 0, 0, 100, 100, 0, 0, 0);

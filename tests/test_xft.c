@@ -29,7 +29,7 @@
 int main(void)
 {
     Display *d = XOpenDisplay(NULL);
-    if (!d) { printf("XFT:NODISPLAY\n"); return 2; }
+    if (!d) { printf("XFT:NODISPLAY\n"); return 77;  /* skipped: no display */ }
 
     int s = DefaultScreen(d);
     Window w = XCreateSimpleWindow(d, RootWindow(d, s), 0, 0, 320, 220, 0,

@@ -65,7 +65,7 @@ API.
 
 ## Test
 
-`tests/xfixes_x.c` (run by `scripts/run-tests.sh` under the headless
+`tests/test_xfixes.c` (run by `scripts/run-tests.sh` under the headless
 compositor) links the facades, registers a selection, changes its owner and
 checks the `XFixesSelectionNotify` arrives with the right fields, then loads a
 themed cursor and an image cursor.

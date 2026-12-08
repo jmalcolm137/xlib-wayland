@@ -60,6 +60,12 @@ fail() { echo "  FAIL: $*"; exit 1; }
 need_pil() {
     python3 -c 'import PIL' 2>/dev/null || skip "python3 with Pillow is required"
 }
+# pixcheck CHECK IMAGE [ARGS...]: a pixel check from tests/pixcheck.py; its
+# exit status (0 pass, 1 fail, 77 skip) becomes the test's.
+pixcheck() {
+    python3 "$ROOT/tests/pixcheck.py" "$@"
+}
+
 need_apps() {
     [ -n "$APPS" ] && [ -f "$APPS/lib/libXm.so.4" ] && [ -f "$APPS/lib/libXt.so" ] \
         || skip "set MW_APPS_PREFIX to a prefix with Motif and Xt (scripts/build-stack.sh)"
@@ -118,15 +124,17 @@ check_compositor() { # name rc
 
 # run_headless NAME SOCKET SIZE OUTPUT CLIENT [ARGS...]
 #   Start a headless compositor (input script from $INPUT, timeout from
-#   $HC_TIMEOUT), run the client against it, and wait for the compositor to
-#   take its screenshot.  Output goes to $WORK/NAME.{client,err,ready}.
+#   $HC_TIMEOUT, extra options such as --no-decoration from $HC_OPTS), run the
+#   client against it, and wait for the compositor to take its screenshot.
+#   Output goes to $WORK/NAME.{client,err,ready}.
 run_headless() {
     local name="$1" sock="$2" size="$3" out="$4"; shift 4
     local ready="$WORK/$name.ready" input_args=() rc=0 hcrc=0
     [ -n "${INPUT:-}" ] && input_args=(--input "$INPUT")
+    # shellcheck disable=SC2086  # HC_OPTS is a list of words
     XDG_RUNTIME_DIR="$RUNTIME" "$BUILD/headless-compositor" \
         --socket "$sock" --size "$size" --timeout "${HC_TIMEOUT:-2}" \
-        --output "$out" \
+        --output "$out" ${HC_OPTS:-} \
         "${input_args[@]}" \
         >"$ready" 2>"$WORK/$name.err" &
     local hc=$!

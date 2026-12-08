@@ -1,47 +1,35 @@
 /*
- * headless-compositor.c — a minimal, wlroots-free Wayland compositor.
+ * headless-compositor.c — a minimal, wlroots-free Wayland compositor for the
+ * test suite.
  *
- * Purpose
+ * The tests need to exercise the shim without a desktop session.  This is a
+ * single-file compositor on libwayland-server that implements enough for a
+ * client to map toplevels and popups, receive scripted input, exchange
+ * clipboard and drag-and-drop data, and be captured to a PNG.  It can also
+ * imitate other compositors' quirks (see the options in usage()).
+ *
+ * Globals
  * -------
- * CI needs to exercise the Motif/Wayland Xlib (libX11) backend without a
- * real desktop session.  This program is a single-file compositor built
- * directly on libwayland-server.  It implements just enough of the core
- * protocol for an Xlib backend to connect, create an xdg-shell toplevel,
- * render into a wl_shm buffer, receive synthetic input, and be captured to
- * a PNG for golden-image comparison.
- *
- * Advertised globals
- * ------------------
- *   wl_compositor   v5   create_surface / create_region
- *   wl_shm          v2   create_pool; ARGB8888 + XRGB8888
- *   wl_seat         v7   get_pointer / get_keyboard (+ real xkb keymap)
- *   wp_pointer_warp_v1   move the pointer within a client's own surface
- *   xdg_activation_v1    raise/focus a window with an activation token
- *   ext_input_observation_v1  pointer position relative to a client's surface
- *   wl_output       v3   geometry / mode / scale
- *   xdg_wm_base     v1   toplevels are sized to --size (default 800x600)
+ *   wl_compositor v5, wl_shm v2, wl_seat v7 (pointer, keyboard with a real
+ *   xkb keymap, touch), wl_output v3, wl_data_device_manager v3,
+ *   xdg_wm_base v6, zxdg_decoration_manager_v1, wp_viewporter,
+ *   zwp_primary_selection_device_manager_v1, zwp_text_input_manager_v3 (a
+ *   canned input method), wp_pointer_warp_v1, xdg_activation_v1, and
+ *   ext_input_observation_manager_v1 (protocols/, a draft).
  *
  * Behaviour
  * ---------
  *   * Prints "READY <socket>" on stdout once the socket is listening.
- *   * After --timeout seconds (default 2), or as soon as a line arrives on
- *     stdin, it captures the largest / most recently mapped toplevel's
- *     attached wl_shm buffer to --output (default frame.png) as PNG and
- *     exits 0.
- *   * --input FILE replays a tiny line-based input script (see usage()).
+ *   * After --timeout seconds, or at a "screenshot" step, or when a line
+ *     arrives on stdin, it writes the largest (or, with --capture-smallest,
+ *     the smallest) mapped toplevel to --output as a PNG, with any open
+ *     popups drawn over it, and exits.
+ *   * --input FILE replays a line-based input script; steps can wait for
+ *     the client instead of sleeping.  See usage() for the commands and the
+ *     exit statuses.
  *
- * Build
- * -----
- *   wayland-scanner server-header  <xdg-shell.xml> xdg-shell-server.h
- *   wayland-scanner private-code   <xdg-shell.xml> xdg-shell-protocol.c
- *   gcc -std=gnu11 -Wall -o headless-compositor \
- *       headless-compositor.c xdg-shell-protocol.c \
- *       $(pkg-config --cflags --libs wayland-server) \
- *       $(pkg-config --cflags --libs xkbcommon) -lpng -lm
- *
- * The generated header is looked up as "xdg-shell-server.h" first (the name
- * meson would use with an include path), then under <xdg-shell-server.h>,
- * then at the /tmp path used by the build command in the task description.
+ * Built by meson (meson.build, "tools"), which generates the protocol
+ * headers with wayland-scanner.
  */
 
 #define _GNU_SOURCE
@@ -65,19 +53,7 @@
 #include <wayland-server.h>
 #include <xkbcommon/xkbcommon.h>
 
-#if defined(__has_include)
-#  if __has_include("xdg-shell-server.h")
-#    include "xdg-shell-server.h"
-#  elif __has_include(<xdg-shell-server.h>)
-#    include <xdg-shell-server.h>
-#  elif __has_include("/tmp/xdg-shell-server.h")
-#    include "/tmp/xdg-shell-server.h"
-#  else
-#    error "xdg-shell-server.h not found: generate it with wayland-scanner server-header"
-#  endif
-#else
-#  include "xdg-shell-server.h"
-#endif
+#include "xdg-shell-server.h"
 
 #if defined(__has_include)
 #  if __has_include("xdg-decoration-server.h")
@@ -260,11 +236,19 @@ struct mw_popup {
 	struct mw_compositor *comp;
 	struct mw_xdg_surface *xdg_surface;
 	int32_t w, h;            /* size taken from the positioner */
+	int32_t x, y;            /* placement, relative to the parent's window
+				  * geometry (xdg_popup.configure) */
+	/* The parent, only ever compared against live surfaces' xdg_surface
+	 * (never dereferenced): it may have been destroyed since. */
+	const struct mw_xdg_surface *parent;
 };
 
 struct mw_positioner {
 	int32_t width;
 	int32_t height;
+	int32_t ax, ay, aw, ah;  /* anchor rectangle */
+	uint32_t anchor, gravity;
+	int32_t off_x, off_y;
 };
 
 /* Generic wrapper for the objects we keep in per-type lists. */
@@ -394,7 +378,18 @@ struct mw_compositor {
 	uint64_t snap_mapped, snap_unmapped, snap_configured, snap_commits;
 	uint64_t wait_start_ms;      /* 0 when no wait is in progress */
 	int exit_status;
+
+	/* Behaviour switches (command-line options; see usage()). */
+	int opt_capture_smallest;    /* screenshot the smallest toplevel */
+	int opt_hold_buffers;        /* never release a replaced buffer (KWin-like) */
+	int opt_kwin_remap;          /* no fresh configure for a re-mapped popup */
+	const char *ime_preedit;     /* text-input: the canned preedit */
+	const char *ime_commit;      /* text-input: the canned commit ("" = none) */
 };
+
+/* --trace: protocol tracing on stderr.  A file-scope flag because it is
+ * read from callbacks that have no compositor at hand. */
+static int hc_trace;
 
 /* ------------------------------------------------------------------ */
 /* Small helpers                                                       */
@@ -470,7 +465,8 @@ static int write_png(const char *path, const uint8_t *rgba, int w, int h)
 	png_structp png;
 	png_infop info;
 	png_bytep *rows;
-	int y, rc = -1;
+	int y;
+	volatile int rc = -1;   /* survives png's longjmp on error */
 
 	if (w <= 0 || h <= 0)
 		return -1;
@@ -618,7 +614,7 @@ static struct mw_surface *pick_screenshot_surface(struct mw_compositor *comp)
 	uint64_t best_seq = 0;
 	int pass;
 
-	int smallest = getenv("HC_SMALL") != NULL;
+	int smallest = comp->opt_capture_smallest;
 
 	for (pass = 0; pass < 2; pass++) {
 		wl_list_for_each(s, &comp->surfaces, link) {
@@ -647,6 +643,146 @@ static struct mw_surface *pick_screenshot_surface(struct mw_compositor *comp)
 	return best;
 }
 
+/* A mapped surface's pixels as RGBA, cropped to its viewport source, in
+ * buffer pixels.  0 on success. */
+static int surface_to_rgba(struct mw_surface *s, uint8_t **out, int *ow,
+			   int *oh)
+{
+	struct mw_buffer *buf = s && s->buffer ?
+		wl_resource_get_user_data(s->buffer) : NULL;
+	uint8_t *rgba = NULL;
+	int w = 0, h = 0;
+
+	if (!buf || buffer_to_rgba(buf, &rgba, &w, &h) != 0)
+		return -1;
+	/* A viewport crops the (possibly larger) buffer down to the window:
+	 * present only the source rectangle.  The source rect is in
+	 * surface-local coordinates, so it is scaled by the surface's buffer
+	 * scale to reach buffer (physical) pixels. */
+	int64_t bfs = s->buffer_scale > 0 ? s->buffer_scale : 1;
+	int64_t vsx = s->vp_sx * bfs, vsy = s->vp_sy * bfs;
+	int64_t vsw = s->vp_sw * bfs, vsh = s->vp_sh * bfs;
+	if (s->has_vp_source && s->vp_sw > 0 && s->vp_sh > 0 &&
+	    vsx >= 0 && vsy >= 0 && vsx < w && vsy < h &&
+	    (vsw < w || vsh < h || vsx || vsy)) {
+		int cw = (int)(vsw < w - vsx ? vsw : w - vsx);
+		int ch = (int)(vsh < h - vsy ? vsh : h - vsy);
+		int y;
+		uint8_t *crop = malloc((size_t)cw * (size_t)ch * 4u);
+		if (crop) {
+			for (y = 0; y < ch; y++)
+				memcpy(crop + (size_t)y * cw * 4u,
+				       rgba + ((size_t)(y + vsy) * w + vsx) * 4u,
+				       (size_t)cw * 4u);
+			free(rgba);
+			rgba = crop;
+			w = cw;
+			h = ch;
+		}
+	}
+	*out = rgba;
+	*ow = w;
+	*oh = h;
+	return 0;
+}
+
+static struct mw_surface *surface_of_xdg(struct mw_compositor *comp,
+					 const struct mw_xdg_surface *xdg)
+{
+	struct mw_surface *s;
+	if (!xdg)
+		return NULL;
+	wl_list_for_each(s, &comp->surfaces, link)
+		if (s->xdg_surface == xdg)
+			return s;
+	return NULL;
+}
+
+/* Where popup p sits in base's surface-local coordinates, following the
+ * parent chain (a submenu's parent is a menu).  Returns its depth (1 for a
+ * direct child), or 0 when the chain does not lead to base. */
+static int popup_origin(struct mw_compositor *comp, struct mw_surface *p,
+			struct mw_surface *base, int *x, int *y)
+{
+	int depth, ox = 0, oy = 0;
+
+	for (depth = 1; depth <= 8; depth++) {
+		struct mw_popup *pop = p->xdg_surface ? p->xdg_surface->popup : NULL;
+		struct mw_surface *parent;
+		if (!pop)
+			return 0;
+		parent = surface_of_xdg(comp, pop->parent);
+		if (!parent)
+			return 0;
+		/* xdg_popup positions are relative to the parent's window
+		 * geometry; the popup's own geometry offset moves it back. */
+		ox += pop->x;
+		oy += pop->y;
+		if (p->geom_w > 0 && p->geom_h > 0) {
+			ox -= p->geom_x;
+			oy -= p->geom_y;
+		}
+		if (parent->geom_w > 0 && parent->geom_h > 0) {
+			ox += parent->geom_x;
+			oy += parent->geom_y;
+		}
+		if (parent == base) {
+			*x = ox;
+			*y = oy;
+			return depth;
+		}
+		p = parent;
+	}
+	return 0;
+}
+
+/* Draw the open popups (menus) over the captured toplevel, parents before
+ * their submenus, so a screenshot shows what a user would see. */
+static void composite_popups(struct mw_compositor *comp,
+			     struct mw_surface *base, uint8_t *rgba, int w,
+			     int h)
+{
+	int64_t bfs = base->buffer_scale > 0 ? base->buffer_scale : 1;
+	int depth;
+
+	for (depth = 1; depth <= 8; depth++) {
+		struct mw_surface *p;
+		wl_list_for_each(p, &comp->surfaces, link) {
+			uint8_t *src;
+			int px = 0, py = 0, pw, ph, x, y;
+
+			if (!p->is_popup || !p->mapped || !p->buffer)
+				continue;
+			if (popup_origin(comp, p, base, &px, &py) != depth)
+				continue;
+			if (surface_to_rgba(p, &src, &pw, &ph) != 0)
+				continue;
+			px = (int)(px * bfs);
+			py = (int)(py * bfs);
+			for (y = 0; y < ph; y++) {
+				if (py + y < 0 || py + y >= h)
+					continue;
+				for (x = 0; x < pw; x++) {
+					const uint8_t *sp = src + ((size_t)y * pw + x) * 4u;
+					uint8_t *dp;
+					unsigned a = sp[3], c;
+					if (px + x < 0 || px + x >= w || a == 0)
+						continue;
+					dp = rgba + ((size_t)(py + y) * w + px + x) * 4u;
+					for (c = 0; c < 3; c++)
+						dp[c] = (uint8_t)((sp[c] * a +
+							dp[c] * (255u - a)) / 255u);
+					dp[3] = 255;
+				}
+			}
+			free(src);
+			if (hc_trace)
+				fprintf(stderr, "HC: composited popup %dx%d at %d,%d\n",
+					pw, ph, px, py);
+		}
+	}
+}
+
 static void save_screenshot_path(struct mw_compositor *comp, const char *path)
 {
 	struct mw_surface *s = pick_screenshot_surface(comp);
@@ -654,36 +790,9 @@ static void save_screenshot_path(struct mw_compositor *comp, const char *path)
 	int w = 0, h = 0;
 
 	if (s && s->buffer) {
-		struct mw_buffer *buf = wl_resource_get_user_data(s->buffer);
-
-		if (buf && buffer_to_rgba(buf, &rgba, &w, &h) == 0) {
-			/* A viewport crops the (possibly larger) buffer down to
-			 * the window: present only the source rectangle.  The
-			 * source rect is in surface-local coordinates, so it is
-			 * scaled by the surface's buffer scale to reach buffer
-			 * (physical) pixels. */
-			int64_t bfs = s->buffer_scale > 0 ? s->buffer_scale : 1;
-			int64_t vsx = s->vp_sx * bfs, vsy = s->vp_sy * bfs;
-			int64_t vsw = s->vp_sw * bfs, vsh = s->vp_sh * bfs;
-			if (s->has_vp_source && s->vp_sw > 0 && s->vp_sh > 0 &&
-			    vsx >= 0 && vsy >= 0 && vsx < w && vsy < h &&
-			    (vsw < w || vsh < h || vsx || vsy)) {
-				int cw = (int)(vsw < w - vsx ? vsw : w - vsx);
-				int ch = (int)(vsh < h - vsy ? vsh : h - vsy);
-				int y;
-				uint8_t *crop = malloc((size_t)cw * (size_t)ch * 4u);
-				if (crop) {
-					for (y = 0; y < ch; y++)
-						memcpy(crop + (size_t)y * cw * 4u,
-						       rgba + ((size_t)(y + vsy) * w +
-						               vsx) * 4u,
-						       (size_t)cw * 4u);
-					free(rgba);
-					rgba = crop;
-					w = cw;
-					h = ch;
-				}
-			}
+		if (surface_to_rgba(s, &rgba, &w, &h) == 0) {
+			if (s->is_toplevel)
+				composite_popups(comp, s, rgba, w, h);
 			if (write_png(path, rgba, w, h) == 0)
 				fprintf(stderr,
 					"headless-compositor: captured %dx%d -> %s\n",
@@ -970,7 +1079,8 @@ static void send_xdg_configure(struct mw_surface *surface)
 		xdg_toplevel_send_configure(xdg->toplevel->resource, 0, 0, &states);
 		wl_array_release(&states);
 	} else if (xdg->popup) {
-		xdg_popup_send_configure(xdg->popup->resource, 0, 0,
+		xdg_popup_send_configure(xdg->popup->resource,
+					 xdg->popup->x, xdg->popup->y,
 					 xdg->popup->w, xdg->popup->h);
 	}
 
@@ -1018,9 +1128,9 @@ static void surface_commit(struct wl_client *client,
 		 * never learn its buffer is free, so it ends up writing into a
 		 * buffer the compositor is still showing (tearing, or a frame
 		 * that looks blank/stale). */
-		/* HC_NORELEASE mimics a compositor that is slow to release buffers
+		/* --hold-buffers mimics a compositor that is slow to release buffers
 		 * (KWin holds them for a while), to exercise the client's fallback. */
-		if (!getenv("HC_NORELEASE") &&
+		if (!comp->opt_hold_buffers &&
 		    surface->buffer && surface->buffer != surface->pending_buffer)
 			wl_buffer_send_release(surface->buffer);
 
@@ -1068,7 +1178,7 @@ static void surface_commit(struct wl_client *client,
 			 * compositor owes it a fresh configure when it comes
 			 * back differs in practice: wlroots re-sends one, KWin
 			 * does not (a popup that was configured once stays
-			 * configured across an unmap/re-map).  HC_KWIN_REMAP
+			 * configured across an unmap/re-map).  --kwin-remap
 			 * reproduces KWin, so the shim cannot rely on getting a
 			 * second configure. */
 			if (surface->mapped)
@@ -1078,7 +1188,7 @@ static void surface_commit(struct wl_client *client,
 			if (comp->popup_surface == surface)
 				comp->popup_surface = NULL;
 			drop_input_focus(surface);
-			if (xdg && !(getenv("HC_KWIN_REMAP") && surface->is_popup)) {
+			if (xdg && !(comp->opt_kwin_remap && surface->is_popup)) {
 				xdg->acked = 0;
 				xdg->configured = 0;
 			}
@@ -1669,7 +1779,7 @@ static void activation_activate(struct wl_client *client,
 {
 	struct mw_surface *surface = wl_resource_get_user_data(surface_resource);
 	(void)client; (void)resource;
-	if (getenv("HC_TRACE"))
+	if (hc_trace)
 		fprintf(stderr, "HC: activation token '%s' surface %p\n",
 			token ? token : "", (void*)surface);
 }
@@ -1791,7 +1901,7 @@ static void input_observer_create(struct wl_client *client,
 			observer, input_observer_destroyed);
 
 	/* Positions go out on the next cursor movement, as in a real compositor. */
-	if (getenv("HC_TRACE"))
+	if (hc_trace)
 		fprintf(stderr, "HC: input observer %p for surface %p\n",
 			(void*)observer_resource, (void*)surface);
 }
@@ -1874,7 +1984,7 @@ static void pointer_warp_warp(struct wl_client *client,
 			       wl_fixed_from_int(px), wl_fixed_from_int(py));
 	wl_pointer_send_frame(dev->resource);
 	notify_input_observers(comp);
-	if (getenv("HC_TRACE"))
+	if (hc_trace)
 		fprintf(stderr, "HC: pointer warp to %d,%d\n", px, py);
 }
 
@@ -1901,7 +2011,7 @@ static void bind_pointer_warp(struct wl_client *client, void *data,
 /* once a text-input is enabled and committed, the compositor sends      */
 /* enter, then a canned preedit, then (a moment later) a canned commit,  */
 /* so the whole XIM path can be exercised without ibus.  The strings are */
-/* overridable with HC_IME_PREEDIT / HC_IME_COMMIT.                      */
+/* overridable with --ime-preedit / --ime-commit.                        */
 /* ------------------------------------------------------------------ */
 
 struct hc_text_input {
@@ -1933,9 +2043,8 @@ static struct mw_surface *ti_target_surface(struct hc_text_input *ti)
 static int ti_commit_timer_cb(void *data)
 {
 	struct hc_text_input *ti = data;
-	const char *text = getenv("HC_IME_COMMIT");
-	if (!text) text = "\xe4\xbd\xa0\xe5\xa5\xbd";  /* 你好 */
-	/* HC_IME_COMMIT="" holds the preedit (no commit), so a Position-style
+	const char *text = ti->comp->ime_commit;
+	/* --ime-commit "" holds the preedit (no commit), so a Position-style
 	 * overlay can be captured; otherwise send the commit. */
 	if (ti->resource && text[0]) {
 		zwp_text_input_v3_send_commit_string(ti->resource, text);
@@ -1951,8 +2060,7 @@ static int ti_commit_timer_cb(void *data)
 
 static void ti_send_preedit(struct hc_text_input *ti)
 {
-	const char *pre = getenv("HC_IME_PREEDIT");
-	if (!pre) pre = "ni";
+	const char *pre = ti->comp->ime_preedit;
 	zwp_text_input_v3_send_preedit_string(ti->resource, pre, -1, -1);
 	zwp_text_input_v3_send_done(ti->resource,
 		wl_display_next_serial(ti->comp->display));
@@ -2210,7 +2318,7 @@ static void data_offer_receive(struct wl_client *client,
 	(void)client;
 
 	if (offer && offer->source && offer->source->resource) {
-		if (getenv("HC_TRACE"))
+		if (hc_trace)
 			fprintf(stderr, "HC: offer_receive mime=%s src=%p ver=%u\n",
 				mime_type, (void*)offer->source->resource,
 				wl_resource_get_version(offer->source->resource));
@@ -2443,7 +2551,7 @@ static void drag_enter(struct mw_compositor *comp, struct mw_surface *surface,
 {
 	if (!comp->drag_source || !surface)
 		return;
-	if (getenv("HC_TRACE"))
+	if (hc_trace)
 		fprintf(stderr, "HC: drag_enter surface=%p\n", (void*)surface);
 	struct wl_resource *dev = data_device_for_client(comp,
 			wl_resource_get_client(surface->resource));
@@ -2492,7 +2600,7 @@ static void drag_motion(struct mw_compositor *comp, int x, int y)
 
 static void drag_drop(struct mw_compositor *comp)
 {
-	if (getenv("HC_TRACE"))
+	if (hc_trace)
 		fprintf(stderr, "HC: drag_drop device=%p source=%p\n",
 			(void*)comp->drag_device, (void*)comp->drag_source);
 	struct hc_data_offer *offer = comp->drag_offer
@@ -2533,7 +2641,7 @@ static void data_device_start_drag(struct wl_client *client,
 	comp->drag_surface = NULL;
 	comp->drag_device = NULL;
 	comp->drag_offer = NULL;
-	if (getenv("HC_TRACE"))
+	if (hc_trace)
 		fprintf(stderr, "HC: start_drag source=%p active=%d serial=%u\n",
 			(void*)source, comp->drag_active, serial);
 }
@@ -2779,19 +2887,27 @@ static void positioner_set_anchor_rect(struct wl_client *client,
 				       int32_t x, int32_t y, int32_t width,
 				       int32_t height)
 {
-	(void)client; (void)resource; (void)x; (void)y; (void)width; (void)height;
+	struct mw_positioner *pos = wl_resource_get_user_data(resource);
+	(void)client;
+	if (pos) {
+		pos->ax = x; pos->ay = y; pos->aw = width; pos->ah = height;
+	}
 }
 
 static void positioner_set_anchor(struct wl_client *client,
 				  struct wl_resource *resource, uint32_t anchor)
 {
-	(void)client; (void)resource; (void)anchor;
+	struct mw_positioner *pos = wl_resource_get_user_data(resource);
+	(void)client;
+	if (pos) pos->anchor = anchor;
 }
 
 static void positioner_set_gravity(struct wl_client *client,
 				   struct wl_resource *resource, uint32_t gravity)
 {
-	(void)client; (void)resource; (void)gravity;
+	struct mw_positioner *pos = wl_resource_get_user_data(resource);
+	(void)client;
+	if (pos) pos->gravity = gravity;
 }
 
 static void positioner_set_constraint_adjustment(struct wl_client *client,
@@ -2805,7 +2921,9 @@ static void positioner_set_offset(struct wl_client *client,
 				  struct wl_resource *resource,
 				  int32_t x, int32_t y)
 {
-	(void)client; (void)resource; (void)x; (void)y;
+	struct mw_positioner *pos = wl_resource_get_user_data(resource);
+	(void)client;
+	if (pos) { pos->off_x = x; pos->off_y = y; }
 }
 
 static void positioner_set_reactive(struct wl_client *client,
@@ -2985,6 +3103,8 @@ static void deco_manager_get(struct wl_client *client,
 	struct wl_resource *deco = wl_resource_create(client,
 			&zxdg_toplevel_decoration_v1_interface, 1, id);
 
+	(void)resource;
+
 	if (!deco)
 		return;
 	wl_resource_set_implementation(deco, &deco_implementation, toplevel,
@@ -3057,6 +3177,55 @@ static void xdg_surface_get_toplevel(struct wl_client *client,
 		xdg->surface->is_toplevel = 1;
 }
 
+/* Place a popup as xdg_positioner describes, without constraint
+ * adjustment: the anchor point on the anchor rectangle, the popup on the
+ * gravity side of it, then the offset.  Relative to the parent's window
+ * geometry. */
+static void positioner_place(const struct mw_positioner *pos, int32_t w,
+			     int32_t h, int32_t *x, int32_t *y)
+{
+	int32_t px = pos->ax + pos->aw / 2, py = pos->ay + pos->ah / 2;
+
+	switch (pos->anchor) {
+	case XDG_POSITIONER_ANCHOR_LEFT: case XDG_POSITIONER_ANCHOR_TOP_LEFT:
+	case XDG_POSITIONER_ANCHOR_BOTTOM_LEFT:
+		px = pos->ax; break;
+	case XDG_POSITIONER_ANCHOR_RIGHT: case XDG_POSITIONER_ANCHOR_TOP_RIGHT:
+	case XDG_POSITIONER_ANCHOR_BOTTOM_RIGHT:
+		px = pos->ax + pos->aw; break;
+	}
+	switch (pos->anchor) {
+	case XDG_POSITIONER_ANCHOR_TOP: case XDG_POSITIONER_ANCHOR_TOP_LEFT:
+	case XDG_POSITIONER_ANCHOR_TOP_RIGHT:
+		py = pos->ay; break;
+	case XDG_POSITIONER_ANCHOR_BOTTOM: case XDG_POSITIONER_ANCHOR_BOTTOM_LEFT:
+	case XDG_POSITIONER_ANCHOR_BOTTOM_RIGHT:
+		py = pos->ay + pos->ah; break;
+	}
+	switch (pos->gravity) {
+	case XDG_POSITIONER_GRAVITY_LEFT: case XDG_POSITIONER_GRAVITY_TOP_LEFT:
+	case XDG_POSITIONER_GRAVITY_BOTTOM_LEFT:
+		*x = px - w; break;
+	case XDG_POSITIONER_GRAVITY_RIGHT: case XDG_POSITIONER_GRAVITY_TOP_RIGHT:
+	case XDG_POSITIONER_GRAVITY_BOTTOM_RIGHT:
+		*x = px; break;
+	default:
+		*x = px - w / 2; break;
+	}
+	switch (pos->gravity) {
+	case XDG_POSITIONER_GRAVITY_TOP: case XDG_POSITIONER_GRAVITY_TOP_LEFT:
+	case XDG_POSITIONER_GRAVITY_TOP_RIGHT:
+		*y = py - h; break;
+	case XDG_POSITIONER_GRAVITY_BOTTOM: case XDG_POSITIONER_GRAVITY_BOTTOM_LEFT:
+	case XDG_POSITIONER_GRAVITY_BOTTOM_RIGHT:
+		*y = py; break;
+	default:
+		*y = py - h / 2; break;
+	}
+	*x += pos->off_x;
+	*y += pos->off_y;
+}
+
 static void xdg_surface_get_popup(struct wl_client *client,
 				  struct wl_resource *resource, uint32_t id,
 				  struct wl_resource *parent,
@@ -3067,7 +3236,6 @@ static void xdg_surface_get_popup(struct wl_client *client,
 		wl_resource_get_user_data(positioner) : NULL;
 	struct mw_popup *popup = calloc(1, sizeof *popup);
 	int32_t w, h;
-	(void)parent;
 
 	if (!xdg || !popup)
 		return;
@@ -3084,6 +3252,9 @@ static void xdg_surface_get_popup(struct wl_client *client,
 	h = pos && pos->height > 0 ? pos->height : 1;
 	popup->w = w;
 	popup->h = h;
+	if (pos)
+		positioner_place(pos, w, h, &popup->x, &popup->y);
+	popup->parent = parent ? wl_resource_get_user_data(parent) : NULL;
 	/* No configure here: like every xdg-shell role, the client must first
 	 * commit with no buffer attached.  send_xdg_configure() runs from
 	 * surface_commit(). */
@@ -3591,7 +3762,7 @@ static void execute_action(struct mw_compositor *comp, struct mw_action *a)
 	 * mapped ordinary toplevel is the active window. */
 	struct mw_surface *surface = comp->popup_surface ?
 		comp->popup_surface : fallback_toplevel(comp, NULL);
-	if (getenv("HC_TRACE"))
+	if (hc_trace)
 		fprintf(stderr, "HC: action kind=%d surface=%p %dx%d\n",
 			a->kind, (void*)surface, surface ? surface->buf_w : 0,
 			surface ? surface->buf_h : 0);
@@ -3834,7 +4005,7 @@ static int script_timer_func(void *data)
 				comp->action_index + 1, wait_name(a->code),
 				a->timeout_ms);
 			comp->exit_status = HC_EXIT_WAIT;
-		} else if (getenv("HC_TRACE")) {
+		} else if (hc_trace) {
 			fprintf(stderr, "HC: wait %s met after %u ms\n",
 				wait_name(a->code),
 				(unsigned)(now_ms() - comp->wait_start_ms));
@@ -3865,8 +4036,11 @@ static void start_script(struct mw_compositor *comp)
 	if (comp->script_started || comp->action_count == 0)
 		return;
 	comp->script_started = 1;
-	snapshot_counters(comp);
-	if (getenv("HC_TRACE"))
+	/* A wait in the first step counts from startup: the script itself may
+	 * only have started because the first window mapped. */
+	comp->snap_mapped = comp->snap_unmapped = 0;
+	comp->snap_configured = comp->snap_commits = 0;
+	if (hc_trace)
 		fprintf(stderr, "HC: script start\n");
 	delay = comp->actions[0].delay_ms;
 	if (delay <= 0)
@@ -3981,6 +4155,19 @@ static void usage(const char *argv0)
 		"  --output FILE   PNG path (default %s)\n"
 		"  --capture-prefix P   also write P0001.png every --capture-every ms\n"
 		"  --capture-every MS   periodic capture interval (default 0 = off)\n"
+		"  --capture-smallest   screenshot the smallest toplevel (a dialog)\n"
+		"                       instead of the largest\n"
+		"  --trace         protocol trace on stderr\n"
+		"\n"
+		"  Behaving like other compositors, to exercise client fallbacks:\n"
+		"  --no-decoration        no xdg-decoration (GNOME/Mutter)\n"
+		"  --no-primary-selection no primary-selection protocol\n"
+		"  --no-text-input        no text-input-v3 (no input method)\n"
+		"  --hold-buffers         never release a replaced buffer (slow KWin)\n"
+		"  --kwin-remap           no fresh configure for a re-mapped popup (KWin)\n"
+		"  --ime-preedit TEXT     canned input-method preedit (default \"ni\")\n"
+		"  --ime-commit TEXT      canned commit (default 你好)\n"
+		"  --ime-no-commit        hold the preedit, never commit\n"
 		"  --input FILE    replay a script before the screenshot:\n"
 		"                    motion X Y\n"
 		"                    button PRESS|RELEASE BUTTON\n"
@@ -4010,6 +4197,7 @@ int main(int argc, char **argv)
 	struct mw_compositor comp;
 	const char *socket_name = NULL;
 	const char *input_path = NULL;
+	int no_primary = 0, no_text_input = 0, no_decoration = 0;
 	int i;
 
 	memset(&comp, 0, sizeof comp);
@@ -4018,6 +4206,8 @@ int main(int argc, char **argv)
 	comp.scale = 1;
 	comp.timeout = DEFAULT_TIMEOUT;
 	comp.output_path = DEFAULT_OUTPUT;
+	comp.ime_preedit = "ni";
+	comp.ime_commit = "\xe4\xbd\xa0\xe5\xa5\xbd";   /* 你好 */
 
 	for (i = 1; i < argc; i++) {
 		if (!strcmp(argv[i], "--socket") && i + 1 < argc) {
@@ -4046,6 +4236,26 @@ int main(int argc, char **argv)
 			comp.capture_prefix = argv[++i];
 		} else if (!strcmp(argv[i], "--capture-every") && i + 1 < argc) {
 			comp.capture_every_ms = atoi(argv[++i]);
+		} else if (!strcmp(argv[i], "--trace")) {
+			hc_trace = 1;
+		} else if (!strcmp(argv[i], "--capture-smallest")) {
+			comp.opt_capture_smallest = 1;
+		} else if (!strcmp(argv[i], "--hold-buffers")) {
+			comp.opt_hold_buffers = 1;
+		} else if (!strcmp(argv[i], "--kwin-remap")) {
+			comp.opt_kwin_remap = 1;
+		} else if (!strcmp(argv[i], "--no-decoration")) {
+			no_decoration = 1;
+		} else if (!strcmp(argv[i], "--no-primary-selection")) {
+			no_primary = 1;
+		} else if (!strcmp(argv[i], "--no-text-input")) {
+			no_text_input = 1;
+		} else if (!strcmp(argv[i], "--ime-preedit") && i + 1 < argc) {
+			comp.ime_preedit = argv[++i];
+		} else if (!strcmp(argv[i], "--ime-commit") && i + 1 < argc) {
+			comp.ime_commit = argv[++i];
+		} else if (!strcmp(argv[i], "--ime-no-commit")) {
+			comp.ime_commit = "";
 		} else if (!strcmp(argv[i], "--help") || !strcmp(argv[i], "-h")) {
 			usage(argv[0]);
 			return 0;
@@ -4110,7 +4320,7 @@ int main(int argc, char **argv)
 	wl_global_create(comp.display, &wl_seat_interface, 7, &comp, bind_seat);
 	wl_global_create(comp.display, &wl_data_device_manager_interface, 3,
 			 &comp, bind_data_device_manager);
-	if (!getenv("HC_NO_PRIMARY"))
+	if (!no_primary)
 		wl_global_create(comp.display,
 				 &zwp_primary_selection_device_manager_v1_interface,
 				 1, &comp, bind_primary_manager);
@@ -4122,15 +4332,15 @@ int main(int argc, char **argv)
 			 bind_activation);
 	wl_global_create(comp.display, &ext_input_observation_manager_v1_interface,
 			 1, &comp, bind_input_observation);
-	/* Text-input v3 (the shim's XIM bridge).  HC_NO_TEXTINPUT mimics a
+	/* Text-input v3 (the shim's XIM bridge).  --no-text-input mimics a
 	 * compositor without it, so the local XIM fallback stays testable. */
-	if (!getenv("HC_NO_TEXTINPUT"))
+	if (!no_text_input)
 		wl_global_create(comp.display, &zwp_text_input_manager_v3_interface,
 				 1, &comp, bind_text_input_manager);
 	wl_global_create(comp.display, &wl_output_interface, 3, &comp, bind_output);
-	/* HC_NO_DECO mimics a compositor without xdg-decoration (GNOME/Mutter,
+	/* --no-decoration mimics a compositor without xdg-decoration (GNOME/Mutter,
 	 * for instance), so the client-side fallback path stays testable. */
-	if (!getenv("HC_NO_DECO"))
+	if (!no_decoration)
 		wl_global_create(comp.display, &zxdg_decoration_manager_v1_interface,
 				 1, &comp, bind_deco_manager);
 	wl_global_create(comp.display, &xdg_wm_base_interface, 6, &comp,

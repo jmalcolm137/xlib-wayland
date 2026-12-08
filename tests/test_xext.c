@@ -1,4 +1,4 @@
-/* xext_x.c — exercise the libXext facade (SHM and Sync) plus XShape fallback.
+/* test_xext.c — exercise the libXext facade (SHM and Sync) plus XShape fallback.
  *
  * The shim installs its own libXext.so.6; this links it (not libX11's XShape)
  * and checks MIT-SHM works end to end (create/attach/put), that Sync reports
@@ -20,7 +20,7 @@ int main(void)
 {
     setbuf(stdout, NULL);
     Display *d = XOpenDisplay(NULL);
-    if (!d) { fprintf(stderr, "xext_x: no display\n"); return 2; }
+    if (!d) { fprintf(stderr, "test_xext: no display\n"); return 77;  /* skipped: no display */ }
     int scr = DefaultScreen(d);
 
     int smaj = 0, smin = 0;

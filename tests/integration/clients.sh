@@ -105,16 +105,7 @@ t_xv() {
     local xv_bin="${XV_BIN:-$MW_SRC/xv-build/src/xv}" xv_pic="${XV_PIC:-$MW_SRC/testpic.png}"
     [ -x "$xv_bin" ] && [ -f "$xv_pic" ] || skip "XV is not built at $xv_bin (scripts/build-xv.sh)"
     run_headless xv mwxv 640x480 "$WORK/xv.png" "$xv_bin" "$xv_pic"
-    python3 - "$WORK/xv.png" <<'PY'
-import sys
-from PIL import Image
-im = Image.open(sys.argv[1]).convert('RGB')
-W = im.size[0]
-row = [im.getpixel((x,120))[0] for x in range(0, min(W, 640), 4)]
-inc = sum(1 for i in range(1, len(row)) if row[i] >= row[i-1])
-print("  XV rendered a gradient: %d/%d monotonic red steps" % (inc, len(row)-1))
-sys.exit(0 if inc > len(row) * 0.9 else 1)
-PY
+    pixcheck xv "$WORK/xv.png"
 }
 
 t_x11_clients() {

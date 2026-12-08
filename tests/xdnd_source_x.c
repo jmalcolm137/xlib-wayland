@@ -1,4 +1,4 @@
-/* xdnd_src_x.c — an X XDND drag source, to test the shim's X→Wayland XDND path.
+/* xdnd_source_x.c — an X XDND drag source, to test the shim's X→Wayland XDND path.
  *
  * Owns XdndSelection (what GDK does when a drag starts), advertises an
  * XdndTypeList, answers TARGETS and the text targets with a URI, and prints the
@@ -19,7 +19,7 @@ int main(void)
 {
     setbuf(stdout, NULL);
     Display *d = XOpenDisplay(NULL);
-    if (!d) { fprintf(stderr, "xdnd_src_x: no display\n"); return 2; }
+    if (!d) { fprintf(stderr, "xdnd_source_x: no display\n"); return 77;  /* skipped: no display */ }
     int scr = DefaultScreen(d);
     Window w = XCreateSimpleWindow(d, RootWindow(d, scr), 0, 0, 300, 200, 0, 0, 0);
     XSelectInput(d, w, ExposureMask | StructureNotifyMask);

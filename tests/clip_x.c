@@ -182,7 +182,7 @@ int main(int argc, char **argv)
     }
 
     Display *d = XOpenDisplay(NULL);
-    if (!d) { fprintf(stderr, "clip_x: cannot open display\n"); return 2; }
+    if (!d) { fprintf(stderr, "clip_x: cannot open display\n"); return 77;  /* skipped: no display */ }
     Window root = DefaultRootWindow(d);
     Window win = XCreateSimpleWindow(d, root, 0, 0, 1, 1, 0, 0, 0);
     Atom clip = clipboard_atom(d);

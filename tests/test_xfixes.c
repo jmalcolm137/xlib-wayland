@@ -1,4 +1,4 @@
-/* xfixes_x.c — exercise the libXfixes and libXcursor facades.
+/* test_xfixes.c — exercise the libXfixes and libXcursor facades.
  *
  * Registers an XFixes selection-input interest and checks a
  * XFixesSelectionNotify arrives when the owner changes (what GDK uses to keep
@@ -19,7 +19,7 @@ int main(void)
 {
     setbuf(stdout, NULL);
     Display *d = XOpenDisplay(NULL);
-    if (!d) { fprintf(stderr, "xfixes_x: no display\n"); return 2; }
+    if (!d) { fprintf(stderr, "test_xfixes: no display\n"); return 77;  /* skipped: no display */ }
 
     int base = 0, eb = 0;
     Bool ok = XFixesQueryExtension(d, &base, &eb);

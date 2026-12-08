@@ -33,7 +33,7 @@ static unsigned char pattern(size_t i) { return (unsigned char)('a' + i % 26); }
 static int owner(int ready_fd)
 {
     Display *d = XOpenDisplay(NULL);
-    if (!d) return 2;
+    if (!d) return 77;  /* skipped: no display */
     Window w = XCreateSimpleWindow(d, DefaultRootWindow(d), 0, 0, 10, 10, 0, 0, 0);
     Atom sel = XInternAtom(d, SEL, False);
     XSetSelectionOwner(d, sel, w, CurrentTime);
@@ -94,7 +94,8 @@ static int slow_peer(pid_t owner_pid, int result_fd)
     struct sockaddr_un sa;
     memset(&sa, 0, sizeof sa);
     sa.sun_family = AF_UNIX;
-    snprintf(sa.sun_path, sizeof sa.sun_path, "%s", path);
+    if (strlen(path) >= sizeof sa.sun_path) { if (fd >= 0) close(fd); return 2; }
+    memcpy(sa.sun_path, path, strlen(path) + 1);
     if (fd < 0 || connect(fd, (struct sockaddr *)&sa, sizeof sa) != 0) return 2;
     char hs[64], ht[32], hp[32], req[200];
     hex(BIG_SEL, hs); hex("STRING", ht); hex("MW_TEST_P", hp);
