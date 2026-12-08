@@ -19,6 +19,16 @@ xrender_dep = dependency('xrender')
 xcb_dep     = dependency('xcb')
 m_dep       = cc.find_library('m', required: false)
 
+# The shim compiles against the system's X11 headers (it installs none of its
+# own) but must never link the libraries it replaces, so take only their
+# compile flags.  Declaring them makes a missing header a configure error.
+x_headers = []
+foreach h : ['x11', 'x11-xcb', 'xau', 'xext', 'xfixes', 'xdamage', 'xcomposite',
+             'xinerama', 'xrandr', 'xcursor', 'xft', 'xi', 'xproto']
+  x_headers += dependency(h).partial_dependency(compile_args: true,
+                                                includes: true)
+endforeach
+
 wl_scan = find_program('wayland-scanner')
 proto_dir = protos_dep.get_variable(pkgconfig: 'pkgdatadir')
 xdg_xml  = proto_dir / 'stable/xdg-shell/xdg-shell.xml'
@@ -95,7 +105,7 @@ xlib_sources = files(
 libx11 = shared_library('X11',
   raster_sources, wayland_sources, xlib_sources, client_protos,
   include_directories: inc,
-  dependencies: [wl_dep, wcursor_dep, xkb_dep, cairo_dep, ft_dep, fc_dep,
+  dependencies: [x_headers, wl_dep, wcursor_dep, xkb_dep, cairo_dep, ft_dep, fc_dep,
                  pixman_dep, threads_dep, m_dep],
   link_args: cc.get_supported_link_arguments(['-Wl,-Bsymbolic-functions']),
   version: '6.0.0',
@@ -123,7 +133,7 @@ pkg.generate(libx11,
 libxft = shared_library('Xft',
   'src/xft/xft.c',
   include_directories: inc,
-  dependencies: [fc_dep, ft_dep, cairo_dep, xrender_dep, m_dep],
+  dependencies: [x_headers, fc_dep, ft_dep, cairo_dep, xrender_dep, m_dep],
   link_with: libx11,
   version: '2.0.0',
   soversion: '2',
@@ -148,7 +158,7 @@ pkg.generate(libxft,
 libxrandr = shared_library('Xrandr',
   'src/xlib/xrandr.c',
   include_directories: inc,
-  dependencies: [pixman_dep, m_dep],
+  dependencies: [x_headers, pixman_dep, m_dep],
   link_with: libx11,
   version: '2.0.2',
   soversion: '2',
@@ -169,6 +179,7 @@ pkg.generate(libxrandr,
 libxfixes = shared_library('Xfixes',
   'src/xfixes/xfixes.c',
   include_directories: inc,
+  dependencies: x_headers,
   link_with: libx11,
   version: '3.1.0',
   soversion: '3',
@@ -188,6 +199,7 @@ pkg.generate(libxfixes,
 libxcursor = shared_library('Xcursor',
   'src/xcursor/xcursor.c',
   include_directories: inc,
+  dependencies: x_headers,
   link_with: libx11,
   version: '1.2.3',
   soversion: '1',
@@ -208,6 +220,7 @@ pkg.generate(libxcursor,
 libxext = shared_library('Xext',
   'src/xext/xext.c',
   include_directories: inc,
+  dependencies: x_headers,
   link_with: libx11,
   version: '6.4.0',
   soversion: '6',
@@ -228,6 +241,7 @@ pkg.generate(libxext,
 libxdamage = shared_library('Xdamage',
   'src/xdamage/xdamage.c',
   include_directories: inc,
+  dependencies: x_headers,
   link_with: libx11,
   version: '1.1.7',
   soversion: '1',
@@ -244,6 +258,7 @@ pkg.generate(libxdamage,
 libxcomposite = shared_library('Xcomposite',
   'src/xcomposite/xcomposite.c',
   include_directories: inc,
+  dependencies: x_headers,
   link_with: libx11,
   version: '1.0.0',
   soversion: '1',
@@ -262,6 +277,7 @@ pkg.generate(libxcomposite,
 libxinerama = shared_library('Xinerama',
   'src/xinerama/xinerama.c',
   include_directories: inc,
+  dependencies: x_headers,
   link_with: libx11,
   version: '1.1.6',
   soversion: '1',
@@ -283,7 +299,7 @@ pkg.generate(libxinerama,
 libx11xcb = shared_library('X11-xcb',
   'src/xlib/x11xcb.c',
   include_directories: inc,
-  dependencies: [xcb_dep],
+  dependencies: [x_headers, xcb_dep],
   link_with: libx11,
   version: '1.0.0',
   soversion: '1',
@@ -360,15 +376,14 @@ if get_option('tests')
     install: false)
 
   # Format-32 property semantics (long array) and mask-based event selection.
-  # Needs a compositor, so run-tests.sh drives it rather than meson test().
-  executable('test_props', 'tests/test_props.c',
+  test_props = executable('test_props', 'tests/test_props.c',
     include_directories: inc,
     dependencies: [wl_dep],
     link_with: libx11,
     install: false)
 
   # Clipboard bridge tests: an X client and a plain Wayland peer, run against
-  # the same headless compositor by run-tests.sh.
+  # the same headless compositor (tests/integration/clipboard.sh).
   executable('clip_x', 'tests/clip_x.c',
     include_directories: inc,
     dependencies: [wl_dep],
@@ -473,6 +488,17 @@ if get_option('tests')
   # Drag source for the Motif DnD bridge: a Wayland toplevel that starts a
   # drag on button press, so a CDE drop target can be exercised with the
   # virtual-pointer tools.
+  # Driven by input scripts in tests/integration/input.sh.
+  executable('test_wheel', 'tests/test_wheel.c',
+    include_directories: inc, link_with: libx11, install: false)
+  executable('test_repeat', 'tests/test_repeat.c',
+    include_directories: inc, link_with: libx11, install: false)
+  executable('test_xft', 'tests/test_xft.c',
+    include_directories: inc,
+    dependencies: [xrender_dep, dependency('xft')],
+    link_with: [libx11, libxft],
+    install: false)
+
   executable('dnd_wl', 'tests/dnd_wl.c', client_protos,
     include_directories: inc,
     dependencies: [wl_dep],
@@ -548,22 +574,30 @@ if get_option('tools')
   executable('mw-session', 'tools/mw-session.c', install: false)
 endif
 
-# The unit test opens a display for its atom/property/window/keymap checks.
-# Give it a private headless compositor rather than whatever WAYLAND_DISPLAY
-# names (on a desktop, the session's own compositor).
+# Test suites (meson test --suite NAME):
+#   unit         the C test programs, each against a private headless
+#                compositor (not whatever WAYLAND_DISPLAY names); TAP output
+#   integration  scenarios with input scripts, pixel checks and Wayland peers
+#                (tests/integration/*.sh); some need Python 3 with Pillow
+#   motif, nedit, clients
+#                real Motif programs, NEdit and X clients; skipped unless
+#                MW_APPS_PREFIX / MW_SRC point at them (scripts/run-tests.sh)
+#   abi          the exported symbols match tests/abi/*.symbols
 if get_option('tests')
   if get_option('tools')
     with_compositor = find_program('tests/with-compositor.sh')
-    test('unit', with_compositor, args: [headless_compositor, test_core])
-    test('internal', with_compositor,
-      args: [headless_compositor, test_internal])
-    test('security', with_compositor,
-      args: [headless_compositor, test_security], timeout: 60)
-    test('render', with_compositor, args: [headless_compositor, test_render])
-    test('ext', with_compositor, args: [headless_compositor, test_ext])
+    foreach t : [['unit', test_core, 30], ['internal', test_internal, 30],
+                 ['security', test_security, 60], ['render', test_render, 30],
+                 ['ext', test_ext, 30], ['props', test_props, 30]]
+      test(t[0], with_compositor, args: [headless_compositor, t[1]],
+        protocol: 'tap', suite: 'unit', timeout: t[2])
+    endforeach
     test('broker', with_compositor, args: [headless_compositor, test_broker],
-      timeout: 60)
+      suite: 'unit', timeout: 60)
+    subdir('tests/integration')
   else
-    test('unit', test_core, env: ['WAYLAND_DISPLAY=mw-no-such-display'])
+    test('unit', test_core, env: ['WAYLAND_DISPLAY=mw-no-such-display'],
+      protocol: 'tap', suite: 'unit')
   endif
+  subdir('tests/abi')
 endif

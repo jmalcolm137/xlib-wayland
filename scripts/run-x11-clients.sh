@@ -28,6 +28,7 @@
 # Environment:
 #   MW_BUILD    shim build directory   (default: <repo>/build)
 #   MW_PREFIX   installed stack        (default: $HOME/.local/motif-wayland)
+#   MW_LIBPATH  where the shim libraries are loaded from (default: $MW_PREFIX/lib)
 #   MW_RUNTIME  compositor runtime dir (default: ${TMPDIR:-/tmp}/xlib-wayland-runtime)
 set -uo pipefail
 
@@ -35,6 +36,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/.." && pwd)"
 BUILD="${MW_BUILD:-$ROOT/build}"
 PREFIX="${MW_PREFIX:-$HOME/.local/motif-wayland}"
+LIBPATH="${MW_LIBPATH:-$PREFIX/lib}"
 RUNTIME="${MW_RUNTIME:-${TMPDIR:-/tmp}/xlib-wayland-runtime}"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
@@ -67,6 +69,14 @@ mkdir -p "$RUNTIME"; chmod 700 "$RUNTIME"
 # Clients installed alongside the stack under $MW_PREFIX are still X11 clients
 # of interest, so look there as well as on the system PATH.
 PATH="$PREFIX/bin:$PATH"
+
+# xman needs at least one manual page to start, and minimal systems and
+# container images ship none: give it a one-page manual of its own, so the
+# matrix gives the same answer everywhere.
+mkdir -p "$WORK/man/man1"
+printf '.TH XLIB-WAYLAND 1\n.SH NAME\nxlib-wayland \\- test page\n' \
+    > "$WORK/man/man1/xlib-wayland.1"
+export MANPATH="$WORK/man"
 
 # Only run the clients named on the command line, if any were given.
 want=("$@")
@@ -107,7 +117,7 @@ for entry in "${CLIENTS[@]}"; do
     done
     # shellcheck disable=SC2086
     ( XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY="$sock" \
-      LD_LIBRARY_PATH="$PREFIX/lib:${LD_LIBRARY_PATH:-}" \
+      LD_LIBRARY_PATH="$LIBPATH:${LD_LIBRARY_PATH:-}" \
       timeout 7 "$name" $args ) >"$WORK/$name.out" 2>&1
     rc=$?
     wait "$hc" 2>/dev/null

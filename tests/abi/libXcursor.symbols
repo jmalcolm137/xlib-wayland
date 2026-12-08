@@ -1,0 +1,13 @@
+XcursorGetDefaultSize
+XcursorGetTheme
+XcursorImageCreate
+XcursorImageDestroy
+XcursorImageLoadCursor
+XcursorImagesDestroy
+XcursorLibraryLoadCursor
+XcursorLibraryLoadImages
+XcursorSetDefaultSize
+XcursorSetTheme
+XcursorShapeLoadCursor
+XcursorShapeLoadImages
+XcursorSupportsARGB

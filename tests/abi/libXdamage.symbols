@@ -1,0 +1,6 @@
+XDamageAdd
+XDamageCreate
+XDamageDestroy
+XDamageQueryExtension
+XDamageQueryVersion
+XDamageSubtract

@@ -1,0 +1,11 @@
+XCompositeCreateRegionFromBorderClip
+XCompositeGetOverlayWindow
+XCompositeNameWindowPixmap
+XCompositeQueryExtension
+XCompositeQueryVersion
+XCompositeRedirectSubwindows
+XCompositeRedirectWindow
+XCompositeReleaseOverlayWindow
+XCompositeUnredirectSubwindows
+XCompositeUnredirectWindow
+XCompositeVersion

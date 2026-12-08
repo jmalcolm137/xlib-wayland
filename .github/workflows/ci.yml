@@ -1,0 +1,75 @@
+# Every job runs scripts/ci.sh inside an Arch Linux container (the shim needs a
+# recent wayland-protocols); the same commands work locally with podman, see
+# the top of scripts/ci.sh.  The headless compositor is in-tree, so no display
+# server or GPU is needed.
+name: CI
+
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: '17 4 * * *'      # nightly: the apps job (Motif)
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: test (${{ matrix.cc }})
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    strategy:
+      fail-fast: false
+      matrix:
+        cc: [gcc, clang]
+    steps:
+      - uses: actions/checkout@v4
+      - run: scripts/ci.sh deps
+      - run: scripts/ci.sh test ${{ matrix.cc }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: testlog-${{ matrix.cc }}
+          path: build-${{ matrix.cc }}/meson-logs/
+
+  sanitize:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: scripts/ci.sh deps
+      - run: scripts/ci.sh sanitize
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: testlog-sanitize
+          path: build-sanitize/meson-logs/
+
+  coverage:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: scripts/ci.sh deps
+      - run: scripts/ci.sh coverage
+      - run: cat build-coverage/coverage/summary.txt >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: build-coverage/coverage/
+
+  apps:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: scripts/ci.sh deps
+      - run: scripts/ci.sh apps
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: testlog-apps
+          path: build-apps/shim/meson-logs/
