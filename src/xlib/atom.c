@@ -957,3 +957,30 @@ Status XGetWMSizeHints(Display *d, Window w, XSizeHints *h, long *s, Atom a)
     free(data);
     return 1;
 }
+
+int XRotateWindowProperties(Display *d, Window w, Atom properties[],
+                            int num_prop, int npositions)
+{
+    MwWindow *win = mw_window(d, w);
+    if (!win || !properties || num_prop <= 0) return 1;
+    int shift = npositions % num_prop;
+    if (shift < 0) shift += num_prop;
+    if (shift == 0) return 1;
+
+    /* All named properties must exist on the window (otherwise BadMatch). */
+    MwProp **props = malloc((size_t)num_prop * sizeof *props);
+    if (!props) return 0;
+    for (int i = 0; i < num_prop; i++) {
+        props[i] = mw_get_prop(d, win, properties[i]);
+        if (!props[i]) {
+            free(props);
+            return 1;
+        }
+    }
+    for (int i = 0; i < num_prop; i++)
+        props[i]->atom = properties[(i + shift) % num_prop];
+    for (int i = 0; i < num_prop; i++)
+        mw_window_props_changed(d, win, properties[i]);
+    free(props);
+    return 1;
+}

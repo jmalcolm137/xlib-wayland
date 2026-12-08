@@ -81,10 +81,11 @@ static int img_put_pixel(XImage *img, int x, int y, unsigned long v)
 
 static int img_add_pixel(XImage *img, long v)
 {
-    if (img->bits_per_pixel == 32) {
-        /* unused */
-    }
-    (void)v;
+    if (!img || !img->data) return 0;
+    for (int y = 0; y < img->height; y++)
+        for (int x = 0; x < img->width; x++)
+            img_put_pixel(img, x, y,
+                          (unsigned long)((long)img_get_pixel(img, x, y) + v));
     return 1;
 }
 
@@ -454,12 +455,12 @@ Pixmap XCreatePixmapFromBitmapData(Display *d, Drawable dr, char *data,
 }
 
 /* XPM-less helper used by some Motif code paths */
-Pixmap XCreatePixmapFromData(Display *d, Drawable dr, char *data,
+MW_EXPORT Pixmap XCreatePixmapFromData(Display *d, Drawable dr, char *data,
                              unsigned int width, unsigned int height,
                              unsigned long fg, unsigned long bg, unsigned int depth)
 { return XCreatePixmapFromBitmapData(d, dr, data, width, height, fg, bg, depth); }
 
-Pixmap XCreateDataFromPixmap(Display *d, Pixmap p, int *w, int *h, int *depth)
+MW_EXPORT Pixmap XCreateDataFromPixmap(Display *d, Pixmap p, int *w, int *h, int *depth)
 {
     (void)d;
     MwPixmap *pm = mw_pixmap(d, p);
@@ -588,4 +589,46 @@ int XWriteBitmapFile(Display *d, _Xconst char *filename, Pixmap bitmap,
     if (x_hot >= 0) fprintf(f, "/* hot: %d,%d */\n", x_hot, y_hot);
     fclose(f);
     return BitmapSuccess;
+}
+
+/* Function entry points for the XImage macros in <X11/Xutil.h>.  Real libX11
+ * exports both the macros and these functions; binaries built with -z now or
+ * language bindings that look up the symbols bind to them directly. */
+#undef XDestroyImage
+MW_EXPORT int XDestroyImage(XImage *ximage)
+{
+    if (!ximage) return 0;
+    if (ximage->f.destroy_image) return ximage->f.destroy_image(ximage);
+    free(ximage->data);
+    free(ximage);
+    return 1;
+}
+
+#undef XGetPixel
+MW_EXPORT unsigned long XGetPixel(XImage *ximage, int x, int y)
+{
+    if (!ximage || !ximage->f.get_pixel) return 0;
+    return ximage->f.get_pixel(ximage, x, y);
+}
+
+#undef XPutPixel
+MW_EXPORT int XPutPixel(XImage *ximage, int x, int y, unsigned long pixel)
+{
+    if (!ximage || !ximage->f.put_pixel) return 0;
+    return ximage->f.put_pixel(ximage, x, y, pixel);
+}
+
+#undef XSubImage
+MW_EXPORT XImage *XSubImage(XImage *ximage, int x, int y,
+                            unsigned int width, unsigned int height)
+{
+    if (!ximage || !ximage->f.sub_image) return NULL;
+    return ximage->f.sub_image(ximage, x, y, width, height);
+}
+
+#undef XAddPixel
+MW_EXPORT int XAddPixel(XImage *ximage, long value)
+{
+    if (!ximage || !ximage->f.add_pixel) return 0;
+    return ximage->f.add_pixel(ximage, value);
 }

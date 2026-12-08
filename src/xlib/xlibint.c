@@ -17,6 +17,8 @@
 #include <stdio.h>
 #include <unistd.h>
 
+#pragma GCC visibility push(default)
+
 /* ------------------------------------------------------------ data syms */
 
 int      _Xdebug = 0;
@@ -417,3 +419,5 @@ int XStoreName(Display *d, Window w, _Xconst char *name)
 }
 
 int XInitImage(XImage *image) { (void)image; return 1; }
+
+#pragma GCC visibility pop

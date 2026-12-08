@@ -600,7 +600,7 @@ int XLookupString(XKeyEvent *event, char *buffer, int nbytes, KeySym *keysym,
     return n;
 }
 
-int XkbLookupKeySym(Display *d, KeyCode kc, unsigned int state,
+MW_EXPORT int XkbLookupKeySym(Display *d, KeyCode kc, unsigned int state,
                     unsigned int *state_out, KeySym *sym)
 {
     /* The keysym for the whole state (Shift, Caps Lock, Num Lock, AltGr,
@@ -611,6 +611,65 @@ int XkbLookupKeySym(Display *d, KeyCode kc, unsigned int state,
     return ks != NoSymbol;
 }
 
-int XkbLookupKeyBinding(Display *d, KeySym ks, unsigned int st, char *buf,
+MW_EXPORT int XkbLookupKeyBinding(Display *d, KeySym ks, unsigned int st, char *buf,
                         int n, int *nret)
 { (void)d; (void)ks; (void)st; (void)buf; (void)n; if (nret) *nret = 0; return 0; }
+
+MW_EXPORT unsigned int KeySymToUcs4(KeySym keysym)
+{
+    return (unsigned int)xkb_keysym_to_utf32((xkb_keysym_t)keysym);
+}
+
+XModifierKeymap *XNewModifiermap(int max_keys_per_mod)
+{
+    if (max_keys_per_mod < 0) max_keys_per_mod = 0;
+    XModifierKeymap *m = malloc(sizeof *m);
+    if (!m) return NULL;
+    m->max_keypermod = max_keys_per_mod;
+    size_t count = (size_t)max_keys_per_mod * 8;
+    m->modifiermap = count ? calloc(count, sizeof(KeyCode)) : NULL;
+    if (count && !m->modifiermap) { free(m); return NULL; }
+    return m;
+}
+
+XModifierKeymap *XInsertModifiermapEntry(XModifierKeymap *modmap,
+                                         KeyCode keycode_entry, int modifier)
+{
+    if (!modmap || modifier < 0 || modifier >= 8) return modmap;
+    int per = modmap->max_keypermod;
+    KeyCode *row = modmap->modifiermap + modifier * per;
+    for (int i = 0; i < per; i++) {
+        if (row[i] == keycode_entry) return modmap;
+    }
+    for (int i = 0; i < per; i++) {
+        if (row[i] == 0) {
+            row[i] = keycode_entry;
+            return modmap;
+        }
+    }
+    int new_per = per + 1;
+    XModifierKeymap *nm = XNewModifiermap(new_per);
+    if (!nm) return NULL;
+    for (int m = 0; m < 8; m++) {
+        if (per > 0 && modmap->modifiermap)
+            memcpy(nm->modifiermap + m * new_per,
+                   modmap->modifiermap + m * per,
+                   (size_t)per * sizeof(KeyCode));
+    }
+    nm->modifiermap[modifier * new_per + per] = keycode_entry;
+    XFreeModifiermap(modmap);
+    return nm;
+}
+
+XModifierKeymap *XDeleteModifiermapEntry(XModifierKeymap *modmap,
+                                         KeyCode keycode_entry, int modifier)
+{
+    if (!modmap || modifier < 0 || modifier >= 8 || !modmap->modifiermap)
+        return modmap;
+    int per = modmap->max_keypermod;
+    KeyCode *row = modmap->modifiermap + modifier * per;
+    for (int i = 0; i < per; i++) {
+        if (row[i] == keycode_entry) row[i] = 0;
+    }
+    return modmap;
+}

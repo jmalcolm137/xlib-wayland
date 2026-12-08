@@ -30,8 +30,10 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#pragma GCC visibility push(default)
 #include <X11/Xlib.h>
 #include <X11/Xresource.h>
+#pragma GCC visibility pop
 
 /* ================================================================== quarks */
 

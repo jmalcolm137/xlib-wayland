@@ -12,7 +12,9 @@
 
 #include <stdint.h>
 #include <stddef.h>
+#pragma GCC visibility push(default)
 #include <X11/Xlib.h>   /* for XRectangle / XPoint in the API */
+#pragma GCC visibility pop
 
 typedef struct MwSurface MwSurface;
 typedef struct MwCanvas  MwCanvas;

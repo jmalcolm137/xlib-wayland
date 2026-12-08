@@ -20,12 +20,18 @@
 #include <time.h>
 #include <pthread.h>
 
+#pragma GCC visibility push(default)
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <X11/Xatom.h>
 #include <X11/Xresource.h>
 #include <X11/keysym.h>
 #include <X11/cursorfont.h>
+#pragma GCC visibility pop
+
+#ifndef MW_EXPORT
+#define MW_EXPORT __attribute__((visibility("default")))
+#endif
 
 #include <wayland-client.h>
 #include <xkbcommon/xkbcommon.h>
@@ -865,7 +871,7 @@ void      mw_contexts_fini(Display *d);
 void      mw_map_window(Display *d, MwWindow *win, bool raised);
 void      mw_unmap_window(Display *d, MwWindow *win);
 void      mw_set_focus(Display *d, MwWindow *win);
-int       mw_region_rectangles(Region r, XRectangle **out);
+MW_EXPORT int mw_region_rectangles(Region r, XRectangle **out);
 int       mw_write_all(int fd, const void *buf, size_t len, int timeout_ms);
 ssize_t   mw_write_some(int fd, const void *buf, size_t len);
 bool      mw_runtime_dir(char *buf, size_t n);
@@ -993,7 +999,7 @@ void      mw_apply_gc(MwCanvas *c, Display *d, struct _XGC *gc);
 /* ------------------------------------------------------------------ events */
 
 void mw_put_event(Display *d, XEvent *ev);
-void mw_queue_event(Display *d, XEvent *ev);
+MW_EXPORT void mw_queue_event(Display *d, XEvent *ev);
 void mw_process_events(Display *d, bool block);
 /* Keyboard auto-repeat: Wayland leaves it to the client, so a held key is
  * repeated from the event pump (see input.c). */
@@ -1022,7 +1028,7 @@ void mw_wakeup_watch(XDisplayImpl *dp, int fd, int out_fd, uint64_t timer_ms);
  * (XWindowEvent/XMaskEvent/XIfEvent), so they block here instead. */
 void mw_block_for_events(Display *d);
 int  mw_events_queued(Display *d, int mode);
-Time mw_now(void);
+MW_EXPORT Time mw_now(void);
 void mw_send_configure_notify(Display *d, MwWindow *win);
 void mw_send_configure_notify_to(Display *d, MwWindow *win, Window event);
 void mw_send_client_message(Display *d, MwWindow *win, Atom type,
@@ -1196,15 +1202,15 @@ void      mw_cursor_init(Display *d);
 void      mw_cursor_fini(Display *d);
 /* Xcursor support (used by the libXcursor facade): load a themed cursor by
  * freedesktop name, and (re)load the theme.  Returns None if unavailable. */
-Cursor    mw_cursor_load_named(Display *d, const char *name);
-Cursor    mw_cursor_load_shape(Display *d, unsigned int shape);
-Cursor    mw_cursor_from_image(Display *d, int w, int h, int xhot, int yhot,
-                               const uint32_t *pixels);
+MW_EXPORT Cursor    mw_cursor_load_named(Display *d, const char *name);
+MW_EXPORT Cursor    mw_cursor_load_shape(Display *d, unsigned int shape);
+MW_EXPORT Cursor    mw_cursor_from_image(Display *d, int w, int h, int xhot, int yhot,
+                                         const uint32_t *pixels);
 char     *mw_cursor_theme_get(Display *d);
-const char *mw_cursor_theme_peek(Display *d);
-int       mw_cursor_size_get(Display *d);
-void      mw_cursor_theme_set(Display *d, const char *theme);
-void      mw_cursor_size_set(Display *d, int size);
+MW_EXPORT const char *mw_cursor_theme_peek(Display *d);
+MW_EXPORT int       mw_cursor_size_get(Display *d);
+MW_EXPORT void      mw_cursor_theme_set(Display *d, const char *theme);
+MW_EXPORT void      mw_cursor_size_set(Display *d, int size);
 
 /* XFIXES (xfixes.c): the subset GDK uses for clipboard owner-change
  * notifications, regions and cursor changes.  The public entry points live in
@@ -1215,21 +1221,21 @@ void      mw_cursor_size_set(Display *d, int size);
  * XFIXES 128, XInput 137-141, DAMAGE 155, SYNC 156-158. */
 #define MW_XFIXES_EVENT_BASE 92
 #define MW_XFIXES_ERROR_BASE 128
-Bool      mw_xfixes_query(int *event_base, int *error_base);
+MW_EXPORT Bool      mw_xfixes_query(int *event_base, int *error_base);
 void      mw_xfixes_init(Display *d);
 void      mw_xfixes_fini(Display *d);
-void      mw_xfixes_select_input(Display *d, Window w, Atom selection,
-                                 unsigned long mask);
+MW_EXPORT void      mw_xfixes_select_input(Display *d, Window w, Atom selection,
+                                           unsigned long mask);
 void      mw_xfixes_selection_notify(Display *d, Atom selection, Window owner,
                                      Time time);
 void      mw_xfixes_selection_event(Display *d, Atom selection, Window owner,
                                     Time time, int subtype);
-unsigned long mw_xfixes_new_region(Display *d, XRectangle *rects, int n);
-void      mw_xfixes_free_region(Display *d, unsigned long region);
-Region    mw_xfixes_region(Display *d, unsigned long region);
+MW_EXPORT unsigned long mw_xfixes_new_region(Display *d, XRectangle *rects, int n);
+MW_EXPORT void      mw_xfixes_free_region(Display *d, unsigned long region);
+MW_EXPORT Region    mw_xfixes_region(Display *d, unsigned long region);
 void      mw_xfixes_window_gone(Display *d, Window w);
-void      mw_xfixes_change_cursor(Display *d, Cursor image, Cursor target);
-unsigned long mw_xsync_new_counter(Display *d);
+MW_EXPORT void      mw_xfixes_change_cursor(Display *d, Cursor image, Cursor target);
+MW_EXPORT unsigned long mw_xsync_new_counter(Display *d);
 
 /* DAMAGE (xdamage.c): GDK's composited-window path.  The shim owns
  * _NET_WM_CM_S0 (so gdk_screen_is_composited() is true) and reports DAMAGE;
@@ -1240,16 +1246,17 @@ unsigned long mw_xsync_new_counter(Display *d);
 #define MW_XSHM_EVENT_BASE    95
 #define MW_XSYNC_EVENT_BASE   96
 #define MW_XSYNC_ERROR_BASE   156
-int       mw_xdamage_eventbase(void);
+MW_EXPORT int       mw_xdamage_eventbase(void);
+MW_EXPORT int       mw_xdamage_errorbase(void);
 void      mw_xdamage_init(Display *d);
 void      mw_xdamage_fini(Display *d);
-unsigned long mw_xdamage_new(Display *d, Drawable drawable, int level);
-void      mw_xdamage_free(Display *d, unsigned long id);
+MW_EXPORT unsigned long mw_xdamage_new(Display *d, Drawable drawable, int level);
+MW_EXPORT void      mw_xdamage_free(Display *d, unsigned long id);
 void      mw_xdamage_notify(Display *d, Drawable drawable, int x, int y,
                             int w, int h);
-void      mw_xdamage_subtract(Display *d, unsigned long damage,
-                              unsigned long repair, unsigned long parts);
-void      mw_xdamage_add(Display *d, Drawable drawable, unsigned long region);
+MW_EXPORT void      mw_xdamage_subtract(Display *d, unsigned long damage,
+                                        unsigned long repair, unsigned long parts);
+MW_EXPORT void      mw_xdamage_add(Display *d, Drawable drawable, unsigned long region);
 void      mw_xdamage_drawable_gone(Display *d, Drawable drawable);
 
 /* XDND (xdnd.c): bridge the XDND drag-and-drop protocol to the Wayland data
@@ -1316,7 +1323,7 @@ void      mw_shape_init(Display *d);
 /* Render extension (render.c): intercepts libXrender's wire requests under the
  * major opcode XQueryExtension("RENDER") returns. */
 int  mw_render_opcode(void);
-void mw_render_finish(Display *d);
+MW_EXPORT void mw_render_finish(Display *d);
 void mw_render_fini(Display *d);
 int  mw_render_reply(Display *d, void *rep);
 int  mw_render_read(Display *d, char *data, size_t size);
@@ -1326,14 +1333,14 @@ void mw_render_drain(Display *d);
 void mw_render_dispatch_async(Display *d);
 /* For the Xft Render-level entry points: the drawable behind a Picture, and
  * whether it is a solid fill (with its colour).  Return non-zero on success. */
-int  mw_render_picture_drawable(Display *d, XID picture, unsigned long *drawable);
-int  mw_render_picture_solid(Display *d, XID picture, unsigned short rgba[4]);
+MW_EXPORT int  mw_render_picture_drawable(Display *d, XID picture, unsigned long *drawable);
+MW_EXPORT int  mw_render_picture_solid(Display *d, XID picture, unsigned short rgba[4]);
 
 /* Xinerama (xinerama.c): the monitor list, from the Wayland output(s).  The
  * shim is single-output today, so this reports one screen covering the root;
  * the libXinerama facade turns it into XineramaScreenInfo. */
-int  mw_xinerama_count(Display *d);
-void mw_xinerama_screen(Display *d, int i, int *x, int *y, int *w, int *h);
+MW_EXPORT int  mw_xinerama_count(Display *d);
+MW_EXPORT void mw_xinerama_screen(Display *d, int i, int *x, int *y, int *w, int *h);
 
 /* window property change notification used by WM_* handling */
 void      mw_window_props_changed(Display *d, MwWindow *win, Atom a);

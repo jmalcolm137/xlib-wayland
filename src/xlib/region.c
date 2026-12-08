@@ -14,8 +14,10 @@
 
 #include "trace.h"
 
+#pragma GCC visibility push(default)
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
+#pragma GCC visibility pop
 #include <pixman.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -1046,6 +1048,7 @@ Region XPolygonRegion(XPoint *points, int n, int fill_rule)
 
 /* The region's rectangles as XRectangles (for XSetRegion).  Returns the
  * count, with *out malloc'd (NULL when empty), or -1 on allocation failure. */
+__attribute__((visibility("default")))
 int mw_region_rectangles(Region r, XRectangle **out)
 {
     *out = NULL;

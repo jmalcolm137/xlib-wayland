@@ -1,0 +1,71 @@
+/* Linker version script for libX11.so.6.
+ *
+ * Public X11 symbols stay unversioned to remain ABI-compatible in both
+ * directions with Xorg's libX11.so.6.  Internal mw_* helpers stay hidden
+ * except for the 40 bridge entry points imported by the sibling extension
+ * libraries in this repository.
+ */
+{
+  global:
+    /* Public Xlib API and Xlibint ABI */
+    X*;
+    _X*;
+    KeySymToUcs4;
+
+    /* Private bridge: libXft (15) */
+    mw_render_finish;
+    mw_render_picture_drawable;
+    mw_render_picture_solid;
+    mw_xft_ascent;
+    mw_xft_char_index;
+    mw_xft_char_width;
+    mw_xft_descent;
+    mw_xft_draw_glyphs;
+    mw_xft_draw_utf8;
+    mw_xft_face;
+    mw_xft_fill_rect;
+    mw_xft_font_close;
+    mw_xft_font_open;
+    mw_xft_max_advance;
+    mw_xft_text_width;
+
+    /* Private bridge: libXrandr (1) */
+    mw_now;
+
+    /* Private bridge: libXfixes (7) */
+    mw_region_rectangles;
+    mw_xfixes_change_cursor;
+    mw_xfixes_free_region;
+    mw_xfixes_new_region;
+    mw_xfixes_query;
+    mw_xfixes_region;
+    mw_xfixes_select_input;
+
+    /* Private bridge: libXcursor (7) */
+    mw_cursor_from_image;
+    mw_cursor_load_named;
+    mw_cursor_load_shape;
+    mw_cursor_size_get;
+    mw_cursor_size_set;
+    mw_cursor_theme_peek;
+    mw_cursor_theme_set;
+
+    /* Private bridge: libXext (2) */
+    mw_queue_event;
+    mw_xsync_new_counter;
+
+    /* Private bridge: libXdamage (6) */
+    mw_xdamage_add;
+    mw_xdamage_errorbase;
+    mw_xdamage_eventbase;
+    mw_xdamage_free;
+    mw_xdamage_new;
+    mw_xdamage_subtract;
+
+    /* Private bridge: libXinerama (2) */
+    mw_xinerama_count;
+    mw_xinerama_screen;
+
+  local:
+    *;
+};

@@ -231,7 +231,7 @@ Status XFetchName(Display *d, Window w, char **name)
     return 1;
 }
 
-void XSetName(Display *d, Window w, _Xconst char *name)
+MW_EXPORT void XSetName(Display *d, Window w, _Xconst char *name)
 {
     XChangeProperty(d, w, XA_WM_NAME, XA_STRING, 8, PropModeReplace,
                     (const unsigned char *)name, (int)strlen(name));
@@ -454,7 +454,7 @@ XExtData **XEHeadOfExtensionList(XEDataObject object)
 XExtData *XFindOnExtensionList(XExtData **head, int number)
 { (void)head; (void)number; return NULL; }
 
-int (*XESetCloseDisplay(Display *d, int extension,
+MW_EXPORT int (*XESetCloseDisplay(Display *d, int extension,
                         int (*proc)(Display *, XExtCodes *)))(Display *, XExtCodes *)
 {
     for (MwExtension *e = MWD(d)->extensions; e; e = e->next)
@@ -631,3 +631,29 @@ XHostAddress *XListHosts(Display *d, int *nhosts, Bool *state)
 int XAddToSaveSet(Display *d, Window w) { (void)d; (void)w; return 1; }
 int XRemoveFromSaveSet(Display *d, Window w) { (void)d; (void)w; return 1; }
 int XChangeSaveSet(Display *d, Window w, int mode) { (void)d; (void)w; (void)mode; return 1; }
+
+unsigned long XAllPlanes(void) { return ~0UL; }
+
+int XAddToExtensionList(XExtData **structure, XExtData *ext_data)
+{
+    if (!structure || !ext_data) return 0;
+    ext_data->next = *structure;
+    *structure = ext_data;
+    return 1;
+}
+
+void XSetAuthorization(char *name, int namelen, char *data, int datalen)
+{
+    (void)name; (void)namelen; (void)data; (void)datalen;
+}
+
+void XSetIOErrorExitHandler(Display *d, XIOErrorExitHandler handler,
+                            void *user_data)
+{
+    (void)d; (void)handler; (void)user_data;
+}
+
+char *Xpermalloc(unsigned int size)
+{
+    return malloc(size ? size : 1);
+}

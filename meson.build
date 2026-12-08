@@ -43,25 +43,16 @@ warp_xml = proto_dir / 'staging/pointer-warp/pointer-warp-v1.xml'
 # is not in wayland-protocols yet.
 observation_xml = 'protocols/ext-input-observation-v1.xml'
 
-client_protos = [
+client_proto_headers = [
   custom_target('xdg-shell-client-header',
     input: xdg_xml, output: 'xdg-shell-client-protocol.h',
     command: [wl_scan, 'client-header', '@INPUT@', '@OUTPUT@']),
-  custom_target('xdg-shell-client-code',
-    input: xdg_xml, output: 'xdg-shell-protocol.c',
-    command: [wl_scan, 'private-code', '@INPUT@', '@OUTPUT@']),
   custom_target('xdg-decoration-client-header',
     input: deco_xml, output: 'xdg-decoration-client-protocol.h',
     command: [wl_scan, 'client-header', '@INPUT@', '@OUTPUT@']),
-  custom_target('xdg-decoration-client-code',
-    input: deco_xml, output: 'xdg-decoration-protocol.c',
-    command: [wl_scan, 'private-code', '@INPUT@', '@OUTPUT@']),
   custom_target('viewporter-client-header',
     input: viewp_xml, output: 'viewporter-client-protocol.h',
     command: [wl_scan, 'client-header', '@INPUT@', '@OUTPUT@']),
-  custom_target('viewporter-client-code',
-    input: viewp_xml, output: 'viewporter-protocol.c',
-    command: [wl_scan, 'private-code', '@INPUT@', '@OUTPUT@']),
   # zwp_text_input_v3: the client side of the Wayland input-method protocol.
   # XIM (src/xlib/xim.c) is a real bridge onto this, so a CDE/Motif or GTK2
   # text widget gets preedit and commit from a running IME (e.g. ibus) via the
@@ -69,18 +60,30 @@ client_protos = [
   custom_target('text-input-client-header',
     input: textinput_xml, output: 'text-input-unstable-v3-client-protocol.h',
     command: [wl_scan, 'client-header', '@INPUT@', '@OUTPUT@']),
-  custom_target('text-input-client-code',
-    input: textinput_xml, output: 'text-input-protocol.c',
-    command: [wl_scan, 'private-code', '@INPUT@', '@OUTPUT@']),
   # PRIMARY selection (select-to-paste) on top of the primary-selection
   # protocol; the X PRIMARY selection is bridged in clipboard.c.
   custom_target('primary-selection-client-header',
     input: primary_xml, output: 'primary-selection-unstable-v1-client-protocol.h',
     command: [wl_scan, 'client-header', '@INPUT@', '@OUTPUT@']),
+]
+client_proto_sources = [
+  custom_target('xdg-shell-client-code',
+    input: xdg_xml, output: 'xdg-shell-protocol.c',
+    command: [wl_scan, 'private-code', '@INPUT@', '@OUTPUT@']),
+  custom_target('xdg-decoration-client-code',
+    input: deco_xml, output: 'xdg-decoration-protocol.c',
+    command: [wl_scan, 'private-code', '@INPUT@', '@OUTPUT@']),
+  custom_target('viewporter-client-code',
+    input: viewp_xml, output: 'viewporter-protocol.c',
+    command: [wl_scan, 'private-code', '@INPUT@', '@OUTPUT@']),
+  custom_target('text-input-client-code',
+    input: textinput_xml, output: 'text-input-protocol.c',
+    command: [wl_scan, 'private-code', '@INPUT@', '@OUTPUT@']),
   custom_target('primary-selection-client-code',
     input: primary_xml, output: 'primary-selection-protocol.c',
     command: [wl_scan, 'private-code', '@INPUT@', '@OUTPUT@']),
 ]
+client_protos = client_proto_headers + client_proto_sources
 
 inc = include_directories('src/xlib', 'src/raster', 'src/wayland', 'src/xft')
 
@@ -100,14 +103,20 @@ xlib_sources = files(
   'src/xlib/xdamage.c', 'src/xlib/session.c', 'src/xlib/xinerama.c', 'src/xlib/util.c',
   'src/xlib/layout.c')
 
+libx11_deps = [x_headers, wl_dep, wcursor_dep, xkb_dep, cairo_dep, ft_dep, fc_dep,
+               pixman_dep, threads_dep, m_dep]
+libx11_map = files('src/xlib/libX11.map')
+libx11_map_arg = '-Wl,--version-script=' + (meson.current_source_dir() / 'src/xlib/libX11.map')
+
 # Installed as libX11.so.6 so that -lX11, dlopen("libX11.so.6") and the
 # transitive dependency of libXext/libXrender/libcairo all resolve to us.
 libx11 = shared_library('X11',
   raster_sources, wayland_sources, xlib_sources, client_protos,
   include_directories: inc,
-  dependencies: [x_headers, wl_dep, wcursor_dep, xkb_dep, cairo_dep, ft_dep, fc_dep,
-                 pixman_dep, threads_dep, m_dep],
-  link_args: cc.get_supported_link_arguments(['-Wl,-Bsymbolic-functions']),
+  dependencies: libx11_deps,
+  gnu_symbol_visibility: 'hidden',
+  link_args: cc.get_supported_link_arguments(['-Wl,-Bsymbolic-functions']) + [libx11_map_arg],
+  link_depends: libx11_map,
   version: '6.0.0',
   soversion: '6',
   install: true)
@@ -343,20 +352,22 @@ if get_option('tests')
     link_with: [libx11, libxext, libxfixes, libxdamage])
 
   # White-box tests of the event queue, window tree, keymap and wire helpers.
+  # Links libx11's objects directly so internal mw_* symbols stay hidden in
+  # libX11.so.6.
   test_internal = executable('test_internal', 'tests/test_internal.c',
-    client_protos,
+    client_proto_headers,
+    objects: libx11.extract_all_objects(recursive: true),
     include_directories: inc,
-    dependencies: [wl_dep, wcursor_dep, xkb_dep, pixman_dep],
-    link_with: libx11)
+    dependencies: libx11_deps)
 
   # Regression tests for the security fixes (malformed requests, hostile
   # properties, out-of-range arguments, object lifetimes).
-  test_security = executable('test_security', 'tests/test_security.c',
-    client_protos,
+  test_security = executable('test_security',
+    ['tests/test_security.c', 'src/xlib/x11xcb.c'],
+    client_proto_headers,
+    objects: libx11.extract_all_objects(recursive: true),
     include_directories: inc,
-    dependencies: [wl_dep, wcursor_dep, xkb_dep, pixman_dep, xrender_dep,
-                   xcb_dep],
-    link_with: [libx11, libx11xcb])
+    dependencies: libx11_deps + [xrender_dep, xcb_dep])
 
   # Motif-free reproduction of the menu item-selection path: override-redirect
   # popup + XGrabPointer(owner_events=True) + item child windows.  Driven by

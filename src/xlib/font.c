@@ -459,6 +459,51 @@ int XDrawText16(Display *d, Drawable dr, GC gc, int x, int y,
     return 1;
 }
 
+int XDrawText(Display *d, Drawable dr, GC gc, int x, int y,
+              XTextItem *items, int nitems)
+{
+    if (!gc || !items) return 0;
+    for (int i = 0; i < nitems; i++) {
+        if (items[i].font != None) XSetFont(d, gc, items[i].font);
+        x += items[i].delta;
+        if (items[i].nchars > 0 && items[i].chars) {
+            XDrawString(d, dr, gc, x, y, items[i].chars, items[i].nchars);
+            x += XTextWidth(gc->xfont ? gc->xfont->fs : NULL,
+                            items[i].chars, items[i].nchars);
+        }
+    }
+    return 1;
+}
+
+static XFontStruct *font_struct_for_id(Display *d, XID font_ID)
+{
+    MwXFont *xf = mw_font(d, font_ID);
+    if (!xf) {
+        struct _XGC *gc = mw_lookup(d, font_ID, MW_OBJ_GC);
+        if (gc) xf = gc->xfont;
+    }
+    return xf ? xf->fs : NULL;
+}
+
+int XQueryTextExtents(Display *d, XID font_ID, _Xconst char *string, int nchars,
+                      int *direction_return, int *font_ascent_return,
+                      int *font_descent_return, XCharStruct *overall_return)
+{
+    return XTextExtents(font_struct_for_id(d, font_ID), string, nchars,
+                        direction_return, font_ascent_return,
+                        font_descent_return, overall_return);
+}
+
+int XQueryTextExtents16(Display *d, XID font_ID, _Xconst XChar2b *string,
+                        int nchars, int *direction_return,
+                        int *font_ascent_return, int *font_descent_return,
+                        XCharStruct *overall_return)
+{
+    return XTextExtents16(font_struct_for_id(d, font_ID), string, nchars,
+                          direction_return, font_ascent_return,
+                          font_descent_return, overall_return);
+}
+
 /* ------------------------------------------------------------- font sets */
 
 XFontSet XCreateFontSet(Display *d, _Xconst char *base_font_name_list,

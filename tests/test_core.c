@@ -11,7 +11,15 @@
 #include <stdlib.h>
 #include <unistd.h>
 
+#include <X11/XKBlib.h>
 #include "harness.h"
+
+extern unsigned int KeySymToUcs4(KeySym keysym);
+extern int (XDestroyImage)(XImage *);
+extern unsigned long (XGetPixel)(XImage *, int, int);
+extern int (XPutPixel)(XImage *, int, int, unsigned long);
+extern XImage *(XSubImage)(XImage *, int, int, unsigned int, unsigned int);
+extern int (XAddPixel)(XImage *, long);
 
 /* ------------------------------------------------------ Xrm and keysyms */
 
@@ -1133,6 +1141,94 @@ int main(void)
             XFreeGC(d, gc);
             XFreePixmap(d, pm);
             XDestroyWindow(d, tw);
+        }
+
+        /* ABI additions: real implementations of previously missing exports. */
+        {
+            Window root = DefaultRootWindow(d);
+            CHECK(XAllPlanes() == ~0UL);
+            CHECK(KeySymToUcs4(XK_A) == 'A');
+            CHECK(KeySymToUcs4(XK_EuroSign) == 0x20ac);
+            CHECK(XDefaultString() != NULL);
+            CHECK(XLocaleOfFontSet(NULL) != NULL);
+            CHECK(!XContextDependentDrawing(NULL));
+            CHECK(!XContextualDrawing(NULL));
+            CHECK(!XDirectionalDependentDrawing(NULL));
+
+            /* Call the exported XImage functions directly (not the macros). */
+            Pixmap pm = XCreatePixmap(d, root, 8, 8, 24);
+            XImage *im = XGetImage(d, pm, 0, 0, 8, 8, AllPlanes, ZPixmap);
+            CHECK(im != NULL);
+            if (im) {
+                (XPutPixel)(im, 2, 3, 0x112233);
+                CHECK(((XGetPixel)(im, 2, 3) & 0xffffff) == 0x112233);
+                (XAddPixel)(im, 1);
+                CHECK(((XGetPixel)(im, 2, 3) & 0xffffff) == 0x112234);
+                XImage *sub = (XSubImage)(im, 2, 3, 2, 2);
+                CHECK(sub != NULL && ((XGetPixel)(sub, 0, 0) & 0xffffff) == 0x112234);
+                if (sub) (XDestroyImage)(sub);
+                (XDestroyImage)(im);
+            }
+            XFreePixmap(d, pm);
+
+            /* Modifier map creation, insertion (including growth), deletion. */
+            XModifierKeymap *mm = XNewModifiermap(1);
+            CHECK(mm && mm->max_keypermod == 1);
+            mm = XInsertModifiermapEntry(mm, 50, ShiftMapIndex);
+            mm = XInsertModifiermapEntry(mm, 62, ShiftMapIndex);
+            CHECK(mm && mm->max_keypermod == 2);
+            CHECK(mm->modifiermap[ShiftMapIndex * 2 + 0] == 50);
+            CHECK(mm->modifiermap[ShiftMapIndex * 2 + 1] == 62);
+            mm = XDeleteModifiermapEntry(mm, 50, ShiftMapIndex);
+            CHECK(mm && mm->modifiermap[ShiftMapIndex * 2 + 0] == 0);
+            XFreeModifiermap(mm);
+
+            /* XRotateWindowProperties. */
+            Window rw = XCreateSimpleWindow(d, root, 0, 0, 10, 10, 0, 0, 0);
+            Atom pa = XInternAtom(d, "_MW_ROT_A", False);
+            Atom pb = XInternAtom(d, "_MW_ROT_B", False);
+            Atom pc = XInternAtom(d, "_MW_ROT_C", False);
+            XChangeProperty(d, rw, pa, XA_STRING, 8, PropModeReplace, (const unsigned char *)"A", 1);
+            XChangeProperty(d, rw, pb, XA_STRING, 8, PropModeReplace, (const unsigned char *)"B", 1);
+            XChangeProperty(d, rw, pc, XA_STRING, 8, PropModeReplace, (const unsigned char *)"C", 1);
+            Atom rot[3] = { pa, pb, pc };
+            XRotateWindowProperties(d, rw, rot, 3, 1);
+            Atom at; int af; unsigned long ni, ba; unsigned char *val = NULL;
+            XGetWindowProperty(d, rw, pb, 0, 4, False, XA_STRING, &at, &af, &ni, &ba, &val);
+            CHECK(val && ni == 1 && val[0] == 'A');
+            XFree(val);
+            XDestroyWindow(d, rw);
+
+            /* XDrawText and XQueryTextExtents. */
+            Pixmap tpm = XCreatePixmap(d, root, 64, 32, 24);
+            GC tgc = XCreateGC(d, tpm, 0, NULL);
+            XTextItem items[2] = {
+                { (char *)"Hi", 2, 0, None },
+                { (char *)"!",  1, 2, None },
+            };
+            CHECK(XDrawText(d, tpm, tgc, 2, 16, items, 2) == 1);
+            int dir = 0, asc = 0, desc = 0; XCharStruct ov;
+            CHECK(XQueryTextExtents(d, XGContextFromGC(tgc), "Hi", 2,
+                                    &dir, &asc, &desc, &ov) == 1 && ov.width > 0);
+            XFreeGC(d, tgc);
+            XFreePixmap(d, tpm);
+
+            /* Extension list, Xpermalloc, XKB helpers. */
+            XExtData e1 = { 1, NULL, NULL, NULL }, e2 = { 2, NULL, NULL, NULL };
+            XExtData *elist = NULL;
+            CHECK(XAddToExtensionList(&elist, &e1) == 1);
+            CHECK(XAddToExtensionList(&elist, &e2) == 1 && elist == &e2 && elist->next == &e1);
+            char *perm = Xpermalloc(16);
+            CHECK(perm != NULL);
+            free(perm);
+            CHECK(XkbToControl('a') == 1 && XkbToControl('?') == 0x7f);
+            KeySym ks_a = XK_a; char kbuf[8] = {0}; int kextra = 0;
+            CHECK(XkbTranslateKeySym(d, &ks_a, ControlMask, kbuf, sizeof kbuf, &kextra) == 1
+                  && kbuf[0] == 1);
+            Bool dar_sup = False;
+            CHECK(XkbGetDetectableAutoRepeat(d, &dar_sup) && dar_sup);
+            unsigned int rdel = 0, rint = 0;
+            CHECK(XkbGetAutoRepeatRate(d, XkbUseCoreKbd, &rdel, &rint) && rdel > 0 && rint > 0);
         }
 
         run_display_checks(d);

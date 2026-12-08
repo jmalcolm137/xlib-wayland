@@ -10,6 +10,7 @@
 #ifndef MW_XFT_BRIDGE_H
 #define MW_XFT_BRIDGE_H
 
+#pragma GCC visibility push(default)
 #include <X11/Xlib.h>
 
 /* Open a font from a fontconfig pattern (the pattern is not consumed).
@@ -50,5 +51,6 @@ void  mw_xft_fill_rect(Display *dpy, Drawable dr, int x, int y,
 void  mw_render_finish(Display *dpy);
 int   mw_render_picture_drawable(Display *dpy, XID picture, unsigned long *drawable);
 int   mw_render_picture_solid(Display *dpy, XID picture, unsigned short rgba[4]);
+#pragma GCC visibility pop
 
 #endif

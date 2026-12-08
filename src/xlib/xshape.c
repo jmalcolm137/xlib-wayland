@@ -1,7 +1,9 @@
 /* xshape.c — the SHAPE extension, tracked locally for bounding/clip. */
 #include "internal.h"
 
+#pragma GCC visibility push(default)
 #include <X11/extensions/shape.h>
+#pragma GCC visibility pop
 #include <stdlib.h>
 #include <string.h>
 

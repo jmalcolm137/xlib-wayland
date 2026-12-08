@@ -358,3 +358,60 @@ void XwcFreeStringList(wchar_t **list)
     for (wchar_t **p = list; *p; p++) free(*p);
     free(list);
 }
+
+void XmbDrawText(Display *d, Drawable dr, GC gc, int x, int y,
+                 XmbTextItem *items, int nitems)
+{
+    if (!items) return;
+    for (int i = 0; i < nitems; i++) {
+        x += items[i].delta;
+        if (items[i].font_set && items[i].chars && items[i].nchars > 0) {
+            XmbDrawString(d, dr, items[i].font_set, gc, x, y,
+                          items[i].chars, items[i].nchars);
+            x += XmbTextEscapement(items[i].font_set,
+                                   items[i].chars, items[i].nchars);
+        }
+    }
+}
+
+void XwcDrawText(Display *d, Drawable dr, GC gc, int x, int y,
+                 XwcTextItem *items, int nitems)
+{
+    if (!items) return;
+    for (int i = 0; i < nitems; i++) {
+        x += items[i].delta;
+        if (items[i].font_set && items[i].chars && items[i].nchars > 0) {
+            XwcDrawString(d, dr, items[i].font_set, gc, x, y,
+                          items[i].chars, items[i].nchars);
+            x += XwcTextEscapement(items[i].font_set,
+                                   items[i].chars, items[i].nchars);
+        }
+    }
+}
+
+void Xutf8DrawText(Display *d, Drawable dr, GC gc, int x, int y,
+                   XmbTextItem *items, int nitems)
+{
+    if (!items) return;
+    for (int i = 0; i < nitems; i++) {
+        x += items[i].delta;
+        if (items[i].font_set && items[i].chars && items[i].nchars > 0) {
+            Xutf8DrawString(d, dr, items[i].font_set, gc, x, y,
+                            items[i].chars, items[i].nchars);
+            x += Xutf8TextEscapement(items[i].font_set,
+                                     items[i].chars, items[i].nchars);
+        }
+    }
+}
+
+char *XLocaleOfFontSet(XFontSet font_set)
+{
+    (void)font_set;
+    return (char *)"C";
+}
+
+Bool XContextDependentDrawing(XFontSet font_set) { (void)font_set; return False; }
+Bool XContextualDrawing(XFontSet font_set)       { (void)font_set; return False; }
+Bool XDirectionalDependentDrawing(XFontSet font_set) { (void)font_set; return False; }
+
+const char *XDefaultString(void) { return ""; }
