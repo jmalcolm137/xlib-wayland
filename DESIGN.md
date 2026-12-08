@@ -50,10 +50,12 @@ so that existing link lines (`-lX11`) and `dlopen("libX11.so.6")` resolve to it 
 ### 1.2 Non-goals (v1)
 
 * Rendering *every* Xlib extension. We implement what the target set needs, shim the rest.
-* Colour-managed / antialiased text via **Xft/XRender** — deferred (see §9, §12). Motif builds
-  with `--disable-xft`; NEdit does not use Xft at all.
+* Colour-managed / antialiased text via **Xft/XRender** — deferred (see §9). Motif builds
+  with `--disable-xft`; NEdit does not use Xft at all. *(Since implemented: see §3.9 — the
+  shim ships libXft and a Render implementation.)*
 * XDMCP, remote displays, X authority, multi-screen, Xinerama across real monitors.
 * Server-side decorations; v1 uses client-side `xdg-decoration`/titleless toplevels.
+  *(Since implemented: §9.5.)*
 * Network transparency (a Wayland-native toolkit is inherently local).
 
 ---
@@ -298,14 +300,18 @@ as one additional `.cpp` translation unit** (`mw_raster_skia.cpp`, rasterising i
 `SkSurface::MakeRasterDirect` over the same `wl_shm` memory) with no change to any Xlib semantics
 or to Xt/Xm/XV/NEdit. The raster interface is designed to be the *only* place a backend is named.
 
+*As built*, that holds for core Xlib drawing only. The Render extension (`src/xlib/render.c`)
+composites with cairo directly through the `mw_surface_native()` escape hatch, and libXft
+(`src/xft/xft.c`) calls FreeType and fontconfig itself, so a second backend would also need
+Render compositing, trapezoids and glyph runs added to `raster.h`. There is no build option
+for choosing a backend.
+
 The interface is deliberately small:
 
 ```c
 /* src/raster/raster.h — backend-neutral, no cairo/Skia types leak out */
 typedef struct MwSurface MwSurface;   /* a drawable's pixels (ARGB32, premultiplied) */
 MwSurface *mw_surface_create(int w, int h);                 /* owns its memory */
-MwSurface *mw_surface_create_for_data(void *p, int w, int h,
-                                      int stride);          /* wraps wl_shm memory */
 void       mw_surface_destroy(MwSurface *);
 
 MwCanvas  *mw_canvas_begin(MwSurface *);                    /* push state + clip */
@@ -514,38 +520,35 @@ wildcards/bindings). It is reimplemented in `src/xlib/resource.c`, including:
 
 ### 5.1 Layout
 
+As built (the original plan named files such as `property.c`, `drawer.c` and `seat.c`
+that were never created under those names):
+
 ```
 xlib-wayland/
-├── DESIGN.md                     # this document
-├── README.md                     # build/run, status matrix
-├── meson.build / meson_options.txt
-├── include/                      # headers we add (Xt has none of its own needed)
-│   └── X11/wayland_shim.h        # optional discovery header
+├── DESIGN.md  README.md  LICENSE  meson.build  meson_options.txt
 ├── src/
-│   ├── xlib/                     # the Xlib ABI implementation (this project)
-│   │   ├── internal.h            # Display/Screen/Window/GC/Drawable model
-│   │   ├── display.c  drawer.c  window.c  image.c  pixmap.c
-│   │   ├── color.c    font.c    text.c    gcontext.c
-│   │   ├── event.c    input.c   keymap.c  grab.c
-│   │   ├── atom.c     property.c selection.c cutbuffer.c
-│   │   ├── region.c   cursor.c  resource.c (Xrm)
-│   │   ├── xim.c      xrandr.c  xshape.c  xkb.c
-│   │   └── init.c     compat.c
-│   └── wayland/
-│       ├── wl.c                  # connection, registry, globals
-│       ├── surface.c             # toplevel/popup lifecycle, shm buffers
-│       ├── composite.c           # window-tree → toplevel repaint
-│       └── seat.c                # keyboard/pointer/data-device
-├── tools/
-│   └── headless-compositor.c     # CI/test compositor (wlroots-free, libwayland-server)
-├── tests/
-│   ├── test_core.c               # unit: atoms, XImage, regions, Xrm, colour
-│   ├── test_draw.c               # Xlib app: windows, GC, text, images → PNG
-│   └── run-headless.sh
-└── scripts/
-    ├── build-stack.sh            # build libXt + Motif against our prefix
-    ├── build-xv.sh               # build XV unmodified
-    └── build-nedit.sh            # build NEdit unmodified
+│   ├── xlib/        # libX11: internal.h (the object model and XDisplayImpl),
+│   │                # display, window, drawing (GC + core drawing), image, font,
+│   │                # event, input, keymap, atom (atoms + properties), selection,
+│   │                # cursor, resource (Xrm), region, xim, xkb, xi2, render,
+│   │                # xshape, xsync, xlibint (the _X* internal ABI), layout.c
+│   │                # (compile-time check of the Display layout), the clipboard/
+│   │                # DnD/session/broker/XSETTINGS bridges; also xrandr.c and
+│   │                # x11xcb.c, built as libXrandr and libX11-xcb
+│   ├── wayland/     # wl.c (connection, registry), surface.c (toplevels, popups,
+│   │                # shm buffers, compositing the window tree), clipboard.c,
+│   │                # wakeup.c (the fd-wakeup thread)
+│   ├── raster/      # raster.h and the cairo backend
+│   ├── xft/         # libXft over the shim's font path
+│   └── xext/ xfixes/ xdamage/ xcomposite/ xinerama/ xcursor/
+│                    # extension client libraries (thin facades over libX11)
+├── protocols/       # vendored Wayland protocol XML
+├── tools/           # headless-compositor.c (test compositor), mw-session.c
+├── tests/           # meson tests and integration test programs, *.input scripts
+├── scripts/         # run-tests.sh, run-x11-clients.sh, build-stack.sh,
+│                    # build-xv.sh, build-nedit.sh, Firefox helpers
+├── docs/            # status notes and reviews
+└── data/            # rgb.txt
 ```
 
 ### 5.2 Build system
@@ -575,6 +578,12 @@ xlib-wayland/
    text, capture the compositor's output, compare against a reference PNG.
 4. **End-to-end** — build and launch XV and NEdit under the headless compositor; script a few
    interactions; assert exit status and frame hashes.
+
+*As built*, `meson test` runs six programs (`test_core`, `test_internal`, `test_security`,
+`test_render`, `test_ext`, `test_broker`), each under its own headless compositor via
+`tests/with-compositor.sh`. Everything else — the golden-image checks, the Xt/Motif/NEdit/XV
+runs, clipboard, DnD, IME and menu scenarios, and the real X client matrix — is driven by
+`scripts/run-tests.sh`.
 
 ### 5.4 Milestones
 

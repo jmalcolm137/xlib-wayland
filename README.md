@@ -19,26 +19,76 @@ See [DESIGN.md](DESIGN.md) for the full rationale.
 Compatibility is good enough to run applications built with Xlib, the Athena Toolkit, the Xt Toolkit,
 CDE / OpenMotif, GIMP 2.10 over GTK2, and Firefox 157 over GTK3 (X11 back-end).
 
-## Quick start
+## Building
+
+### Dependencies
+
+The libraries:
+
+* `meson` (0.60 or later), `ninja`, a C11 compiler, `pkg-config`
+* `wayland-client`, `wayland-cursor`, `wayland-scanner`, and `wayland-protocols`
+  recent enough to include `staging/pointer-warp` (1.50 is known to work)
+* `xkbcommon`, `cairo`, `pixman-1`, `freetype2`, `fontconfig`
+* `xcb` and `xrender`
+* The X11 development headers (`xorgproto`, and the `libX11`, `libXft`, `libXext`,
+  `libXfixes`, `libXrandr`, `libXrender`, `libXi` development packages). The shim
+  compiles against the system's headers; it installs none of its own.
+
+The test compositor and tests (on by default; `-Dtools=false` / `-Dtests=false`
+turn them off) also need `wayland-server`, `libpng`, `xft` and `xi`.
+
+`scripts/run-tests.sh` additionally needs Python 3 with Pillow, and builds
+libXt, Open Motif, XV and NEdit, which need `make`, `cmake`, `autoconf`,
+`automake`, `libtool`, `bison`/`byacc` and `flex`/`lex`.
+
+### Build and install
 
 ```sh
-# Build xlib-wayland
-meson setup build --prefix="$XLIB_PREFIX"
+meson setup build --prefix="$HOME/.local/xlib-wayland"
+meson compile -C build
 meson install -C build
 ```
 
+Install into a private prefix. Installing into `/usr` would replace the
+distribution's `libX11.so.6`, `libXft.so.2`, `libXext.so.6` and the other
+libraries listed below (and their `.pc` files), which is not supported.
+
+## Running applications on the shim
+
+The shim installs drop-in replacements under the libraries' real names
+(`libX11.so.6`, `libX11-xcb.so.1`, `libXft.so.2`, `libXext.so.6`, `libXfixes.so.3`,
+`libXrandr.so.2`, `libXcursor.so.1`, `libXdamage.so.1`, `libXcomposite.so.1`,
+`libXinerama.so.1`). An unmodified X11 program uses them when the dynamic linker
+finds them first:
+
 ```sh
-# build the shim and run the unit + headless render tests
-scripts/run-tests.sh
+# Either: point the dynamic linker at the prefix
+LD_LIBRARY_PATH="$HOME/.local/xlib-wayland/lib" xterm
+
+# Or: link the program (or the toolkit it uses) with an rpath
+cc ... -Wl,-rpath,"$HOME/.local/xlib-wayland/lib"
 ```
 
-### Prerequisites
+`scripts/build-stack.sh` builds libXt and Open Motif against the shim with an
+rpath this way. The program connects to the Wayland compositor named by
+`WAYLAND_DISPLAY`; `DISPLAY` is not used. Setuid and setgid programs ignore
+`LD_LIBRARY_PATH`.
 
-* Build tools: `meson`, `ninja`, `gcc`/`cc`, `make`, `cmake`, `pkg-config`,
-  `autoconf`, `automake`, `libtool`/`libtoolize`, plus `bison`/`byacc` and
-  `flex`/`lex` for Open Motif.
+Set `MW_TRACE=1` for a trace of what the shim is doing on standard error;
+`src/xlib/trace.h` lists the other trace variables.
 
-## Verifying against real X11 programs
+## Testing
+
+```sh
+meson test -C build           # unit, internal, security, render, ext, broker
+scripts/run-tests.sh          # the full suite: the above plus ~40 integration
+                              # scenarios (Xt, Motif, NEdit, XV, clipboard, DnD,
+                              # IME, menus) and real X clients
+```
+
+Every test runs against a private headless compositor (`tools/headless-compositor.c`,
+started by `tests/with-compositor.sh`), never the desktop session's, so no
+display is needed.
 
 There is no drop-in conformance suite for an in-process `libX11`: the X Test
 Suite exercises the X wire protocol (which this shim does not speak), and libX11
@@ -52,16 +102,27 @@ scripts/run-x11-clients.sh        # or a subset: ... xterm xclock
 ## Repository layout
 
 ```
-src/raster/     pluggable raster interface (raster.h) + cairo backend
-src/wayland/    wl.c (connection/registry), surface.c (xdg_toplevel + compositor)
-src/xlib/       the Xlib implementation (display, window, gcontext, image,
-                font, event, input, atom/property, selection, cursor, Xrm,
-                region, XIM, XRandR, XShape, and xlibint.c: the internal ABI
-                that libXext/libXrender/libcairo depend on)
-tools/          headless-compositor.c (test compositor)
-tests/          test_core.c, test_internal.c (unit), test_draw.c (Xlib), test_xt.c (Xt),
-                test_xm_menu.c (Motif menu), test_popup.c (menu interaction,
-                Motif-free), popup.input (scripted clicks for test_popup)
-scripts/        run-tests.sh, run-x11-clients.sh, run-firefox-headless.sh,
-                build-stack.sh, build-xv.sh, build-nedit.sh, firefox-mozconfig
+src/xlib/       the Xlib implementation (display, window, GC and drawing, image,
+                font, event, input, atoms and properties, selections, cursor,
+                Xrm, region, XIM, XKB, XInput2, Render, XShape, XSync, and
+                xlibint.c: the internal ABI libXext/libXrender/libXi rely on),
+                plus xrandr.c and x11xcb.c, built as libXrandr and libX11-xcb
+src/wayland/    Wayland connection, surfaces, clipboard bridge, wakeup thread
+src/raster/     raster interface (raster.h) and its cairo backend
+src/xft/        libXft, drawing through the shim's own font path
+src/xext/ src/xfixes/ src/xdamage/ src/xcomposite/ src/xinerama/ src/xcursor/
+                the extension client libraries (facades over state in libX11)
+protocols/      vendored Wayland protocol XML not yet in wayland-protocols
+tools/          headless-compositor.c (the test compositor), mw-session.c
+tests/          meson tests (test_core, test_internal, test_security,
+                test_render, test_ext, test_broker) and the integration test
+                programs driven by scripts/run-tests.sh
+scripts/        run-tests.sh, run-x11-clients.sh, build-stack.sh (libXt + Motif),
+                build-xv.sh, build-nedit.sh, Firefox helpers
+docs/           design notes, per-feature status, reviews
+data/           rgb.txt (the source of the colour-name table)
 ```
+
+## Licence
+
+MIT; see [LICENSE](LICENSE).

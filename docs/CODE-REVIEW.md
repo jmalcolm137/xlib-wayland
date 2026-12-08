@@ -10,7 +10,7 @@ code and by running the test suite under AddressSanitizer/UBSan
 
 ## Tests
 
-`meson test` runs five programs, each against a private headless
+`meson test` runs six programs, each against a private headless
 compositor (`tests/with-compositor.sh`), never the desktop session's:
 
 - `tests/test_core.c` uses the public API: regions, geometry, keysyms,
@@ -36,6 +36,8 @@ compositor (`tests/with-compositor.sh`), never the desktop session's:
 - `tests/test_broker.c` carries a 200 KiB shared selection between two shim
   processes, and checks an owner stays responsive while its requestor does
   not read.
+- `tests/test_security.c` (added after this review) is a regression suite
+  for the November security fixes; see `docs/REVIEW-2026-12.md`.
 
 `scripts/run-tests.sh` still drives the integration tests (Xt, Motif, NEdit,
 XV, clipboard, DnD, IME, menus).
