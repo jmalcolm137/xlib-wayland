@@ -84,7 +84,17 @@ static void offer_ev(void *data, struct wl_data_offer *o, const char *mime)
     (void)data; (void)o;
     if (!offer_mime) offer_mime = strdup(mime);
 }
-static const struct wl_data_offer_listener offer_listener = { .offer = offer_ev };
+/* A version-3 offer also reports the source's actions and the negotiated
+ * one; libwayland aborts the client if either handler is missing. */
+static void offer_source_actions(void *data, struct wl_data_offer *o, uint32_t a)
+{ (void)data; (void)o; (void)a; }
+static void offer_action(void *data, struct wl_data_offer *o, uint32_t a)
+{ (void)data; (void)o; (void)a; }
+static const struct wl_data_offer_listener offer_listener = {
+    .offer = offer_ev,
+    .source_actions = offer_source_actions,
+    .action = offer_action,
+};
 
 static void dd_data_offer(void *data, struct wl_data_device *dd, struct wl_data_offer *o)
 {
@@ -97,7 +107,11 @@ static void dd_enter(void *data, struct wl_data_device *dd, uint32_t serial,
                      struct wl_data_offer *o)
 {
     (void)data; (void)dd; (void)s; (void)x; (void)y; (void)o;
-    if (offer && offer_mime) wl_data_offer_accept(offer, serial, offer_mime);
+    if (!offer || !offer_mime) return;
+    wl_data_offer_accept(offer, serial, offer_mime);
+    if (wl_data_offer_get_version(offer) >= 3)
+        wl_data_offer_set_actions(offer, WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY,
+                                  WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY);
 }
 static void dd_leave(void *d, struct wl_data_device *dd) { (void)d; (void)dd; }
 static void dd_motion(void *d, struct wl_data_device *dd, uint32_t t, wl_fixed_t x, wl_fixed_t y)
