@@ -167,7 +167,7 @@ static void kbd_enter(void *data, struct wl_keyboard *kbd, uint32_t serial,
     Display *d = data;
     XDisplayImpl *dp = MWD(d);
     MwWindow *w = window_for_surface(d, surface);
-    if (getenv("MW_TRACE"))
+    if (MW_TRACE())
         fprintf(stderr, "MW: kbd_enter surface->win=%lx explicit=%d\n",
                 w ? w->id : 0UL, dp->focus_explicit);
     /* The compositor focuses the popup surface for the duration of its
@@ -177,7 +177,7 @@ static void kbd_enter(void *data, struct wl_keyboard *kbd, uint32_t serial,
      * itself the instant it opened. */
     if (is_transient_popup(w) &&
         (!dp->kbd_focus || !same_toplevel(dp->kbd_focus, w))) {
-        if (getenv("MW_TRACE"))
+        if (MW_TRACE())
             fprintf(stderr, "MW: kbd_enter popup 0x%lx ignored (focus stays 0x%lx)\n",
                     w->id, dp->kbd_focus ? dp->kbd_focus->id : 0UL);
         return;
@@ -245,7 +245,7 @@ static void kbd_leave(void *data, struct wl_keyboard *kbd, uint32_t serial,
         dp->repeat_key = 0;
         repeat_notify(d);
     }
-    if (getenv("MW_TRACE"))
+    if (MW_TRACE())
         fprintf(stderr, "MW: kbd_leave surface->win=%lx kbd_focus=%lx\n",
                 w ? w->id : 0UL, dp->kbd_focus ? dp->kbd_focus->id : 0UL);
     /* Only focus out the window this surface actually owns.  When focus moves
@@ -259,7 +259,7 @@ static void kbd_leave(void *data, struct wl_keyboard *kbd, uint32_t serial,
     /* Focus is moving into an open menu popup of this toplevel, not leaving
      * the application: X keeps the toplevel focused, so report nothing. */
     if (focus_moving_into_popup(d, w)) {
-        if (getenv("MW_TRACE"))
+        if (MW_TRACE())
             fprintf(stderr, "MW: kbd_leave 0x%lx suppressed (menu open)\n", w->id);
         return;
     }
@@ -336,7 +336,7 @@ static void deliver_key(Display *d, KeyCode kc, int type)
                               ke.state, &sub);
         ke.subwindow = sub;
     }
-    if (getenv("MW_TRACE"))
+    if (MW_TRACE())
         fprintf(stderr, "MW: kbd_key kc=%u %s target=%lx mask=%lx\n", kc,
                 type == KeyPress ? "press" : "rel",
                 target ? target->id : 0UL, target ? target->event_mask : 0UL);
@@ -574,7 +574,7 @@ static void kbd_repeat(void *data, struct wl_keyboard *kbd, int32_t rate, int32_
     if (e) { int v = atoi(e); if (v >  0) r  = v; }
     dp->repeat_rate  = r;
     dp->repeat_delay = dl;
-    if (getenv("MW_TRACE"))
+    if (MW_TRACE())
         fprintf(stderr, "MW: repeat_info rate=%d delay=%d -> rate=%d delay=%d\n",
                 rate, delay, dp->repeat_rate, dp->repeat_delay);
 }
@@ -638,7 +638,7 @@ static void cross_one(Display *d, MwWindow *w, int type, int mode, int detail,
                       int rx, int ry, Window subwindow)
 {
     if (!w) return;
-    if (getenv("MW_TRACE"))
+    if (MW_TRACE())
         fprintf(stderr, "MW: crossing %s -> 0x%lx at %d,%d mode=%d detail=%d\n",
                 type == EnterNotify ? "Enter" : "Leave", w->id, rx, ry, mode, detail);
     XEvent ev;
@@ -790,7 +790,7 @@ static void ptr_enter(void *data, struct wl_pointer *p, uint32_t serial,
     XDisplayImpl *dp = MWD(d);
     dp->ptr_enter_serial = serial;
     MwWindow *top = window_for_surface(d, surface);
-    if (getenv("MW_TRACE"))
+    if (MW_TRACE())
         fprintf(stderr, "MW: ptr_enter surface=%p -> win=0x%lx%s\n", (void*)surface,
                 top ? top->id : 0UL,
                 (top && top->tl && top->tl->is_popup) ? " POPUP" : "");
@@ -841,7 +841,7 @@ static void ptr_leave(void *data, struct wl_pointer *p, uint32_t serial,
      * Same shape as the stale key leave fixed in a800706. */
     if (dp->ptr_wl_surface && surface != dp->ptr_wl_surface)
         return;
-    if (getenv("MW_TRACE")) fprintf(stderr, "MW: ptr_leave (wl)\n");
+    if (MW_TRACE()) fprintf(stderr, "MW: ptr_leave (wl)\n");
     /* A Motif drag that leaves its window becomes a Wayland drag, so the
      * compositor routes it to whatever is under the pointer (see xlib/dnd.c).
      * A drag that stays inside this application is left native. */
@@ -1074,7 +1074,7 @@ static void ptr_button(void *data, struct wl_pointer *p, uint32_t serial,
     if (pressed) dp->ptr_state |= btn_mask;
     else dp->ptr_state &= ~btn_mask;
 
-    if (getenv("MW_TRACE"))
+    if (MW_TRACE())
         fprintf(stderr, "MW: ptr_button serial=%u button=%u %s surf=(%d,%d) top=%lx\n",
                 serial, button, pressed ? "press" : "release", dp->ptr_surf_x,
                 dp->ptr_surf_y, dp->ptr_toplevel ? dp->ptr_toplevel->id : 0UL);
@@ -1120,7 +1120,7 @@ static void ptr_button(void *data, struct wl_pointer *p, uint32_t serial,
                 dp->ptr_grab_mode = g->pointer_mode;
                 dp->ptr_grab_active = true;
                 dp->ptr_grab_temporary = true;
-                if (getenv("MW_TRACE"))
+                if (MW_TRACE())
                     fprintf(stderr, "MW: passive grab 0x%lx activated\n", gw->id);
                 break;
             }
@@ -1129,7 +1129,7 @@ static void ptr_button(void *data, struct wl_pointer *p, uint32_t serial,
 
     MwWindow *target = pointer_deliver(d, deep, pressed ? ButtonPress : ButtonRelease,
                                        rx, ry, ev_state, (int)xbutton, bit);
-    if (getenv("MW_TRACE"))
+    if (MW_TRACE())
         fprintf(stderr, "MW: button %s -> target=0x%lx at %d,%d\n",
                 pressed ? "press" : "release", target ? target->id : 0UL, rx, ry);
 
@@ -1168,7 +1168,7 @@ void mw_pointer_synthetic_release(Display *d, unsigned int xbutton)
     pt_event(d, target, &ev, ButtonRelease, dp->ptr_x, dp->ptr_y,
              current_mods(d) | dp->ptr_state, (int)xbutton, NotifyNormal, 0);
     if (want) { ev.xbutton.window = target->id; mw_put_event(d, &ev); }
-    if (getenv("MW_TRACE"))
+    if (MW_TRACE())
         fprintf(stderr, "MW: synthetic ButtonRelease -> 0x%lx\n", target->id);
 
     if (dp->ptr_grab_temporary) {
@@ -1406,7 +1406,7 @@ int XGrabPointer(Display *d, Window grab_window, Bool owner_events,
     dp->ptr_grab_temporary = false;
     if (cursor != None) mw_set_pointer_cursor(d, cursor);
     (void)keyboard_mode;
-    if (getenv("MW_TRACE"))
+    if (MW_TRACE())
         fprintf(stderr, "MW: XGrabPointer win=0x%lx owner=%d mask=0x%x\n",
                 grab_window, owner_events, event_mask);
     if (dp->ptr_focus) {
@@ -1426,7 +1426,7 @@ int XUngrabPointer(Display *d, Time time)
 {
     (void)time;
     XDisplayImpl *dp = MWD(d);
-    if (getenv("MW_TRACE"))
+    if (MW_TRACE())
         fprintf(stderr, "MW: XUngrabPointer (was 0x%lx owner=%d active=%d)\n",
                 dp->ptr_grab_window ? dp->ptr_grab_window->id : 0UL,
                 dp->ptr_grab_owner, dp->ptr_grab_active);
@@ -1676,9 +1676,3 @@ int XGetPointerMapping(Display *d, unsigned char *map, int nmap)
 int XSetPointerMapping(Display *d, _Xconst unsigned char *map, int nmap)
 { (void)d;(void)map;(void)nmap; return MappingSuccess; }
 
-void mw_pointer_motion(Display *d, int x, int y) { (void)d; (void)x; (void)y; }
-void mw_pointer_button(Display *d, uint32_t b, uint32_t s) { (void)d; (void)b; (void)s; }
-void mw_pointer_frame(Display *d) { (void)d; }
-void mw_pointer_enter(Display *d, MwWindow *t, int x, int y) { (void)d;(void)t;(void)x;(void)y; }
-void mw_pointer_leave(Display *d, MwWindow *t) { (void)d;(void)t; }
-void mw_keyboard_key(Display *d, uint32_t k, uint32_t s) { (void)d;(void)k;(void)s; }

@@ -18,6 +18,8 @@ unsigned int mw_trace_flags(void)
     unsigned int f = 0;
     if (getenv("MW_TRACE"))        f |= MW_TF_TRACE;
     if (getenv("MW_TRACE_RENDER")) f |= MW_TF_RENDER;
+    if (getenv("MW_TRACE_REGION")) f |= MW_TF_REGION;
+    if (getenv("MW_DND_TRACE"))    f |= MW_TF_DND;
     if (mw_secure_getenv("MW_DUMP"))         f |= MW_TF_DUMP;
     const char *gate = getenv("MW_RENDER");
     if (gate && (gate[0] == '0' || gate[0] == 'n' || gate[0] == 'N'))

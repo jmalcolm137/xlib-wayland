@@ -50,9 +50,7 @@ typedef struct MwXdnd {
 
 static int xdnd_trace(void)
 {
-    static int t = -1;
-    if (t < 0) t = getenv("MW_TRACE") != NULL;
-    return t;
+    return MW_TRACE();
 }
 #define TR(...) do { if (xdnd_trace()) fprintf(stderr, "MWXDND: " __VA_ARGS__); } while (0)
 

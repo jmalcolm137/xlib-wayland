@@ -4,6 +4,7 @@
  * another backend) would need to reimplement is confined to this file.
  */
 #include "raster.h"
+#include "trace.h"
 
 #include <cairo.h>
 #include <cairo-ft.h>
@@ -80,11 +81,6 @@ MwSurface *mw_surface_create(int w, int h)
 MwSurface *mw_surface_create_scaled(int w, int h, int scale)
 {
     return surface_new(NULL, w, h, 0, scale, true);
-}
-
-MwSurface *mw_surface_create_for_data(void *data, int w, int h, int stride)
-{
-    return surface_new(data, w, h, stride, 1, false);
 }
 
 MwSurface *mw_surface_create_for_data_scaled(void *data, int w, int h,
@@ -1003,11 +999,6 @@ int mw_raster_init(void)
     return 0;
 }
 
-void mw_raster_fini(void)
-{
-    if (g_ft_ready) { FT_Done_FreeType(g_ft); g_ft = NULL; g_ft_ready = 0; }
-}
-
 /* Parse an XLFD's pixel size (field 7) and family (field 2). */
 static void parse_xlfd(const char *pat, char *family, size_t famsz, int *px)
 {
@@ -1146,7 +1137,7 @@ MwFont *mw_font_create(const char *pattern, int pixel_size_hint)
     char family[256]; int px = 0;
     parse_xlfd(pattern, family, sizeof family, &px);
     if (px <= 0) px = pixel_size_hint > 0 ? pixel_size_hint : 14;
-    if (getenv("MW_TRACE"))
+    if (MW_TRACE())
         fprintf(stderr, "MW: font '%s' -> family='%s' px=%d\n",
                 pattern ? pattern : "(null)", family, px);
     FcPattern *pat = FcPatternCreate();
@@ -1192,7 +1183,6 @@ int mw_font_ascent(const MwFont *f)    { return f ? f->ascent : 0; }
 int mw_font_descent(const MwFont *f)   { return f ? f->descent : 0; }
 int mw_font_max_width(const MwFont *f) { return f ? f->max_width : 0; }
 
-
 /* Metrics are computed with the TrueType hinting bytecode disabled: it is a
  * significant cost (and needless) for advance widths, and some fonts run it
  * very slowly. Rendering still uses cairo/FreeType with normal hinting. */
@@ -1224,23 +1214,6 @@ int mw_font_char_index(const MwFont *f, unsigned int ch)
 }
 
 void *mw_font_ft_face(const MwFont *f) { return f ? (void *)f->ft_m : NULL; }
-
-int mw_font_char_lbearing(const MwFont *f, unsigned int ch)
-{
-    MwFont *m = (MwFont *)f;
-    if (!m || !m->ft_m || !ft_load_metrics(m, ch)) return 0;
-    return (int)floor(m->ft_m->glyph->metrics.horiBearingX / 64.0);
-}
-
-int mw_font_char_rbearing(const MwFont *f, unsigned int ch)
-{
-    MwFont *m = (MwFont *)f;
-    if (!m || !m->ft_m || !ft_load_metrics(m, ch)) return 0;
-    double adv = m->ft_m->glyph->metrics.horiAdvance / 64.0;
-    double bx  = m->ft_m->glyph->metrics.horiBearingX / 64.0;
-    double bw  = m->ft_m->glyph->metrics.width / 64.0;
-    return (int)ceil(adv - bx - bw);
-}
 
 void mw_font_char_metrics(const MwFont *f, unsigned int ch,
                           int *width, int *lbearing, int *rbearing)

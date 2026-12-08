@@ -131,7 +131,7 @@ static void session_deliver(Display *d, Atom msg)
         ev.data.l[0] = (long)msg;
         ev.data.l[1] = (long)mw_now();
         mw_put_event(d, (XEvent *)&ev);
-        if (getenv("MW_TRACE"))
+        if (MW_TRACE())
             fprintf(stderr, "MW: session %s -> win 0x%lx\n",
                     msg == XInternAtom(d, "WM_DELETE_WINDOW", False)
                         ? "WM_DELETE_WINDOW" : "WM_SAVE_YOURSELF",

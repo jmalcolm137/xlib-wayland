@@ -269,7 +269,7 @@ static void xsettings_publish(MwXSettings *x)
     XChangeProperty(x->d, x->win, x->prop, x->prop, 8, PropModeReplace,
                     b, (int)len);
     free(b);
-    if (getenv("MW_TRACE"))
+    if (MW_TRACE())
         fprintf(stderr, "MW: XSETTINGS serial=%u entries=%d\n", x->serial, x->n);
 }
 

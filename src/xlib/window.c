@@ -443,7 +443,7 @@ MwWindow *mw_create_window(Display *d, Window parent, int x, int y, int w, int h
     win->all_event_masks = win->event_mask;
 
     mw_register(d, win->id, MW_OBJ_WINDOW, win);
-    if (getenv("MW_TRACE"))
+    if (MW_TRACE())
         fprintf(stderr, "MW: XCreateWindow id=0x%lx %dx%d@%d,%d parent=0x%lx class=%u override=%d\n",
                 win->id, w, h, x, y, parent, c_class, win->override_redirect);
 
@@ -517,7 +517,7 @@ void mw_destroy_window(Display *d, MwWindow *win)
 static void destroy_tree(Display *d, MwWindow *win, bool top)
 {
     if (!win) return;
-    if (getenv("MW_TRACE"))
+    if (MW_TRACE())
         fprintf(stderr, "MW: destroy 0x%lx override=%d toplevel=%d\n",
                 win->id, win->override_redirect, win->tl != NULL);
     /* destroy children */
@@ -641,7 +641,7 @@ void mw_set_focus(Display *d, MwWindow *win)
     if (old == win) return;
     focus_event(d, old, FocusOut);
     MWD(d)->kbd_focus = win;
-    if (getenv("MW_TRACE") && win)
+    if (MW_TRACE() && win)
         fprintf(stderr, "MW: FocusIn win=0x%lx mask=0x%lx focusselmask=%d\n",
                 (unsigned long)win->id, win->event_mask,
                 (win->event_mask & FocusChangeMask) != 0);
@@ -653,7 +653,7 @@ void mw_map_window(Display *d, MwWindow *win, bool raised)
     if (!win || win->mapped) return;
     win->mapped = true;
     win->map_state = IsViewable;
-    if (getenv("MW_TRACE"))
+    if (MW_TRACE())
         fprintf(stderr, "MW: XMapWindow id=0x%lx %dx%d toplevel=%d\n",
                 win->id, win->w, win->h, win->parent && is_root(d, win->parent));
 
@@ -993,15 +993,6 @@ MwSurface *mw_drawable_surface(Display *d, Drawable dr, int *w, int *h, int *dep
     return NULL;
 }
 
-int mw_drawable_origin(Display *d, Drawable dr, int *x, int *y)
-{
-    MwWindow *win = mw_window(d, dr);
-    if (win) { mw_window_origin(win, x, y); return 1; }
-    if (x) *x = 0;
-    if (y) *y = 0;
-    return 0;
-}
-
 /* ------------------------------------------------ Xlib window functions */
 
 Window XCreateWindow(Display *d, Window parent, int x, int y,
@@ -1236,7 +1227,7 @@ int XReparentWindow(Display *d, Window w, Window parent, int x, int y)
             mw_window_ensure_surface(win);
     }
 
-    if (getenv("MW_TRACE"))
+    if (MW_TRACE())
         fprintf(stderr, "MW: XReparentWindow 0x%lx into 0x%lx at %d,%d\n",
                 (unsigned long)w, (unsigned long)parent, x, y);
 
@@ -1485,7 +1476,7 @@ int XSetWindowColormap(Display *d, Window w, Colormap cmap)
 int XSetInputFocus(Display *d, Window w, int revert_to, Time time)
 {
     (void)revert_to; (void)time;
-    if (getenv("MW_TRACE"))
+    if (MW_TRACE())
         fprintf(stderr, "MW: XSetInputFocus -> 0x%lx\n", w);
     /* None and PointerRoot (0 and 1) are not windows. */
     mw_set_focus(d, w > PointerRoot ? mw_window(d, w) : NULL);

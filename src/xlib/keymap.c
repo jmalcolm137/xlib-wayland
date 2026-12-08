@@ -35,7 +35,7 @@ static void mw_compose_init(Display *d)
     if (dp->xkb_compose_table)
         dp->xkb_compose_state = xkb_compose_state_new(
             dp->xkb_compose_table, XKB_COMPOSE_STATE_NO_FLAGS);
-    if (getenv("MW_TRACE"))
+    if (MW_TRACE())
         fprintf(stderr, "MW: compose table %s (locale %s)\n",
                 dp->xkb_compose_state ? "loaded" : "absent", loc);
 }

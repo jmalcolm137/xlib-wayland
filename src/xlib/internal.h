@@ -43,15 +43,7 @@
 #define MW_MIN(a, b) ((a) < (b) ? (a) : (b))
 #define MW_MAX(a, b) ((a) > (b) ? (a) : (b))
 
-/* Cached environment trace flags (util.c) — avoids scanning environ on hot paths. */
-#define MW_TF_TRACE     (1u << 0)
-#define MW_TF_RENDER    (1u << 1)
-#define MW_TF_DUMP      (1u << 2)
-#define MW_TF_NO_RENDER (1u << 3)
-unsigned int mw_trace_flags(void);
-#define MW_TRACE()        ((mw_trace_flags() & MW_TF_TRACE) != 0)
-#define MW_TRACE_RENDER() ((mw_trace_flags() & MW_TF_RENDER) != 0)
-#define MW_TRACE_DUMP()   ((mw_trace_flags() & MW_TF_DUMP) != 0)
+#include "trace.h"
 
 uint64_t mw_now_ms(void);
 void     mw_hex_encode(const unsigned char *in, size_t n, char *out);
@@ -485,10 +477,13 @@ typedef struct _XDisplayImpl {
     int             qlen;
     unsigned long   last_request_read;
     unsigned long   request;
-    XPointer        private11, private12, private13, private14;
+    char           *last_req;              /* the output buffer: libXrender */
+    char           *buffer;                /* and libXi build requests here */
+    char           *bufptr;                /* (see xlibint.c) */
+    char           *bufmax;
     unsigned        max_request_size;
     struct _XrmHashBucketRec *db;
-    int           (*private15)(Display *);
+    int           (*synchandler)(Display *);   /* must stay NULL: SyncHandle() */
     char           *display_name;
     int             default_screen;
     int             nscreens;
@@ -965,7 +960,6 @@ void        mw_toplevel_commit(MwToplevel *tl);
 void        mw_toplevel_damage(MwToplevel *tl);
 void        mw_toplevel_damage_rect(MwToplevel *tl, int x, int y, int w, int h);
 void        mw_toplevel_render(MwToplevel *tl);
-void        mw_composite_window(MwToplevel *tl, MwWindow *win, int ox, int oy);
 void        mw_toplevel_close(MwToplevel *tl);
 int         mw_toplevel_content_offset(MwToplevel *tl);
 void        mw_toplevel_reposition(MwToplevel *tl);
@@ -983,7 +977,6 @@ void        mw_load_resources(Display *d);
 
 /* Resolve a drawable XID to its backing MwSurface + geometry. */
 MwSurface *mw_drawable_surface(Display *d, Drawable dr, int *w, int *h, int *depth);
-int        mw_drawable_origin(Display *d, Drawable dr, int *x, int *y);
 
 /* --------------------------------------------------------------------- GCs */
 
@@ -1039,10 +1032,6 @@ void mw_send_client_message(Display *d, MwWindow *win, Atom type,
 
 void mw_input_init(Display *d, struct wl_seat *seat);
 void mw_input_fini(Display *d);
-void mw_keyboard_key(Display *d, uint32_t key, uint32_t state);
-void mw_pointer_motion(Display *d, int x, int y);
-void mw_pointer_button(Display *d, uint32_t button, uint32_t state);
-void mw_pointer_frame(Display *d);
 void mw_set_pointer_cursor(Display *d, Cursor c);
 /* Create the synthetic WM window + workspace properties CDE's DtSvc reads. */
 void mw_init_wm_window(Display *d);
@@ -1056,8 +1045,6 @@ void mw_pointer_update_cursor(Display *d, MwWindow *w);
  * change, so the spurious ancestor enters of a nested popup chain do not
  * re-select in the parent menu.  Called after each Wayland dispatch. */
 void mw_input_settle(Display *d);
-void mw_pointer_enter(Display *d, MwWindow *top, int x, int y);
-void mw_pointer_leave(Display *d, MwWindow *top);
 /* The compositor dismissed a popup (popup_done): stop routing input to a
  * modeled pointer grab on the now-dead popup (input.c). */
 void mw_pointer_drop_grab(Display *d, MwWindow *win);
@@ -1077,7 +1064,7 @@ KeyCode  mw_keysym_to_keycode(Display *d, KeySym ks);
 unsigned int mw_keysym_to_modmask(Display *d, KeySym ks);
 void     mw_update_modmap(Display *d);
 
-/* properties (property.c) */
+/* properties (atom.c) */
 MwProp   *mw_get_prop(Display *d, MwWindow *win, Atom a);
 int       mw_set_prop(Display *d, MwWindow *win, Atom a, Atom type, int format,
                       const unsigned char *data, unsigned long nitems);
@@ -1309,13 +1296,6 @@ void mw_io_update_wake(Display *d);
 void mw_clipboard_incr_notify(Display *d, Atom property);
 uint64_t mw_broker_deadline(Display *d);
 
-/* Start fetching `mime` from a Wayland offer and serving it to an X requestor
- * as `selection`/`target` (clipboard.c). */
-bool      mw_clipboard_fetch_from_offer(Display *d, struct wl_data_offer *offer,
-                                         const char *mime, Atom selection, Atom target,
-                                         Atom property, Window requestor, Time time,
-                                         bool latin1);
-
 /* XSETTINGS (xsettings.c): the shim is the _XSETTINGS_S<n> manager, publishing
  * theme/font/Xft settings from a config file so GDK clients see them. */
 void      mw_xsettings_init(Display *d);
@@ -1344,7 +1324,6 @@ void mw_render_drain(Display *d);
 /* Deliver replies for Render queries the caller is not waiting for to the
  * display's async handlers (see render.c). */
 void mw_render_dispatch_async(Display *d);
-void mw_render_init(Display *d);
 /* For the Xft Render-level entry points: the drawable behind a Picture, and
  * whether it is a solid fill (with its colour).  Return non-zero on success. */
 int  mw_render_picture_drawable(Display *d, XID picture, unsigned long *drawable);
@@ -1355,9 +1334,6 @@ int  mw_render_picture_solid(Display *d, XID picture, unsigned short rgba[4]);
  * the libXinerama facade turns it into XineramaScreenInfo. */
 int  mw_xinerama_count(Display *d);
 void mw_xinerama_screen(Display *d, int i, int *x, int *y, int *w, int *h);
-
-/* render marker for a window (surface.c) */
-void      mw_queue_render(Display *d);
 
 /* window property change notification used by WM_* handling */
 void      mw_window_props_changed(Display *d, MwWindow *win, Atom a);

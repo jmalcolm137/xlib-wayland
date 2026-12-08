@@ -222,7 +222,7 @@ Bool mw_xi2_reply(Display *d, void *repbuf)
     rep[0] = 1;              /* X_Reply */
     rep[1] = (unsigned char)minor;
     dp->xi2_req = NULL;      /* answered */
-    if (getenv("MW_TRACE"))
+    if (MW_TRACE())
         fprintf(stderr, "MW: XI2 request minor=%u -> reply\n", minor);
 
     switch (minor) {
@@ -240,7 +240,7 @@ Bool mw_xi2_reply(Display *d, void *repbuf)
         int filter = req_len >= 8 ? ((int)req[4] | ((int)req[5] << 8)) : 0;
         int count = 0; size_t len = 0;
         build_device_info(d, filter, &count, &len);
-        if (getenv("MW_TRACE"))
+        if (MW_TRACE())
             fprintf(stderr, "MW: XIQueryDevice filter=%d -> %d devices, %zu bytes\n",
                     filter, count, len);
         put16(rep, 8, count);                 /* num_devices */
@@ -398,7 +398,7 @@ void mw_xi2_request(Display *d, const unsigned char *req, size_t len)
         }
         off += bytes;
     }
-    if (getenv("MW_TRACE"))
+    if (MW_TRACE())
         fprintf(stderr, "MW: XISelectEvents win=0x%lx masks=%u now=%08x\n",
                 (unsigned long)win, num, s->mask[0]);
 }
@@ -481,7 +481,7 @@ void mw_xi2_event(Display *d, Window win, int evtype, int detail,
     c->data = e;
     mw_put_event(d, &xev);
 
-    if (getenv("MW_TRACE"))
+    if (MW_TRACE())
         fprintf(stderr, "MW: XI event evtype=%d detail=%d win=0x%lx (%.0f,%.0f)\n",
                 evtype, detail, (unsigned long)target, x, y);
 }
@@ -536,7 +536,7 @@ void mw_xi2_crossing(Display *d, Window win, int evtype, int mode, int detail,
     c->data = e;
     mw_put_event(d, &xev);
 
-    if (getenv("MW_TRACE"))
+    if (MW_TRACE())
         fprintf(stderr, "MW: XI crossing evtype=%d mode=%d detail=%d win=0x%lx\n",
                 evtype, mode, detail, (unsigned long)target);
 }

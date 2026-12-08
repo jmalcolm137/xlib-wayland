@@ -97,7 +97,7 @@ void mw_xfixes_selection_event(Display *d, Atom selection, Window owner,
         ev.timestamp = time;
         ev.selection_timestamp = time;
         mw_put_event(d, (XEvent *)&ev);
-        if (getenv("MW_TRACE"))
+        if (MW_TRACE())
             fprintf(stderr, "MW: XFixesSelectionNotify win=0x%lx sel=%lu owner=0x%lx\n",
                     (unsigned long)s->window, (unsigned long)selection,
                     (unsigned long)owner);

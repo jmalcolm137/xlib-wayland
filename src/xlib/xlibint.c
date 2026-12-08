@@ -43,13 +43,13 @@ void _XFlushGCCache(Display *d, GC gc) { (void)d; (void)gc; }
 
 static int outbuf_ensure(XDisplayImpl *dp, size_t extra)
 {
-    char *buffer = dp->private12;
-    char *bufptr = dp->private13;
-    char *bufmax = dp->private14;
+    char *buffer = dp->buffer;
+    char *bufptr = dp->bufptr;
+    char *bufmax = dp->bufmax;
     if (!buffer) return 0;
     if ((size_t)(bufmax - bufptr) >= extra) return 1;
     size_t used = (size_t)(bufptr - buffer);
-    size_t last_off = dp->private11 ? (size_t)((char *)dp->private11 - buffer) : 0;
+    size_t last_off = dp->last_req ? (size_t)((char *)dp->last_req - buffer) : 0;
     ptrdiff_t xi2_off = -1;
     if (dp->xi2_req && (char *)dp->xi2_req >= buffer && (char *)dp->xi2_req <= bufmax)
         xi2_off = (char *)dp->xi2_req - buffer;
@@ -59,10 +59,10 @@ static int outbuf_ensure(XDisplayImpl *dp, size_t extra)
     size_t ncap = used + extra + (1u << 16);
     char *nb = realloc(buffer, ncap);
     if (!nb) return 0;
-    dp->private11 = nb + last_off;
-    dp->private12 = nb;
-    dp->private13 = nb + used;
-    dp->private14 = nb + ncap;
+    dp->last_req = nb + last_off;
+    dp->buffer = nb;
+    dp->bufptr = nb + used;
+    dp->bufmax = nb + ncap;
     if (xi2_off >= 0) dp->xi2_req = (unsigned char *)(nb + xi2_off);
     return 1;
 }
@@ -70,7 +70,7 @@ static int outbuf_ensure(XDisplayImpl *dp, size_t extra)
 int _XSend(Display *d, _Xconst char *data, long size)
 {
     XDisplayImpl *dp = MWD(d);
-    char *buffer = dp->private12;
+    char *buffer = dp->buffer;
     if (!buffer) return 1;
     if (data && (char *)data == buffer) {
         /* Flushing the output buffer: dispatch its requests, then reset. */
@@ -82,9 +82,9 @@ int _XSend(Display *d, _Xconst char *data, long size)
      * whose header is already in the buffer, so keep the stream contiguous
      * instead of dropping them. */
     if (!outbuf_ensure(dp, (size_t)size)) return 1;
-    char *bufptr = dp->private13;
+    char *bufptr = dp->bufptr;
     memcpy(bufptr, data, (size_t)size);
-    dp->private13 = bufptr + size;
+    dp->bufptr = bufptr + size;
     return 1;
 }
 
@@ -96,9 +96,9 @@ char *_XGetRequest(Display *d, unsigned char type, size_t len)
      * mw_render_drain's walk of the buffer. */
     if (len < 4 || len > 0xffffu * 4u) return NULL;
     len = (len + 3) & ~(size_t)3;
-    char *buffer = dp->private12;        /* Xlib output buffer */
-    char *bufptr = dp->private13;
-    char *bufmax = dp->private14;
+    char *buffer = dp->buffer;        /* Xlib output buffer */
+    char *bufptr = dp->bufptr;
+    char *bufmax = dp->bufmax;
     if (!buffer) return NULL;
 
     if ((size_t)(bufmax - bufptr) < len) {
@@ -107,8 +107,8 @@ char *_XGetRequest(Display *d, unsigned char type, size_t len)
          * inside the reservation). */
         mw_render_drain(d);
         if (!outbuf_ensure(dp, len)) return NULL;
-        buffer = dp->private12;
-        bufptr = dp->private13;
+        buffer = dp->buffer;
+        bufptr = dp->bufptr;
     }
 
     dp->request++;
@@ -116,8 +116,8 @@ char *_XGetRequest(Display *d, unsigned char type, size_t len)
     if (bufptr == buffer) dp->buf_first_req = dp->request;
 
     char *req = bufptr;
-    dp->private13 = req + len;
-    dp->private11 = req;                 /* last_req */
+    dp->bufptr = req + len;
+    dp->last_req = req;
     memset(req, 0, len);
     req[0] = (char)type;
     unsigned int w = (unsigned int)(len >> 2);
@@ -311,13 +311,13 @@ int _XData32(Display *d, void *src, long len)
     if (!src || nvals <= 0) return 0;
     size_t bytes = (size_t)nvals * 4;
     if (!outbuf_ensure(dp, bytes)) return 0;
-    char *bufptr = dp->private13;
+    char *bufptr = dp->bufptr;
     const long *s = (const long *)src;
     for (long i = 0; i < nvals; i++) {
         uint32_t v = (uint32_t)s[i];
         memcpy(bufptr + (size_t)i * 4, &v, 4);
     }
-    dp->private13 = bufptr + bytes;
+    dp->bufptr = bufptr + bytes;
     return 0;
 }
 int _XCopyToArg(void *src, void *dst, unsigned int n) { (void)src; (void)dst; (void)n; return 0; }

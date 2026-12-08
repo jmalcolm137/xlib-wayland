@@ -60,7 +60,7 @@ static void xs_configure(void *data, struct xdg_surface *xs, uint32_t serial)
     else
         tl->ack_serial = serial;
     tl->configured = true;
-    if (getenv("MW_TRACE"))
+    if (MW_TRACE())
         fprintf(stderr, "MW: xdg configure serial=%u suggested=%dx%d keep=%dx%d%s\n",
                 serial, tl->req_w, tl->req_h, tl->win->w, tl->win->h,
                 tl->csd ? " (csd)" : "");
@@ -280,7 +280,7 @@ static void popup_configure(void *data, struct xdg_popup *p, int32_t x, int32_t 
 {
     (void)p;
     MwToplevel *tl = data;
-    if (getenv("MW_TRACE"))
+    if (MW_TRACE())
         fprintf(stderr, "MW: popup configure placed x=%d y=%d %dx%d\n", x, y, w, h);
     if (w > 0) tl->req_w = w > 32767 ? 32767 : w;
     if (h > 0) tl->req_h = h > 32767 ? 32767 : h;
@@ -292,7 +292,7 @@ static void popup_done(void *data, struct xdg_popup *p)
     (void)p;
     MwToplevel *tl = data;
     Display *d = tl->win->d;
-    if (getenv("MW_TRACE"))
+    if (MW_TRACE())
         fprintf(stderr, "MW: popup_done 0x%lx (dismissed)\n", tl->win->id);
 
     /* A dismissed xdg_popup is inert and must not be re-used, so the Wayland
@@ -501,7 +501,7 @@ void mw_apply_motif_functions(Display *d, MwWindow *win)
         return;
     }
 
-    if (getenv("MW_TRACE"))
+    if (MW_TRACE())
         fprintf(stderr, "MW: apply_motif 0x%lx fn=0x%x dec=0x%x mask=0x%x title=%s\n",
                 win->id, fn, dec, mask, tl->title ? tl->title : "(none)");
 
@@ -540,7 +540,7 @@ static void deco_configure(void *data, struct zxdg_toplevel_decoration_v1 *d,
 {
     (void)d;
     MwToplevel *tl = data;
-    if (getenv("MW_TRACE"))
+    if (MW_TRACE())
         fprintf(stderr, "MW: deco configure 0x%lx mode=%u (undecorated=%d)\n",
                 tl->win ? tl->win->id : 0, mode, tl->undecorated);
     bool want_csd = (mode != ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE)
@@ -674,7 +674,7 @@ void mw_toplevel_create(MwWindow *win)
         xdg_popup_add_listener(tl->xdg_popup, &popup_listener, tl);
         xdg_positioner_destroy(tl->positioner);
         tl->positioner = NULL;
-        if (getenv("MW_TRACE"))
+        if (MW_TRACE())
             fprintf(stderr, "MW: popup for 0x%lx rel=(%d,%d) %dx%d anchored to 0x%lx\n",
                     win->id, relx, rely, w, h, ptl->id);
         buffer_create(tl, w, h);
@@ -779,7 +779,7 @@ void mw_toplevel_create(MwWindow *win)
      * all; ask for client-side decorations so the compositor keeps its hands
      * off, and mark the toplevel so the fallback titlebar is suppressed too. */
     tl->undecorated = win->override_redirect || mw_motif_undecorated(d, win->id);
-    if (getenv("MW_TRACE"))
+    if (MW_TRACE())
         fprintf(stderr, "MW: toplevel 0x%lx undecorated=%d deco_mgr=%p\n",
                 win->id, tl->undecorated, (void *)dp->deco_mgr);
     if (dp->deco_mgr) {
@@ -802,7 +802,7 @@ void mw_toplevel_create(MwWindow *win)
     tl->req_w = w;
     tl->req_h = h + tl->tb_h;
     buffer_create(tl, w, h + tl->tb_h);
-    if (getenv("MW_TRACE"))
+    if (MW_TRACE())
         fprintf(stderr, "MW: toplevel created for 0x%lx %dx%d%s\n", win->id, w, h,
                 tl->csd ? " (csd)" : "");
 }
@@ -911,7 +911,7 @@ void mw_toplevel_set_fullscreen(Display *d, MwWindow *win, bool on)
         mw_toplevel_render(tl);
     }
     toplevel_sync_net_wm_state(d, win);
-    if (getenv("MW_TRACE"))
+    if (MW_TRACE())
         fprintf(stderr, "MW: fullscreen %d win=0x%lx %dx%d csd=%d\n",
                 on, win->id, win->w, win->h, tl->csd);
 }
@@ -979,7 +979,7 @@ void mw_wm_moveresize(Display *d, XClientMessageEvent *cm)
     } else {
         return;
     }
-    if (getenv("MW_TRACE"))
+    if (MW_TRACE())
         fprintf(stderr, "MW: moveresize win=0x%lx dir=%ld serial=%u\n",
                 win->id, direction, serial);
     if (dp->wl_display) wl_display_flush(dp->wl_display);
@@ -999,14 +999,14 @@ void mw_toplevel_set_maximized(Display *d, MwWindow *win, bool on)
         else    xdg_toplevel_unset_maximized(tl->xdg_toplevel);
     }
     toplevel_sync_net_wm_state(d, win);
-    if (getenv("MW_TRACE"))
+    if (MW_TRACE())
         fprintf(stderr, "MW: maximize %d win=0x%lx\n", on, win->id);
 }
 
 void mw_toplevel_map(MwToplevel *tl)
 {
     if (!tl) return;
-    if (getenv("MW_TRACE"))
+    if (MW_TRACE())
         fprintf(stderr, "MW: map id=0x%lx %dx%d override=%d csd=%d\n",
                 tl->win->id, tl->win->w, tl->win->h, tl->win->override_redirect, tl->csd);
     tl->mapped = true;
@@ -1024,7 +1024,7 @@ void mw_toplevel_map(MwToplevel *tl)
                                                 : dp->last_input_serial;
         if (tl->xdg_popup && dp->wl_seat && serial) {   /* grab: since v1 */
             xdg_popup_grab(tl->xdg_popup, dp->wl_seat, serial);
-            if (getenv("MW_TRACE"))
+            if (MW_TRACE())
                 fprintf(stderr, "MW: xdg_popup_grab 0x%lx serial=%u\n", tl->win->id, serial);
         }
     }
@@ -1137,7 +1137,7 @@ void mw_toplevel_reposition(MwToplevel *tl)
     if (proxy_version(tl->xdg_popup) >= 3)
         xdg_popup_reposition(tl->xdg_popup, pos, ++tl->reposition_token);
     xdg_positioner_destroy(pos);
-    if (getenv("MW_TRACE"))
+    if (MW_TRACE())
         fprintf(stderr, "MW: popup reposition 0x%lx rel=(%d,%d)\n", tl->win->id, relx, rely);
 }
 
@@ -1314,15 +1314,6 @@ static void composite_rec(MwCanvas *c, MwToplevel *tl, MwWindow *win,
     }
 
     mw_canvas_restore(c);
-}
-
-void mw_composite_window(MwToplevel *tl, MwWindow *win, int ox, int oy)
-{
-    if (!tl || !tl->frame || !win || !win->mapped) return;
-    MwCanvas *c = mw_canvas_begin(tl->frame, NULL, 0, 0, 0);
-    if (!c) return;
-    composite_rec(c, tl, win, ox, oy, NULL);
-    mw_canvas_end(c);
 }
 
 void mw_toplevel_render(MwToplevel *tl)
@@ -1539,17 +1530,6 @@ void mw_flush_damage_deferred(Display *d)
         mw_toplevel_render(tl);
     }
     if (flushed && dp->wl_display) wl_display_flush(dp->wl_display);
-}
-
-void mw_queue_render(Display *d)
-{
-    XDisplayImpl *dp = MWD(d);
-    if (!dp->table) return;
-    for (size_t i = 0; i < dp->table_cap; i++)
-        if (dp->table[i].id && dp->table[i].kind == MW_OBJ_WINDOW) {
-            MwWindow *w = dp->table[i].obj;
-            if (w && w->tl) mw_toplevel_damage(w->tl);
-        }
 }
 
 /* ------------------------------------------------------------- listeners */

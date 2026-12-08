@@ -178,16 +178,15 @@ Display *XOpenDisplay(_Xconst char *display_name)
     dp->max_request_size = 65535;
     dp->resource_alloc = mw_display_resource_alloc;
     dp->idlist_alloc = NULL;
-    /* Output buffer.  The public prefix names these private11..private14, but
-     * they are Xlib's last_req/buffer/bufptr/bufmax: extension libraries
-     * (libXrender) build requests directly into this buffer through the
-     * Xlibint.h macros, so it must be real memory. */
+    /* Output buffer: extension libraries (libXrender) build requests
+     * directly into it through the Xlibint.h macros, so it must be real
+     * memory. */
     {
         char *ob = calloc(1, 1u << 20);
-        dp->private11 = ob;              /* last_req */
-        dp->private12 = ob;              /* buffer  */
-        dp->private13 = ob;              /* bufptr  */
-        dp->private14 = ob ? ob + (1u << 20) : NULL;   /* bufmax */
+        dp->last_req = ob;
+        dp->buffer = ob;
+        dp->bufptr = ob;
+        dp->bufmax = ob ? ob + (1u << 20) : NULL;
     }
     dp->default_screen = 0;
     dp->nscreens = 1;
@@ -204,7 +203,7 @@ Display *XOpenDisplay(_Xconst char *display_name)
      * is no X server, so the name is informational only — we always connect
      * through WAYLAND_DISPLAY / the default Wayland socket. */
     if (mw_wl_connect(dp, NULL) != 0) {
-        free(dp->private12);
+        free(dp->buffer);
         free(dp->vendor);
         free(dp->display_name);
         free(dp);
@@ -215,7 +214,7 @@ Display *XOpenDisplay(_Xconst char *display_name)
     dp->screens = calloc(1, sizeof(Screen));
     if (!dp->screens) {
         mw_wl_disconnect(dp);
-        free(dp->private12);
+        free(dp->buffer);
         free(dp->vendor);
         free(dp->display_name);
         free(dp);
@@ -290,7 +289,7 @@ Display *XOpenDisplay(_Xconst char *display_name)
     if (!root) {                 /* out of memory: fail the open cleanly */
         mw_wl_disconnect(dp);
         free(dp->screens);
-        free(dp->private12);
+        free(dp->buffer);
         free(dp->vendor);
         free(dp->display_name);
         free(dp);
@@ -472,7 +471,7 @@ int XCloseDisplay(Display *d)
     free(dp->render_reply_data);
     free(dp->xi2_data);
     free(dp->scratch_buffer);
-    free(dp->private12);                 /* Xlib output buffer */
+    free(dp->buffer);                 /* Xlib output buffer */
     free(dp->atom_buf);
     free(dp->queue);
     free(dp->table);

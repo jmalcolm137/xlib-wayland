@@ -109,8 +109,6 @@ typedef struct {
 
 int mw_render_opcode(void) { return 138; }
 
-void mw_render_init(Display *d) { (void)d; }
-
 static MwRenderPicture *pic(Display *d, XID id)
 { return mw_lookup(d, id, MW_OBJ_PICTURE); }
 
@@ -1051,7 +1049,7 @@ static MwRenderPicture *new_picture(Display *d, XID id, int format, int kind)
     p->filter = -1;
     p->subwindow_mode = ClipByChildren;
     mw_register(d, id, MW_OBJ_PICTURE, p);
-    if (getenv("MW_TRACE_RENDER"))
+    if (MW_TRACE_RENDER())
         fprintf(stderr, "MW: RenderCreatePicture id=0x%lx fmt=%d kind=%d\n",
                 (unsigned long)id, format, kind);
     return p;
@@ -1270,7 +1268,7 @@ static void req_create_picture(Display *d, const unsigned char *b, size_t len)
     MwRenderPicture *p = new_picture(d, r->pid, (int)r->format, PK_DRAWABLE);
     if (!p) return;
     p->drawable = r->drawable;
-    if (getenv("MW_TRACE_RENDER"))
+    if (MW_TRACE_RENDER())
         fprintf(stderr, "MW: createpicture pid=0x%lx drawable=0x%lx win=%p pm=%p\n",
                 (unsigned long)r->pid, (unsigned long)r->drawable,
                 (void *)mw_window(d, r->drawable),
@@ -1302,7 +1300,7 @@ static void req_clip_rectangles(Display *d, const unsigned char *b, size_t len)
     MwRenderPicture *p = pic(d, r->picture);
     if (!p) return;
     size_t n = (len - sz_xRenderSetPictureClipRectanglesReq) / 8;
-    if (getenv("MW_TRACE_RENDER")) {
+    if (MW_TRACE_RENDER()) {
         const short *rp0 = (const short *)(b + sz_xRenderSetPictureClipRectanglesReq);
         fprintf(stderr, "MW: SetPictureClipRectangles pic=0x%lx origin=%d,%d n=%zu hdr=%zu",
                 (unsigned long)r->picture, r->xOrigin, r->yOrigin, n,
@@ -1408,7 +1406,7 @@ static void req_set_transform(Display *d, const unsigned char *b, size_t len)
     if (!p) return;
     p->xf = r->transform;
     p->have_transform = True;
-    if (getenv("MW_TRACE_RENDER"))
+    if (MW_TRACE_RENDER())
         fprintf(stderr, "MW: settransform pic=0x%lx [%.3f %.3f %.3f; %.3f %.3f %.3f]\n",
                 (unsigned long)r->picture,
                 frac(r->transform.matrix11), frac(r->transform.matrix12), frac(r->transform.matrix13),
@@ -1628,7 +1626,7 @@ static void req_composite_glyphs(Display *d, const unsigned char *b, size_t len,
     MwGlyphSet *gs = glyphset(d, r->glyphset);
     if (!dst || !src || !gs) return;
 
-    if (getenv("MW_TRACE_RENDER"))
+    if (MW_TRACE_RENDER())
         fprintf(stderr, "MW: glyphrun dst=0x%lx drawable=0x%lx %dx at %d,%d\n",
                 (unsigned long)r->dst, (unsigned long)dst->drawable, glyph_bytes,
                 (int)r->xSrc, (int)r->ySrc);
@@ -1857,7 +1855,7 @@ static void req_trapezoids(Display *d, const unsigned char *b, size_t len)
     MwRenderPicture *dst = pic(d, r->dst), *src = pic(d, r->src);
     size_t n = (len - sz_xRenderTrapezoidsReq) / sz_xTrapezoid;
     const unsigned char *p = b + sz_xRenderTrapezoidsReq;
-    if (getenv("MW_TRACE_RENDER") && n) {
+    if (MW_TRACE_RENDER() && n) {
         xTrapezoid t0; memcpy(&t0, p, sz_xTrapezoid);
         fprintf(stderr, "MW: trapezoids dst=0x%lx src=0x%lx op=%d n=%zu "
                         "top=%.1f bot=%.1f l=%.1f..%.1f r=%.1f..%.1f\n",
@@ -1912,7 +1910,7 @@ static void req_triangles(Display *d, const unsigned char *b, size_t len)
     MwRenderPicture *dst = pic(d, r->dst), *src = pic(d, r->src);
     size_t n = (len - sz_xRenderTrianglesReq) / sz_xTriangle;
     const unsigned char *p = b + sz_xRenderTrianglesReq;
-    if (getenv("MW_TRACE_RENDER")) {
+    if (MW_TRACE_RENDER()) {
         static int shown;
         if (shown++ < 4)
             fprintf(stderr, "MW: triangles dst=0x%lx(%p) src=0x%lx(%p) op=%d n=%zu mask=%u\n",
@@ -2164,7 +2162,7 @@ static void handle_request(Display *d, const unsigned char *b, size_t len,
     case X_RenderTriStrip:            req_tri_strip(d, b, len); break;
     case X_RenderTriFan:              req_tri_fan(d, b, len); break;
     default:
-        if (getenv("MW_TRACE_RENDER"))
+        if (MW_TRACE_RENDER())
             fprintf(stderr, "MW: Render minor %d ignored (%zu bytes)\n", minor, len);
         break;
     }
@@ -2175,12 +2173,12 @@ static void handle_request(Display *d, const unsigned char *b, size_t len,
 void mw_render_drain(Display *d)
 {
     XDisplayImpl *dp = MWD(d);
-    unsigned char *buf = (unsigned char *)dp->private12;   /* output buffer */
-    unsigned char *ptr = (unsigned char *)dp->private13;   /* bufptr */
+    unsigned char *buf = (unsigned char *)dp->buffer;   /* output buffer */
+    unsigned char *ptr = (unsigned char *)dp->bufptr;
     if (!buf) return;
     if (dp->render_draining) return;
     dp->render_draining = 1;
-    if (!ptr || ptr <= buf) { dp->private13 = (char *)buf; dp->render_draining = 0; return; }
+    if (!ptr || ptr <= buf) { dp->bufptr = (char *)buf; dp->render_draining = 0; return; }
     unsigned char *p = buf;
     long n = 0;
     unsigned long req_seq = dp->buf_first_req;
@@ -2214,7 +2212,7 @@ void mw_render_drain(Display *d)
     }
     if (MW_TRACE_RENDER() && n)
         fprintf(stderr, "MW: render drained %ld requests\n", n);
-    dp->private13 = (char *)buf;   /* bufptr = buffer */
+    dp->bufptr = (char *)buf;
     dp->render_draining = 0;
 }
 

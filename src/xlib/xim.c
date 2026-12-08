@@ -433,7 +433,7 @@ static void ti_enable(Display *d)
 {
     XDisplayImpl *dp = MWD(d);
     if (!dp->text_input) return;
-    if (getenv("MW_TRACE")) fprintf(stderr, "MW: XIM ti_enable\n");
+    if (MW_TRACE()) fprintf(stderr, "MW: XIM ti_enable\n");
     zwp_text_input_v3_enable(dp->text_input);
     zwp_text_input_v3_set_content_type(dp->text_input,
                                        ZWP_TEXT_INPUT_V3_CONTENT_HINT_NONE,
@@ -458,7 +458,7 @@ static void ti_enter(void *data, struct zwp_text_input_v3 *ti, struct wl_surface
     Display *d = data;
     XDisplayImpl *dp = MWD(d);
     dp->text_input_entered = true;
-    if (getenv("MW_TRACE")) fprintf(stderr, "MW: XIM ti_enter\n");
+    if (MW_TRACE()) fprintf(stderr, "MW: XIM ti_enter\n");
     /* After enter, all state is invalidated and must be resent. */
     if (dp->text_input) {
         zwp_text_input_v3_set_content_type(dp->text_input,
@@ -586,14 +586,14 @@ static void ti_done(void *data, struct zwp_text_input_v3 *ti, uint32_t serial)
          * would: BackSpace and Delete, once per character, to the focused
          * widget.  The protocol counts bytes; X widgets count characters. */
         uint32_t back = chars_before(ic, ic->pend.before);
-        if (getenv("MW_TRACE"))
+        if (MW_TRACE())
             fprintf(stderr, "MW: XIM delete_surrounding before=%u (%u chars) after=%u\n",
                     ic->pend.before, back, ic->pend.after);
         send_keys(d, XK_BackSpace, back);
         send_keys(d, XK_Delete, ic->pend.after);
     }
     if (ic->pend.commit && *ic->pend.commit) {
-        if (getenv("MW_TRACE"))
+        if (MW_TRACE())
             fprintf(stderr, "MW: XIM commit '%s'\n", ic->pend.commit);
         history_append(ic, ic->pend.commit);
         ti_commit_event(d, ic, ic->pend.commit);
@@ -624,7 +624,7 @@ static void text_input_ensure(Display *d)
                                                               dp->wl_seat);
     if (dp->text_input) {
         zwp_text_input_v3_add_listener(dp->text_input, &ti_listener, d);
-        if (getenv("MW_TRACE")) fprintf(stderr, "MW: XIM text_input created\n");
+        if (MW_TRACE()) fprintf(stderr, "MW: XIM text_input created\n");
     }
 }
 
@@ -867,7 +867,7 @@ void XSetICFocus(XIC xic)
     text_input_ensure(d);
     if (dp->text_input)
         ti_enable(d);
-    if (getenv("MW_TRACE"))
+    if (MW_TRACE())
         fprintf(stderr, "MW: XIM focus in ic=%p tl=%p ti=%p\n",
                 (void *)ic, (void *)ic->tl, (void *)dp->text_input);
 }
@@ -932,7 +932,7 @@ static int im_lookup(struct _XIC *ic, XKeyEvent *event, char *buffer,
                 (size_t)(ic->ncommits - 1) * sizeof *ic->commits);
         ic->ncommits--;
         if (status) *status = XLookupChars;
-        if (getenv("MW_TRACE"))
+        if (MW_TRACE())
             fprintf(stderr, "MW: XmbLookupString commit n=%d\n", len);
         return len;
     }
@@ -992,7 +992,7 @@ static int im_lookup(struct _XIC *ic, XKeyEvent *event, char *buffer,
     if (status)
         *status = n > 0 ? (ks != NoSymbol ? XLookupBoth : XLookupChars)
                         : (ks != NoSymbol ? XLookupKeySym : XLookupNone);
-    if (getenv("MW_TRACE"))
+    if (MW_TRACE())
         fprintf(stderr, "MW: XmbLookupString kc=%u n=%d sym=0x%lx status=%d\n",
                 event->keycode, n, (unsigned long)ks, status ? *status : 0);
     return n;

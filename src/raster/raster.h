@@ -23,9 +23,6 @@ typedef struct MwFont    MwFont;
 /* Allocate a new surface owning its pixel memory. */
 MwSurface *mw_surface_create(int w, int h);
 
-/* Wrap caller-owned memory (e.g. a wl_shm buffer).  stride is in bytes. */
-MwSurface *mw_surface_create_for_data(void *data, int w, int h, int stride);
-
 /* HiDPI variants.  w/h and all coordinates passed to the canvas API stay in
  * logical (application) units; the backing store is scale times larger and the
  * cairo device scale is set, so glyphs, lines and arcs are rasterised at
@@ -145,8 +142,6 @@ int mw_font_ascent(const MwFont *f);
 int mw_font_descent(const MwFont *f);
 int mw_font_max_width(const MwFont *f);
 int mw_font_char_width(const MwFont *f, unsigned int ch); /* ch is a UCS-4 code */
-int mw_font_char_lbearing(const MwFont *f, unsigned int ch);
-int mw_font_char_rbearing(const MwFont *f, unsigned int ch);
 /* Fetch width, lbearing, and rbearing in a single FreeType glyph load. */
 void mw_font_char_metrics(const MwFont *f, unsigned int ch,
                           int *width, int *lbearing, int *rbearing);
@@ -170,7 +165,6 @@ void mw_show_glyphs(MwCanvas *c, MwFont *f, const unsigned int *glyphs,
 
 /* Initialise/teardown any backend-global state. */
 int  mw_raster_init(void);
-void mw_raster_fini(void);
 
 /* Backend escape hatch for the Render extension: the native (cairo) surface
  * behind a MwSurface, as void*, or NULL when the backend is not cairo.  The

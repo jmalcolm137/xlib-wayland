@@ -88,7 +88,7 @@ int XConvertSelection(Display *d, Atom selection, Atom target, Atom property,
     MwSelection *s = find_sel(d, selection);
     Window owner = s ? s->owner : None;
 
-    if (getenv("MW_TRACE")) {
+    if (MW_TRACE()) {
         const char *sn = XGetAtomName(d, selection);
         if (sn && strncmp(sn, "_MOTIF_ATOM_", 12) == 0) {
             const char *tn = XGetAtomName(d, target);

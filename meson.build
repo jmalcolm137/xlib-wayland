@@ -87,7 +87,8 @@ xlib_sources = files(
   'src/xlib/xresources.c', 'src/xlib/xftbridge.c', 'src/xlib/render.c',
   'src/xlib/xshape.c', 'src/xlib/broker.c', 'src/xlib/smprops.c', 'src/xlib/dnd.c',
   'src/xlib/xsettings.c', 'src/xlib/fdio.c', 'src/xlib/xdnd.c', 'src/xlib/xfixes.c', 'src/xlib/xsync.c',
-  'src/xlib/xdamage.c', 'src/xlib/session.c', 'src/xlib/xinerama.c', 'src/xlib/util.c')
+  'src/xlib/xdamage.c', 'src/xlib/session.c', 'src/xlib/xinerama.c', 'src/xlib/util.c',
+  'src/xlib/layout.c')
 
 # Installed as libX11.so.6 so that -lX11, dlopen("libX11.so.6") and the
 # transitive dependency of libXext/libXrender/libcairo all resolve to us.
@@ -169,7 +170,7 @@ libxfixes = shared_library('Xfixes',
   'src/xfixes/xfixes.c',
   include_directories: inc,
   link_with: libx11,
-  version: '6.0.2',
+  version: '3.1.0',
   soversion: '3',
   install: true)
 
@@ -208,7 +209,7 @@ libxext = shared_library('Xext',
   'src/xext/xext.c',
   include_directories: inc,
   link_with: libx11,
-  version: '1.3.7',
+  version: '6.4.0',
   soversion: '6',
   install: true)
 
@@ -244,7 +245,7 @@ libxcomposite = shared_library('Xcomposite',
   'src/xcomposite/xcomposite.c',
   include_directories: inc,
   link_with: libx11,
-  version: '0.4.7',
+  version: '1.0.0',
   soversion: '1',
   install: true)
 

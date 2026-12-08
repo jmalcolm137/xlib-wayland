@@ -177,11 +177,9 @@ void mw_put_event(Display *d, XEvent *ev)
     if (ev->type == PropertyNotify && ev->xproperty.state == PropertyNewValue &&
         dp->clip_window != None && ev->xproperty.window == dp->clip_window)
         mw_clipboard_incr_notify(d, ev->xproperty.atom);
-    static int trace = -1;
     static long evtotal;
     static long evcount[64];
-    if (trace < 0) trace = getenv("MW_TRACE") != NULL;
-    if (trace) {
+    if (MW_TRACE()) {
         if ((unsigned)ev->xany.type < 64) evcount[ev->xany.type]++;
         if (++evtotal % 20000 == 0) {
             fprintf(stderr, "MW: events total=%ld:", evtotal);
@@ -626,7 +624,7 @@ int XSendEvent(Display *d, Window w, Bool propagate, long event_mask, XEvent *ev
         w = t ? t->id : None;
     }
     MwWindow *win = mw_window(d, w);
-    if (getenv("MW_TRACE"))
+    if (MW_TRACE())
         fprintf(stderr, "MW: XSendEvent win=0x%lx prop=%d mask=0x%lx type=%d win_valid=%d\n",
                 (unsigned long)w, propagate, event_mask, event->xany.type, win != NULL);
     if (!win) return 0;

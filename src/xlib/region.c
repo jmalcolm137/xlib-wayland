@@ -12,6 +12,8 @@
  * than letting 16-bit arithmetic wrap.
  */
 
+#include "trace.h"
+
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <pixman.h>
@@ -504,7 +506,7 @@ int XClipBox(Region r, XRectangle *rect_return)
 {
     pixman_box32_t *ext = pixman_region32_extents(&r->pix);
 
-    if (getenv("MW_TRACE_REGION")) {
+    if (MW_TRACE_REGION()) {
         int n = 0;
         pixman_region32_rectangles(&r->pix, &n);
         fprintf(stderr, "MW: XClipBox nrects=%d -> %d,%d %dx%d\n", n,

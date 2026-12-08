@@ -1145,43 +1145,6 @@ void mw_clipboard_handle_ready(Display *d)
 
 /* ----------------------------------------------------- Wayland -> X serve */
 
-/* Start fetching `mime` from a Wayland offer and serving it to an X requestor. */
-bool mw_clipboard_fetch_from_offer(Display *d, struct wl_data_offer *offer,
-                                   const char *mime, Atom selection, Atom target,
-                                   Atom property, Window requestor, Time time,
-                                   bool latin1)
-{
-    XDisplayImpl *dp = MWD(d);
-    if (!offer || !mime) return false;
-    if (dp->clip_fetch.active) return false;
-
-    int fds[2];
-    if (pipe(fds) != 0) return false;
-    fcntl(fds[0], F_SETFL, fcntl(fds[0], F_GETFL) | O_NONBLOCK);
-    fcntl(fds[1], F_SETFD, FD_CLOEXEC);
-    fcntl(fds[0], F_SETFD, FD_CLOEXEC);
-
-    wl_data_offer_receive(offer, mime, fds[1]);
-    close(fds[1]);
-    wl_display_flush(dp->wl_display);
-
-    MwClipFetch *f = &dp->clip_fetch;
-    f->active = true;
-    f->is_dnd = false;
-    f->latin1 = latin1;
-    f->fd = fds[0];
-    f->data = NULL;
-    f->len = f->cap = 0;
-    f->selection = selection;
-    f->target = target;
-    f->property = property;
-    f->requestor = requestor;
-    f->time = time;
-    f->deadline_ms = now_ms() + CLIP_FETCH_TIMEOUT_MS;
-    mw_io_update_wake(d);
-    return true;
-}
-
 /* Serve an X PRIMARY convert from the current Wayland primary offer. */
 static bool prim_xconvert(Display *d, Atom target, Atom property,
                           Window requestor, Time time)

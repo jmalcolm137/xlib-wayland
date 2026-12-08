@@ -47,9 +47,7 @@
 
 static int mwb_trace(void)
 {
-    static int t = -1;
-    if (t < 0) t = getenv("MW_TRACE") != NULL || getenv("MW_DND_TRACE") != NULL;
-    return t;
+    return MW_TRACE_DND();
 }
 #define TR(...) do { if (mwb_trace()) { fprintf(stderr, "MWB[%d] ", (int)getpid()); fprintf(stderr, __VA_ARGS__); } } while (0)
 
