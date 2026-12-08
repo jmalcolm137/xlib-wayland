@@ -10,10 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-static int failures;
-
-#define CHECK(cond) do { if (!(cond)) { \
-    fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); failures++; } } while (0)
+#include "harness.h"
 
 static Display *d;
 static Window root;
@@ -356,15 +353,12 @@ static void glyph_mask_accumulates(void)
 int main(void)
 {
     d = XOpenDisplay(NULL);
-    if (!d) {
-        fprintf(stderr, "test_render: no display\n");
-        return getenv("MW_TEST_REQUIRE_DISPLAY") ? 1 : 77;
-    }
+    if (!d)
+        return mw_no_display();
     int ev, er;
-    if (!XRenderQueryExtension(d, &ev, &er)) {
-        fprintf(stderr, "test_render: no Render\n");
-        return 1;
-    }
+    CHECK(XRenderQueryExtension(d, &ev, &er));
+    if (failures)
+        return mw_test_done();
     root = DefaultRootWindow(d);
     batched_glyphs();
     glyph_formats();
@@ -375,7 +369,5 @@ int main(void)
     glyph_source_and_clip();
     glyph_mask_accumulates();
     XCloseDisplay(d);
-    if (failures == 0) { printf("test_render: all checks passed\n"); return 0; }
-    fprintf(stderr, "test_render: %d failure(s)\n", failures);
-    return 1;
+    return mw_test_done();
 }

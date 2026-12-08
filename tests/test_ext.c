@@ -15,10 +15,7 @@ typedef struct _MwXextError xError;
 #include <stdlib.h>
 #include <string.h>
 
-static int failures;
-
-#define CHECK(cond) do { if (!(cond)) { \
-    fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); failures++; } } while (0)
+#include "harness.h"
 
 static void check_sync_values(void)
 {
@@ -191,11 +188,8 @@ int main(void)
 {
     check_sync_values();
     Display *d = XOpenDisplay(NULL);
-    if (!d) {
-        if (getenv("MW_TEST_REQUIRE_DISPLAY")) { fprintf(stderr, "no display\n"); return 1; }
-        printf("test_ext: no display, skipping\n");
-        return failures ? 1 : 77;
-    }
+    if (!d)
+        return mw_no_display();
     Window root = DefaultRootWindow(d);
     check_regions(d);
     check_damage(d, root);
@@ -210,7 +204,5 @@ int main(void)
     XCloseDisplay(d);
     CHECK(closed == 1);
 
-    if (failures) { fprintf(stderr, "test_ext: %d failure(s)\n", failures); return 1; }
-    printf("test_ext: all checks passed\n");
-    return 0;
+    return mw_test_done();
 }

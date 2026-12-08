@@ -23,10 +23,7 @@
 #include <pthread.h>
 #include <time.h>
 
-static int failures;
-
-#define CHECK(cond) do { if (!(cond)) { \
-    fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); failures++; } } while (0)
+#include "harness.h"
 
 int _XRead32(Display *d, long *data, long len);
 
@@ -337,7 +334,7 @@ static void check_keymap(Display *d, Window w)
 
     /* A French keymap: é is a Latin-1 keysym. */
     int fd = keymap_fd("fr");
-    if (fd < 0) { printf("note: no 'fr' layout; skipping keymap checks\n"); return; }
+    if (fd < 0) { NOTE("no 'fr' layout; skipping keymap checks"); return; }
     off_t size = lseek(fd, 0, SEEK_END);
     mw_keymap_init_fd(d, fd, (uint32_t)size, WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1);
     close(fd);
@@ -742,7 +739,7 @@ static bool settle(Display *d)
 static void check_wakeup(Display *d)
 {
     XDisplayImpl *dp = MWD(d);
-    if (!dp->wake_running) { printf("note: no wakeup thread\n"); return; }
+    if (!dp->wake_running) { NOTE("no wakeup thread"); return; }
     int p[2];
     CHECK(pipe(p) == 0);
     mw_wakeup_watch(dp, p[0], -1, 0);
@@ -990,7 +987,7 @@ static void check_key_levels(Display *d, Window w)
                   (unsigned char)buf[1] == 0xaa);          /* ê in UTF-8 */
         }
     } else {
-        printf("note: no compose table; skipping the compose check\n");
+        NOTE("no compose table; skipping the compose check");
     }
     load_layout(d, "us");
 }
@@ -1265,11 +1262,8 @@ int main(void)
     check_buttons();
 
     Display *d = XOpenDisplay(NULL);
-    if (!d) {
-        fprintf(stderr, "test_internal: no display\n");
-        /* skipped, unless the wrapper promised a compositor */
-        return getenv("MW_TEST_REQUIRE_DISPLAY") ? 1 : 77;
-    }
+    if (!d)
+        return mw_no_display();
     Window root = DefaultRootWindow(d);
     Window w = XCreateSimpleWindow(d, root, 0, 0, 50, 50, 0, 0, 0);
 
@@ -1300,7 +1294,5 @@ int main(void)
     XDestroyWindow(d, w);
     XCloseDisplay(d);
 
-    if (failures == 0) { printf("test_internal: all checks passed\n"); return 0; }
-    fprintf(stderr, "test_internal: %d failure(s)\n", failures);
-    return 1;
+    return mw_test_done();
 }

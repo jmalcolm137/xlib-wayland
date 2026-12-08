@@ -26,10 +26,7 @@
 #include <time.h>
 #include <unistd.h>
 
-static int failures;
-
-#define CHECK(cond) do { if (!(cond)) { \
-    fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); failures++; } } while (0)
+#include "harness.h"
 
 char *_XGetRequest(Display *d, unsigned char type, size_t len);
 
@@ -522,10 +519,8 @@ int main(void)
     check_xrm_files();
 
     Display *d = XOpenDisplay(NULL);
-    if (!d) {
-        fprintf(stderr, "test_security: no display\n");
-        return getenv("MW_TEST_REQUIRE_DISPLAY") ? 1 : 77;
-    }
+    if (!d)
+        return mw_no_display();
     Window root = DefaultRootWindow(d);
     Window w = XCreateSimpleWindow(d, root, 0, 0, 50, 50, 0, 0, 0);
 
@@ -546,7 +541,5 @@ int main(void)
     XDestroyWindow(d, w);
     XCloseDisplay(d);
 
-    if (failures == 0) { printf("test_security: all checks passed\n"); return 0; }
-    fprintf(stderr, "test_security: %d failure(s)\n", failures);
-    return 1;
+    return mw_test_done();
 }

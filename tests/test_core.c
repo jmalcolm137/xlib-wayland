@@ -11,10 +11,7 @@
 #include <stdlib.h>
 #include <unistd.h>
 
-static int failures;
-
-#define CHECK(cond) do { if (!(cond)) { \
-    fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); failures++; } } while (0)
+#include "harness.h"
 
 /* ------------------------------------------------------ Xrm and keysyms */
 
@@ -1141,15 +1138,8 @@ int main(void)
         run_display_checks(d);
         XCloseDisplay(d);
     } else {
-        printf("note: no display; skipping display-dependent checks\n");
-        /* Under tests/with-compositor.sh there must be one. */
-        if (getenv("MW_TEST_REQUIRE_DISPLAY")) {
-            fprintf(stderr, "test_core: no display\n");
-            failures++;
-        }
+        return mw_no_display();
     }
 
-    if (failures == 0) { printf("test_core: all checks passed\n"); return 0; }
-    fprintf(stderr, "test_core: %d failure(s)\n", failures);
-    return 1;
+    return mw_test_done();
 }

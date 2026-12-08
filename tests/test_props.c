@@ -10,10 +10,7 @@
 #include <stdio.h>
 #include <string.h>
 
-static int failures;
-
-#define CHECK(cond) do { if (!(cond)) { \
-    fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); failures++; } } while (0)
+#include "harness.h"
 
 /* Motif's clipboard lock record (CutPaste.c).  A window followed by a long. */
 typedef struct { Window windowId; long lockLevel; } LockRec;
@@ -21,7 +18,8 @@ typedef struct { Window windowId; long lockLevel; } LockRec;
 int main(void)
 {
     Display *d = XOpenDisplay(NULL);
-    if (!d) { printf("test_props: no display\n"); return 1; }
+    if (!d)
+        return mw_no_display();
     Window root = DefaultRootWindow(d);
     Atom prop = XInternAtom(d, "TEST_LONG_PROP", False);
     Atom at; int af; unsigned long ni, ba; unsigned char *data = NULL;
@@ -140,7 +138,5 @@ int main(void)
     }
 
     XCloseDisplay(d);
-    if (failures == 0) { printf("test_props: all checks passed\n"); return 0; }
-    printf("test_props: %d failure(s)\n", failures);
-    return 1;
+    return mw_test_done();
 }
