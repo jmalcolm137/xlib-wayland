@@ -29,8 +29,10 @@
     mw_xft_max_advance;
     mw_xft_text_width;
 
-    /* Private bridge: libXrandr (1) */
+    /* Private bridge: libXrandr (3) */
     mw_now;
+    mw_output_metrics;
+    mw_output_set_size;
 
     /* Private bridge: libXfixes (18) */
     mw_region_rectangles;

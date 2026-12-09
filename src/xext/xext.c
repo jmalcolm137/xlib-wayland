@@ -10,13 +10,16 @@
  * extutil must be faithful -- libXi and libXtst use it to find their display
  * and would refuse to run (XMissingExtension) if it returned NULL.
  */
+#pragma GCC visibility push(default)
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <X11/extensions/Xext.h>
+#pragma GCC visibility pop
 /* extutil.h wants Xlib's private xEvent/xError types for hook signatures; we
  * never use those hooks, so incomplete types are enough. */
 typedef struct _MwXextEvent xEvent;
 typedef struct _MwXextError xError;
+#pragma GCC visibility push(default)
 #include <X11/extensions/extutil.h>
 #include <X11/extensions/XShm.h>
 #include <X11/extensions/sync.h>
@@ -32,9 +35,12 @@ typedef struct _MwXextError xError;
 #include <X11/extensions/XLbx.h>
 #include <X11/extensions/Xge.h>
 #include <X11/extensions/xtestext1.h>
+#pragma GCC visibility pop
 
 #include "mw_ext.h"
+#pragma GCC visibility push(default)
 #include <X11/Xauth.h>
+#pragma GCC visibility pop
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -625,8 +631,8 @@ Bool XLbxQueryVersion(Display *dpy, int *maj, int *min)
 int XLbxGetEventBase(Display *dpy) { (void)dpy; return -1; }
 
 /* XTest-1 (not XTEST): every call returns -1, "extension not present". */
-int XTestInputActionType = 0;
-int XTestFakeAckType = 1;
+MW_EXPORT int XTestInputActionType = 0;
+MW_EXPORT int XTestFakeAckType = 1;
 int XTestFakeInput(Display *dpy, char *actions, int size, int ack)
 { (void)dpy; (void)actions; (void)size; (void)ack; return -1; }
 int XTestGetInput(Display *dpy, int handling) { (void)dpy; (void)handling; return -1; }

@@ -106,9 +106,13 @@ MW_EXPORT Status      mw_shape_query_extents(Display *d, Window w, Bool *boundin
 MW_EXPORT XRectangle *mw_shape_get_rectangles(Display *d, Window w, int kind,
                                               int *count, int *ordering);
 
-/* Xinerama bridge */
+/* Xinerama / RandR output bridge */
 MW_EXPORT int  mw_xinerama_count(Display *d);
 MW_EXPORT void mw_xinerama_screen(Display *d, int i,
                                   int *x, int *y, int *w, int *h);
+MW_EXPORT void mw_output_metrics(Display *d, int *w, int *h,
+                                 int *mm_w, int *mm_h, int *refresh_mhz,
+                                 char **mode_name_buf, size_t *mode_name_sz);
+MW_EXPORT void mw_output_set_size(Display *d, int w, int h);
 
 #endif /* MW_EXT_H */

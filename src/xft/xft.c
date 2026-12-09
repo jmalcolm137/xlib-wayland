@@ -16,8 +16,10 @@
  * Render-level entry points draw through the destination picture's drawable on
  * the same raster path.
  */
+#pragma GCC visibility push(default)
 #include <X11/Xft/Xft.h>
 #include <X11/extensions/Xrender.h>
+#pragma GCC visibility pop
 #include <fontconfig/fcprivate.h>
 
 #include <stdarg.h>

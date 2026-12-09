@@ -1,8 +1,12 @@
 /* xrandr.c — a single-output XRandR facade over wl_output. */
-#include "internal.h"
-#include <stdio.h>
-
+#pragma GCC visibility push(default)
+#include <X11/Xlib.h>
 #include <X11/extensions/Xrandr.h>
+#pragma GCC visibility pop
+
+#include "mw_ext.h"
+
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -23,28 +27,30 @@ Status XRRQueryVersion(Display *d, int *major, int *minor)
 }
 
 static int screen_w(Display *d)
-{ return MWD(d)->output_w > 0 ? MWD(d)->output_w : MW_DEFAULT_W; }
+{ int w = 0; mw_output_metrics(d, &w, NULL, NULL, NULL, NULL, NULL, NULL); return w; }
 
 static int screen_h(Display *d)
-{ return MWD(d)->output_h > 0 ? MWD(d)->output_h : MW_DEFAULT_H; }
+{ int h = 0; mw_output_metrics(d, NULL, &h, NULL, NULL, NULL, NULL, NULL); return h; }
 
 static short screen_rate(Display *d)
 {
-    int mhz = MWD(d)->output_refresh_mhz;
-    return (short)(mhz > 0 ? (mhz + 500) / 1000 : 60);
+    int mhz = 60000;
+    mw_output_metrics(d, NULL, NULL, NULL, NULL, &mhz, NULL, NULL);
+    return (short)((mhz + 500) / 1000);
 }
 
 static void fill_mode(Display *d, XRRModeInfo *m)
 {
-    XDisplayImpl *dp = MWD(d);
+    int w = 0, h = 0, mhz = 60000;
+    char *name_buf = NULL;
+    size_t name_sz = 0;
+    mw_output_metrics(d, &w, &h, NULL, NULL, &mhz, &name_buf, &name_sz);
     memset(m, 0, sizeof *m);
     m->id = 1;
-    m->width = (unsigned)screen_w(d);
-    m->height = (unsigned)screen_h(d);
+    m->width = (unsigned)w;
+    m->height = (unsigned)h;
     /* Clients derive the refresh rate as dotClock / (hTotal * vTotal). */
-    unsigned long mhz = dp->output_refresh_mhz > 0 ? (unsigned long)dp->output_refresh_mhz
-                                                   : 60000UL;
-    m->dotClock = (unsigned long)m->width * m->height * mhz / 1000;
+    m->dotClock = (unsigned long)m->width * m->height * (unsigned long)mhz / 1000;
     m->hSyncStart = m->width;
     m->hSyncEnd = m->width;
     m->hTotal = m->width;
@@ -53,9 +59,9 @@ static void fill_mode(Display *d, XRRModeInfo *m)
     m->vTotal = m->height;
     /* libXrandr always supplies a NUL-terminated name ("1920x1080");
      * clients print and compare it.  It lives with the display. */
-    snprintf(dp->rr_mode_name, sizeof dp->rr_mode_name, "%ux%u", m->width, m->height);
-    m->name = dp->rr_mode_name;
-    m->nameLength = (unsigned)strlen(dp->rr_mode_name);
+    snprintf(name_buf, name_sz, "%ux%u", m->width, m->height);
+    m->name = name_buf;
+    m->nameLength = (unsigned)strlen(name_buf);
     m->modeFlags = RR_HSyncPositive | RR_VSyncPositive;
 }
 
@@ -120,15 +126,10 @@ XRROutputInfo *XRRGetOutputInfo(Display *d, XRRScreenResources *res, RROutput ou
     o->timestamp = mw_now();
     o->crtc = out == 3 ? 2 : 0;
     o->nameLen = (int)strlen(o->name);
-    /* Prefer the compositor's physical size (wl_output.geometry); fall back to
-     * a 96-dpi guess only when it does not report one.  GDK turns pixel size
-     * plus millimetres into a real DPI, which applications such as GIMP use. */
-    o->mm_width  = MWD(d)->output_pw > 0
-                   ? (unsigned)MWD(d)->output_pw
-                   : (unsigned)(MWD(d)->output_w * 25.4 / MW_DEFAULT_DPI);
-    o->mm_height = MWD(d)->output_ph > 0
-                   ? (unsigned)MWD(d)->output_ph
-                   : (unsigned)(MWD(d)->output_h * 25.4 / MW_DEFAULT_DPI);
+    int mm_w = 0, mm_h = 0;
+    mw_output_metrics(d, NULL, NULL, &mm_w, &mm_h, NULL, NULL, NULL);
+    o->mm_width  = (unsigned)mm_w;
+    o->mm_height = (unsigned)mm_h;
     o->connection = RR_Connected;
     o->subpixel_order = SubPixelUnknown;
     o->ncrtc = 1;
@@ -158,11 +159,12 @@ XRRCrtcInfo *XRRGetCrtcInfo(Display *d, XRRScreenResources *res, RRCrtc crtc)
         free(c->outputs); free(c->possible); free(c);
         return NULL;
     }
-    XDisplayImpl *dp = MWD(d);
+    int ow = 0, oh = 0;
+    mw_output_metrics(d, &ow, &oh, NULL, NULL, NULL, NULL, NULL);
     c->timestamp = mw_now();
     c->x = 0; c->y = 0;
-    c->width = (unsigned)(dp->output_w > 0 ? dp->output_w : MW_DEFAULT_W);
-    c->height = (unsigned)(dp->output_h > 0 ? dp->output_h : MW_DEFAULT_H);
+    c->width = (unsigned)ow;
+    c->height = (unsigned)oh;
     c->mode = 1;
     c->rotation = RR_Rotate_0;
     c->noutput = 1;
@@ -197,10 +199,11 @@ Status XRRGetScreenSizeRange(Display *d, Window w, int *minWidth, int *minHeight
                              int *maxWidth, int *maxHeight)
 {
     (void)w;
-    XDisplayImpl *dp = MWD(d);
+    int ow = 0, oh = 0;
+    mw_output_metrics(d, &ow, &oh, NULL, NULL, NULL, NULL, NULL);
     *minWidth = *minHeight = 1;
-    *maxWidth = dp->output_w > 0 ? dp->output_w : MW_DEFAULT_W;
-    *maxHeight = dp->output_h > 0 ? dp->output_h : MW_DEFAULT_H;
+    *maxWidth = ow;
+    *maxHeight = oh;
     return 1;
 }
 
@@ -208,13 +211,7 @@ void XRRSetScreenSize(Display *d, Window w, int width, int height,
                       int mmWidth, int mmHeight)
 {
     (void)w; (void)mmWidth; (void)mmHeight;
-    XDisplayImpl *dp = MWD(d);
-    dp->output_w = width;
-    dp->output_h = height;
-    if (dp->screens) {
-        dp->screens[0].width = width;
-        dp->screens[0].height = height;
-    }
+    mw_output_set_size(d, width, height);
 }
 
 /* RandR 1.5 monitors.  We advertise 1.4, so GDK takes the 1.3 path
@@ -224,7 +221,8 @@ XRRMonitorInfo *XRRGetMonitors(Display *d, Window w, Bool get_active,
                                int *nmonitors)
 {
     (void)w; (void)get_active;
-    XDisplayImpl *dp = MWD(d);
+    int ow = 0, oh = 0, mm_w = 0, mm_h = 0;
+    mw_output_metrics(d, &ow, &oh, &mm_w, &mm_h, NULL, NULL, NULL);
     XRRMonitorInfo *m = XRRAllocateMonitor(d, 1);
     if (!m) { if (nmonitors) *nmonitors = 0; return NULL; }
     m->name = None;
@@ -232,12 +230,10 @@ XRRMonitorInfo *XRRGetMonitors(Display *d, Window w, Bool get_active,
     m->automatic = False;
     m->x = 0;
     m->y = 0;
-    m->width  = screen_w(d);
-    m->height = screen_h(d);
-    m->mwidth  = dp->output_pw > 0 ? dp->output_pw
-                 : (int)(m->width * 25.4 / MW_DEFAULT_DPI);
-    m->mheight = dp->output_ph > 0 ? dp->output_ph
-                 : (int)(m->height * 25.4 / MW_DEFAULT_DPI);
+    m->width   = ow;
+    m->height  = oh;
+    m->mwidth  = mm_w;
+    m->mheight = mm_h;
     m->outputs[0] = 3;
     if (nmonitors) *nmonitors = 1;
     return m;
@@ -531,14 +527,13 @@ struct _XRRScreenConfiguration {
 
 static void current_config(Display *d, XRRScreenConfiguration *c)
 {
-    XDisplayImpl *dp = MWD(d);
+    int ow = 0, oh = 0, mm_w = 0, mm_h = 0;
+    mw_output_metrics(d, &ow, &oh, &mm_w, &mm_h, NULL, NULL, NULL);
     memset(c, 0, sizeof *c);
-    c->size.width = screen_w(d);
-    c->size.height = screen_h(d);
-    c->size.mwidth = dp->output_pw > 0 ? dp->output_pw
-                     : (int)(c->size.width * 25.4 / MW_DEFAULT_DPI);
-    c->size.mheight = dp->output_ph > 0 ? dp->output_ph
-                      : (int)(c->size.height * 25.4 / MW_DEFAULT_DPI);
+    c->size.width = ow;
+    c->size.height = oh;
+    c->size.mwidth = mm_w;
+    c->size.mheight = mm_h;
     c->rate = screen_rate(d);
     c->rotation = RR_Rotate_0;
     c->timestamp = c->config_timestamp = mw_now();

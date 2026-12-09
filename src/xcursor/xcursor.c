@@ -9,8 +9,10 @@
  * theme's index.theme Inherits chain.  Animated cursors show their first
  * frame (XcursorSupportsAnim is false).
  */
+#pragma GCC visibility push(default)
 #include <X11/Xcursor/Xcursor.h>
 #include <X11/Xlib.h>
+#pragma GCC visibility pop
 
 #include <stdio.h>
 #include <stdlib.h>

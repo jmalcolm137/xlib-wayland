@@ -778,6 +778,8 @@ mw_cursor_size_set
 mw_cursor_theme_peek
 mw_cursor_theme_set
 mw_now
+mw_output_metrics
+mw_output_set_size
 mw_queue_event
 mw_region_rectangles
 mw_render_finish

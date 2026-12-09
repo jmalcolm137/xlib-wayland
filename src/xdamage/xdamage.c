@@ -4,8 +4,10 @@
  * (src/xlib/xdamage.c), which also emits XDamageNotify from its own damage, so
  * GDK's composited-window repaint path stays live.
  */
+#pragma GCC visibility push(default)
 #include <X11/Xlib.h>
 #include <X11/extensions/Xdamage.h>
+#pragma GCC visibility pop
 
 #include "mw_ext.h"
 

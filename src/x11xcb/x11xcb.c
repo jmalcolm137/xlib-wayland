@@ -5,7 +5,9 @@
  * back to the core XPutImage path.  XCB requests must not be issued against it.
  * The connection is made on an invalid fd, so no display name is parsed and no
  * socket (local or TCP) is ever opened. */
+#pragma GCC visibility push(default)
 #include <X11/Xlib-xcb.h>
+#pragma GCC visibility pop
 
 #include <pthread.h>
 #include <xcb/xcb.h>

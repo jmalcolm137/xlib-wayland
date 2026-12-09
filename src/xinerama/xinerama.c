@@ -5,9 +5,11 @@
  * derives the monitor list from the Wayland output(s) (src/xlib/xinerama.c),
  * so this just wraps it in the XineramaScreenInfo shape.
  */
+#pragma GCC visibility push(default)
 #include <X11/Xlib.h>
 #include <X11/extensions/Xinerama.h>
 #include <X11/extensions/panoramiXext.h>
+#pragma GCC visibility pop
 
 #include <stdlib.h>
 

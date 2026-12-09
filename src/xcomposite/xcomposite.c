@@ -5,9 +5,11 @@
  * surfaces.  The shim owns _NET_WM_CM_S0 so GDK takes its composited path for
  * RGBA windows, and the redirect/unredirect calls are therefore no-ops.
  */
+#pragma GCC visibility push(default)
 #include <X11/Xlib.h>
 #include <X11/extensions/Xcomposite.h>
 #include <X11/extensions/Xfixes.h>
+#pragma GCC visibility pop
 
 Bool XCompositeQueryExtension(Display *dpy, int *event_base_return,
                               int *error_base_return)

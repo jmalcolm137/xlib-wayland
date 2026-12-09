@@ -5,12 +5,16 @@
  * in-process implementation instead of the system libXfixes, which would send
  * X protocol the shim does not speak.  The heavy lifting is in src/xlib/xfixes.c.
  */
+#pragma GCC visibility push(default)
 #include <X11/Xlib.h>
 #include <X11/extensions/Xfixes.h>
+#pragma GCC visibility pop
 
 #include <stdlib.h>
 #include <string.h>
+#pragma GCC visibility push(default)
 #include <X11/Xutil.h>
+#pragma GCC visibility pop
 
 #include "mw_ext.h"
 
