@@ -251,10 +251,9 @@ static int ink_pixels(Display *d, Drawable dr, int w, int h)
 
 int main(void)
 {
-    char dir[] = "/tmp/opencode/xcurXXXXXX";
-    char dir2[] = "/tmp/xcurXXXXXX";
+    char dir[256];
+    snprintf(dir, sizeof dir, "%s/xcurXXXXXX", mw_tmpdir());
     char *tmp = mkdtemp(dir);
-    if (!tmp) tmp = mkdtemp(dir2);
     CHECK(tmp != NULL);
     char cursor_path[512] = "";
     if (tmp) xcursor_files(tmp, cursor_path, sizeof cursor_path);
@@ -315,14 +314,21 @@ int main(void)
                                       NULL, NULL);
     CHECK(tc != None);
     if (tc) XFreeCursor(d, tc);
-    unsigned char h1[XCURSOR_BITMAP_HASH_SIZE], h2[XCURSOR_BITMAP_HASH_SIZE];
+    CHECK(XcursorTryShapeCursor(d, None, None, 69, 70, NULL, NULL) == None);
+    unsigned char h1[XCURSOR_BITMAP_HASH_SIZE], h2[XCURSOR_BITMAP_HASH_SIZE],
+                  h3[XCURSOR_BITMAP_HASH_SIZE], zeros[XCURSOR_BITMAP_HASH_SIZE];
+    memset(zeros, 0, sizeof zeros);
     XImage *img = XCreateImage(d, DefaultVisual(d, s), 1, XYBitmap, 0,
                                calloc(1, 4), 4, 4, 8, 1);
     if (img) {
         XPutPixel(img, 1, 1, 1);
         XcursorImageHash(img, h1);
         XcursorImageHash(img, h2);
+        CHECK(memcmp(h1, zeros, sizeof h1) != 0);
         CHECK(memcmp(h1, h2, sizeof h1) == 0);
+        XPutPixel(img, 2, 2, 1);
+        XcursorImageHash(img, h3);
+        CHECK(memcmp(h1, h3, sizeof h1) != 0);
         XDestroyImage(img);
     }
 

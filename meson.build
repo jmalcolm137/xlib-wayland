@@ -501,3 +501,7 @@ if get_option('tests')
   endif
   subdir('tests/abi')
 endif
+
+if get_option('fuzz')
+  subdir('tests/fuzz')
+endif

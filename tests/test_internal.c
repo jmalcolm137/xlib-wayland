@@ -1473,14 +1473,16 @@ static void *thread_stress_fn(void *arg)
 static void check_hardening_coverage(Display *d, Window root)
 {
     /* 1. CDE workspace state file + synthetic WM window + EWMH _NET_SUPPORTED. */
-    char ws_path[] = "/tmp/mw-test-wsm-XXXXXX";
+    char ws_path[256];
+    snprintf(ws_path, sizeof ws_path, "%s/mw-test-wsm-XXXXXX", mw_tmpdir());
     int wfd = mkstemp(ws_path);
     CHECK(wfd >= 0);
     if (wfd >= 0) {
         const char *ws_data = "names=alpha,beta,gamma\ncurrent=1\n";
         CHECK(write(wfd, ws_data, strlen(ws_data)) == (ssize_t)strlen(ws_data));
         close(wfd);
-        setenv("CDE_WSM_STATE", ws_path, 1);
+        MwSavedEnv env_wsm;
+        mw_env_set(&env_wsm, "CDE_WSM_STATE", ws_path);
 
         Atom mwm_info = XInternAtom(d, "_MOTIF_WM_INFO", False);
         Atom type = None; int fmt = 0;
@@ -1516,26 +1518,36 @@ static void check_hardening_coverage(Display *d, Window root)
         }
 
         Atom net_sup = XInternAtom(d, "_NET_SUPPORTED", True);
+        Atom net_name = XInternAtom(d, "_NET_WM_NAME", True);
+        Atom net_state = XInternAtom(d, "_NET_WM_STATE", True);
         data = NULL; n = 0;
-        CHECK(net_sup != None);
+        CHECK(net_sup != None && net_name != None && net_state != None);
         CHECK(XGetWindowProperty(d, root, net_sup, 0, 32, False, XA_ATOM,
                                  &type, &fmt, &n, &after, &data) == Success);
-        CHECK(data != NULL && n >= 8);
+        bool has_name = false, has_state = false;
+        for (unsigned long i = 0; data && i < n; i++) {
+            Atom a = (Atom)((long *)data)[i];
+            if (a == net_name) has_name = true;
+            if (a == net_state) has_state = true;
+        }
+        CHECK(data != NULL && n >= 8 && has_name && has_state);
         XFree(data);
 
-        unsetenv("CDE_WSM_STATE");
+        mw_env_restore(&env_wsm);
         unlink(ws_path);
     }
 
     /* 2. XSETTINGS config file parsing & _XSETTINGS_SETTINGS publication. */
-    char xs_path[] = "/tmp/mw-test-xsettings-XXXXXX";
+    char xs_path[256];
+    snprintf(xs_path, sizeof xs_path, "%s/mw-test-xsettings-XXXXXX", mw_tmpdir());
     int xfd = mkstemp(xs_path);
     CHECK(xfd >= 0);
     if (xfd >= 0) {
         const char *xs_data = "Net/ThemeName = TestTheme\nXft/DPI = 98304\n";
         CHECK(write(xfd, xs_data, strlen(xs_data)) == (ssize_t)strlen(xs_data));
         close(xfd);
-        setenv("XLIB_WAYLAND_XSETTINGS", xs_path, 1);
+        MwSavedEnv env_xs;
+        mw_env_set(&env_xs, "XLIB_WAYLAND_XSETTINGS", xs_path);
         mw_xsettings_fini(d);
         mw_xsettings_init(d);
 
@@ -1550,20 +1562,33 @@ static void check_hardening_coverage(Display *d, Window root)
             CHECK(XGetWindowProperty(d, owner, xs_prop, 0, 1024, False, AnyPropertyType,
                                      &type, &fmt, &n, &after, &data) == Success);
             CHECK(data != NULL && fmt == 8 && n > 20);
-            bool has_theme = false;
-            for (unsigned long i = 0; data && i + 9 <= n; i++) {
-                if (memcmp(data + i, "TestTheme", 9) == 0) { has_theme = true; break; }
+            uint32_t xs_serial = 0, xs_count = 0;
+            if (data && n >= 12) {
+                memcpy(&xs_serial, data + 4, 4);
+                memcpy(&xs_count, data + 8, 4);
             }
-            CHECK(has_theme);
+            CHECK(xs_serial >= 1 && xs_count == 2);
+            bool has_theme = false, has_dpi = false;
+            uint32_t want_dpi = 98304u;
+            for (unsigned long i = 0; data && i + 9 <= n; i++) {
+                if (memcmp(data + i, "TestTheme", 9) == 0) has_theme = true;
+            }
+            for (unsigned long i = 12; data && i + 4 <= n; i++) {
+                uint32_t v = 0;
+                memcpy(&v, data + i, 4);
+                if (v == want_dpi) { has_dpi = true; break; }
+            }
+            CHECK(has_theme && has_dpi);
             XFree(data);
         }
-        unsetenv("XLIB_WAYLAND_XSETTINGS");
+        mw_env_restore(&env_xs);
         unlink(xs_path);
     }
 
     /* 3. Shared session-manager properties (smprops.c) publish/lookup round-trip. */
     {
-        setenv("XLIB_WAYLAND_SHARE_PROPERTIES", "MW_TEST_SM_", 1);
+        MwSavedEnv env_sm;
+        mw_env_set(&env_sm, "XLIB_WAYLAND_SHARE_PROPERTIES", "MW_TEST_SM_");
         Atom a = XInternAtom(d, "MW_TEST_SM_FOO", False);
         const unsigned char val[] = "hello";
         mw_smprop_publish(d, a, XA_STRING, 8, val, 5);
@@ -1571,22 +1596,24 @@ static void check_hardening_coverage(Display *d, Window root)
         CHECK(mw_smprop_lookup(d, a, &st, &sf, &sn, &sd));
         CHECK(st == XA_STRING && sf == 8 && sn == 5 && sd && memcmp(sd, "hello", 5) == 0);
         free(sd);
-        unsetenv("XLIB_WAYLAND_SHARE_PROPERTIES");
+        mw_env_restore(&env_sm);
     }
 
     /* 4. X resources loading (xresources.c) via XENVIRONMENT. */
-    char xr_path[] = "/tmp/mw-test-xres-XXXXXX";
+    char xr_path[256];
+    snprintf(xr_path, sizeof xr_path, "%s/mw-test-xres-XXXXXX", mw_tmpdir());
     int rfd = mkstemp(xr_path);
     CHECK(rfd >= 0);
     if (rfd >= 0) {
         const char *xr_data = "MwTestApp.greeting: value42\n";
         CHECK(write(rfd, xr_data, strlen(xr_data)) == (ssize_t)strlen(xr_data));
         close(rfd);
-        setenv("XENVIRONMENT", xr_path, 1);
+        MwSavedEnv env_xr;
+        mw_env_set(&env_xr, "XENVIRONMENT", xr_path);
         mw_load_resources(d);
         const char *rms = XResourceManagerString(d);
         CHECK(rms != NULL && strstr(rms, "value42") != NULL);
-        unsetenv("XENVIRONMENT");
+        mw_env_restore(&env_xr);
         unlink(xr_path);
     }
 

@@ -18,6 +18,39 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
+
+typedef struct {
+    const char *name;
+    char       *prev;
+    int         had_prev;
+} MwSavedEnv;
+
+static inline void mw_env_set(MwSavedEnv *s, const char *name, const char *val)
+{
+    s->name = name;
+    const char *old = getenv(name);
+    s->had_prev = old != NULL;
+    s->prev = old ? strdup(old) : NULL;
+    if (val) setenv(name, val, 1);
+    else     unsetenv(name);
+}
+
+static inline void mw_env_restore(MwSavedEnv *s)
+{
+    if (!s || !s->name) return;
+    if (s->had_prev && s->prev) setenv(s->name, s->prev, 1);
+    else                        unsetenv(s->name);
+    free(s->prev);
+    s->prev = NULL;
+    s->had_prev = 0;
+}
+
+static inline const char *mw_tmpdir(void)
+{
+    const char *t = getenv("TMPDIR");
+    return (t && *t) ? t : "/tmp";
+}
 
 static int mw_test_count;
 static int failures;
