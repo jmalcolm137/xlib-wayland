@@ -59,14 +59,9 @@ typedef struct MwXferReq {
 } MwXferReq;
 
 typedef struct MwBroker {
+    XDisplayImpl *dp;
     int      listen_fd;
-    int      xfer_fd;        /* __atomic: outbound connection we are waiting on, or -1 */
-    int      stop_fd;        /* eventfd: stop the thread */
-    int      cmd_fd;         /* eventfd: an fd in the set changed */
-    pthread_t thread;
-    bool     running;
-    int      armed;          /* __atomic: watch the transfer fd */
-    int      armed_listen;   /* __atomic: watch the listen fd */
+    int      xfer_fd;        /* outbound connection we are waiting on, or -1 */
     char     dir[192];
     char     sock_path[224];
     char     reg_path[224];
@@ -251,66 +246,14 @@ static bool atom_is_shared(MwBroker *b, Display *d, Atom selection)
     return share;
 }
 
-/* ------------------------------------------------------------- the thread */
-
-static void broker_wake(XDisplayImpl *dp)
-{
-    if (dp->wake.running && dp->wake.pipe[1] >= 0) {
-        ssize_t n = write(dp->wake.pipe[1], "b", 1);
-        (void)n;
-    }
-}
-
-static void *broker_thread(void *arg)
-{
-    struct { XDisplayImpl *dp; MwBroker *b; } *a = arg;
-    XDisplayImpl *dp = a->dp;
-    MwBroker     *b  = a->b;
-    free(a);
-
-    for (;;) {
-        /* Once signalled, the (level-triggered) listen/transfer fds stay
-         * ready until the main thread services them -- and a serve in
-         * progress defers accepting for up to its deadline -- so they are not
-         * watched again until the main thread re-arms the thread; watching
-         * them regardless spun at full CPU. */
-        int armed = __atomic_load_n(&b->armed, __ATOMIC_SEQ_CST);
-        int armed_listen = __atomic_load_n(&b->armed_listen, __ATOMIC_SEQ_CST);
-        int conn = armed ? __atomic_load_n(&b->xfer_fd, __ATOMIC_SEQ_CST) : -1;
-        /* A connection accepted but not yet fully read is watched too, or a
-         * request arriving after the first read never woke the client. */
-        int acc = armed ? __atomic_load_n(&b->accept_fd, __ATOMIC_SEQ_CST) : -1;
-        /* A reply being sent: wake the client when the peer can take more. */
-        int snd = armed ? __atomic_load_n(&b->send_fd, __ATOMIC_SEQ_CST) : -1;
-        struct pollfd pfd[6] = {
-            { armed_listen ? b->listen_fd : -1, POLLIN, 0 },
-            { b->cmd_fd,    POLLIN, 0 },
-            { b->stop_fd,   POLLIN, 0 },
-            { conn,         POLLIN, 0 },
-            { acc,          POLLIN, 0 },
-            { snd,          POLLOUT, 0 },
-        };
-        int r = poll(pfd, 6, -1);
-        if (r < 0) {
-            if (errno == EINTR) continue;
-            break;
-        }
-        if (pfd[2].revents) break;                       /* stop */
-        if (pfd[1].revents) {                            /* fd set changed */
-            uint64_t v; ssize_t n = read(b->cmd_fd, &v, sizeof v); (void)n;
-        }
-        bool fd_ready = (conn >= 0 && pfd[3].revents) || (acc >= 0 && pfd[4].revents) ||
-                        (snd >= 0 && pfd[5].revents);
-        if (pfd[0].revents || fd_ready) {
-            if (pfd[0].revents) __atomic_store_n(&b->armed_listen, 0, __ATOMIC_SEQ_CST);
-            if (fd_ready) __atomic_store_n(&b->armed, 0, __ATOMIC_SEQ_CST);
-            broker_wake(dp);
-        }
-    }
-    return NULL;
-}
-
 /* ----------------------------------------------------------- lifecycle */
+
+static void broker_sync_wake(MwBroker *b)
+{
+    if (!b || !b->dp) return;
+    int lfd = (!b->serve.active && b->accept_fd < 0) ? b->listen_fd : -1;
+    mw_wakeup_watch_broker(b->dp, lfd, b->xfer_fd, b->accept_fd, b->send_fd);
+}
 
 void mw_broker_init(Display *d)
 {
@@ -320,13 +263,12 @@ void mw_broker_init(Display *d)
 
     MwBroker *b = calloc(1, sizeof *b);
     if (!b) return;
-    b->listen_fd = b->xfer_fd = b->stop_fd = b->cmd_fd = -1;
+    b->dp = dp;
+    b->listen_fd = b->xfer_fd = -1;
     b->accept_fd = -1;
     b->send_fd = -1;
     b->enabled = true;
     b->mypid = (int)getpid();
-    b->armed = 1;
-    b->armed_listen = 1;
     b->xfer.fd = -1;
     b->serve.fd = -1;
 
@@ -371,21 +313,9 @@ void mw_broker_init(Display *d)
         }
     }
 
-    b->stop_fd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
-    b->cmd_fd  = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
     TR("init pid=%d sock=%s sets=%d\n", b->mypid, b->sock_path, b->nsets);
     dp->broker = b;
-
-    if (b->stop_fd >= 0 && b->cmd_fd >= 0) {
-        struct { XDisplayImpl *dp; MwBroker *b; } *arg = malloc(sizeof *arg);
-        if (arg) {
-            arg->dp = dp; arg->b = b;
-            if (pthread_create(&b->thread, NULL, broker_thread, arg) == 0)
-                b->running = true;
-            else
-                free(arg);
-        }
-    }
+    broker_sync_wake(b);
 }
 
 void mw_broker_fini(Display *d)
@@ -393,17 +323,12 @@ void mw_broker_fini(Display *d)
     XDisplayImpl *dp = MWD(d);
     MwBroker *b = dp->broker;
     if (!b) return;
-    if (b->running) {
-        uint64_t one = 1; ssize_t n = write(b->stop_fd, &one, sizeof one); (void)n;
-        pthread_join(b->thread, NULL);
-    }
+    mw_wakeup_watch_broker(dp, -1, -1, -1, -1);
     if (b->listen_fd >= 0) close(b->listen_fd);
     if (b->xfer_fd >= 0)   close(b->xfer_fd);
     if (b->accept_fd >= 0) close(b->accept_fd);
     if (b->xfer.fd >= 0 && b->xfer.fd != b->xfer_fd) close(b->xfer.fd);
     if (b->serve.fd >= 0 && b->serve.fd != b->accept_fd) close(b->serve.fd);
-    if (b->stop_fd >= 0)   close(b->stop_fd);
-    if (b->cmd_fd >= 0)    close(b->cmd_fd);
     free(b->serve.pdata);
     free(b->serve.out);
     free(b->xfer.buf);
@@ -421,7 +346,7 @@ void mw_broker_fini(Display *d)
 
 static void poke(MwBroker *b)
 {
-    if (b->cmd_fd >= 0) { uint64_t one = 1; ssize_t n = write(b->cmd_fd, &one, sizeof one); (void)n; }
+    broker_sync_wake(b);
 }
 
 /* ------------------------------------------------------------- ownership */
@@ -573,22 +498,13 @@ bool mw_broker_convert(Display *d, Atom selection, Atom target, Atom property,
  * wakeups between the two threads until the serve ends). */
 static void broker_rearm(MwBroker *b)
 {
-    if (!b->running) return;
-    bool poke = false;
-    if (!__atomic_load_n(&b->armed, __ATOMIC_SEQ_CST)) {
-        __atomic_store_n(&b->armed, 1, __ATOMIC_SEQ_CST);
-        poke = true;
-    }
-    if (!b->serve.active && b->accept_fd < 0 &&
-        !__atomic_load_n(&b->armed_listen, __ATOMIC_SEQ_CST)) {
-        __atomic_store_n(&b->armed_listen, 1, __ATOMIC_SEQ_CST);
-        poke = true;
-    }
-    if (poke) {
-        uint64_t one = 1;
-        ssize_t n = write(b->cmd_fd, &one, sizeof one);
-        (void)n;
-    }
+    broker_sync_wake(b);
+}
+
+int mw_broker_out_fd(Display *d)
+{
+    MwBroker *b = MWD(d)->broker;
+    return b ? b->send_fd : -1;
 }
 
 /* The serve is over (sent, refused or abandoned): release it. */

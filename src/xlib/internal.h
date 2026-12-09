@@ -790,18 +790,21 @@ typedef struct _XDisplayImpl {
      * public `fd' field (libXt reads it through the ConnectionNumber() macro,
      * not XConnectionNumber()), so the Wayland socket is kept separately. */
     int                         wl_fd;            /* the Wayland socket */
+    /* epoll + timerfd multiplexer exposed as dp->fd (XConnectionNumber). */
     struct {
-        int       pipe[2];              /* [0] read end, [1] write end */
-        int       stop;                 /* eventfd that stops the thread */
-        int       cmd;                  /* eventfd: deadline changed */
-        pthread_t thread;
+        int       epfd;                 /* epoll fd returned by ConnectionNumber */
+        int       timerfd;              /* CLOCK_MONOTONIC timerfd in epfd */
         bool      running;
-        int       active;               /* __atomic: a repeat is pending */
-        uint64_t  deadline;             /* __atomic: its deadline, ms */
-        int       armed;                /* __atomic: watch the source fds */
-        int       extra_fd;             /* __atomic: clipboard fetch fd, -1 */
-        int       out_fd;               /* __atomic: wake when writable, -1 */
-        uint64_t  timer;                /* __atomic: one-shot deadline, 0 */
+        int       active;               /* repeat timer active */
+        uint64_t  deadline;             /* repeat deadline, ms */
+        uint64_t  timer;                /* clipboard/broker deadline, ms (0=none) */
+        int       extra_fd;             /* clipboard fetch fd (EPOLLIN), -1 */
+        int       out_fd;               /* clipboard serve fd (EPOLLOUT), -1 */
+        int       session_fd;           /* session socket fd (EPOLLIN), -1 */
+        int       b_listen;             /* broker listen fd (EPOLLIN), -1 */
+        int       b_xfer;               /* broker xfer fd (EPOLLIN), -1 */
+        int       b_accept;             /* broker accept fd (EPOLLIN), -1 */
+        int       b_send;               /* broker send fd (EPOLLOUT), -1 */
     } wake;
 
     /* selections */
@@ -1101,6 +1104,7 @@ void      mw_broker_fini(Display *d);
 void      mw_broker_handle_ready(Display *d);
 /* fd to include in the event-loop poll for broker traffic, or -1. */
 int       mw_broker_poll_fd(Display *d);
+int       mw_broker_out_fd(Display *d);
 /* Record/clear our ownership of a shared selection. */
 void      mw_broker_owner_changed(Display *d, Atom selection, Window owner);
 /* Forward a convert request to a remote owner.  Returns true when accepted (the

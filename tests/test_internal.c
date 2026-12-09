@@ -740,7 +740,8 @@ static bool settle(Display *d)
 static void check_wakeup(Display *d)
 {
     XDisplayImpl *dp = MWD(d);
-    if (!dp->wake.running) { NOTE("no wakeup thread"); return; }
+    if (!dp->wake.running) { NOTE("no wakeup multiplexer"); return; }
+    CHECK(dp->fd == dp->wake.epfd);
     int p[2];
     CHECK(pipe(p) == 0);
     mw_wakeup_watch(dp, p[0], -1, 0);
@@ -748,19 +749,21 @@ static void check_wakeup(Display *d)
     CHECK(write(p[1], "x", 1) == 1);
     CHECK(conn_ready(d, 1000));
 
-    /* Not read by anyone: the helper must not keep signalling. */
-    usleep(200 * 1000);
-    int pending = 0;
-    ioctl(dp->wake.pipe[0], FIONREAD, &pending);
-    CHECK(pending <= 2);
-
+    /* Unwatching stops readiness immediately; closing a watched fd must not
+     * cause spurious wakeups either (epoll auto-removes closed fds). */
     mw_wakeup_watch(dp, -1, -1, 0);
     CHECK(settle(d));
-    mw_wakeup_watch(dp, -1, -1, mw_now() + 150);
+    mw_wakeup_watch(dp, -1, -1, mw_now() + 100);
     CHECK(conn_ready(d, 1000));
     mw_wakeup_watch(dp, -1, -1, 0);
     mw_wakeup_drain(dp);
+    CHECK(!conn_ready(d, 30));
+
+    /* Closing a watched fd before unwatching must remain clean. */
+    mw_wakeup_watch(dp, p[0], -1, 0);
     close(p[0]); close(p[1]);
+    CHECK(!conn_ready(d, 30));
+    mw_wakeup_watch(dp, -1, -1, 0);
 }
 
 /* A serve to a peer that has not read yet is queued and written as the pipe

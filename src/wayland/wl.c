@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <unistd.h>
+#include <errno.h>
 #include <poll.h>
 
 static void registry_global(void *data, struct wl_registry *reg, uint32_t name,
@@ -304,6 +305,15 @@ static int collect_poll_fds(Display *d, struct pollfd *pfd, bool *has_extra)
             extra = true;
         }
     }
+    if (dp->clip_serve.fd >= 0) {
+        pfd[np].fd = dp->clip_serve.fd; pfd[np].events = POLLOUT; pfd[np].revents = 0; np++;
+        extra = true;
+    }
+    int bout = mw_broker_out_fd(d);
+    if (bout >= 0) {
+        pfd[np].fd = bout; pfd[np].events = POLLOUT; pfd[np].revents = 0; np++;
+        extra = true;
+    }
     if (has_extra) *has_extra = extra;
     return np;
 }
@@ -358,7 +368,7 @@ void mw_block_for_events(Display *d)
     /* Normally block on the Wayland connection exactly as before.  Only when
      * an auxiliary source fd or timer is active is it worth polling them
      * alongside wl_fd. */
-    struct pollfd pfd[1 + MW_EVENT_SOURCE_COUNT];
+    struct pollfd pfd[3 + MW_EVENT_SOURCE_COUNT];
     bool has_extra = false;
     int np = collect_poll_fds(d, pfd, &has_extra);
     int timeout = compute_poll_timeout(d);
@@ -376,10 +386,11 @@ void mw_block_for_events(Display *d)
             return;
         }
     }
-    wl_display_flush(dp->wl_display);
+    if (wl_display_flush(dp->wl_display) < 0 && errno == EAGAIN)
+        pfd[0].events |= POLLOUT;
 
     int r = poll(pfd, np, timeout);
-    if (r > 0 && pfd[0].revents) {
+    if (r > 0 && (pfd[0].revents & (POLLIN | POLLHUP | POLLERR))) {
         if (wl_display_read_events(dp->wl_display) < 0) {
             mw_io_error(d, "Wayland connection closed");
             return;
@@ -387,6 +398,8 @@ void mw_block_for_events(Display *d)
     } else {
         wl_display_cancel_read(dp->wl_display);
     }
+    if (r > 0 && (pfd[0].revents & POLLOUT))
+        wl_display_flush(dp->wl_display);
     if (wl_display_dispatch_pending(dp->wl_display) < 0 && !dp->closed)
         mw_io_error(d, "Wayland connection error");
     mw_input_settle(d);
@@ -420,7 +433,7 @@ void mw_process_events(Display *d, bool block)
     /* canonical non-blocking read */
     if (wl_display_prepare_read(dp->wl_display) == 0) {
         wl_display_flush(dp->wl_display);
-        struct pollfd pfd[1 + MW_EVENT_SOURCE_COUNT];
+        struct pollfd pfd[3 + MW_EVENT_SOURCE_COUNT];
         int n = collect_poll_fds(d, pfd, NULL);
         int r = poll(pfd, n, 0);
         if (r > 0 && pfd[0].revents) {

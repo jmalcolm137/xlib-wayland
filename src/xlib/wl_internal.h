@@ -9,6 +9,8 @@ void mw_wakeup_stop(XDisplayImpl *dp);
 void mw_wakeup_set(XDisplayImpl *dp, int active, uint64_t deadline_ms);
 void mw_wakeup_drain(XDisplayImpl *dp);
 void mw_wakeup_watch(XDisplayImpl *dp, int fd, int out_fd, uint64_t timer_ms);
+void mw_wakeup_watch_broker(XDisplayImpl *dp, int listen_fd, int xfer_fd,
+                            int accept_fd, int send_fd);
 
 /* Wayland clipboard bridge (wayland/clipboard.c) */
 void      mw_clipboard_init(Display *d);
