@@ -289,6 +289,11 @@ static void test_xim_and_xic(Display *d)
     XFree(area_out);
     XFree(sarea_out);
 
+    /* XGetICValues must return the name of an unknown attribute */
+    int dummy_val = 0;
+    char *unk = XGetICValues(ic, "nonExistentICAttr", &dummy_val, NULL);
+    CHECK(unk != NULL && strcmp(unk, "nonExistentICAttr") == 0);
+
     /* Focus, Reset (mb, wc, utf8), and LookupString (mb, wc, utf8) */
     XSetICFocus(ic);
     char *mb_reset = XmbResetIC(ic);

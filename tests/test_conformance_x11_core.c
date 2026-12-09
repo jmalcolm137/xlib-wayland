@@ -80,7 +80,9 @@ static void test_window_stacking_and_lifecycle(Display *d)
     CHECK(XConfigureWindow(d, c3, CWSibling | CWStackMode, &wc) != 0);
     CHECK(query_order(d, par, ord, 8) == 3 && ord[0] == c3 && ord[1] == c2 && ord[2] == c1);
 
-    /* TopIf / BottomIf / Opposite (overlapping siblings) */
+    /* TopIf / BottomIf / Opposite (overlapping mapped siblings) */
+    XMapWindow(d, par);
+    XMapSubwindows(d, par);
     wc.stack_mode = TopIf;
     CHECK(XConfigureWindow(d, c3, CWStackMode, &wc) != 0);
     CHECK(query_order(d, par, ord, 8) == 3 && ord[2] == c3); /* raised to top */
@@ -88,6 +90,22 @@ static void test_window_stacking_and_lifecycle(Display *d)
     wc.stack_mode = BottomIf;
     CHECK(XConfigureWindow(d, c3, CWStackMode, &wc) != 0);
     CHECK(query_order(d, par, ord, 8) == 3 && ord[0] == c3); /* lowered to bottom */
+
+    /* TopIf ignores unmapped siblings */
+    XUnmapWindow(d, c1);
+    XUnmapWindow(d, c2);
+    wc.stack_mode = TopIf;
+    CHECK(XConfigureWindow(d, c3, CWStackMode, &wc) != 0);
+    CHECK(query_order(d, par, ord, 8) == 3 && ord[0] == c3); /* stays at bottom */
+    XMapWindow(d, c1);
+    XMapWindow(d, c2);
+
+    /* XMapRaised raises a bottom child to the top */
+    XUnmapWindow(d, c3);
+    CHECK(XMapRaised(d, c3) != 0);
+    CHECK(query_order(d, par, ord, 8) == 3 && ord[2] == c3);
+    wc.stack_mode = Below;
+    XConfigureWindow(d, c3, CWStackMode, &wc);
 
     wc.sibling = c1; wc.stack_mode = Opposite;
     CHECK(XConfigureWindow(d, c3, CWSibling | CWStackMode, &wc) != 0);
@@ -97,7 +115,8 @@ static void test_window_stacking_and_lifecycle(Display *d)
     CHECK(XConfigureWindow(d, c3, CWSibling | CWStackMode, &wc) != 0);
     CHECK(query_order(d, par, ord, 8) == 3 && ord[0] == c3); /* c3 occluded c1 -> bottom */
 
-    /* CWSibling error checks: non-sibling -> BadMatch, nonexistent -> BadWindow */
+    /* CWSibling error checks: non-sibling -> BadMatch, self -> BadMatch,
+     * CWSibling without CWStackMode -> BadMatch, nonexistent -> BadWindow */
     XErrorHandler prev = XSetErrorHandler(err_capture);
     g_last_err = 0;
     wc.sibling = other; wc.stack_mode = Above;
@@ -106,11 +125,39 @@ static void test_window_stacking_and_lifecycle(Display *d)
     CHECK(g_last_err == BadMatch);
 
     g_last_err = 0;
+    wc.sibling = c1; wc.stack_mode = Above;
+    XConfigureWindow(d, c1, CWSibling | CWStackMode, &wc);
+    XSync(d, False);
+    CHECK(g_last_err == BadMatch);
+
+    g_last_err = 0;
+    wc.sibling = c2;
+    XConfigureWindow(d, c1, CWSibling, &wc);
+    XSync(d, False);
+    CHECK(g_last_err == BadMatch);
+
+    g_last_err = 0;
     wc.sibling = 0xdeadbeef; wc.stack_mode = Above;
     XConfigureWindow(d, c1, CWSibling | CWStackMode, &wc);
     XSync(d, False);
     CHECK(g_last_err == BadWindow);
+
+    /* XGrabPointer on invalid window -> GrabNotViewable + BadWindow */
+    g_last_err = 0;
+    CHECK(XGrabPointer(d, 0xdeadbeef, False, 0, GrabModeAsync, GrabModeAsync,
+                       None, None, CurrentTime) == GrabNotViewable);
+    XSync(d, False);
+    CHECK(g_last_err == BadWindow);
     XSetErrorHandler(prev);
+
+    /* XWarpPointer relative (dest == None) */
+    CHECK(XWarpPointer(d, None, par, 0, 0, 0, 0, 20, 20) != 0);
+    CHECK(XWarpPointer(d, None, None, 0, 0, 0, 0, 15, 10) != 0);
+    Window qr = None, qc = None;
+    int qrx = 0, qry = 0, qwx = 0, qwy = 0;
+    unsigned int qmask = 0;
+    CHECK(XQueryPointer(d, par, &qr, &qc, &qrx, &qry, &qwx, &qwy, &qmask) != False);
+    CHECK(qwx == 35 && qwy == 30);
 
     /* XRestackWindows: top-to-bottom list [c2, c1, c3] -> bottom-to-top [c3, c1, c2] */
     Window restack[3] = { c2, c1, c3 };
@@ -265,6 +312,11 @@ static void test_properties_and_atoms(Display *d)
 
 static void test_fonts_16bit_and_info(Display *d)
 {
+    /* XListFonts with maxnames <= 0 returns NULL and count == 0 */
+    int zero_cnt = 99;
+    CHECK(XListFonts(d, "*", 0, &zero_cnt) == NULL && zero_cnt == 0);
+    CHECK(XListFonts(d, "*", -5, &zero_cnt) == NULL && zero_cnt == 0);
+
     /* XListFontsWithInfo + XFreeFontInfo */
     int count = 0;
     XFontStruct *info = NULL;

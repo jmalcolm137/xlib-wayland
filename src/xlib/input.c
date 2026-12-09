@@ -1,6 +1,7 @@
 /* input.c — wl_seat keyboard/pointer → X events, focus and grabs. */
 #define _GNU_SOURCE
 #include "internal.h"
+#include <X11/Xproto.h>
 
 #include <stdlib.h>
 #include <stdio.h>
@@ -961,7 +962,12 @@ int XGrabPointer(Display *d, Window grab_window, Bool owner_events,
 {
     (void)confine_to; (void)time;
     XDisplayImpl *dp = MWD(d);
-    dp->ptr_grab_window = mw_window(d, grab_window);
+    MwWindow *gw = mw_window(d, grab_window);
+    if (!gw) {
+        mw_bad_resource(d, BadWindow, X_GrabPointer, grab_window);
+        return GrabNotViewable;
+    }
+    dp->ptr_grab_window = gw;
     dp->ptr_grab_owner = owner_events;
     dp->ptr_grab_mask = event_mask;
     dp->ptr_grab_mode = pointer_mode;
@@ -1257,8 +1263,6 @@ Bool XQueryPointer(Display *d, Window w, Window *root, Window *child,
         if (win) {
             MwWindow *c = mw_child_at(win, rx, ry);
             if (c) *child = c->id;
-        } else if (w == MWSCR(d)->root && dp->ptr_toplevel) {
-            *child = dp->ptr_toplevel->id;
         }
     }
     return True;
@@ -1307,6 +1311,13 @@ int XWarpPointer(Display *d, Window src, Window dest, int sx, int sy,
                  unsigned int sw, unsigned int sh, int dx, int dy)
 {
     (void)src; (void)sx; (void)sy; (void)sw; (void)sh;
+    if (dest == None) {
+        XDisplayImpl *dp = MWD(d);
+        int tx = 0, ty = 0;
+        if (dp->ptr_toplevel) mw_window_origin(dp->ptr_toplevel, &tx, &ty);
+        ptr_warp(d, tx + dp->ptr_x + dx, ty + dp->ptr_y + dy);
+        return 1;
+    }
     MwWindow *w = mw_window(d, dest);
     if (!w) return 1;
     int wx, wy;

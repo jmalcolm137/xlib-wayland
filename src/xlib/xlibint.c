@@ -178,15 +178,35 @@ int _XRead32(Display *d, long *data, long len)
 
 int _XReadPad(Display *d, char *data, long size)
 {
-    if (data && size > 0) {
+    if (size <= 0) return 0;
+    if (data) {
         if (mw_ext_read(d, data, (size_t)size) < 0)
             memset(data, 0, (size_t)size);
+    } else {
+        _XEatData(d, (unsigned long)size);
+    }
+    size_t pad = (4 - ((size_t)size & 3)) & 3;
+    if (pad) {
+        char sink[4];
+        (void)mw_ext_read(d, sink, pad);
     }
     return (int)size;
 }
 
-void _XEatData(Display *d, unsigned long n) { (void)d; (void)n; }
-void _XEatDataWords(Display *d, unsigned long n) { (void)d; (void)n; }
+void _XEatData(Display *d, unsigned long n)
+{
+    char sink[64];
+    while (n > 0) {
+        size_t chunk = n > sizeof sink ? sizeof sink : (size_t)n;
+        if (mw_ext_read(d, sink, chunk) < 0) break;
+        n -= chunk;
+    }
+}
+
+void _XEatDataWords(Display *d, unsigned long n)
+{
+    _XEatData(d, n * 4UL);
+}
 
 void _XSetLastRequestRead(Display *d, unsigned long seq)
 { MWD(d)->last_request_read = seq; }

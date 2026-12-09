@@ -408,7 +408,10 @@ static void destroy_tree(Display *d, MwWindow *win, bool top)
             dp->active_toplevel = mw_any_mapped_toplevel(d, win);
         if (dp->open_menu      == win) dp->open_menu      = open_menu_after(win);
         if (dp->ptr_window     == win) dp->ptr_window     = NULL;
-        if (dp->ptr_toplevel   == win) dp->ptr_toplevel   = NULL;
+        if (dp->ptr_toplevel   == win) {
+            dp->ptr_toplevel   = NULL;
+            dp->ptr_wl_surface = NULL;
+        }
         if (dp->ptr_focus      == win) dp->ptr_focus      = NULL;
         if (dp->kbd_focus      == win) {
             /* X delivers FocusOut when the focus window is destroyed; without
@@ -628,8 +631,13 @@ void mw_map_window(Display *d, MwWindow *win, bool raised)
      * so the client sees the focus before its event loop returns -- otherwise
      * the compositor's later wl_keyboard.enter lands after the client has
      * already checked gtk_widget_has_focus(). */
+    if (raised && win->parent) {
+        MwWindow *par = win->parent;
+        unlink_child(win);
+        link_top(par, win);
+        mw_window_damage(par);
+    }
     if (focus_toplevel) mw_set_focus(d, win);
-    (void)raised;
 }
 
 /* Pick a mapped ordinary toplevel to stand in when the active one goes away,
@@ -970,14 +978,22 @@ int XConfigureWindow(Display *d, Window w, unsigned int value_mask,
 {
     MwWindow *win = mw_window(d, w);
     if (!win) { mw_bad_resource(d, BadWindow, X_ConfigureWindow, w); return 0; }
+    if (value_mask && !values) {
+        mw_deliver_error(d, BadValue, X_ConfigureWindow, 0, w, 0);
+        return 0;
+    }
     MwWindow *sib = NULL;
     if (value_mask & CWSibling) {
+        if (!(value_mask & CWStackMode)) {
+            mw_deliver_error(d, BadMatch, X_ConfigureWindow, 0, w, 0);
+            return 0;
+        }
         sib = mw_window(d, values->sibling);
         if (!sib) {
             mw_bad_resource(d, BadWindow, X_ConfigureWindow, values->sibling);
             return 0;
         }
-        if (sib->parent != win->parent) {
+        if (sib == win || sib->parent != win->parent) {
             mw_deliver_error(d, BadMatch, X_ConfigureWindow, 0, values->sibling, 0);
             return 0;
         }
@@ -1030,9 +1046,9 @@ int XConfigureWindow(Display *d, Window w, unsigned int value_mask,
             } else if (mode == TopIf || mode == BottomIf || mode == Opposite) {
                 bool occluded = false, occludes = false;
                 for (MwWindow *c = win->next_sib; c; c = c->next_sib)
-                    if (windows_overlap(c, win)) { occluded = true; break; }
+                    if (c->mapped && windows_overlap(c, win)) { occluded = true; break; }
                 for (MwWindow *c = win->prev_sib; c; c = c->prev_sib)
-                    if (windows_overlap(win, c)) { occludes = true; break; }
+                    if (c->mapped && windows_overlap(win, c)) { occludes = true; break; }
                 if ((mode == TopIf || mode == Opposite) && occluded) {
                     unlink_child(win);
                     link_top(par, win);

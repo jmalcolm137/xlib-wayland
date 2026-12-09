@@ -920,7 +920,10 @@ void mw_toplevel_reposition(MwToplevel *tl)
     int rely = ry - ty;
     if (rely < 0) rely = 0;
     struct xdg_positioner *pos = xdg_wm_base_create_positioner(dp->wm_base);
-    xdg_positioner_set_size(pos, tl->win->w, tl->win->h);
+    if (!pos) return;
+    int pw = tl->win->w > 0 ? tl->win->w : 1;
+    int ph = tl->win->h > 0 ? tl->win->h : 1;
+    xdg_positioner_set_size(pos, pw, ph);
     xdg_positioner_set_anchor_rect(pos, relx, rely, 1, 1);
     xdg_positioner_set_anchor(pos, XDG_POSITIONER_ANCHOR_TOP_LEFT);
     xdg_positioner_set_gravity(pos, XDG_POSITIONER_GRAVITY_BOTTOM_RIGHT);

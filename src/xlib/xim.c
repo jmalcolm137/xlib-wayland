@@ -819,9 +819,9 @@ void XDestroyIC(XIC xic)
 
 /* One XGetICValues item: `value` is where to store the attribute.  A nested
  * list is a list of more items to fill (not values to apply). */
-static void ic_get(struct _XIC *ic, const char *key, void *value)
+static char *ic_get(struct _XIC *ic, const char *key, void *value)
 {
-    if (!value) return;
+    if (!value) return NULL;
     if (KEYEQ(key, XNInputStyle))
         *(XIMStyle *)value = ic->input_style;
     else if (KEYEQ(key, XNClientWindow))
@@ -836,9 +836,15 @@ static void ic_get(struct _XIC *ic, const char *key, void *value)
         ic_fill_preedit(ic, (const MwArg *)value);
     else if (KEYEQ(key, XNStatusAttributes))
         ic_fill_status(ic, (const MwArg *)value);
-    else if (KEYEQ(key, XNVaNestedList))
-        for (const MwArg *l = value; l->name; l++)
-            ic_get(ic, l->name, (void *)(uintptr_t)l->value);
+    else if (KEYEQ(key, XNVaNestedList)) {
+        for (const MwArg *l = value; l->name; l++) {
+            char *bad = ic_get(ic, l->name, (void *)(uintptr_t)l->value);
+            if (bad) return bad;
+        }
+    } else if (!ic_key_known(key)) {
+        return (char *)key;
+    }
+    return NULL;
 }
 
 char *XGetICValues(XIC xic, ...)
@@ -848,10 +854,13 @@ char *XGetICValues(XIC xic, ...)
     va_list ap;
     va_start(ap, xic);
     const char *key;
-    while ((key = va_arg(ap, const char *)) != NULL)
-        ic_get(ic, key, va_arg(ap, void *));
+    char *bad = NULL;
+    while ((key = va_arg(ap, const char *)) != NULL) {
+        bad = ic_get(ic, key, va_arg(ap, void *));
+        if (bad) break;
+    }
     va_end(ap);
-    return NULL;
+    return bad;
 }
 
 char *XSetICValues(XIC xic, ...)

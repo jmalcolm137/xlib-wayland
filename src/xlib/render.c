@@ -1488,6 +1488,7 @@ static void req_reference_glyphset(Display *d, const unsigned char *b, size_t le
 {
     const xRenderReferenceGlyphSetReq *r = (const void *)b;
     if (len < sz_xRenderReferenceGlyphSetReq) return;
+    if (r->gsid == r->existing) return;
     MwGlyphSet *gs = glyphset(d, r->existing);
     if (!gs || gs->refs >= INT_MAX) return;
     gs->refs++;

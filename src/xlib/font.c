@@ -169,6 +169,10 @@ int XUnloadFont(Display *d, Font font)
 char **XListFonts(Display *d, _Xconst char *pattern, int maxnames, int *count)
 {
     (void)d; (void)pattern;
+    if (maxnames <= 0) {
+        if (count) *count = 0;
+        return NULL;
+    }
     const char *names[] = {
         "-misc-fixed-medium-r-normal--13-120-75-75-c-70-iso8859-1",
         "-misc-fixed-medium-r-normal--14-130-75-75-c-70-iso8859-1",
@@ -176,12 +180,17 @@ char **XListFonts(Display *d, _Xconst char *pattern, int maxnames, int *count)
         "fixed",
     };
     int n = (int)(sizeof(names) / sizeof(names[0]));
-    if (maxnames > 0 && n > maxnames) n = maxnames;
+    if (n > maxnames) n = maxnames;
     /* NULL-terminated: XFreeFontNames walks the list to its NULL. */
     char **out = calloc((size_t)n + 1, sizeof(char *));
-    if (!out) { *count = 0; return NULL; }
-    for (int i = 0; i < n; i++) out[i] = strdup(names[i]);
-    *count = n;
+    if (!out) { if (count) *count = 0; return NULL; }
+    int actual = 0;
+    for (int i = 0; i < n; i++) {
+        out[actual] = strdup(names[i]);
+        if (!out[actual]) break;
+        actual++;
+    }
+    if (count) *count = actual;
     return out;
 }
 
