@@ -391,10 +391,11 @@ put_entry(XrmDatabase db, XrmBindingList bindings, XrmQuarkList quarks,
             e->size = 0;
             sz = value ? value->size : 0;
             if (sz && value && value->addr) {
-                copy = (char *)malloc(sz);
+                copy = (char *)malloc((size_t)sz + 1);
                 if (!copy)
                     return;
                 memcpy(copy, value->addr, sz);
+                copy[sz] = '\0';
             }
             e->type = type;
             e->size = sz;
@@ -424,12 +425,13 @@ put_entry(XrmDatabase db, XrmBindingList bindings, XrmQuarkList quarks,
 
     sz = value ? value->size : 0;
     if (sz && value && value->addr) {
-        e->value = (char *)malloc(sz);
+        e->value = (char *)malloc((size_t)sz + 1);
         if (!e->value) {
             free_entry(e);
             return;
         }
         memcpy(e->value, value->addr, sz);
+        e->value[sz] = '\0';
     }
     e->type = type;
     e->size = sz;

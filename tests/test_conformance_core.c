@@ -200,7 +200,7 @@ static void check_xrm(void)
 
     XrmPutStringResource(&db, "App.main.foreground", "black");
     XrmPutLineResource(&db, "App.main.font: fixed");
-    XrmValue putv = { 4, "bold" };
+    XrmValue putv = { 5, "bold" };
     XrmPutResource(&db, "App.main.weight", "String", &putv);
 
     char *rtype = NULL;
