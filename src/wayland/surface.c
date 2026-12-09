@@ -7,6 +7,7 @@
  */
 #define _GNU_SOURCE
 #include "internal.h"
+#include "wl_protos.h"
 
 #include <stdlib.h>
 #include <stdio.h>

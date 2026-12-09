@@ -17,6 +17,7 @@
  *                  the transfer finishes.
  */
 #include "internal.h"
+#include "wl_protos.h"
 
 #include <wayland-client.h>
 #include <stdlib.h>
@@ -951,7 +952,6 @@ void mw_clipboard_init(Display *d)
 void mw_clipboard_fini(Display *d)
 {
     XDisplayImpl *dp = MWD(d);
-    mw_dnd_fini(d);
     if (dp->clip_fetch.active) {
         if (dp->clip_fetch.fd >= 0) close(dp->clip_fetch.fd);
         free(dp->clip_fetch.data);
@@ -1051,25 +1051,6 @@ static void fetch_finish(Display *d)
     f->data = NULL;
     f->len = f->cap = 0;
     f->active = false;
-}
-
-/* Tell the wakeup thread what to watch for: the fetch's pipe, and the
- * earliest clipboard or broker deadline. */
-void mw_io_update_wake(Display *d)
-{
-    XDisplayImpl *dp = MWD(d);
-    uint64_t t = 0;
-    if (dp->clip_fetch.active) t = dp->clip_fetch.deadline_ms;
-    if (dp->clip_serve.active && (!t || dp->clip_serve.deadline_ms < t))
-        t = dp->clip_serve.deadline_ms;
-    uint64_t bt = mw_broker_deadline(d);
-    if (bt && (!t || bt < t)) t = bt;
-    /* Watch for writability only while there is something left to write
-     * (an INCR transfer between chunks has nothing). */
-    int out = (dp->clip_serve.active && dp->clip_serve.pend &&
-               dp->clip_serve.pend_off < dp->clip_serve.pend_len)
-              ? dp->clip_serve.fd : -1;
-    mw_wakeup_watch(dp, mw_clipboard_poll_fd(d), out, t);
 }
 
 static void serve_end(XDisplayImpl *dp)

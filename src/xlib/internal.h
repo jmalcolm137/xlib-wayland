@@ -45,13 +45,26 @@
 #include <pixman.h>
 
 #include "raster.h"
-#include "xdg-shell-client-protocol.h"
-#include "xdg-decoration-client-protocol.h"
-#include "viewporter-client-protocol.h"
-#include "text-input-unstable-v3-client-protocol.h"
-#include "primary-selection-unstable-v1-client-protocol.h"
-#include "ext-input-observation-v1-client-protocol.h"
-#include "serenity-window-client-protocol.h"
+
+/* Forward declarations for generated Wayland protocol structs (full definitions
+ * live in src/wayland/wl_protos.h, included only by Wayland-facing TUs). */
+struct xdg_wm_base;
+struct xdg_surface;
+struct xdg_toplevel;
+struct xdg_popup;
+struct xdg_positioner;
+struct zxdg_decoration_manager_v1;
+struct zxdg_toplevel_decoration_v1;
+struct wp_viewporter;
+struct wp_viewport;
+struct zwp_text_input_manager_v3;
+struct zwp_text_input_v3;
+struct zwp_text_input_v3_listener;
+struct zwp_primary_selection_device_manager_v1;
+struct zwp_primary_selection_device_v1;
+struct ext_input_observation_manager_v1;
+struct ext_input_position_observer_v1;
+struct serenity_window_manager;
 
 /* ------------------------------------------------------------------ utility */
 

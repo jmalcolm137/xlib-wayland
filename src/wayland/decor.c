@@ -1,6 +1,7 @@
 /* decor.c — Motif decoration hints, xdg-decoration listener and CSD titlebar. */
 #define _GNU_SOURCE
 #include "internal.h"
+#include "wl_protos.h"
 
 #include <stdio.h>
 #include <stdlib.h>

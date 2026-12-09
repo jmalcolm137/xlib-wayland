@@ -93,6 +93,23 @@ void mw_bad_alloc(Display *d, int request)
     mw_deliver_error(d, BadAlloc, request, 0, 0, 0);
 }
 
+/* Update the epoll+timerfd wakeup multiplexer with the active clipboard fetch/
+ * serve fds and the earliest clipboard or broker deadline. */
+void mw_io_update_wake(Display *d)
+{
+    XDisplayImpl *dp = MWD(d);
+    uint64_t t = 0;
+    if (dp->clip_fetch.active) t = dp->clip_fetch.deadline_ms;
+    if (dp->clip_serve.active && (!t || dp->clip_serve.deadline_ms < t))
+        t = dp->clip_serve.deadline_ms;
+    uint64_t bt = mw_broker_deadline(d);
+    if (bt && (!t || bt < t)) t = bt;
+    int out = (dp->clip_serve.active && dp->clip_serve.pend &&
+               dp->clip_serve.pend_off < dp->clip_serve.pend_len)
+              ? dp->clip_serve.fd : -1;
+    mw_wakeup_watch(dp, mw_clipboard_poll_fd(d), out, t);
+}
+
 /* -------------------------------------------------------------- event queue */
 
 static size_t mw_event_size(int type)

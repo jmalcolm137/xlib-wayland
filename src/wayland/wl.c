@@ -1,5 +1,6 @@
 /* wl.c — Wayland connection, registry and global binding. */
 #include "internal.h"
+#include "wl_protos.h"
 
 #include <wayland-client.h>
 #include <string.h>

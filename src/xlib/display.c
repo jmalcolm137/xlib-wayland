@@ -469,6 +469,7 @@ int XCloseDisplay(Display *d)
     mw_contexts_fini(d);
     mw_xim_fini(d);
     mw_cursor_fini(d);
+    mw_dnd_fini(d);
     mw_xdnd_fini(d);
     mw_xsettings_fini(d);
     mw_xfixes_fini(d);

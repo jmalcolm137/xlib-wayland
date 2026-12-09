@@ -1,6 +1,7 @@
 /* input.c — wl_seat keyboard/pointer → X events, focus and grabs. */
 #define _GNU_SOURCE
 #include "internal.h"
+#include "wl_protos.h"
 #include <X11/Xproto.h>
 
 #include <stdlib.h>

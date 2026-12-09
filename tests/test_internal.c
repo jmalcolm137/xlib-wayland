@@ -4,6 +4,7 @@
  * `meson test` through tests/with-compositor.sh). */
 #define _GNU_SOURCE
 #include "internal.h"
+#include "wl_protos.h"
 #include "utf8.h"
 
 #include <X11/XKBlib.h>

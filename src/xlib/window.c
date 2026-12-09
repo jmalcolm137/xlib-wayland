@@ -1,5 +1,6 @@
 /* window.c — the in-process X window tree and window-management API. */
 #include "internal.h"
+#include "wl_protos.h"
 #include <X11/Xproto.h>
 
 #include <fcntl.h>
