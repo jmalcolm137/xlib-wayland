@@ -231,6 +231,69 @@ void mw_wl_disconnect(XDisplayImpl *dp)
 /* Block until at least one more Wayland event has been read and dispatched,
  * even when events are already queued.  mw_process_events(d, true) only blocks
  * on an empty queue, which is not enough for the mask-based event selectors. */
+/* Unified registry of auxiliary event-loop sources polled alongside wl_fd. */
+typedef struct {
+    int  (*poll_fd)(Display *d);
+    void (*on_ready)(Display *d);
+} MwEventSource;
+
+static const MwEventSource mw_event_sources[] = {
+    { mw_clipboard_poll_fd, mw_clipboard_handle_ready },
+    { mw_broker_poll_fd,    mw_broker_handle_ready },
+    { mw_session_poll_fd,   mw_session_handle_ready },
+};
+
+#define MW_EVENT_SOURCE_COUNT \
+    ((int)(sizeof(mw_event_sources) / sizeof(mw_event_sources[0])))
+
+static int collect_poll_fds(Display *d, struct pollfd *pfd, bool *has_extra)
+{
+    XDisplayImpl *dp = MWD(d);
+    int np = 0;
+    bool extra = false;
+    pfd[np].fd = dp->wl_fd; pfd[np].events = POLLIN; pfd[np].revents = 0; np++;
+    for (int i = 0; i < MW_EVENT_SOURCE_COUNT; i++) {
+        int fd = mw_event_sources[i].poll_fd(d);
+        if (fd >= 0) {
+            pfd[np].fd = fd; pfd[np].events = POLLIN; pfd[np].revents = 0; np++;
+            extra = true;
+        }
+    }
+    if (has_extra) *has_extra = extra;
+    return np;
+}
+
+static int compute_poll_timeout(Display *d)
+{
+    int timeout = -1;
+    int rtimeout = mw_kbd_repeat_timeout(d);
+    if (rtimeout >= 0) timeout = rtimeout;
+    int dtimeout = mw_dnd_timeout(d);
+    if (dtimeout >= 0 && (timeout < 0 || dtimeout < timeout)) timeout = dtimeout;
+    if (mw_clipboard_poll_fd(d) >= 0 && (timeout < 0 || timeout > 100))
+        timeout = 100;
+    uint64_t bdl = mw_broker_deadline(d);
+    if (bdl > 0) {
+        uint64_t now = mw_now_ms();
+        int rem = bdl > now ? (int)(bdl - now) : 0;
+        if (timeout < 0 || rem < timeout) timeout = rem;
+    }
+    return timeout;
+}
+
+static void dispatch_event_sources(Display *d)
+{
+    for (int i = 0; i < MW_EVENT_SOURCE_COUNT; i++)
+        mw_event_sources[i].on_ready(d);
+}
+
+static void pump_timers(Display *d)
+{
+    mw_kbd_repeat_pump(d);
+    mw_dnd_pump(d);
+    mw_xsettings_pump(d);
+}
+
 void mw_block_for_events(Display *d)
 {
     XDisplayImpl *dp = MWD(d);
@@ -246,18 +309,15 @@ void mw_block_for_events(Display *d)
      * wait at most until the next one so it fires even with nothing else
      * happening. */
     mw_kbd_repeat_pump(d);
-    int rtimeout = mw_kbd_repeat_timeout(d);
-    int dtimeout = mw_dnd_timeout(d);
 
-    /* Normally block on the Wayland connection exactly as before.  Only when a
-     * clipboard transfer is in flight, or a key repeat or drag release is
-     * pending, is it worth also watching a timer -- otherwise a paste whose data
-     * arrives off the event loop, a repeat, or the deferred release of a Motif
-     * drag, would wait for an unrelated Wayland event. */
-    int cfd = mw_clipboard_poll_fd(d);
-    int bfd = mw_broker_poll_fd(d);
-    int sfd = mw_session_poll_fd(d);
-    if (cfd < 0 && bfd < 0 && sfd < 0 && rtimeout < 0 && dtimeout < 0) {
+    /* Normally block on the Wayland connection exactly as before.  Only when
+     * an auxiliary source fd or timer is active is it worth polling them
+     * alongside wl_fd. */
+    struct pollfd pfd[1 + MW_EVENT_SOURCE_COUNT];
+    bool has_extra = false;
+    int np = collect_poll_fds(d, pfd, &has_extra);
+    int timeout = compute_poll_timeout(d);
+    if (!has_extra && timeout < 0) {
         if (wl_display_dispatch(dp->wl_display) < 0)
             mw_io_error(d, "Wayland connection closed");
         mw_input_settle(d);
@@ -267,31 +327,12 @@ void mw_block_for_events(Display *d)
     while (wl_display_prepare_read(dp->wl_display) != 0) {
         if (wl_display_dispatch_pending(dp->wl_display) < 0) {
             if (!dp->closed) mw_io_error(d, "Wayland connection error");
-            mw_clipboard_handle_ready(d);
-    mw_broker_handle_ready(d);
-    mw_session_handle_ready(d);
+            dispatch_event_sources(d);
             return;
         }
     }
     wl_display_flush(dp->wl_display);
 
-    struct pollfd pfd[4];
-    int np = 0;
-    pfd[np].fd = dp->wl_fd; pfd[np].events = POLLIN; pfd[np].revents = 0; np++;
-    if (cfd >= 0) { pfd[np].fd = cfd; pfd[np].events = POLLIN; pfd[np].revents = 0; np++; }
-    if (bfd >= 0) { pfd[np].fd = bfd; pfd[np].events = POLLIN; pfd[np].revents = 0; np++; }
-    if (sfd >= 0) { pfd[np].fd = sfd; pfd[np].events = POLLIN; pfd[np].revents = 0; np++; }
-
-    int timeout = -1;
-    if (rtimeout >= 0) timeout = rtimeout;
-    if (dtimeout >= 0 && (timeout < 0 || dtimeout < timeout)) timeout = dtimeout;
-    if (cfd >= 0 && (timeout < 0 || timeout > 100)) timeout = 100;
-    uint64_t bdl = mw_broker_deadline(d);
-    if (bdl > 0) {
-        uint64_t now = mw_now_ms();
-        int rem = bdl > now ? (int)(bdl - now) : 0;
-        if (timeout < 0 || rem < timeout) timeout = rem;
-    }
     int r = poll(pfd, np, timeout);
     if (r > 0 && pfd[0].revents) {
         if (wl_display_read_events(dp->wl_display) < 0) {
@@ -304,12 +345,8 @@ void mw_block_for_events(Display *d)
     if (wl_display_dispatch_pending(dp->wl_display) < 0 && !dp->closed)
         mw_io_error(d, "Wayland connection error");
     mw_input_settle(d);
-    mw_clipboard_handle_ready(d);
-    mw_broker_handle_ready(d);
-    mw_session_handle_ready(d);
-    mw_kbd_repeat_pump(d);
-    mw_dnd_pump(d);
-    mw_xsettings_pump(d);
+    dispatch_event_sources(d);
+    pump_timers(d);
 }
 
 void mw_process_events(Display *d, bool block)
@@ -328,9 +365,7 @@ void mw_process_events(Display *d, bool block)
      * deferred variant additionally caps an in-progress repaint to one frame
      * per refresh so a window resize does not composite per drawing step. */
     mw_flush_damage_deferred(d);
-    mw_kbd_repeat_pump(d);
-    mw_dnd_pump(d);
-    mw_xsettings_pump(d);
+    pump_timers(d);
 
     if (block && dp->qcount == 0) {
         mw_block_for_events(d);
@@ -340,15 +375,8 @@ void mw_process_events(Display *d, bool block)
     /* canonical non-blocking read */
     if (wl_display_prepare_read(dp->wl_display) == 0) {
         wl_display_flush(dp->wl_display);
-        struct pollfd pfd[4];
-        int n = 0;
-        pfd[n].fd = dp->wl_fd; pfd[n].events = POLLIN; pfd[n].revents = 0; n++;
-        int cfd = mw_clipboard_poll_fd(d);
-        if (cfd >= 0) { pfd[n].fd = cfd; pfd[n].events = POLLIN; pfd[n].revents = 0; n++; }
-        int bfd = mw_broker_poll_fd(d);
-        if (bfd >= 0) { pfd[n].fd = bfd; pfd[n].events = POLLIN; pfd[n].revents = 0; n++; }
-        int sfd = mw_session_poll_fd(d);
-        if (sfd >= 0) { pfd[n].fd = sfd; pfd[n].events = POLLIN; pfd[n].revents = 0; n++; }
+        struct pollfd pfd[1 + MW_EVENT_SOURCE_COUNT];
+        int n = collect_poll_fds(d, pfd, NULL);
         int r = poll(pfd, n, 0);
         if (r > 0 && pfd[0].revents) {
             if (wl_display_read_events(dp->wl_display) < 0) {
@@ -362,7 +390,5 @@ void mw_process_events(Display *d, bool block)
     if (wl_display_dispatch_pending(dp->wl_display) < 0 && !dp->closed)
         mw_io_error(d, "Wayland connection error");
     mw_input_settle(d);
-    mw_clipboard_handle_ready(d);
-    mw_broker_handle_ready(d);
-    mw_session_handle_ready(d);
+    dispatch_event_sources(d);
 }

@@ -472,11 +472,7 @@ int XGetWindowProperty(Display *d, Window w, Atom property, long long_offset,
         mw_bad_resource(d, BadWindow, 20 /* X_GetProperty */, w);
         return BadWindow;
     }
-    Atom ws_list = atom_find_local(d, "_DT_WORKSPACE_LIST");
-    Atom ws_cur  = atom_find_local(d, "_DT_WORKSPACE_CURRENT");
-    if ((ws_list != None && property == ws_list) ||
-        (ws_cur != None && property == ws_cur))
-        mw_refresh_workspace_props(d, win);
+    mw_cde_before_prop_get(d, win, property);
     /* A shared session-manager property we do not hold locally (dtstyle reading
      * the manager dtsession published) is served from the shared store -- on
      * the root and on the stand-in for the manager's window only, and through
@@ -488,12 +484,7 @@ int XGetWindowProperty(Display *d, Window w, Atom property, long long_offset,
                                 win->id == MWD(d)->sm_window))) {
         Atom st = None; int sf = 0; unsigned long sn = 0; unsigned char *sd = NULL;
         if (mw_smprop_lookup(d, property, &st, &sf, &sn, &sd)) {
-            if (property == mw_intern_atom(d, "_DT_SM_WINDOW_INFO", False) &&
-                sf == 32 && sn >= 2) {
-                /* Substitute our local proxy window for the manager's. */
-                uint32_t v = (uint32_t)mw_smprop_proxy_window(d);
-                memcpy(sd + 4, &v, 4);          /* element 1 == smWindow */
-            }
+            mw_cde_patch_smprop(d, property, sf, sn, sd);
             memset(&shared, 0, sizeof shared);
             shared.atom = property;
             shared.type = st;

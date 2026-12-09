@@ -221,12 +221,7 @@ bool mw_smprop_lookup(Display *d, Atom prop, Atom *type, int *format,
         found = true;
         break;
     }
-    /* dtstyle treats a present _DT_SM_WINDOW_INFO as "the session manager is
-     * here", then insists on its state and screen-saver settings and exits if
-     * they are missing.  A manager that has not published those is worse than
-     * none, so do not offer the window until it has. */
-    if (found && strcmp(pname, "_DT_SM_WINDOW_INFO") == 0 &&
-        (!smp_has(buf, "_DT_SM_STATE_INFO") || !smp_has(buf, "_DT_SM_SAVER_INFO"))) {
+    if (found && !mw_cde_smprop_ready(pname, buf, smp_has)) {
         free(*data);
         *data = NULL;
         found = false;

@@ -97,9 +97,49 @@ static void mw_set_workspace_props(Display *d, MwWindow *wm)
  * state.  Only a window carrying the synthetic list is the WM window. */
 void mw_refresh_workspace_props(Display *d, MwWindow *win)
 {
-    Atom pl = mw_intern_atom(d, "_DT_WORKSPACE_LIST", False);
+    Atom pl = mw_intern_atom(d, "_DT_WORKSPACE_LIST", false);
     if (mw_get_prop(d, win, pl))
         mw_set_workspace_props(d, win);
+}
+
+void mw_cde_before_prop_get(Display *d, MwWindow *win, Atom property)
+{
+    Atom ws_list = mw_intern_atom(d, "_DT_WORKSPACE_LIST", true);
+    Atom ws_cur  = mw_intern_atom(d, "_DT_WORKSPACE_CURRENT", true);
+    if ((ws_list != None && property == ws_list) ||
+        (ws_cur != None && property == ws_cur))
+        mw_refresh_workspace_props(d, win);
+}
+
+void mw_cde_patch_smprop(Display *d, Atom property, int format,
+                         unsigned long nitems, unsigned char *data)
+{
+    if (property == mw_intern_atom(d, "_DT_SM_WINDOW_INFO", false) &&
+        format == 32 && nitems >= 2 && data) {
+        /* Substitute our local proxy window for the manager's. */
+        uint32_t v = (uint32_t)mw_smprop_proxy_window(d);
+        memcpy(data + 4, &v, 4);                /* element 1 == smWindow */
+    }
+}
+
+bool mw_cde_smprop_ready(const char *pname, const char *store_buf,
+                         bool (*has_prop)(const char *, const char *))
+{
+    /* dtstyle treats a present _DT_SM_WINDOW_INFO as "the session manager is
+     * here", then insists on its state and screen-saver settings and exits if
+     * they are missing.  A manager that has not published those is worse than
+     * none, so do not offer the window until it has. */
+    if (strcmp(pname, "_DT_SM_WINDOW_INFO") == 0 &&
+        (!has_prop(store_buf, "_DT_SM_STATE_INFO") ||
+         !has_prop(store_buf, "_DT_SM_SAVER_INFO")))
+        return false;
+    return true;
+}
+
+const char *mw_cde_motif_helper(void)
+{
+    const char *helper = mw_secure_getenv("CDE_MOTIF_HELPER");
+    return (helper && *helper) ? helper : NULL;
 }
 
 void mw_init_wm_window(Display *d)

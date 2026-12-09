@@ -172,8 +172,8 @@ void mw_apply_motif_functions(Display *d, MwWindow *win)
         }
     }
 
-    const char *helper = mw_secure_getenv("CDE_MOTIF_HELPER");
-    if (!helper || !*helper)
+    const char *helper = mw_cde_motif_helper();
+    if (!helper)
         return;
     if (!has_fn && !has_dec)
         return;
