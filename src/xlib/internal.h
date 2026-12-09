@@ -826,6 +826,7 @@ typedef struct _XDisplayImpl {
 
     /* server state */
     bool                        syncing;
+    int                       (*after_fn)(Display *);
     bool                        closed;
     bool                        event_loop_dispatched;
     unsigned long               serial;

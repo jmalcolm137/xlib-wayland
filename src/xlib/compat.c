@@ -257,7 +257,12 @@ int XResetScreenSaver(Display *d) { (void)d; return 1; }
 int XNoOp(Display *d) { (void)d; return 1; }
 
 int (*XSetAfterFunction(Display *d, int (*proc)(Display *)))(Display *)
-{ (void)d; (void)proc; return NULL; }
+{
+    XDisplayImpl *dp = MWD(d);
+    int (*old)(Display *) = dp->after_fn;
+    dp->after_fn = proc;
+    return old;
+}
 
 int XAllocColorPlanes(Display *d, Colormap cmap, Bool contig, unsigned long *pixels,
                       int ncolors, int nreds, int ngreens, int nblues,

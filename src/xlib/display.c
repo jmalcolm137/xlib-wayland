@@ -576,11 +576,18 @@ int XSync(Display *d, Bool discard)
     return 1;
 }
 
+static int mw_sync_after_fn(Display *d)
+{
+    return XSync(d, False);
+}
+
 int (*XSynchronize(Display *d, Bool on)) (Display *)
 {
     XDisplayImpl *dp = MWD(d);
+    int (*old)(Display *) = dp->after_fn;
     dp->syncing = on;
-    return NULL;
+    dp->after_fn = on ? mw_sync_after_fn : NULL;
+    return old;
 }
 
 int (*XSetErrorHandler(int (*handler)(Display *, XErrorEvent *)))(Display *, XErrorEvent *)

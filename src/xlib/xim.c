@@ -75,9 +75,11 @@ struct _XIC {
     /* Over-the-spot attributes. */
     XPoint        spot;
     bool          have_spot;
-    XFontSet      preedit_font;
+    XFontSet      preedit_font, status_font;
     unsigned long preedit_fg, preedit_bg;
+    unsigned long status_fg, status_bg;
     bool          have_preedit_fg, have_preedit_bg;
+    bool          have_status_fg, have_status_bg;
     int           line_space;
     XRectangle    preedit_area, status_area;
     bool          have_preedit_area, have_status_area;
@@ -179,9 +181,12 @@ static void ic_apply_status(struct _XIC *ic, const char *key, long value)
         ic->status_done = (XIMCallback *)value;
     else if (KEYEQ(key, XNStatusDrawCallback))
         ic->status_draw = (XIMCallback *)value;
-    else if (KEYEQ(key, XNForeground) || KEYEQ(key, XNBackground) ||
-             KEYEQ(key, XNFontSet))
-        ; /* status styling: accepted, the IME draws its own panel */
+    else if (KEYEQ(key, XNForeground)) {
+        ic->status_fg = (unsigned long)value; ic->have_status_fg = true;
+    } else if (KEYEQ(key, XNBackground)) {
+        ic->status_bg = (unsigned long)value; ic->have_status_bg = true;
+    } else if (KEYEQ(key, XNFontSet))
+        ic->status_font = (XFontSet)value;
     else if (KEYEQ(key, XNArea)) {
         if (value) { ic->status_area = *(XRectangle *)value; ic->have_status_area = true; }
     }
@@ -251,9 +256,11 @@ static void ic_fill_preedit(struct _XIC *ic, const MwArg *list)
         if (KEYEQ(list->name, XNPreeditState))
             *(XIMPreeditState *)out = ic->preedit_active ? XIMPreeditEnable
                                                          : XIMPreeditDisable;
-        else if (KEYEQ(list->name, XNSpotLocation))
-            *(XPoint *)out = ic->spot;
-        else if (KEYEQ(list->name, XNForeground))
+        else if (KEYEQ(list->name, XNSpotLocation)) {
+            XPoint *p = malloc(sizeof *p);
+            if (p) *p = ic->spot;
+            *(XPoint **)out = p;
+        } else if (KEYEQ(list->name, XNForeground))
             *(unsigned long *)out = ic->have_preedit_fg ? ic->preedit_fg : 0;
         else if (KEYEQ(list->name, XNBackground))
             *(unsigned long *)out = ic->have_preedit_bg ? ic->preedit_bg : 0;
@@ -261,8 +268,11 @@ static void ic_fill_preedit(struct _XIC *ic, const MwArg *list)
             *(XFontSet *)out = ic->preedit_font;
         else if (KEYEQ(list->name, XNLineSpace))
             *(int *)out = ic->line_space;
-        else if (KEYEQ(list->name, XNArea))
-            *(XRectangle *)out = ic->preedit_area;
+        else if (KEYEQ(list->name, XNArea)) {
+            XRectangle *r = malloc(sizeof *r);
+            if (r) *r = ic->preedit_area;
+            *(XRectangle **)out = r;
+        }
     }
 }
 
@@ -271,13 +281,16 @@ static void ic_fill_status(struct _XIC *ic, const MwArg *list)
     for (; list && list->name; list++) {
         void *out = (void *)(uintptr_t)list->value;
         if (!out) continue;
-        if (KEYEQ(list->name, XNArea))
-            *(XRectangle *)out = ic->status_area;
-        else if (KEYEQ(list->name, XNForeground) ||
-                 KEYEQ(list->name, XNBackground))
-            *(unsigned long *)out = 0;
+        if (KEYEQ(list->name, XNArea)) {
+            XRectangle *r = malloc(sizeof *r);
+            if (r) *r = ic->status_area;
+            *(XRectangle **)out = r;
+        } else if (KEYEQ(list->name, XNForeground))
+            *(unsigned long *)out = ic->have_status_fg ? ic->status_fg : 0;
+        else if (KEYEQ(list->name, XNBackground))
+            *(unsigned long *)out = ic->have_status_bg ? ic->status_bg : 0;
         else if (KEYEQ(list->name, XNFontSet))
-            *(XFontSet *)out = NULL;
+            *(XFontSet *)out = ic->status_font;
     }
 }
 
