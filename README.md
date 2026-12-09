@@ -95,7 +95,7 @@ needed and the tests run in parallel. The suites:
 | Suite | What | Needs |
 |---|---|---|
 | `unit` | the C test programs (TAP: each check is reported) | |
-| `abi` | each library's exports match `tests/abi/*.symbols` | |
+| `abi` | each library's exports match `tests/abi/*.symbols`, and differ from the Xorg library's (`tests/abi/xorg/`) only by the listed gaps | |
 | `integration` | scenarios with scripted input, pixel checks and Wayland peers (`tests/integration/*.sh`) | Python 3 + Pillow for the pixel checks |
 | `motif` | real Open Motif programs | `MW_APPS_PREFIX`: libXt + Motif built against the shim (`scripts/build-stack.sh`) |
 | `nedit` | NEdit end to end | NEdit built under `MW_SRC` |
@@ -103,7 +103,9 @@ needed and the tests run in parallel. The suites:
 
 A test whose requirements are missing is skipped, not failed. An export change
 is deliberate only when the symbol lists are regenerated with
-`MW_UPDATE_EXPORTS=1 meson test -C build --suite abi` and the diff committed.
+`MW_UPDATE_EXPORTS=1 meson test -C build --suite abi` and the diff committed;
+that also rewrites the `tests/abi/xorg/*.gaps` lists of Xorg exports not yet
+provided.
 
 Continuous integration (`.github/workflows/ci.yml`) runs `scripts/ci.sh` in an
 Arch Linux container: gcc and clang builds, a sanitizer build, a coverage
