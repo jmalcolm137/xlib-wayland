@@ -253,6 +253,25 @@
       <arg name="always_on_top" type="int"/>
     </request>
 
+    <event name="menubar_visibility" since="1">
+      <description summary="show or hide the window's menu bar">
+        Ask the client to show (visible != 0) or hide (visible == 0) the
+        window's menu bar. The client keeps the bar's own presence: it is only
+        drawn when the window actually has menus.
+      </description>
+      <arg name="visible" type="int"/>
+    </event>
+
+    <event name="position" since="1">
+      <description summary="the window's position on screen">
+        The compositor places the toplevel itself, so this tells the client
+        where the window actually is. The client keeps its screen-relative
+        coordinates (menus, popups, tooltips) consistent with it.
+      </description>
+      <arg name="x" type="int"/>
+      <arg name="y" type="int"/>
+    </event>
+
     <request name="set_frameless" since="5">
       <description summary="show or hide the server-side frame">
         Ask the compositor to drop (frameless != 0) or restore the server-side
@@ -274,24 +293,5 @@
       <arg name="x" type="int"/>
       <arg name="y" type="int"/>
     </request>
-
-    <event name="menubar_visibility" since="1">
-      <description summary="show or hide the window's menu bar">
-        Ask the client to show (visible != 0) or hide (visible == 0) the
-        window's menu bar. The client keeps the bar's own presence: it is only
-        drawn when the window actually has menus.
-      </description>
-      <arg name="visible" type="int"/>
-    </event>
-
-    <event name="position" since="1">
-      <description summary="the window's position on screen">
-        The compositor places the toplevel itself, so this tells the client
-        where the window actually is. The client keeps its screen-relative
-        coordinates (menus, popups, tooltips) consistent with it.
-      </description>
-      <arg name="x" type="int"/>
-      <arg name="y" type="int"/>
-    </event>
   </interface>
 </protocol>

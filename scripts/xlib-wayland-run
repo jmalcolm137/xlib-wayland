@@ -45,7 +45,7 @@ if [ -n "$prefix" ]; then
     libdir=$(find_libdir "$prefix/lib" "$prefix/lib64" "$prefix") || true
 else
     p="${XLIB_WAYLAND_PREFIX:-$HOME/.local/xlib-wayland}"
-    libdir=$(find_libdir "$p/lib" "$p/lib64" "$repo_build") || true
+    libdir=$(find_libdir "$p/lib" "$p/lib64" "$script_dir/../lib" "$script_dir/../lib64" "$repo_build") || true
 fi
 
 if [ -z "$libdir" ]; then

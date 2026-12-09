@@ -508,7 +508,8 @@ if get_option('tools')
     install: false)
 
   # Relay an X session command ("save"/"close") to every shim process.
-  executable('mw-session', 'tools/mw-session.c', install: false)
+  executable('mw-session', 'tools/mw-session.c',
+    c_args: strict_c_args, install: true)
 endif
 
 # Test suites (meson test --suite NAME):
