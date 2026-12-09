@@ -838,10 +838,12 @@ typedef struct _XDisplayImpl {
     int                         xcursor_size;     /* XcursorSetDefaultSize */
 
     /* XFIXES (xfixes.c) */
-    MwXfixesSel                *xfixes_sels;
-    MwXfixesRegion             *xfixes_regions;
-    int                         xfixes_hide_count; /* nested XFixesHideCursor */
-    int                         xfixes_disconnect_mode;
+    struct {
+        MwXfixesSel    *sels;
+        MwXfixesRegion *regions;
+        int             hide_count;      /* nested XFixesHideCursor */
+        int             disconnect_mode;
+    } xfixes;
     Cursor                      cursor_shown;   /* last cursor applied */
 
     /* DAMAGE (xdamage.c) */
@@ -859,9 +861,11 @@ typedef struct _XDisplayImpl {
     char                        session_path[192];
 
     /* Cached CDE property atoms (avoid per-XGetWindowProperty interning). */
-    Atom                        cde_ws_list;
-    Atom                        cde_ws_cur;
-    Atom                        cde_sm_win_info;
+    struct {
+        Atom ws_list;
+        Atom ws_cur;
+        Atom sm_win_info;
+    } cde;
 } XDisplayImpl;
 
 #define MWD(d)     ((XDisplayImpl *)(d))

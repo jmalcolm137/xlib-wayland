@@ -26,33 +26,33 @@ Bool mw_xfixes_query(int *event_base, int *error_base)
 void mw_xfixes_init(Display *d)
 {
     XDisplayImpl *dp = MWD(d);
-    dp->xfixes_sels = NULL;
-    dp->xfixes_regions = NULL;
-    dp->xfixes_hide_count = 0;
-    dp->xfixes_disconnect_mode = XFixesClientDisconnectFlagDefault;
+    dp->xfixes.sels = NULL;
+    dp->xfixes.regions = NULL;
+    dp->xfixes.hide_count = 0;
+    dp->xfixes.disconnect_mode = XFixesClientDisconnectFlagDefault;
 }
 
 void mw_xfixes_fini(Display *d)
 {
     XDisplayImpl *dp = MWD(d);
-    MwXfixesSel *s = dp->xfixes_sels;
+    MwXfixesSel *s = dp->xfixes.sels;
     while (s) { MwXfixesSel *n = s->next; free(s); s = n; }
-    dp->xfixes_sels = NULL;
-    MwXfixesRegion *r = dp->xfixes_regions;
+    dp->xfixes.sels = NULL;
+    MwXfixesRegion *r = dp->xfixes.regions;
     while (r) {
         MwXfixesRegion *n = r->next;
         if (r->r) XDestroyRegion(r->r);
         free(r);
         r = n;
     }
-    dp->xfixes_regions = NULL;
+    dp->xfixes.regions = NULL;
 }
 
 void mw_xfixes_select_input(Display *d, Window w, Atom selection,
                             unsigned long mask)
 {
     XDisplayImpl *dp = MWD(d);
-    for (MwXfixesSel **pp = &dp->xfixes_sels; *pp; pp = &(*pp)->next) {
+    for (MwXfixesSel **pp = &dp->xfixes.sels; *pp; pp = &(*pp)->next) {
         MwXfixesSel *s = *pp;
         if (s->window != w || s->selection != selection) continue;
         if (mask) { s->mask = mask; return; }
@@ -66,8 +66,8 @@ void mw_xfixes_select_input(Display *d, Window w, Atom selection,
     s->window = w;
     s->selection = selection;
     s->mask = mask;
-    s->next = dp->xfixes_sels;
-    dp->xfixes_sels = s;
+    s->next = dp->xfixes.sels;
+    dp->xfixes.sels = s;
 }
 
 void mw_xfixes_selection_notify(Display *d, Atom selection, Window owner,
@@ -83,10 +83,10 @@ void mw_xfixes_selection_event(Display *d, Atom selection, Window owner,
                                Time time, int subtype)
 {
     XDisplayImpl *dp = MWD(d);
-    if (!dp->xfixes_sels) return;
+    if (!dp->xfixes.sels) return;
     if (time == CurrentTime) time = mw_now();
 
-    for (MwXfixesSel *s = dp->xfixes_sels; s; s = s->next) {
+    for (MwXfixesSel *s = dp->xfixes.sels; s; s = s->next) {
         if (s->selection != selection) continue;
         if (!(s->mask & (1ul << subtype))) continue;
 
@@ -112,7 +112,7 @@ void mw_xfixes_selection_event(Display *d, Atom selection, Window owner,
 void mw_xfixes_window_gone(Display *d, Window w)
 {
     XDisplayImpl *dp = MWD(d);
-    for (MwXfixesSel **pp = &dp->xfixes_sels; *pp; ) {
+    for (MwXfixesSel **pp = &dp->xfixes.sels; *pp; ) {
         if ((*pp)->window == w) {
             MwXfixesSel *dead = *pp;
             *pp = dead->next;
@@ -134,14 +134,14 @@ unsigned long mw_xfixes_new_region(Display *d, XRectangle *rects, int n)
     for (int i = 0; rects && i < n; i++)
         XUnionRectWithRegion(&rects[i], r->r, r->r);
     r->id = mw_alloc_id(d);
-    r->next = dp->xfixes_regions;
-    dp->xfixes_regions = r;
+    r->next = dp->xfixes.regions;
+    dp->xfixes.regions = r;
     return r->id;
 }
 
 Region mw_xfixes_region(Display *d, unsigned long region)
 {
-    for (MwXfixesRegion *r = MWD(d)->xfixes_regions; r; r = r->next)
+    for (MwXfixesRegion *r = MWD(d)->xfixes.regions; r; r = r->next)
         if (r->id == region) return r->r;
     return NULL;
 }
@@ -149,7 +149,7 @@ Region mw_xfixes_region(Display *d, unsigned long region)
 void mw_xfixes_free_region(Display *d, unsigned long region)
 {
     XDisplayImpl *dp = MWD(d);
-    for (MwXfixesRegion **pp = &dp->xfixes_regions; *pp; pp = &(*pp)->next) {
+    for (MwXfixesRegion **pp = &dp->xfixes.regions; *pp; pp = &(*pp)->next) {
         if ((*pp)->id == region) {
             MwXfixesRegion *dead = *pp;
             *pp = dead->next;
@@ -178,10 +178,10 @@ void mw_xfixes_change_cursor(Display *d, Cursor image, Cursor target)
 void mw_xfixes_hide_cursor(Display *d, Bool hide)
 {
     XDisplayImpl *dp = MWD(d);
-    if (hide) dp->xfixes_hide_count++;
-    else if (dp->xfixes_hide_count > 0) dp->xfixes_hide_count--;
+    if (hide) dp->xfixes.hide_count++;
+    else if (dp->xfixes.hide_count > 0) dp->xfixes.hide_count--;
     else return;
-    if (dp->xfixes_hide_count <= 1) mw_cursor_reapply(d);
+    if (dp->xfixes.hide_count <= 1) mw_cursor_reapply(d);
 }
 
 /* The image of the cursor last applied (malloc'd ARGB), or NULL. */
@@ -260,10 +260,10 @@ Pixmap mw_xfixes_gc_clip(GC gc, Region out)
 
 void mw_xfixes_set_disconnect_mode(Display *d, int mode)
 {
-    MWD(d)->xfixes_disconnect_mode = mode;
+    MWD(d)->xfixes.disconnect_mode = mode;
 }
 
 int mw_xfixes_disconnect_mode(Display *d)
 {
-    return MWD(d)->xfixes_disconnect_mode;
+    return MWD(d)->xfixes.disconnect_mode;
 }

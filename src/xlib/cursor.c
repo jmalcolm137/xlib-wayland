@@ -188,7 +188,7 @@ static void apply_cursor(Display *d, MwCursor *c)
     /* Remembered for XFixesGetCursorImage and XFixesShowCursor. */
     dp->cursor_shown = c ? c->id : None;
     if (!dp->wl_pointer) return;
-    if (!c || (!c->img_buffer && !c->wl) || dp->xfixes_hide_count > 0) {
+    if (!c || (!c->img_buffer && !c->wl) || dp->xfixes.hide_count > 0) {
         wl_pointer_set_cursor(dp->wl_pointer, dp->ptr_enter_serial, NULL, 0, 0);
         return;
     }

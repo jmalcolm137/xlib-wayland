@@ -2,15 +2,9 @@
 #define _GNU_SOURCE
 #include "internal.h"
 
-#include <errno.h>
-#include <spawn.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/wait.h>
-#include <unistd.h>
-
-extern char **environ;
 
 /* ------------------------------------------------------- decorations */
 
@@ -105,36 +99,8 @@ bool mw_motif_no_close(Display *d, Window id)
     return mw_motif_functions(d, id, &present) && !(present & MWM_FUNC_CLOSE);
 }
 
-static void spawn_motif_helper(const char *helper, const char *profile,
-                               const char *target)
-{
-    char *argv[] = { (char *)helper, "decor", "-a", (char *)profile,
-                     "-t", (char *)target, NULL };
-    /* Double fork: the intermediate child spawns the helper and exits at
-     * once, so it is reaped here and the helper is re-parented to init.
-     * Spawning directly left a zombie per helper, and an application's
-     * own waitpid(-1) could collect pids it never started. */
-    pid_t mid = fork();
-    if (mid == 0) {
-        pid_t pid;
-        int rc = posix_spawnp(&pid, helper, NULL, NULL, argv, environ);
-        _exit(rc == 0 ? 0 : 1);
-    }
-    if (mid > 0)
-        while (waitpid(mid, NULL, 0) < 0 && errno == EINTR) {}
-}
-
-/* Relay full _MOTIF_WM_HINTS (both decorations and functions) to the window
- * manager via sparse CoW decor profiles when CDE_MOTIF_HELPER is set, and keep
- * Wayland-side min/max size and decoration mode in sync on dynamic updates.
- *
- * Sparse profiles defined by the session (config/cow.conf):
- *   cde-decor-noborder  border.width 0
- *   cde-decor-notitle   titlebar.enabled false
- *   cde-decor-nomenu    titlebar.button.1.vector none
- *   cde-func-min        titlebar.button.0.vector none
- *   cde-func-max        titlebar.button.2.vector none
- */
+/* Keep Wayland-side min/max size and decoration mode in sync with
+ * _MOTIF_WM_HINTS, and forward optional profile hints through cde.c. */
 void mw_apply_motif_functions(Display *d, MwWindow *win)
 {
     if (!win || !win->tl || !win->tl->xdg_toplevel || win->override_redirect)
@@ -172,9 +138,6 @@ void mw_apply_motif_functions(Display *d, MwWindow *win)
         }
     }
 
-    const char *helper = mw_cde_motif_helper();
-    if (!helper)
-        return;
     if (!has_fn && !has_dec)
         return;
 
@@ -187,46 +150,9 @@ void mw_apply_motif_functions(Display *d, MwWindow *win)
     if ((has_fn && !(fn & MWM_FUNC_MAXIMIZE)) ||
         (has_dec && !(dec & MWM_DECOR_MAXIMIZE)))                  mask |= (1u << 4);
 
-    if (tl->motif_functions_sent && mask == tl->motif_profiles_mask)
-        return;
-    if (!tl->motif_functions_sent && mask == 0) {
-        tl->motif_functions_sent = true;
-        tl->motif_profiles_mask = 0;
-        return;
-    }
-
-    if (MW_TRACE())
-        fprintf(stderr, "MW: apply_motif 0x%lx fn=0x%x dec=0x%x mask=0x%x title=%s\n",
-                win->id, fn, dec, mask, tl->title ? tl->title : "(none)");
-
-    char target[512];
-    if (tl->title && tl->title[0]) {
-        snprintf(target, sizeof target, "/%s", tl->title);
-    } else if (tl->app_id && tl->app_id[0]) {
-        snprintf(target, sizeof target, "%%%s", tl->app_id);
-    } else {
-        return;
-    }
-
-    static const char *const prof_names[5] = {
-        "cde-decor-noborder",
-        "cde-decor-notitle",
-        "cde-decor-nomenu",
-        "cde-func-min",
-        "cde-func-max",
-    };
-
-    /* If a previously hidden element is being re-enabled, reset to default
-     * first so the restored element reappears before applying the new mask. */
-    if (tl->motif_functions_sent && (tl->motif_profiles_mask & ~mask) != 0)
-        spawn_motif_helper(helper, "default", target);
-
-    for (int i = 0; i < 5; i++) {
-        if (mask & (1u << i))
-            spawn_motif_helper(helper, prof_names[i], target);
-    }
-    tl->motif_functions_sent = true;
-    tl->motif_profiles_mask = mask;
+    mw_cde_apply_motif_profiles(win->id, tl->title, tl->app_id, mask,
+                                &tl->motif_functions_sent,
+                                &tl->motif_profiles_mask);
 }
 
 static void deco_configure(void *data, struct zxdg_toplevel_decoration_v1 *d,

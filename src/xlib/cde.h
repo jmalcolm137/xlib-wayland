@@ -32,4 +32,10 @@ bool mw_cde_smprop_ready(const char *pname, const char *store_buf,
 /* Path to the optional CDE Motif decoration helper (NULL if unset). */
 const char *mw_cde_motif_helper(void);
 
+/* Relay Motif decoration/function profile mask to the CDE WM helper (no-op
+ * when CDE integration is disabled or CDE_MOTIF_HELPER is unset). */
+void mw_cde_apply_motif_profiles(unsigned long win_id, const char *title,
+                                 const char *app_id, uint32_t mask,
+                                 bool *sent, uint32_t *prev_mask);
+
 #endif /* MW_CDE_H */
