@@ -13,6 +13,7 @@
 #include <fontconfig/fontconfig.h>
 
 #include <math.h>
+#include <pthread.h>
 #include <stdbool.h>
 #include <stdlib.h>
 #include <time.h>
@@ -1059,17 +1060,21 @@ struct MwFont {
     int                 wcache[256];   /* lazily computed advance widths */
 };
 
-static FT_Library g_ft;
-static int        g_ft_ready;
+static FT_Library     g_ft;
+static int            g_ft_ok;
+static pthread_once_t g_ft_once = PTHREAD_ONCE_INIT;
+
+static void mw_raster_init_once(void)
+{
+    if (FT_Init_FreeType(&g_ft) != 0) return;
+    FcInit();
+    g_ft_ok = 1;
+}
 
 int mw_raster_init(void)
 {
-    if (!g_ft_ready) {
-        if (FT_Init_FreeType(&g_ft) != 0) return -1;
-        FcInit();
-        g_ft_ready = 1;
-    }
-    return 0;
+    pthread_once(&g_ft_once, mw_raster_init_once);
+    return g_ft_ok ? 0 : -1;
 }
 
 /* Parse an XLFD's pixel size (field 7) and family (field 2). */
@@ -1213,7 +1218,7 @@ static MwFont *font_from_match(FcPattern *match, int px_hint, int antialias)
 
 MwFont *mw_font_create(const char *pattern, int pixel_size_hint)
 {
-    if (!g_ft_ready) mw_raster_init();
+    if (mw_raster_init() < 0) return NULL;
     char family[256]; int px = 0;
     parse_xlfd(pattern, family, sizeof family, &px);
     if (px <= 0) px = pixel_size_hint > 0 ? pixel_size_hint : 14;
@@ -1238,7 +1243,7 @@ MwFont *mw_font_create(const char *pattern, int pixel_size_hint)
  * family are honoured, and keep grayscale smoothing on. */
 MwFont *mw_font_create_fc(const void *fcpat, int pixel_size_hint, int antialias)
 {
-    if (!g_ft_ready) mw_raster_init();
+    if (mw_raster_init() < 0) return NULL;
     FcPattern *pat = fcpat ? FcPatternDuplicate((FcPattern *)fcpat)
                            : FcPatternCreate();
     if (!pat) return NULL;

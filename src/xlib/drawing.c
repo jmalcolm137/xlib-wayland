@@ -145,7 +145,8 @@ GC XCreateGC(Display *d, Drawable dr, unsigned long mask, XGCValues *values)
 
 int XChangeGC(Display *d, GC gc, unsigned long mask, XGCValues *v)
 {
-    if (!gc || !v) return 0;
+    if (!gc) { mw_bad_resource(d, BadGC, 56 /* X_ChangeGC */, 0); return 0; }
+    if (!v) return 0;
     if (mask & GCFunction)          gc->function = v->function;
     if (mask & GCPlaneMask)         gc->plane_mask = v->plane_mask;
     if (mask & GCForeground)        gc->foreground = v->foreground;
@@ -178,7 +179,8 @@ int XChangeGC(Display *d, GC gc, unsigned long mask, XGCValues *v)
  * calls this, so without it the rest of the Open Motif tree fails to link. */
 int XCopyGC(Display *d, GC src, unsigned long mask, GC dest)
 {
-    if (!src || !dest || src == dest) return 0;
+    if (!src || !dest) { mw_bad_resource(d, BadGC, 57 /* X_CopyGC */, 0); return 0; }
+    if (src == dest) return 0;
 
 #define CP(field, bit) if (mask & (bit)) dest->field = src->field
     CP(function, GCFunction); CP(plane_mask, GCPlaneMask);

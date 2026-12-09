@@ -54,14 +54,14 @@ static void put16(unsigned char *p, int off, unsigned v)
 static void put32(unsigned char *p, int off, unsigned v)
 { unsigned int x = v; memcpy(p + off, &x, 4); }
 
-Bool mw_xi2_query_extension(_Xconst char *name, int *major,
+bool mw_xi2_query_extension(_Xconst char *name, int *major,
                             int *first_event, int *first_error)
 {
-    if (!name || strcmp(name, MW_XI_NAME) != 0) return False;
+    if (!name || strcmp(name, MW_XI_NAME) != 0) return false;
     if (major)       *major = MW_XI_OPCODE;
     if (first_event) *first_event = MW_XI_FIRST_EVENT;
     if (first_error) *first_error = MW_XI_FIRST_ERROR;
-    return True;
+    return true;
 }
 
 const char *mw_xi2_extension_name(void) { return MW_XI_NAME; }
@@ -205,7 +205,7 @@ static void build_device_info(Display *d, int filter, int *count, size_t *len)
 
 static MwXiSelect *xi_select_find(Display *d, Window win, bool create);
 
-Bool mw_xi2_reply(Display *d, void *repbuf)
+int mw_xi2_reply(Display *d, void *repbuf)
 {
     XDisplayImpl *dp = MWD(d);
     unsigned char *req = dp->xi2_req;

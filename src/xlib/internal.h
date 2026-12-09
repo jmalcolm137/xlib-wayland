@@ -10,6 +10,13 @@
  * layout that Xlib.h's accessor macros ((_XPrivDisplay)dpy)->field reach into
  * (fd, qlen, screens, default_screen, nscreens, ...).  Fields after
  * `xdefaults` are ours ("there is more to this structure, but it is private").
+ *
+ * Internal return-value conventions (mw_* helpers):
+ *   - Predicates & success/failure booleans: C99 `bool` (true / false).
+ *   - System / I/O / fallible operations: `int` returning 0 on success, -1 on
+ *     error (or >= 0 byte/item count, -1 on error).
+ *   - Public Xlib entry points: follow X11 conventions (`Status`, `Bool`,
+ *     `int` returning 1/0, or `None`/`NULL`).
  */
 #ifndef MW_XLIB_INTERNAL_H
 #define MW_XLIB_INTERNAL_H
@@ -858,7 +865,7 @@ void mw_wl_disconnect(XDisplayImpl *dp);
 
 /* ------------------------------------------------------------------- atoms */
 
-Atom  mw_intern_atom(Display *d, const char *name, Bool only_if_exists);
+Atom  mw_intern_atom(Display *d, const char *name, bool only_if_exists);
 char *mw_atom_name(Display *d, Atom a);
 void  mw_init_atoms(Display *d);
 
@@ -933,10 +940,10 @@ void      mw_flush_damage(Display *d);
 void      mw_flush_damage_deferred(Display *d);
 
 /* xi2.c — minimal XInput2 reply surface for libXi clients. */
-Bool       mw_xi2_query_extension(_Xconst char *name, int *major,
-                                  int *first_event, int *first_error);
+bool        mw_xi2_query_extension(_Xconst char *name, int *major,
+                                   int *first_event, int *first_error);
 const char *mw_xi2_extension_name(void);
-Bool       mw_xi2_reply(Display *d, void *repbuf);
+int         mw_xi2_reply(Display *d, void *repbuf);
 int        mw_xi2_read(Display *d, char *data, size_t size);
 void       mw_xi2_forget_request(Display *d);
 /* Process a no-reply XI request (XISelectEvents) as it is drained. */

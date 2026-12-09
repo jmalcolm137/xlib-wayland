@@ -236,7 +236,7 @@ static void deliver_key(Display *d, KeyCode kc, int type)
 /* Public wrapper: synthesise a key press/release to the focused window.  The
  * XIM bridge uses it to realise text-input delete_surrounding_text, which XIM
  * itself has no message for. */
-void mw_key_send(Display *d, KeyCode kc, Bool press)
+void mw_key_send(Display *d, KeyCode kc, bool press)
 {
     if (!kc) return;
     deliver_key(d, kc, press ? KeyPress : KeyRelease);

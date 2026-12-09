@@ -137,13 +137,19 @@ intern(const char *s)
     return q;
 }
 
+static pthread_once_t xrm_once = PTHREAD_ONCE_INIT;
+
+static void
+xrm_init_body(void)
+{
+    quark_String = intern("String");
+    quark_ANY = intern("?");
+}
+
 static void
 xrm_init_once(void)
 {
-    if (quark_String == NULLQUARK)
-        quark_String = intern("String");
-    if (quark_ANY == NULLQUARK)
-        quark_ANY = intern("?");
+    pthread_once(&xrm_once, xrm_init_body);
 }
 
 void

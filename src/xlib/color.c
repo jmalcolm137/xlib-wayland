@@ -5,6 +5,7 @@
 #include <string.h>
 #include <stdio.h>
 #include <ctype.h>
+#include <pthread.h>
 
 /* ------------------------------------------------------------- colormaps */
 
@@ -110,9 +111,10 @@ static const struct { const char *n; int r, g, b; } rgb_table[] = {
 #include "rgb_table.h"
 };
 
-static void load_rgb(void)
+static pthread_once_t rgb_once = PTHREAD_ONCE_INIT;
+
+static void load_rgb_once(void)
 {
-    if (g_named || g_nnamed) return;
     const char *paths[] = { "/usr/share/X11/rgb.txt", "/etc/X11/rgb.txt", NULL };
     FILE *f = NULL;
     for (int i = 0; paths[i]; i++) { f = fopen(paths[i], "r"); if (f) break; }
@@ -137,6 +139,11 @@ static void load_rgb(void)
         }
     }
     fclose(f);
+}
+
+static void load_rgb(void)
+{
+    pthread_once(&rgb_once, load_rgb_once);
 }
 
 static int lookup_named(const char *spec, int *r, int *g, int *b)

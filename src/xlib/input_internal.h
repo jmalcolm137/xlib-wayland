@@ -15,7 +15,7 @@ void mw_pointer_synthetic_release(Display *d, unsigned int xbutton);
 extern const struct wl_keyboard_listener mw_keyboard_listener;
 void mw_kbd_repeat_pump(Display *d);
 int  mw_kbd_repeat_timeout(Display *d);
-void mw_key_send(Display *d, KeyCode kc, Bool press);
+void mw_key_send(Display *d, KeyCode kc, bool press);
 int  mw_keyboard_autorepeat_mode(Display *d);
 void mw_keyboard_set_autorepeat(Display *d, int mode);
 bool mw_autorepeat_enabled(Display *d);

@@ -11,19 +11,32 @@
 
 /* ------------------------------------------------------------ error handlers */
 
-static XErrorHandler  g_error_handler;
+static XErrorHandler   g_error_handler;
 static XIOErrorHandler g_io_handler;
 
-void mw_set_error_handler(XErrorHandler h) { g_error_handler = h; }
-XErrorHandler mw_error_handler(void) { return g_error_handler; }
-void mw_set_io_error_handler(XIOErrorHandler h) { g_io_handler = h; }
-XIOErrorHandler mw_io_error_handler_get(void) { return g_io_handler; }
+void mw_set_error_handler(XErrorHandler h)
+{
+    __atomic_store_n(&g_error_handler, h, __ATOMIC_RELEASE);
+}
+XErrorHandler mw_error_handler(void)
+{
+    return __atomic_load_n(&g_error_handler, __ATOMIC_ACQUIRE);
+}
+void mw_set_io_error_handler(XIOErrorHandler h)
+{
+    __atomic_store_n(&g_io_handler, h, __ATOMIC_RELEASE);
+}
+XIOErrorHandler mw_io_error_handler_get(void)
+{
+    return __atomic_load_n(&g_io_handler, __ATOMIC_ACQUIRE);
+}
 
 int mw_io_error(Display *d, const char *reason)
 {
     XDisplayImpl *dp = MWD(d);
     dp->closed = true;
-    if (g_io_handler) return g_io_handler(d);
+    XIOErrorHandler h = mw_io_error_handler_get();
+    if (h) return h(d);
     /* Match Xlib's default IO error behaviour: the connection is gone, so
      * continuing is not meaningful. */
     fprintf(stderr, "XIO: fatal IO error: %s (Motif/Wayland)\n",
@@ -55,7 +68,7 @@ void mw_deliver_error(Display *d, int code, int request, int minor,
      * (and exits).  Print it the same way -- silently dropping it hid real
      * client mistakes -- but do not exit: an error the shim raised in error
      * must not take the application down. */
-    if (!g_error_handler) {
+    if (!mw_error_handler()) {
         char text[128] = "";
         XGetErrorText(d, code, text, sizeof text);
         fprintf(stderr, "X Error of failed request:  %s\n"
@@ -310,10 +323,11 @@ static XErrorEvent *pop_error(Display *d)
  * (XSync) does. */
 void mw_dispatch_errors(Display *d)
 {
-    if (!g_error_handler) return;
+    XErrorHandler h = mw_error_handler();
+    if (!h) return;
     XErrorEvent *ee;
     while ((ee = pop_error(d)))
-        g_error_handler(d, ee);
+        h(d, ee);
 }
 
 static bool pop_event(Display *d, XEvent *out)
@@ -338,7 +352,8 @@ int XNextEvent(Display *d, XEvent *event)
         ensure_event(d);
         XErrorEvent *ee = pop_error(d);
         if (ee) {
-            if (g_error_handler) { g_error_handler(d, ee); continue; }
+            XErrorHandler h = mw_error_handler();
+            if (h) { h(d, ee); continue; }
             continue;
         }
         if (pop_event(d, event)) {
@@ -361,7 +376,8 @@ int XPeekEvent(Display *d, XEvent *event)
         ensure_event(d);
         XErrorEvent *ee = pop_error(d);
         if (ee) {
-            if (g_error_handler) g_error_handler(d, ee);
+            XErrorHandler h = mw_error_handler();
+            if (h) h(d, ee);
             continue;
         }
         if (dp->qcount > 0) { *event = dp->queue[dp->qhead]; return 1; }
@@ -468,7 +484,7 @@ int XMaskEvent(Display *d, long mask, XEvent *event)
             }
         }
         XErrorEvent *ee = pop_error(d);
-        if (ee) { if (g_error_handler) g_error_handler(d, ee); }
+        if (ee) { XErrorHandler h = mw_error_handler(); if (h) h(d, ee); }
         if (dp->closed) { memset(event, 0, sizeof *event); return 0; }
         mw_block_for_events(d);
     }
@@ -541,7 +557,7 @@ int XWindowEvent(Display *d, Window w, long mask, XEvent *event)
         ensure_event(d);
         if (take_first(d, w, mask, 0, event)) return 1;
         XErrorEvent *ee = pop_error(d);
-        if (ee) { if (g_error_handler) g_error_handler(d, ee); continue; }
+        if (ee) { XErrorHandler h = mw_error_handler(); if (h) h(d, ee); continue; }
         if (MWD(d)->closed) { memset(event, 0, sizeof *event); return 0; }
         /* Nothing queued matches, but the queue may hold events for other
          * windows or masks.  ensure_event() only blocks on an empty queue, so
@@ -581,7 +597,7 @@ Bool XIfEvent(Display *d, XEvent *event, Bool (*pred)(Display *, XEvent *, XPoin
             }
         }
         XErrorEvent *ee = pop_error(d);
-        if (ee) { if (g_error_handler) g_error_handler(d, ee); }
+        if (ee) { XErrorHandler h = mw_error_handler(); if (h) h(d, ee); }
         if (MWD(d)->closed) return False;
         mw_block_for_events(d);
     }

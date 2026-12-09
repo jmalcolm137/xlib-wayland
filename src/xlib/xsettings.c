@@ -281,20 +281,19 @@ static bool xsettings_owns(MwXSettings *x)
     return owner == None || owner == x->win;
 }
 
-static const char *xsettings_path(void)
+static const char *xsettings_path(char *buf, size_t sz)
 {
     const char *p = mw_secure_getenv("XLIB_WAYLAND_XSETTINGS");
     if (p && *p) return p;
 
-    static char buf[1024];
     const char *xdg = getenv("XDG_CONFIG_HOME");
     if (xdg && *xdg) {
-        snprintf(buf, sizeof buf, "%s/xlib-wayland/xsettings", xdg);
+        snprintf(buf, sz, "%s/xlib-wayland/xsettings", xdg);
         return buf;
     }
     const char *home = getenv("HOME");
     if (!home || !*home) return NULL;
-    snprintf(buf, sizeof buf, "%s/.config/xlib-wayland/xsettings", home);
+    snprintf(buf, sz, "%s/.config/xlib-wayland/xsettings", home);
     return buf;
 }
 
@@ -333,7 +332,8 @@ void mw_xsettings_init(Display *d)
     x->prop = XInternAtom(d, "_XSETTINGS_SETTINGS", False);
 
     x->win = xsettings_make_window(d);
-    const char *path = xsettings_path();
+    char pathbuf[1024];
+    const char *path = xsettings_path(pathbuf, sizeof pathbuf);
     x->path = path ? strdup(path) : NULL;
 
     xsettings_load(x);

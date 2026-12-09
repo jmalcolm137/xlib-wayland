@@ -180,7 +180,7 @@ static Atom atom_find_local(Display *d, const char *name)
     return None;
 }
 
-Atom mw_intern_atom(Display *d, const char *name, Bool only_if_exists)
+Atom mw_intern_atom(Display *d, const char *name, bool only_if_exists)
 {
     XDisplayImpl *dp = MWD(d);
     if (!name) return None;
