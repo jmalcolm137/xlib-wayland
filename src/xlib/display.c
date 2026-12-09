@@ -229,6 +229,7 @@ Display *XOpenDisplay(_Xconst char *display_name)
     dp->screens = calloc(1, sizeof(Screen));
     if (!dp->screens) {
         mw_wl_disconnect(dp);
+        if (dp->display_lock_inited) pthread_mutex_destroy(&dp->display_lock);
         free(dp->buffer);
         free(dp->vendor);
         free(dp->display_name);
@@ -303,6 +304,11 @@ Display *XOpenDisplay(_Xconst char *display_name)
                                       CWBackPixel | CWEventMask, &rattr);
     if (!root) {                 /* out of memory: fail the open cleanly */
         mw_wl_disconnect(dp);
+        if (dp->atom_names) {
+            for (int i = 0; i < dp->natoms; i++) free(dp->atom_names[i]);
+            free(dp->atom_names);
+        }
+        if (dp->display_lock_inited) pthread_mutex_destroy(&dp->display_lock);
         free(dp->screens);
         free(dp->buffer);
         free(dp->vendor);

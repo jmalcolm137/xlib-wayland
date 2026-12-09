@@ -19,14 +19,8 @@
 static void append_str(char **buf, size_t *len, size_t *cap,
                        const char *s, size_t n)
 {
-    if (*len + n + 2 > *cap) {
-        size_t ncap = *cap ? *cap * 2 : 4096;
-        while (*len + n + 2 > ncap) ncap *= 2;
-        char *nb = realloc(*buf, ncap);
-        if (!nb) return;
-        *buf = nb;
-        *cap = ncap;
-    }
+    if (n > SIZE_MAX - 2 || *len > SIZE_MAX - n - 2) return;
+    if (!MW_GROW(*buf, *cap, *len + n + 2)) return;
     memcpy(*buf + *len, s, n);
     *len += n;
     if (n == 0 || s[n - 1] != '\n') (*buf)[(*len)++] = '\n';
@@ -57,7 +51,7 @@ static void append_file(char **buf, size_t *len, size_t *cap, const char *path)
             size_t nc = tc ? tc * 2 : 65536;
             if (nc > XRES_FILE_MAX) nc = XRES_FILE_MAX;
             char *nt = realloc(text, nc);
-            if (!nt) break;
+            if (!nt) { free(text); fclose(f); return; }
             text = nt;
             tc = nc;
         }

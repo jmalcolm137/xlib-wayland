@@ -404,8 +404,19 @@ void mw_toplevel_create(MwWindow *win)
                 "anchor to: undecorated toplevel\n", win->id);
 
     tl->surface = wl_compositor_create_surface(dp->wl_compositor);
+    if (!tl->surface) {
+        free(tl);
+        win->tl = NULL;
+        return;
+    }
     wl_surface_set_user_data(tl->surface, win);
     tl->xdg_surface = xdg_wm_base_get_xdg_surface(dp->wm_base, tl->surface);
+    if (!tl->xdg_surface) {
+        wl_surface_destroy(tl->surface);
+        free(tl);
+        win->tl = NULL;
+        return;
+    }
     xdg_surface_add_listener(tl->xdg_surface, &xdg_surface_listener, tl);
 
     if (ptl) {
@@ -512,16 +523,16 @@ void mw_toplevel_create(MwWindow *win)
      * a terminal's min/max rows, and so on.  Without this every window could be
      * resized to anything the user dragged. */
     {
-        XSizeHints h;
-        memset(&h, 0, sizeof h);
+        XSizeHints sh;
+        memset(&sh, 0, sizeof sh);
         long supplied = 0;
-        if (XGetWMNormalHints(d, win->id, &h, &supplied)) {
-            if (h.flags & PMinSize)
-                xdg_toplevel_set_min_size(tl->xdg_toplevel, h.min_width,
-                                          h.min_height);
-            if (h.flags & PMaxSize)
-                xdg_toplevel_set_max_size(tl->xdg_toplevel, h.max_width,
-                                          h.max_height);
+        if (XGetWMNormalHints(d, win->id, &sh, &supplied)) {
+            if (sh.flags & PMinSize)
+                xdg_toplevel_set_min_size(tl->xdg_toplevel, sh.min_width,
+                                          sh.min_height);
+            if (sh.flags & PMaxSize)
+                xdg_toplevel_set_max_size(tl->xdg_toplevel, sh.max_width,
+                                          sh.max_height);
         }
     }
 

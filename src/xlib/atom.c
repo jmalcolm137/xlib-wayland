@@ -162,6 +162,11 @@ void mw_init_atoms(Display *d)
     XDisplayImpl *dp = MWD(d);
     dp->atoms_cap = 512;
     dp->atom_names = calloc(dp->atoms_cap, sizeof(char *));
+    if (!dp->atom_names) {
+        dp->atoms_cap = 0;
+        dp->natoms = 0;
+        return;
+    }
     for (int i = 1; i <= MW_ATOM_LAST_PREDEF; i++)
         dp->atom_names[i] = strdup(predef[i] ? predef[i] : "");
     dp->natoms = XA_LAST_PREDEFINED + 1;

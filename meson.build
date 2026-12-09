@@ -13,7 +13,7 @@ cairo_dep   = dependency('cairo')
 ft_dep      = dependency('freetype2')
 fc_dep      = dependency('fontconfig')
 pixman_dep  = dependency('pixman-1')
-protos_dep  = dependency('wayland-protocols')
+protos_dep  = dependency('wayland-protocols', version: '>=1.49')
 threads_dep = dependency('threads')
 xrender_dep = dependency('xrender')
 xcb_dep     = dependency('xcb')
@@ -135,8 +135,7 @@ pkg.generate(libx11,
   name: 'x11',
   filebase: 'x11',
   version: '1.8.13',
-  description: 'Xlib API implemented on Wayland (Motif/Wayland)',
-  subdirs: 'X11')
+  description: 'Xlib API implemented on Wayland (Motif/Wayland)')
 
 # An Xft built on the shim's own raster/font path.  There is no Render
 # extension, and none is needed: the shim already rasterises text with
@@ -159,8 +158,7 @@ pkg.generate(libxft,
   filebase: 'xft',
   version: '2.3.6',
   description: 'Xft over the Motif/Wayland raster font path',
-  requires: 'x11',
-  subdirs: 'X11')
+  requires: 'x11')
 
 # RandR lives in its own library, as in Xorg.  We advertise 1.4 (the single
 # monitor covers the wl_output; XRRGetOutputInfo reports its physical size, so
@@ -182,8 +180,7 @@ pkg.generate(libxrandr,
   filebase: 'xrandr',
   version: '1.4.0',
   description: 'X Resize and Rotate (RandR 1.4) over Wayland',
-  requires: 'x11',
-  subdirs: 'X11')
+  requires: 'x11')
 
 # libXfixes: GDK uses XFixes for clipboard owner-change notifications,
 # regions and cursor changes.  Shadowing the host's libXfixes.so.3 (same
@@ -203,8 +200,7 @@ pkg.generate(libxfixes,
   filebase: 'xfixes',
   version: '6.0.2',
   description: 'XFixes over the Motif/Wayland shim',
-  requires: 'x11',
-  subdirs: 'X11')
+  requires: 'x11')
 
 # libXcursor: GDK loads themed cursors through it.  Named/shape lookups become
 # Wayland cursor-theme lookups and image cursors become ARGB Wayland cursor
@@ -223,8 +219,7 @@ pkg.generate(libxcursor,
   filebase: 'xcursor',
   version: '1.2.3',
   description: 'X cursor loading over the Motif/Wayland shim',
-  requires: 'x11',
-  subdirs: 'X11')
+  requires: 'x11')
 
 # libXext: carries extutil (used by libXi/libXtst/libXv/... to find their
 # display) plus SHAPE/MIT-SHM/Sync.  Shadowing the host's libXext.so.6 routes
@@ -244,8 +239,7 @@ pkg.generate(libxext,
   filebase: 'xext',
   version: '1.3.7',
   description: 'X extensions (SHAPE/SHM/Sync, extutil) over the Motif/Wayland shim',
-  requires: 'x11',
-  subdirs: 'X11')
+  requires: 'x11')
 
 # libXdamage / libXcomposite: GDK's composited-window path.  The shim owns
 # _NET_WM_CM_S0 and exposes a depth-32 ARGB visual, so GTK requests RGBA
@@ -265,8 +259,7 @@ pkg.generate(libxdamage,
   filebase: 'xdamage',
   version: '1.1.7',
   description: 'X Damage over the Motif/Wayland shim',
-  requires: 'x11',
-  subdirs: 'X11')
+  requires: 'x11')
 
 libxcomposite = shared_library('Xcomposite',
   'src/xcomposite/xcomposite.c',
@@ -282,8 +275,7 @@ pkg.generate(libxcomposite,
   filebase: 'xcomposite',
   version: '0.4.7',
   description: 'X Composite over the Motif/Wayland shim',
-  requires: 'x11',
-  subdirs: 'X11')
+  requires: 'x11')
 
 # libXinerama: the pre-RandR multi-monitor extension.  Reports the Wayland
 # output(s) as Xinerama screens (src/xlib/xinerama.c).
@@ -301,8 +293,7 @@ pkg.generate(libxinerama,
   filebase: 'xinerama',
   version: '1.1.6',
   description: 'Xinerama monitor geometry over the Motif/Wayland shim',
-  requires: 'x11',
-  subdirs: 'X11')
+  requires: 'x11')
 
 # libX11-xcb: XCB-based toolkits call XGetXCBConnection to reach the server's
 # MIT-SHM extension through XCB (Firefox's nsShmImage).  The shim has no XCB
@@ -323,8 +314,7 @@ pkg.generate(libx11xcb,
   filebase: 'x11-xcb',
   version: '1.8.13',
   description: 'Xlib/XCB glue for the Motif/Wayland Xlib shim',
-  requires: 'x11',
-  subdirs: 'X11')
+  requires: 'x11')
 
 # ---------------------------------------------------------------- tests/tools
 
@@ -499,8 +489,8 @@ if get_option('tests')
   # XIGetSelectedEvents.
   executable('test_render_extra', 'tests/test_render_extra.c',
     include_directories: inc,
-    dependencies: [wl_dep, dependency('xrender'), dependency('xft'), dependency('xi')],
-    link_with: [libx11],
+    dependencies: [wl_dep, xrender_dep, dependency('xft'), dependency('xi')],
+    link_with: [libx11, libxft],
     install: false)
 
   # X XDND drag source (owns XdndSelection) for the X->Wayland XDND path.
@@ -516,9 +506,6 @@ if get_option('tests')
     dependencies: [wl_dep],
     install: false)
 
-  # Drag source for the Motif DnD bridge: a Wayland toplevel that starts a
-  # drag on button press, so a CDE drop target can be exercised with the
-  # virtual-pointer tools.
   # Driven by input scripts in tests/integration/input.sh.
   executable('test_wheel', 'tests/test_wheel.c',
     include_directories: inc, link_with: libx11, install: false)

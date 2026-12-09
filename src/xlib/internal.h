@@ -890,7 +890,6 @@ void      mw_contexts_fini(Display *d);
 void      mw_map_window(Display *d, MwWindow *win, bool raised);
 void      mw_unmap_window(Display *d, MwWindow *win);
 void      mw_set_focus(Display *d, MwWindow *win);
-MW_EXPORT int mw_region_rectangles(Region r, XRectangle **out);
 int       mw_write_all(int fd, const void *buf, size_t len, int timeout_ms);
 ssize_t   mw_write_some(int fd, const void *buf, size_t len);
 bool      mw_runtime_dir(char *buf, size_t n);
@@ -1023,36 +1022,13 @@ void      mw_apply_gc(MwCanvas *c, Display *d, struct _XGC *gc);
 /* ------------------------------------------------------------------ events */
 
 void mw_put_event(Display *d, XEvent *ev);
-MW_EXPORT void mw_queue_event(Display *d, XEvent *ev);
 void mw_process_events(Display *d, bool block);
-/* Keyboard auto-repeat: Wayland leaves it to the client, so a held key is
- * repeated from the event pump (see input.c). */
-void mw_kbd_repeat_pump(Display *d);
-int  mw_kbd_repeat_timeout(Display *d);
-/* Synthesise a key press/release to the focused window (used by the XIM bridge
- * to turn a Wayland text-input delete_surrounding_text into editing keys). */
-void mw_key_send(Display *d, KeyCode kc, Bool press);
-/* The XIM bridge's text-input listener (for the tests). */
-const struct zwp_text_input_v3_listener *mw_xim_text_input_listener(void);
-/* Session-wide auto-repeat state, shared with the Style Manager's Keyboard
- * panel (auto_repeat is AutoRepeatModeOn/Off). */
-int  mw_keyboard_autorepeat_mode(Display *d);
-void mw_keyboard_set_autorepeat(Display *d, int mode);
-bool mw_autorepeat_enabled(Display *d);
-
-/* Wakeup plumbing: the fd handed out by XConnectionNumber (see wakeup.c). */
-int  mw_wakeup_start(XDisplayImpl *dp);
-void mw_wakeup_stop(XDisplayImpl *dp);
-void mw_wakeup_set(XDisplayImpl *dp, int active, uint64_t deadline_ms);
-void mw_wakeup_drain(XDisplayImpl *dp);
-void mw_wakeup_watch(XDisplayImpl *dp, int fd, int out_fd, uint64_t timer_ms);
 /* Block until at least one more Wayland event has been read and dispatched,
  * even when events are already queued.  mw_process_events(d, true) only blocks
  * on an empty queue, which is not enough for the mask-based event selectors
  * (XWindowEvent/XMaskEvent/XIfEvent), so they block here instead. */
 void mw_block_for_events(Display *d);
 int  mw_events_queued(Display *d, int mode);
-MW_EXPORT Time mw_now(void);
 void mw_send_configure_notify(Display *d, MwWindow *win);
 void mw_send_configure_notify_to(Display *d, MwWindow *win, Window event);
 void mw_send_client_message(Display *d, MwWindow *win, Atom type,
