@@ -39,6 +39,7 @@ static void registry_global(void *data, struct wl_registry *reg, uint32_t name,
                dp->wl_output == NULL) {
         uint32_t v = version < 3 ? version : 3;
         dp->wl_output = wl_registry_bind(reg, name, &wl_output_interface, v);
+        dp->wl_output_name = name;
     } else if (strcmp(interface, zxdg_decoration_manager_v1_interface.name) == 0 &&
                dp->deco_mgr == NULL) {
         dp->deco_mgr = wl_registry_bind(reg, name,
@@ -67,10 +68,12 @@ static void registry_global(void *data, struct wl_registry *reg, uint32_t name,
                dp->input_observation_mgr == NULL) {
         dp->input_observation_mgr = wl_registry_bind(reg, name,
                           &ext_input_observation_manager_v1_interface, 1);
+        dp->input_obs_name = name;
     } else if (strcmp(interface, serenity_window_manager_interface.name) == 0 &&
                dp->serenity_wm == NULL) {
         dp->serenity_wm = wl_registry_bind(reg, name,
                           &serenity_window_manager_interface, 1);
+        dp->serenity_wm_name = name;
     }
 }
 
@@ -107,7 +110,22 @@ static const struct serenity_window_manager_listener serenity_wm_listener = {
 
 static void registry_global_remove(void *data, struct wl_registry *reg, uint32_t name)
 {
-    (void)data; (void)reg; (void)name;
+    (void)reg;
+    Display *d = data;
+    XDisplayImpl *dp = MWD(d);
+    if (dp->wl_output && name == dp->wl_output_name) {
+        wl_output_destroy(dp->wl_output);
+        dp->wl_output = NULL;
+        dp->wl_output_name = 0;
+    } else if (dp->input_observation_mgr && name == dp->input_obs_name) {
+        ext_input_observation_manager_v1_destroy(dp->input_observation_mgr);
+        dp->input_observation_mgr = NULL;
+        dp->input_obs_name = 0;
+    } else if (dp->serenity_wm && name == dp->serenity_wm_name) {
+        wl_proxy_destroy((struct wl_proxy *)dp->serenity_wm);
+        dp->serenity_wm = NULL;
+        dp->serenity_wm_name = 0;
+    }
 }
 
 static const struct wl_registry_listener registry_listener = {

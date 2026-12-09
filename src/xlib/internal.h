@@ -585,6 +585,9 @@ typedef struct _XDisplayImpl {
      * an ext_input_position_observer_v1. */
     struct ext_input_observation_manager_v1 *input_observation_mgr;
     struct serenity_window_manager          *serenity_wm;
+    uint32_t                                 wl_output_name;
+    uint32_t                                 input_obs_name;
+    uint32_t                                 serenity_wm_name;
     bool                                     global_ptr_observe;
     MwWindow                                *obs_toplevel;
     int                                      obs_x, obs_y;

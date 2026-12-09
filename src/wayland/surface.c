@@ -138,7 +138,7 @@ static void frame_done(void *data, struct wl_callback *cb, uint32_t t)
      * the limiter drop this one stranded the final frame -- xterm's scroll
      * ended a frame short on a real compositor, while the headless test passed
      * purely because its buffer-release timing did not hit the window. */
-    if (tl->dirty && tl->win->d) mw_flush_damage(tl->win->d);
+    if (tl->dirty && tl->win && tl->win->d) mw_toplevel_render(tl);
 }
 
 static const struct wl_callback_listener frame_listener = {
@@ -1062,7 +1062,7 @@ static void composite_rec(MwCanvas *c, MwToplevel *tl, MwWindow *win,
     mw_canvas_restore(c);
 }
 
-void mw_toplevel_render(MwToplevel *tl)
+static void toplevel_render_one(MwToplevel *tl)
 {
     if (!tl || !tl->mapped) return;
     if (!tl->configured) { tl->dirty = true; return; }
@@ -1240,17 +1240,28 @@ void mw_toplevel_render(MwToplevel *tl)
     tl->frame = NULL;
 
     Display *d = tl->win->d;
-    if (d) {
-        MWD(d)->last_flush_ms = now;
-        if (MWD(d)->wl_display) wl_display_flush(MWD(d)->wl_display);
-    }
+    if (d) MWD(d)->last_flush_ms = now;
+}
+
+void mw_toplevel_render(MwToplevel *tl)
+{
+    if (!tl || !tl->win) return;
+    toplevel_render_one(tl);
+    Display *d = tl->win->d;
+    if (d && MWD(d)->wl_display) wl_display_flush(MWD(d)->wl_display);
 }
 
 void mw_flush_damage(Display *d)
 {
     XDisplayImpl *dp = MWD(d);
-    for (MwToplevel *tl = dp->dirty_toplevels; tl; tl = tl->dirty_next)
-        if (tl->dirty) mw_toplevel_render(tl);
+    bool flushed = false;
+    for (MwToplevel *tl = dp->dirty_toplevels; tl; tl = tl->dirty_next) {
+        if (tl->dirty) {
+            toplevel_render_one(tl);
+            flushed = true;
+        }
+    }
+    if (flushed && dp->wl_display) wl_display_flush(dp->wl_display);
 }
 
 void mw_flush_damage_deferred(Display *d)
@@ -1274,7 +1285,8 @@ void mw_flush_damage_deferred(Display *d)
             }
             continue;
         }
-        mw_toplevel_render(tl);
+        toplevel_render_one(tl);
+        flushed = true;
     }
     if (flushed && dp->wl_display) wl_display_flush(dp->wl_display);
 }

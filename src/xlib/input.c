@@ -897,6 +897,19 @@ static const struct wl_touch_listener touch_listener = {
 
 /* ------------------------------------------------------------- seat */
 
+static void clear_all_observers(Display *d)
+{
+    XDisplayImpl *dp = MWD(d);
+    if (!dp->table) return;
+    for (size_t i = 0; i < dp->table_cap; i++) {
+        if (dp->table[i].id && dp->table[i].kind == MW_OBJ_WINDOW) {
+            MwWindow *w = dp->table[i].obj;
+            if (w && w->tl && w->tl->ptr_observer)
+                mw_input_unobserve_toplevel(d, w->tl);
+        }
+    }
+}
+
 static void seat_caps(void *data, struct wl_seat *seat, uint32_t caps)
 {
     Display *d = data;
@@ -906,6 +919,9 @@ static void seat_caps(void *data, struct wl_seat *seat, uint32_t caps)
         dp->wl_keyboard = wl_seat_get_keyboard(seat);
         if (dp->wl_keyboard)
             wl_keyboard_add_listener(dp->wl_keyboard, &mw_keyboard_listener, d);
+    } else if (!(caps & WL_SEAT_CAPABILITY_KEYBOARD) && dp->wl_keyboard) {
+        wl_keyboard_destroy(dp->wl_keyboard);
+        dp->wl_keyboard = NULL;
     }
     if ((caps & WL_SEAT_CAPABILITY_POINTER) && !dp->wl_pointer) {
         dp->wl_pointer = wl_seat_get_pointer(seat);
@@ -914,11 +930,18 @@ static void seat_caps(void *data, struct wl_seat *seat, uint32_t caps)
             if (dp->global_ptr_observe)
                 mw_input_ensure_observers(d);
         }
+    } else if (!(caps & WL_SEAT_CAPABILITY_POINTER) && dp->wl_pointer) {
+        clear_all_observers(d);
+        wl_pointer_destroy(dp->wl_pointer);
+        dp->wl_pointer = NULL;
     }
     if ((caps & WL_SEAT_CAPABILITY_TOUCH) && !dp->wl_touch) {
         dp->wl_touch = wl_seat_get_touch(seat);
         if (dp->wl_touch)
             wl_touch_add_listener(dp->wl_touch, &touch_listener, d);
+    } else if (!(caps & WL_SEAT_CAPABILITY_TOUCH) && dp->wl_touch) {
+        wl_touch_destroy(dp->wl_touch);
+        dp->wl_touch = NULL;
     }
 }
 
