@@ -255,8 +255,8 @@ static bool atom_is_shared(MwBroker *b, Display *d, Atom selection)
 
 static void broker_wake(XDisplayImpl *dp)
 {
-    if (dp->wake_running && dp->wake_pipe[1] >= 0) {
-        ssize_t n = write(dp->wake_pipe[1], "b", 1);
+    if (dp->wake.running && dp->wake.pipe[1] >= 0) {
+        ssize_t n = write(dp->wake.pipe[1], "b", 1);
         (void)n;
     }
 }

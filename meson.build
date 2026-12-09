@@ -43,46 +43,31 @@ warp_xml = proto_dir / 'staging/pointer-warp/pointer-warp-v1.xml'
 # is not in wayland-protocols yet.
 observation_xml = 'protocols/ext-input-observation-v1.xml'
 
-client_proto_headers = [
-  custom_target('xdg-shell-client-header',
-    input: xdg_xml, output: 'xdg-shell-client-protocol.h',
-    command: [wl_scan, 'client-header', '@INPUT@', '@OUTPUT@']),
-  custom_target('xdg-decoration-client-header',
-    input: deco_xml, output: 'xdg-decoration-client-protocol.h',
-    command: [wl_scan, 'client-header', '@INPUT@', '@OUTPUT@']),
-  custom_target('viewporter-client-header',
-    input: viewp_xml, output: 'viewporter-client-protocol.h',
-    command: [wl_scan, 'client-header', '@INPUT@', '@OUTPUT@']),
-  # zwp_text_input_v3: the client side of the Wayland input-method protocol.
-  # XIM (src/xlib/xim.c) is a real bridge onto this, so a CDE/Motif or GTK2
-  # text widget gets preedit and commit from a running IME (e.g. ibus) via the
-  # compositor.
-  custom_target('text-input-client-header',
-    input: textinput_xml, output: 'text-input-unstable-v3-client-protocol.h',
-    command: [wl_scan, 'client-header', '@INPUT@', '@OUTPUT@']),
-  # PRIMARY selection (select-to-paste) on top of the primary-selection
-  # protocol; the X PRIMARY selection is bridged in clipboard.c.
-  custom_target('primary-selection-client-header',
-    input: primary_xml, output: 'primary-selection-unstable-v1-client-protocol.h',
-    command: [wl_scan, 'client-header', '@INPUT@', '@OUTPUT@']),
+client_proto_specs = [
+  ['xdg-shell', xdg_xml,
+   'xdg-shell-client-protocol.h', 'xdg-shell-protocol.c'],
+  ['xdg-decoration', deco_xml,
+   'xdg-decoration-client-protocol.h', 'xdg-decoration-protocol.c'],
+  ['viewporter', viewp_xml,
+   'viewporter-client-protocol.h', 'viewporter-protocol.c'],
+  # zwp_text_input_v3: Wayland input-method protocol bridged by XIM (xim.c).
+  ['text-input', textinput_xml,
+   'text-input-unstable-v3-client-protocol.h', 'text-input-protocol.c'],
+  # PRIMARY selection bridged in clipboard.c.
+  ['primary-selection', primary_xml,
+   'primary-selection-unstable-v1-client-protocol.h', 'primary-selection-protocol.c'],
 ]
-client_proto_sources = [
-  custom_target('xdg-shell-client-code',
-    input: xdg_xml, output: 'xdg-shell-protocol.c',
-    command: [wl_scan, 'private-code', '@INPUT@', '@OUTPUT@']),
-  custom_target('xdg-decoration-client-code',
-    input: deco_xml, output: 'xdg-decoration-protocol.c',
-    command: [wl_scan, 'private-code', '@INPUT@', '@OUTPUT@']),
-  custom_target('viewporter-client-code',
-    input: viewp_xml, output: 'viewporter-protocol.c',
-    command: [wl_scan, 'private-code', '@INPUT@', '@OUTPUT@']),
-  custom_target('text-input-client-code',
-    input: textinput_xml, output: 'text-input-protocol.c',
-    command: [wl_scan, 'private-code', '@INPUT@', '@OUTPUT@']),
-  custom_target('primary-selection-client-code',
-    input: primary_xml, output: 'primary-selection-protocol.c',
-    command: [wl_scan, 'private-code', '@INPUT@', '@OUTPUT@']),
-]
+
+client_proto_headers = []
+client_proto_sources = []
+foreach p : client_proto_specs
+  client_proto_headers += custom_target(p[0] + '-client-header',
+    input: p[1], output: p[2],
+    command: [wl_scan, 'client-header', '@INPUT@', '@OUTPUT@'])
+  client_proto_sources += custom_target(p[0] + '-client-code',
+    input: p[1], output: p[3],
+    command: [wl_scan, 'private-code', '@INPUT@', '@OUTPUT@'])
+endforeach
 client_protos = client_proto_headers + client_proto_sources
 
 inc = include_directories('src/xlib', 'src/raster', 'src/wayland', 'src/xft')
@@ -528,63 +513,34 @@ if get_option('tests')
 endif
 
 if get_option('tools')
-  server_protos = [
-    custom_target('xdg-shell-server-header',
-      input: xdg_xml, output: 'xdg-shell-server.h',
-      command: [wl_scan, 'server-header', '@INPUT@', '@OUTPUT@']),
-    custom_target('xdg-shell-server-code',
-      input: xdg_xml, output: 'xdg-shell-protocol-server.c',
-      command: [wl_scan, 'private-code', '@INPUT@', '@OUTPUT@']),
-    custom_target('xdg-decoration-server-header',
-      input: deco_xml, output: 'xdg-decoration-server.h',
-      command: [wl_scan, 'server-header', '@INPUT@', '@OUTPUT@']),
-    custom_target('xdg-decoration-server-code',
-      input: deco_xml, output: 'xdg-decoration-protocol-server.c',
-      command: [wl_scan, 'private-code', '@INPUT@', '@OUTPUT@']),
-    custom_target('viewporter-server-header',
-      input: viewp_xml, output: 'viewporter-server.h',
-      command: [wl_scan, 'server-header', '@INPUT@', '@OUTPUT@']),
-    custom_target('viewporter-server-code',
-      input: viewp_xml, output: 'viewporter-protocol-server.c',
-      command: [wl_scan, 'private-code', '@INPUT@', '@OUTPUT@']),
-    custom_target('text-input-server-header',
-      input: textinput_xml, output: 'text-input-unstable-v3-server-protocol.h',
-      command: [wl_scan, 'server-header', '@INPUT@', '@OUTPUT@']),
-    custom_target('text-input-server-code',
-      input: textinput_xml, output: 'text-input-protocol-server.c',
-      command: [wl_scan, 'private-code', '@INPUT@', '@OUTPUT@']),
-    custom_target('primary-selection-server-header',
-      input: primary_xml, output: 'primary-selection-unstable-v1-server-protocol.h',
-      command: [wl_scan, 'server-header', '@INPUT@', '@OUTPUT@']),
-    custom_target('primary-selection-server-code',
-      input: primary_xml, output: 'primary-selection-protocol-server.c',
-      command: [wl_scan, 'private-code', '@INPUT@', '@OUTPUT@']),
-    # wp_pointer_warp_v1: lets a client move the pointer to a point on one of
-    # its own surfaces (the libgui-wayland shim's set_global_cursor_position).
-    custom_target('pointer-warp-server-header',
-      input: warp_xml, output: 'pointer-warp-v1-server.h',
-      command: [wl_scan, 'server-header', '@INPUT@', '@OUTPUT@']),
-    custom_target('pointer-warp-server-code',
-      input: warp_xml, output: 'pointer-warp-v1-protocol-server.c',
-      command: [wl_scan, 'private-code', '@INPUT@', '@OUTPUT@']),
-    # xdg-activation-v1: the shim requests activation for a window (and uses
-    # XDG_ACTIVATION_TOKEN when a launcher passes one).
-    custom_target('xdg-activation-server-header',
-      input: activation_xml, output: 'xdg-activation-v1-server-protocol.h',
-      command: [wl_scan, 'server-header', '@INPUT@', '@OUTPUT@']),
-    custom_target('xdg-activation-server-code',
-      input: activation_xml, output: 'xdg-activation-v1-protocol.c',
-      command: [wl_scan, 'private-code', '@INPUT@', '@OUTPUT@']),
-    # ext-input-observation-v1: the pointer position relative to one of the
-    # client's surfaces, inside or outside it (the shim's global mouse
-    # tracking).
-    custom_target('input-observation-server-header',
-      input: observation_xml, output: 'ext-input-observation-v1-server-protocol.h',
-      command: [wl_scan, 'server-header', '@INPUT@', '@OUTPUT@']),
-    custom_target('input-observation-server-code',
-      input: observation_xml, output: 'ext-input-observation-v1-protocol-server.c',
-      command: [wl_scan, 'private-code', '@INPUT@', '@OUTPUT@']),
+  server_proto_specs = [
+    ['xdg-shell', xdg_xml,
+     'xdg-shell-server.h', 'xdg-shell-protocol-server.c'],
+    ['xdg-decoration', deco_xml,
+     'xdg-decoration-server.h', 'xdg-decoration-protocol-server.c'],
+    ['viewporter', viewp_xml,
+     'viewporter-server.h', 'viewporter-protocol-server.c'],
+    ['text-input', textinput_xml,
+     'text-input-unstable-v3-server-protocol.h', 'text-input-protocol-server.c'],
+    ['primary-selection', primary_xml,
+     'primary-selection-unstable-v1-server-protocol.h', 'primary-selection-protocol-server.c'],
+    # wp_pointer_warp_v1, xdg-activation-v1, and vendored ext-input-observation-v1.
+    ['pointer-warp', warp_xml,
+     'pointer-warp-v1-server.h', 'pointer-warp-v1-protocol-server.c'],
+    ['xdg-activation', activation_xml,
+     'xdg-activation-v1-server-protocol.h', 'xdg-activation-v1-protocol.c'],
+    ['input-observation', observation_xml,
+     'ext-input-observation-v1-server-protocol.h', 'ext-input-observation-v1-protocol-server.c'],
   ]
+  server_protos = []
+  foreach p : server_proto_specs
+    server_protos += custom_target(p[0] + '-server-header',
+      input: p[1], output: p[2],
+      command: [wl_scan, 'server-header', '@INPUT@', '@OUTPUT@'])
+    server_protos += custom_target(p[0] + '-server-code',
+      input: p[1], output: p[3],
+      command: [wl_scan, 'private-code', '@INPUT@', '@OUTPUT@'])
+  endforeach
   wl_server_dep = dependency('wayland-server')
   headless_compositor = executable('headless-compositor',
     ['tools/headless-compositor.c', 'tools/hc_capture.c', 'tools/hc_extras.c',

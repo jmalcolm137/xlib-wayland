@@ -18,6 +18,8 @@
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #pragma GCC visibility pop
+
+#include "mw_ext.h"
 #include <pixman.h>
 #include <stdio.h>
 #include <stdlib.h>

@@ -739,7 +739,7 @@ static bool settle(Display *d)
 static void check_wakeup(Display *d)
 {
     XDisplayImpl *dp = MWD(d);
-    if (!dp->wake_running) { NOTE("no wakeup thread"); return; }
+    if (!dp->wake.running) { NOTE("no wakeup thread"); return; }
     int p[2];
     CHECK(pipe(p) == 0);
     mw_wakeup_watch(dp, p[0], -1, 0);
@@ -750,7 +750,7 @@ static void check_wakeup(Display *d)
     /* Not read by anyone: the helper must not keep signalling. */
     usleep(200 * 1000);
     int pending = 0;
-    ioctl(dp->wake_pipe[0], FIONREAD, &pending);
+    ioctl(dp->wake.pipe[0], FIONREAD, &pending);
     CHECK(pending <= 2);
 
     mw_wakeup_watch(dp, -1, -1, 0);

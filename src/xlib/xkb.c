@@ -17,6 +17,7 @@
  * pretending a request was answered.
  */
 #include "internal.h"
+#include "xlibint_decls.h"
 
 #pragma GCC visibility push(default)
 #include <X11/XKBlib.h>
@@ -654,8 +655,8 @@ Status XkbGetControls(Display *dpy, unsigned long which, XkbDescPtr desc)
     XDisplayImpl *dp = dpy ? MWD(dpy) : NULL;
     bool rep_on = dp ? mw_autorepeat_enabled(dpy) : true;
     desc->ctrls->enabled_ctrls   = rep_on ? XkbRepeatKeysMask : 0;
-    desc->ctrls->repeat_delay    = (dp && dp->repeat_delay > 0) ? (unsigned short)dp->repeat_delay : 660;
-    desc->ctrls->repeat_interval = (dp && dp->repeat_rate > 0) ? (unsigned short)(1000 / dp->repeat_rate) : 25;
+    desc->ctrls->repeat_delay    = (dp && dp->repeat.delay > 0) ? (unsigned short)dp->repeat.delay : 660;
+    desc->ctrls->repeat_interval = (dp && dp->repeat.rate > 0) ? (unsigned short)(1000 / dp->repeat.rate) : 25;
     unsigned ng = (dp && dp->xkb_keymap) ? xkb_keymap_num_layouts(dp->xkb_keymap) : 1;
     desc->ctrls->num_groups      = (unsigned char)(ng > 0 ? ng : 1);
     return Success;
@@ -869,8 +870,8 @@ Bool XkbGetAutoRepeatRate(Display *dpy, unsigned int deviceSpec,
     XDisplayImpl *dp = dpy ? MWD(dpy) : NULL;
     if (!dp) return False;
     /* wl_keyboard.repeat_info, as XkbGetControls reports it. */
-    if (delayRtrn) *delayRtrn = dp->repeat_delay > 0 ? (unsigned)dp->repeat_delay : 660;
-    if (intervalRtrn) *intervalRtrn = dp->repeat_rate > 0 ? 1000u / (unsigned)dp->repeat_rate : 25;
+    if (delayRtrn) *delayRtrn = dp->repeat.delay > 0 ? (unsigned)dp->repeat.delay : 660;
+    if (intervalRtrn) *intervalRtrn = dp->repeat.rate > 0 ? 1000u / (unsigned)dp->repeat.rate : 25;
     return True;
 }
 
@@ -882,9 +883,9 @@ Bool XkbSetAutoRepeatRate(Display *dpy, unsigned int deviceSpec,
     (void)deviceSpec;
     XDisplayImpl *dp = dpy ? MWD(dpy) : NULL;
     if (!dp || interval == 0) return False;
-    dp->repeat_delay = (int)delay;
-    dp->repeat_rate = (int)(1000u / interval);
-    if (dp->repeat_rate < 1) dp->repeat_rate = 1;
+    dp->repeat.delay = (int)delay;
+    dp->repeat.rate = (int)(1000u / interval);
+    if (dp->repeat.rate < 1) dp->repeat.rate = 1;
     return True;
 }
 

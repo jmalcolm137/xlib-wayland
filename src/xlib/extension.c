@@ -1,5 +1,6 @@
 /* extension.c — unified X extension registry, query, and request/reply dispatch. */
 #include "internal.h"
+#include "xlibint_decls.h"
 
 #include <stdio.h>
 #include <stdlib.h>

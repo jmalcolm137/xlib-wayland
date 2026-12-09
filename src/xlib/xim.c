@@ -23,6 +23,7 @@
  * the compositor routes them to the IME and only forwards what it declines.
  */
 #include "internal.h"
+#include "xlibint_decls.h"
 #include <locale.h>
 
 #include <X11/keysym.h>

@@ -590,6 +590,7 @@ int XWriteBitmapFile(Display *d, _Xconst char *filename, Pixmap bitmap,
  * exports both the macros and these functions; binaries built with -z now or
  * language bindings that look up the symbols bind to them directly. */
 #undef XDestroyImage
+MW_EXPORT int XDestroyImage(XImage *ximage);
 MW_EXPORT int XDestroyImage(XImage *ximage)
 {
     if (!ximage) return 0;
@@ -600,6 +601,7 @@ MW_EXPORT int XDestroyImage(XImage *ximage)
 }
 
 #undef XGetPixel
+MW_EXPORT unsigned long XGetPixel(XImage *ximage, int x, int y);
 MW_EXPORT unsigned long XGetPixel(XImage *ximage, int x, int y)
 {
     if (!ximage || !ximage->f.get_pixel) return 0;
@@ -607,6 +609,7 @@ MW_EXPORT unsigned long XGetPixel(XImage *ximage, int x, int y)
 }
 
 #undef XPutPixel
+MW_EXPORT int XPutPixel(XImage *ximage, int x, int y, unsigned long pixel);
 MW_EXPORT int XPutPixel(XImage *ximage, int x, int y, unsigned long pixel)
 {
     if (!ximage || !ximage->f.put_pixel) return 0;
@@ -615,6 +618,8 @@ MW_EXPORT int XPutPixel(XImage *ximage, int x, int y, unsigned long pixel)
 
 #undef XSubImage
 MW_EXPORT XImage *XSubImage(XImage *ximage, int x, int y,
+                            unsigned int width, unsigned int height);
+MW_EXPORT XImage *XSubImage(XImage *ximage, int x, int y,
                             unsigned int width, unsigned int height)
 {
     if (!ximage || !ximage->f.sub_image) return NULL;
@@ -622,6 +627,7 @@ MW_EXPORT XImage *XSubImage(XImage *ximage, int x, int y,
 }
 
 #undef XAddPixel
+MW_EXPORT int XAddPixel(XImage *ximage, long value);
 MW_EXPORT int XAddPixel(XImage *ximage, long value)
 {
     if (!ximage || !ximage->f.add_pixel) return 0;

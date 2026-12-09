@@ -1,6 +1,7 @@
 /* keymap.c — X keycode/keysym mapping backed by xkbcommon. */
 #define _GNU_SOURCE
 #include "internal.h"
+#include "xlibint_decls.h"
 
 #include <ctype.h>
 #include <pthread.h>

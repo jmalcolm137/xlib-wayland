@@ -9,6 +9,7 @@
  * ecosystem implementation with our own symbols.
  */
 #include "internal.h"
+#include "xlibint_decls.h"
 
 #include <stdint.h>
 

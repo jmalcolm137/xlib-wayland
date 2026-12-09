@@ -26,12 +26,6 @@ Status XRRQueryVersion(Display *d, int *major, int *minor)
     return 1;
 }
 
-static int screen_w(Display *d)
-{ int w = 0; mw_output_metrics(d, &w, NULL, NULL, NULL, NULL, NULL, NULL); return w; }
-
-static int screen_h(Display *d)
-{ int h = 0; mw_output_metrics(d, NULL, &h, NULL, NULL, NULL, NULL, NULL); return h; }
-
 static short screen_rate(Display *d)
 {
     int mhz = 60000;

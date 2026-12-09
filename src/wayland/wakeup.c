@@ -31,7 +31,7 @@
  * gone.  A full pipe already means "wake up", so a failed write is harmless. */
 static void wake_signal(XDisplayImpl *dp)
 {
-    ssize_t n = write(dp->wake_pipe[1], "w", 1);
+    ssize_t n = write(dp->wake.pipe[1], "w", 1);
     (void)n;
 }
 
@@ -41,12 +41,12 @@ static void *wake_thread(void *arg)
     uint64_t signalled = 0, timer_signalled = 0;
 
     for (;;) {
-        uint64_t dl     = __atomic_load_n(&dp->wake_deadline, __ATOMIC_SEQ_CST);
-        int      active = __atomic_load_n(&dp->wake_active, __ATOMIC_SEQ_CST);
-        uint64_t timer  = __atomic_load_n(&dp->wake_timer, __ATOMIC_SEQ_CST);
-        int      armed  = __atomic_load_n(&dp->wake_armed, __ATOMIC_SEQ_CST);
-        int      extra  = __atomic_load_n(&dp->wake_extra_fd, __ATOMIC_SEQ_CST);
-        int      outfd  = __atomic_load_n(&dp->wake_out_fd, __ATOMIC_SEQ_CST);
+        uint64_t dl     = __atomic_load_n(&dp->wake.deadline, __ATOMIC_SEQ_CST);
+        int      active = __atomic_load_n(&dp->wake.active, __ATOMIC_SEQ_CST);
+        uint64_t timer  = __atomic_load_n(&dp->wake.timer, __ATOMIC_SEQ_CST);
+        int      armed  = __atomic_load_n(&dp->wake.armed, __ATOMIC_SEQ_CST);
+        int      extra  = __atomic_load_n(&dp->wake.extra_fd, __ATOMIC_SEQ_CST);
+        int      outfd  = __atomic_load_n(&dp->wake.out_fd, __ATOMIC_SEQ_CST);
         int      timeout = -1;
         uint64_t now = mw_now();
 
@@ -67,8 +67,8 @@ static void *wake_thread(void *arg)
          * client was busy. */
         struct pollfd pfd[6] = {
             { armed ? dp->wl_fd : -1,      POLLIN, 0 },
-            { dp->wake_stop,               POLLIN, 0 },
-            { dp->wake_cmd,                POLLIN, 0 },
+            { dp->wake.stop,               POLLIN, 0 },
+            { dp->wake.cmd,                POLLIN, 0 },
             { armed ? dp->session_fd : -1, POLLIN, 0 },
             { armed ? extra : -1,          POLLIN, 0 },
             { armed ? outfd : -1,          POLLOUT, 0 },
@@ -82,7 +82,7 @@ static void *wake_thread(void *arg)
             break;
         if (pfd[2].revents & POLLIN) {      /* re-armed, or a deadline/fd moved */
             uint64_t v;
-            ssize_t n = read(dp->wake_cmd, &v, sizeof v);
+            ssize_t n = read(dp->wake.cmd, &v, sizeof v);
             (void)n;
             continue;
         }
@@ -91,7 +91,7 @@ static void *wake_thread(void *arg)
             (pfd[5].revents & (POLLOUT | POLLHUP | POLLERR))) {
             /* Wayland data, a session command, or clipboard data (or the
              * peer's EOF) for a paste in progress. */
-            __atomic_store_n(&dp->wake_armed, 0, __ATOMIC_SEQ_CST);
+            __atomic_store_n(&dp->wake.armed, 0, __ATOMIC_SEQ_CST);
             wake_signal(dp);
             continue;
         }
@@ -113,58 +113,58 @@ static void *wake_thread(void *arg)
 
 int mw_wakeup_start(XDisplayImpl *dp)
 {
-    dp->wake_pipe[0] = dp->wake_pipe[1] = -1;
-    dp->wake_stop = -1;
-    dp->wake_cmd = -1;
+    dp->wake.pipe[0] = dp->wake.pipe[1] = -1;
+    dp->wake.stop = -1;
+    dp->wake.cmd = -1;
 
     if (getenv("MW_NO_WAKEUP"))
         return -1;
 
-    if (pipe2(dp->wake_pipe, O_NONBLOCK | O_CLOEXEC) < 0)
+    if (pipe2(dp->wake.pipe, O_NONBLOCK | O_CLOEXEC) < 0)
         return -1;
-    dp->wake_stop = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
-    dp->wake_cmd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
-    if (dp->wake_stop < 0 || dp->wake_cmd < 0)
+    dp->wake.stop = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
+    dp->wake.cmd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
+    if (dp->wake.stop < 0 || dp->wake.cmd < 0)
         goto fail;
 
-    dp->wake_active = 0;
-    dp->wake_deadline = 0;
-    dp->wake_armed = 1;
-    dp->wake_extra_fd = -1;
-    dp->wake_out_fd = -1;
-    dp->wake_timer = 0;
-    if (pthread_create(&dp->wake_thread, NULL, wake_thread, dp) != 0)
+    dp->wake.active = 0;
+    dp->wake.deadline = 0;
+    dp->wake.armed = 1;
+    dp->wake.extra_fd = -1;
+    dp->wake.out_fd = -1;
+    dp->wake.timer = 0;
+    if (pthread_create(&dp->wake.thread, NULL, wake_thread, dp) != 0)
         goto fail;
 
     /* From here on the public fd is the pipe: libXt (and anything else using
      * the ConnectionNumber() macro) then waits on the fd the helper signals. */
-    dp->fd = dp->wake_pipe[0];
-    dp->wake_running = true;
+    dp->fd = dp->wake.pipe[0];
+    dp->wake.running = true;
     return 0;
 
 fail:
-    if (dp->wake_stop >= 0) { close(dp->wake_stop); dp->wake_stop = -1; }
-    if (dp->wake_cmd >= 0) { close(dp->wake_cmd); dp->wake_cmd = -1; }
-    if (dp->wake_pipe[0] >= 0) { close(dp->wake_pipe[0]); dp->wake_pipe[0] = -1; }
-    if (dp->wake_pipe[1] >= 0) { close(dp->wake_pipe[1]); dp->wake_pipe[1] = -1; }
+    if (dp->wake.stop >= 0) { close(dp->wake.stop); dp->wake.stop = -1; }
+    if (dp->wake.cmd >= 0) { close(dp->wake.cmd); dp->wake.cmd = -1; }
+    if (dp->wake.pipe[0] >= 0) { close(dp->wake.pipe[0]); dp->wake.pipe[0] = -1; }
+    if (dp->wake.pipe[1] >= 0) { close(dp->wake.pipe[1]); dp->wake.pipe[1] = -1; }
     return -1;
 }
 
 void mw_wakeup_stop(XDisplayImpl *dp)
 {
-    if (!dp->wake_running)
+    if (!dp->wake.running)
         return;
     uint64_t one = 1;
-    ssize_t n = write(dp->wake_stop, &one, sizeof one);
+    ssize_t n = write(dp->wake.stop, &one, sizeof one);
     (void)n;
-    pthread_join(dp->wake_thread, NULL);
-    dp->wake_running = false;
+    pthread_join(dp->wake.thread, NULL);
+    dp->wake.running = false;
     dp->fd = dp->wl_fd;
 
-    if (dp->wake_stop >= 0) { close(dp->wake_stop); dp->wake_stop = -1; }
-    if (dp->wake_cmd >= 0) { close(dp->wake_cmd); dp->wake_cmd = -1; }
-    if (dp->wake_pipe[0] >= 0) { close(dp->wake_pipe[0]); dp->wake_pipe[0] = -1; }
-    if (dp->wake_pipe[1] >= 0) { close(dp->wake_pipe[1]); dp->wake_pipe[1] = -1; }
+    if (dp->wake.stop >= 0) { close(dp->wake.stop); dp->wake.stop = -1; }
+    if (dp->wake.cmd >= 0) { close(dp->wake.cmd); dp->wake.cmd = -1; }
+    if (dp->wake.pipe[0] >= 0) { close(dp->wake.pipe[0]); dp->wake.pipe[0] = -1; }
+    if (dp->wake.pipe[1] >= 0) { close(dp->wake.pipe[1]); dp->wake.pipe[1] = -1; }
 }
 
 /* Tell the helper when the next repeat is due.  The deadline is stored before
@@ -173,12 +173,12 @@ void mw_wakeup_stop(XDisplayImpl *dp)
  * once rather than after the previous one expired. */
 void mw_wakeup_set(XDisplayImpl *dp, int active, uint64_t deadline_ms)
 {
-    if (!dp->wake_running)
+    if (!dp->wake.running)
         return;
-    __atomic_store_n(&dp->wake_deadline, deadline_ms, __ATOMIC_SEQ_CST);
-    __atomic_store_n(&dp->wake_active, active, __ATOMIC_SEQ_CST);
+    __atomic_store_n(&dp->wake.deadline, deadline_ms, __ATOMIC_SEQ_CST);
+    __atomic_store_n(&dp->wake.active, active, __ATOMIC_SEQ_CST);
     uint64_t one = 1;
-    ssize_t n = write(dp->wake_cmd, &one, sizeof one);
+    ssize_t n = write(dp->wake.cmd, &one, sizeof one);
     (void)n;
 }
 
@@ -186,17 +186,17 @@ void mw_wakeup_set(XDisplayImpl *dp, int active, uint64_t deadline_ms)
  * the client's select spin. */
 void mw_wakeup_drain(XDisplayImpl *dp)
 {
-    if (dp->wake_pipe[0] < 0)
+    if (dp->wake.pipe[0] < 0)
         return;
     char buf[64];
-    while (read(dp->wake_pipe[0], buf, sizeof buf) > 0)
+    while (read(dp->wake.pipe[0], buf, sizeof buf) > 0)
         ;
     /* The main thread is about to read whatever was ready: watch the source
      * fds again. */
-    if (dp->wake_running && !__atomic_load_n(&dp->wake_armed, __ATOMIC_SEQ_CST)) {
-        __atomic_store_n(&dp->wake_armed, 1, __ATOMIC_SEQ_CST);
+    if (dp->wake.running && !__atomic_load_n(&dp->wake.armed, __ATOMIC_SEQ_CST)) {
+        __atomic_store_n(&dp->wake.armed, 1, __ATOMIC_SEQ_CST);
         uint64_t one = 1;
-        ssize_t n = write(dp->wake_cmd, &one, sizeof one);
+        ssize_t n = write(dp->wake.cmd, &one, sizeof one);
         (void)n;
     }
 }
@@ -207,14 +207,14 @@ void mw_wakeup_drain(XDisplayImpl *dp)
  * an Xt client that is blocked in select() on ConnectionNumber. */
 void mw_wakeup_watch(XDisplayImpl *dp, int fd, int out_fd, uint64_t timer_ms)
 {
-    if (!dp->wake_running)
+    if (!dp->wake.running)
         return;
-    int ofd = __atomic_exchange_n(&dp->wake_extra_fd, fd, __ATOMIC_SEQ_CST);
-    int oout = __atomic_exchange_n(&dp->wake_out_fd, out_fd, __ATOMIC_SEQ_CST);
-    uint64_t ot = __atomic_exchange_n(&dp->wake_timer, timer_ms, __ATOMIC_SEQ_CST);
+    int ofd = __atomic_exchange_n(&dp->wake.extra_fd, fd, __ATOMIC_SEQ_CST);
+    int oout = __atomic_exchange_n(&dp->wake.out_fd, out_fd, __ATOMIC_SEQ_CST);
+    uint64_t ot = __atomic_exchange_n(&dp->wake.timer, timer_ms, __ATOMIC_SEQ_CST);
     if (ofd != fd || oout != out_fd || ot != timer_ms) {
         uint64_t one = 1;
-        ssize_t n = write(dp->wake_cmd, &one, sizeof one);
+        ssize_t n = write(dp->wake.cmd, &one, sizeof one);
         (void)n;
     }
 }

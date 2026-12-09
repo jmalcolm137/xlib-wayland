@@ -759,13 +759,14 @@ typedef struct _XDisplayImpl {
 
     /* Auto-repeat.  Wayland leaves it to the client: wl_keyboard.repeat_info
      * carries the rate and delay, and the held key has to be repeated by us. */
-    int                         repeat_rate;      /* keys per second; 0 = off */
-    int                         repeat_delay;     /* ms before the first repeat */
-    KeyCode                     repeat_key;       /* key currently held, or 0 */
-    uint64_t                    repeat_next_ms;   /* when the next repeat is due */
-    int                         auto_repeat;      /* AutoRepeatModeOn/Off, shared
-                                                   * with dtstyle's Keyboard panel */
-    uint64_t                    auto_repeat_check_ms;
+    struct {
+        int      rate;                  /* keys per second; 0 = off */
+        int      delay;                 /* ms before the first repeat */
+        KeyCode  key;                   /* key currently held, or 0 */
+        uint64_t next_ms;               /* when the next repeat is due */
+        int      auto_mode;             /* AutoRepeatModeOn/Off, shared with dtstyle */
+        uint64_t auto_check_ms;
+    } repeat;
 
     /* Wakeup plumbing (see src/wayland/wakeup.c).  libXt waits in select() on
      * the fd XConnectionNumber returns; if that is the Wayland socket the
@@ -775,17 +776,19 @@ typedef struct _XDisplayImpl {
      * public `fd' field (libXt reads it through the ConnectionNumber() macro,
      * not XConnectionNumber()), so the Wayland socket is kept separately. */
     int                         wl_fd;            /* the Wayland socket */
-    int                         wake_pipe[2];     /* [0] read end, [1] write end */
-    int                         wake_stop;        /* eventfd that stops the thread */
-    int                         wake_cmd;         /* eventfd: deadline changed */
-    pthread_t                   wake_thread;
-    bool                        wake_running;
-    int                         wake_active;      /* __atomic: a repeat is pending */
-    uint64_t                    wake_deadline;    /* __atomic: its deadline, ms */
-    int                         wake_armed;       /* __atomic: watch the source fds */
-    int                         wake_extra_fd;    /* __atomic: clipboard fetch fd, -1 */
-    int                         wake_out_fd;      /* __atomic: wake when writable, -1 */
-    uint64_t                    wake_timer;       /* __atomic: one-shot deadline, 0 */
+    struct {
+        int       pipe[2];              /* [0] read end, [1] write end */
+        int       stop;                 /* eventfd that stops the thread */
+        int       cmd;                  /* eventfd: deadline changed */
+        pthread_t thread;
+        bool      running;
+        int       active;               /* __atomic: a repeat is pending */
+        uint64_t  deadline;             /* __atomic: its deadline, ms */
+        int       armed;                /* __atomic: watch the source fds */
+        int       extra_fd;             /* __atomic: clipboard fetch fd, -1 */
+        int       out_fd;               /* __atomic: wake when writable, -1 */
+        uint64_t  timer;                /* __atomic: one-shot deadline, 0 */
+    } wake;
 
     /* selections */
     MwSelection                 *selections;

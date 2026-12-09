@@ -101,8 +101,8 @@ static void kbd_leave(void *data, struct wl_keyboard *kbd, uint32_t serial,
     MwWindow *w = mw_input_window_for_surface(d, surface);
     /* No release follows a leave, so a key held while focus moves (Alt-Tab,
      * Enter opening a dialog) would otherwise repeat forever. */
-    if (dp->repeat_key) {
-        dp->repeat_key = 0;
+    if (dp->repeat.key) {
+        dp->repeat.key = 0;
         repeat_notify(d);
     }
     if (MW_TRACE())
@@ -248,7 +248,7 @@ void mw_key_send(Display *d, KeyCode kc, bool press)
 static void repeat_notify(Display *d)
 {
     XDisplayImpl *dp = MWD(d);
-    mw_wakeup_set(dp, dp->repeat_key && dp->repeat_rate > 0, dp->repeat_next_ms);
+    mw_wakeup_set(dp, dp->repeat.key && dp->repeat.rate > 0, dp->repeat.next_ms);
 }
 
 /* ---- shared auto-repeat state ---------------------------------------- */
@@ -277,9 +277,9 @@ int mw_keyboard_autorepeat_mode(Display *d)
 {
     XDisplayImpl *dp = MWD(d);
     uint64_t now = mw_now_ms();
-    if (dp->auto_repeat_check_ms && now - dp->auto_repeat_check_ms < 500)
-        return dp->auto_repeat;
-    dp->auto_repeat_check_ms = now ? now : 1;
+    if (dp->repeat.auto_check_ms && now - dp->repeat.auto_check_ms < 500)
+        return dp->repeat.auto_mode;
+    dp->repeat.auto_check_ms = now ? now : 1;
     char path[1024];
     int mode = AutoRepeatModeOn;   /* default when there is no shared state */
     if (kbd_state_path(path, sizeof path)) {
@@ -295,7 +295,7 @@ int mw_keyboard_autorepeat_mode(Display *d)
             }
         }
     }
-    dp->auto_repeat = mode;
+    dp->repeat.auto_mode = mode;
     return mode;
 }
 
@@ -304,8 +304,8 @@ void mw_keyboard_set_autorepeat(Display *d, int mode)
     XDisplayImpl *dp = MWD(d);
     if (mode == AutoRepeatModeDefault)
         mode = AutoRepeatModeOn;   /* there is no separate "server default" */
-    dp->auto_repeat = mode;
-    dp->auto_repeat_check_ms = mw_now_ms();
+    dp->repeat.auto_mode = mode;
+    dp->repeat.auto_check_ms = mw_now_ms();
 
     char path[1024];
     if (!kbd_state_path(path, sizeof path)) return;
@@ -330,17 +330,17 @@ bool mw_autorepeat_enabled(Display *d)
 void mw_kbd_repeat_pump(Display *d)
 {
     XDisplayImpl *dp = MWD(d);
-    if (!dp->repeat_key || dp->repeat_rate <= 0) return;
+    if (!dp->repeat.key || dp->repeat.rate <= 0) return;
     /* The Style Manager's auto-repeat toggle covers every client. */
     if (!mw_autorepeat_enabled(d)) {
-        dp->repeat_key = 0;
+        dp->repeat.key = 0;
         repeat_notify(d);
         return;
     }
-    int period = 1000 / dp->repeat_rate;
+    int period = 1000 / dp->repeat.rate;
     if (period < 1) period = 1;
     uint64_t now = mw_now();
-    if (now < dp->repeat_next_ms) return;
+    if (now < dp->repeat.next_ms) return;
     /* Deliver every repeat that has come due since the last visit.  libXt blocks
      * on the connection fd itself, so the pump only runs when something else
      * arrives on the Wayland connection and wakeups are irregular; the deadline
@@ -350,14 +350,14 @@ void mw_kbd_repeat_pump(Display *d)
      * release+press pair matches an X server with detectable autorepeat off,
      * which is what Motif's text widgets and xterm handle. */
     int burst = 0;
-    while (now >= dp->repeat_next_ms && burst < 8) {
-        deliver_key(d, dp->repeat_key, KeyRelease);
-        deliver_key(d, dp->repeat_key, KeyPress);
-        dp->repeat_next_ms += (uint64_t)period;
+    while (now >= dp->repeat.next_ms && burst < 8) {
+        deliver_key(d, dp->repeat.key, KeyRelease);
+        deliver_key(d, dp->repeat.key, KeyPress);
+        dp->repeat.next_ms += (uint64_t)period;
         burst++;
     }
-    if (now >= dp->repeat_next_ms)          /* long stall: resynchronise */
-        dp->repeat_next_ms = now + (uint64_t)period;
+    if (now >= dp->repeat.next_ms)          /* long stall: resynchronise */
+        dp->repeat.next_ms = now + (uint64_t)period;
     repeat_notify(d);
 }
 
@@ -367,11 +367,11 @@ void mw_kbd_repeat_pump(Display *d)
 int mw_kbd_repeat_timeout(Display *d)
 {
     XDisplayImpl *dp = MWD(d);
-    if (!dp->repeat_key || dp->repeat_rate <= 0) return -1;
+    if (!dp->repeat.key || dp->repeat.rate <= 0) return -1;
     if (!mw_autorepeat_enabled(d)) return -1;
     uint64_t now = mw_now();
-    if (dp->repeat_next_ms <= now) return 0;
-    uint64_t t = dp->repeat_next_ms - now;
+    if (dp->repeat.next_ms <= now) return 0;
+    uint64_t t = dp->repeat.next_ms - now;
     return t > 1000 ? 1000 : (int)t;
 }
 
@@ -390,7 +390,7 @@ static void kbd_key(void *data, struct wl_keyboard *kbd, uint32_t serial,
     /* Drop repeats the compositor generated while the session has auto-repeat
      * off (the Style Manager's Keyboard toggle). */
     if (state == WL_KEYBOARD_KEY_STATE_REPEATED && !ar) {
-        dp->repeat_key = 0;
+        dp->repeat.key = 0;
         repeat_notify(d);
         return;
     }
@@ -406,15 +406,15 @@ static void kbd_key(void *data, struct wl_keyboard *kbd, uint32_t serial,
      * compositor already sent a repeat we must not add our own. */
     if (state == WL_KEYBOARD_KEY_STATE_PRESSED) {
         if (ar && !mw_keysym_to_modmask(d, mw_keycode_to_keysym(d, kc, 0))) {
-            dp->repeat_key = kc;
-            dp->repeat_next_ms = mw_now() + (uint64_t)dp->repeat_delay;
+            dp->repeat.key = kc;
+            dp->repeat.next_ms = mw_now() + (uint64_t)dp->repeat.delay;
         } else {
-            dp->repeat_key = 0;
+            dp->repeat.key = 0;
         }
     } else if (state == WL_KEYBOARD_KEY_STATE_REPEATED) {
-        dp->repeat_key = 0;   /* compositor is repeating this key for us */
-    } else if (dp->repeat_key == kc) {
-        dp->repeat_key = 0;
+        dp->repeat.key = 0;   /* compositor is repeating this key for us */
+    } else if (dp->repeat.key == kc) {
+        dp->repeat.key = 0;
     }
     repeat_notify(d);
 }
@@ -444,11 +444,11 @@ static void kbd_repeat(void *data, struct wl_keyboard *kbd, int32_t rate, int32_
     if (e) { int v = atoi(e); if (v >= 0) dl = v; }
     e = getenv("MW_REPEAT_RATE");
     if (e) { int v = atoi(e); if (v >  0) r  = v; }
-    dp->repeat_rate  = r;
-    dp->repeat_delay = dl;
+    dp->repeat.rate  = r;
+    dp->repeat.delay = dl;
     if (MW_TRACE())
         fprintf(stderr, "MW: repeat_info rate=%d delay=%d -> rate=%d delay=%d\n",
-                rate, delay, dp->repeat_rate, dp->repeat_delay);
+                rate, delay, dp->repeat.rate, dp->repeat.delay);
 }
 
 const struct wl_keyboard_listener mw_keyboard_listener = {
