@@ -622,7 +622,7 @@ long XExtendedMaxRequestSize(Display *d) { (void)d; return 0; }
 unsigned long XLastKnownRequestProcessed(Display *d) { return MWD(d)->last_request_read; }
 unsigned long XNextRequest(Display *d) { return MWD(d)->request + 1; }   /* only looks */
 
-int XBell(Display *d, int percent) { (void)d; (void)percent; return 0; }
+int XBell(Display *d, int percent) { (void)d; (void)percent; return 1; }
 int XKillClient(Display *d, XID resource) { (void)d; (void)resource; return 0; }
 int XUngrabServer(Display *d) { (void)d; return 1; }
 int XGrabServer(Display *d) { (void)d; return 1; }

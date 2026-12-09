@@ -291,6 +291,11 @@ if get_option('tests')
     link_with: libx11,
     install: false)
 
+  # X11 behavioral conformance suites (Region, Context, Xrm, ICCCM, Color, Compat).
+  test_conformance_core = executable('test_conformance_core',
+    'tests/test_conformance_core.c',
+    include_directories: inc, link_with: libx11, install: false)
+
   # Colours, bitmap files, text properties, input-context values.
   test_xutil = executable('test_xutil', 'tests/test_xutil.c',
     include_directories: inc, link_with: libx11, install: false)
@@ -488,7 +493,8 @@ if get_option('tests')
                  ['xutil', test_xutil, 30], ['xrandr', test_xrandr, 30],
                  ['xext-compat', test_xext_compat, 30],
                  ['xfixes-api', test_xfixes, 30],
-                 ['xcursor-xft', test_xcursor_xft, 30]]
+                 ['xcursor-xft', test_xcursor_xft, 30],
+                 ['conformance-core', test_conformance_core, 30]]
       test(t[0], with_compositor, args: [headless_compositor, t[1]],
         protocol: 'tap', suite: 'unit', timeout: t[2])
     endforeach
