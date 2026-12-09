@@ -10,6 +10,7 @@
 #include <X11/extensions/Xcomposite.h>
 #include <X11/extensions/Xfixes.h>
 #pragma GCC visibility pop
+#include "mw_ext.h"
 
 Bool XCompositeQueryExtension(Display *dpy, int *event_base_return,
                               int *error_base_return)
@@ -45,7 +46,13 @@ void XCompositeUnredirectSubwindows(Display *dpy, Window window, int update)
 { (void)dpy; (void)window; (void)update; }
 
 XserverRegion XCompositeCreateRegionFromBorderClip(Display *dpy, Window window)
-{ (void)dpy; (void)window; return None; }
+{
+    Window root; int x, y; unsigned int w, h, bw, depth;
+    if (!XGetGeometry(dpy, window, &root, &x, &y, &w, &h, &bw, &depth))
+        return None;
+    XRectangle r = { 0, 0, (unsigned short)w, (unsigned short)h };
+    return (XserverRegion)mw_xfixes_new_region(dpy, &r, 1);
+}
 
 Pixmap XCompositeNameWindowPixmap(Display *dpy, Window window)
 { (void)dpy; (void)window; return None; }
