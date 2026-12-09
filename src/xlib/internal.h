@@ -328,6 +328,11 @@ typedef struct MwClipServe {
     bool     incr;
     Atom     incr_prop;
     int      incr_format;
+    /* Requests that arrived while one was being served, taken in order.  A
+     * selection change is announced to every client -- the owner's own data
+     * device included -- so two requests can easily overlap. */
+    struct { Atom selection; char *mime; int fd; } queue[8];
+    int      nqueue;
 } MwClipServe;
 
 struct MwWindow {

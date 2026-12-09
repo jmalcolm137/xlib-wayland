@@ -76,8 +76,14 @@ static void pump_serving(Display *d, Window w, const char *text, int ms)
         while (wait_typed(d, w, SelectionRequest, &ev, 0))
             serve(d, &ev.xselectionrequest, text);
         /* Also dispense anything else (the shim's Wayland translation happens
-         * inside these calls). */
-        while (XPending(d)) XNextEvent(d, &ev);
+         * inside these calls) -- but serve a request that arrives meanwhile:
+         * a Wayland peer's paste becomes a SelectionRequest during XPending,
+         * and discarding it left the peer with an empty clipboard. */
+        while (XPending(d)) {
+            XNextEvent(d, &ev);
+            if (ev.type == SelectionRequest && ev.xselectionrequest.owner == w)
+                serve(d, &ev.xselectionrequest, text);
+        }
         XFlush(d);
         usleep(20 * 1000);
     }

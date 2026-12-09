@@ -503,16 +503,17 @@ static void source_offer(MwWlSource *s, const char *mime)
  * answered synchronously here (the X owner only handles the SelectionRequest on
  * its next trip round the event loop), so queue the transfer and finish it when
  * the owner's SelectionNotify arrives. */
-static void source_handle_send(Display *d, void *proxy, const char *mime, int32_t fd)
+/* Start serving `selection` as `mime` into `fd`: convert the X selection and
+ * write the result as it arrives (mw_clipboard_serve_notify). */
+static void serve_start(Display *d, Atom selection, const char *mime, int fd)
 {
-    MwWlSource *s = source_by_proxy(d, proxy);
-    if (!s) { close(fd); return; }
-
     MwClipServe *sv = &MWD(d)->clip_serve;
-    if (sv->active) { close(fd); return; }
+    if (MW_TRACE())
+        fprintf(stderr, "MW: clip serve start sel=%lu mime=%s fd=%d\n",
+                (unsigned long)selection, mime, fd);
     sv->active = true;
     sv->fd = fd;
-    sv->selection = s->selection;
+    sv->selection = selection;
     sv->property = mw_intern_atom(d, "MW_CLIP_DATA", False);
     if (mime_wants_utf8(mime)) {
         /* Prefer UTF8_STRING so non-Latin-1 Unicode survives X -> Wayland;
@@ -530,9 +531,33 @@ static void source_handle_send(Display *d, void *proxy, const char *mime, int32_
     }
     sv->deadline_ms = now_ms() + CLIP_SERVE_TIMEOUT_MS;
 
-    XConvertSelection(d, s->selection, sv->target, sv->property,
+    XConvertSelection(d, selection, sv->target, sv->property,
                       mw_clip_window(d), CurrentTime);
     wl_display_flush(MWD(d)->wl_display);
+}
+
+static void source_handle_send(Display *d, void *proxy, const char *mime, int32_t fd)
+{
+    MwWlSource *s = source_by_proxy(d, proxy);
+    if (!s) { close(fd); return; }
+
+    MwClipServe *sv = &MWD(d)->clip_serve;
+    if (sv->active) {
+        /* One at a time, but never drop a request: closing its pipe would
+         * hand the peer an empty clipboard.  serve_end() starts the next. */
+        int n = (int)(sizeof sv->queue / sizeof sv->queue[0]);
+        char *copy = sv->nqueue < n ? strdup(mime) : NULL;
+        if (!copy) { close(fd); return; }
+        sv->queue[sv->nqueue].selection = s->selection;
+        sv->queue[sv->nqueue].mime = copy;
+        sv->queue[sv->nqueue].fd = fd;
+        sv->nqueue++;
+        if (MW_TRACE())
+            fprintf(stderr, "MW: clip serve queued mime=%s (%d waiting)\n",
+                    mime, sv->nqueue);
+        return;
+    }
+    serve_start(d, s->selection, mime, fd);
 }
 
 static void source_handle_cancel(Display *d, void *proxy)
@@ -945,6 +970,11 @@ void mw_clipboard_fini(Display *d)
     free(dp->clip_serve.pend);
     dp->clip_serve.pend = NULL;
     dp->clip_serve.pend_len = dp->clip_serve.pend_off = dp->clip_serve.pend_cap = 0;
+    for (int i = 0; i < dp->clip_serve.nqueue; i++) {
+        close(dp->clip_serve.queue[i].fd);
+        free(dp->clip_serve.queue[i].mime);
+    }
+    dp->clip_serve.nqueue = 0;
     offer_free(dp->wayland_offer);
     offer_free(dp->pending_offer);
     offer_free(dp->drag_offer);
@@ -1049,6 +1079,9 @@ void mw_io_update_wake(Display *d)
 static void serve_end(XDisplayImpl *dp)
 {
     MwClipServe *sv = &dp->clip_serve;
+    if (MW_TRACE())
+        fprintf(stderr, "MW: clip serve end fd=%d written=%zu/%zu\n",
+                sv->fd, sv->pend_off, sv->pend_len);
     if (sv->fd >= 0) close(sv->fd);
     sv->fd = -1;
     free(sv->pend);
@@ -1057,6 +1090,15 @@ static void serve_end(XDisplayImpl *dp)
     sv->incr = false;
     sv->incr_prop = None;
     sv->active = false;
+    if (sv->nqueue > 0) {
+        Atom sel = sv->queue[0].selection;
+        char *mime = sv->queue[0].mime;
+        int fd = sv->queue[0].fd;
+        sv->nqueue--;
+        memmove(&sv->queue[0], &sv->queue[1], (size_t)sv->nqueue * sizeof sv->queue[0]);
+        serve_start((Display *)dp, sel, mime, fd);
+        free(mime);
+    }
 }
 
 /* Queue converted bytes behind whatever is still waiting to be written. */
@@ -1138,8 +1180,11 @@ void mw_clipboard_handle_ready(Display *d)
     /* Keep writing a serve's queued bytes; a stale serve (the X owner never
      * answered, or the peer stopped reading) must not leak the pipe. */
     serve_flush(d);
-    if (dp->clip_serve.active && now_ms() >= dp->clip_serve.deadline_ms)
+    if (dp->clip_serve.active && now_ms() >= dp->clip_serve.deadline_ms) {
+        if (MW_TRACE())
+            fprintf(stderr, "MW: clip serve timed out\n");
         serve_end(dp);
+    }
     mw_io_update_wake(d);
 }
 
@@ -1289,6 +1334,10 @@ bool mw_clipboard_serve_notify(Display *d, XSelectionEvent *se)
     if (se->property != None)
         XGetWindowProperty(d, dp->clip_window, se->property, 0, 0x7fffffff, True,
                            AnyPropertyType, &type, &format, &n, &ba, &data);
+    if (MW_TRACE())
+        fprintf(stderr, "MW: clip serve notify target=%lu property=%lu type=%lu "
+                "format=%d n=%lu\n", (unsigned long)se->target,
+                (unsigned long)se->property, (unsigned long)type, format, n);
 
     if (data && sv->fd >= 0) {
         /* The property's bytes: format-32 data comes back from
