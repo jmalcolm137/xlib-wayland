@@ -3,6 +3,7 @@
 #include <X11/Xproto.h>
 
 #include <stdlib.h>
+#include <limits.h>
 #include <string.h>
 #include <stdio.h>
 #include <unistd.h>
@@ -324,11 +325,24 @@ unsigned char *mw_prop_get(Display *d, Window w, Atom prop, Atom req_type,
 int mw_set_prop(Display *d, MwWindow *win, Atom a, Atom type, int format,
                 const unsigned char *data, unsigned long nitems)
 {
+    size_t unit = format == 8 ? 1 : format == 16 ? 2 : 4;
+    if (nitems > (SIZE_MAX - 1) / unit) return 0;
+    size_t nbytes = (size_t)nitems * unit;
+    unsigned char *copy = NULL;
+    if (data && nbytes) {
+        /* One extra NUL, so internal readers of string properties (the CSD
+         * titlebar reads WM_NAME) never run off the end. */
+        copy = malloc(nbytes + 1);
+        if (!copy) return 0;
+        memcpy(copy, data, nbytes);
+        copy[nbytes] = 0;
+    }
     MwProp *p = mw_get_prop(d, win, a);
     if (p) {
-        free(p->data); p->data = NULL;
+        free(p->data);
     } else {
         p = calloc(1, sizeof *p);
+        if (!p) { free(copy); return 0; }
         p->atom = a;
         p->next = win->props;
         win->props = p;
@@ -336,15 +350,8 @@ int mw_set_prop(Display *d, MwWindow *win, Atom a, Atom type, int format,
     p->type = type;
     p->format = format;
     p->nitems = nitems;
-    size_t unit = format == 8 ? 1 : format == 16 ? 2 : 4;
-    p->nbytes = nitems * unit;
-    if (data && p->nbytes) {
-        /* One extra NUL, so internal readers of string properties (the CSD
-         * titlebar reads WM_NAME) never run off the end. */
-        p->data = malloc(p->nbytes + 1);
-        memcpy(p->data, data, p->nbytes);
-        p->data[p->nbytes] = 0;
-    }
+    p->nbytes = nbytes;
+    p->data = copy;
     return 1;
 }
 
@@ -412,7 +419,15 @@ int XChangeProperty(Display *d, Window w, Atom property, Atom type, int format,
      * never take the clipboard lock. */
     unsigned char *packed = NULL;
     if (format == 32 && data && nelements > 0) {
+        if ((size_t)nelements > SIZE_MAX / 4) {
+            mw_bad_alloc(d, X_ChangeProperty);
+            return 0;
+        }
         packed = malloc((size_t)nelements * 4);
+        if (!packed) {
+            mw_bad_alloc(d, X_ChangeProperty);
+            return 0;
+        }
         const long *src = (const long *)data;
         for (int i = 0; i < nelements; i++) {
             uint32_t v = (uint32_t)(unsigned long)src[i];
@@ -427,15 +442,30 @@ int XChangeProperty(Display *d, Window w, Atom property, Atom type, int format,
         MwProp *old = mw_get_prop(d, win, property);
         size_t unit = format == 8 ? 1 : format == 16 ? 2 : 4;
         unsigned long oldn = old ? old->nitems : 0;
-        unsigned char *buf = malloc((oldn + nelements) * unit);
-        if (mode == PropModePrepend) {
-            if (data) memcpy(buf, data, nelements * unit);
-            if (old && old->data) memcpy(buf + nelements * unit, old->data, oldn * unit);
-        } else {
-            if (old && old->data) memcpy(buf, old->data, oldn * unit);
-            if (data) memcpy(buf + oldn * unit, data, nelements * unit);
+        unsigned long addn = (unsigned long)nelements;
+        if (addn > ULONG_MAX - oldn || (oldn + addn) > (SIZE_MAX - 1) / unit) {
+            free(packed);
+            mw_bad_alloc(d, X_ChangeProperty);
+            return 0;
         }
-        mw_set_prop(d, win, property, type, format, buf, oldn + nelements);
+        size_t total_bytes = (size_t)(oldn + addn) * unit;
+        unsigned char *buf = total_bytes ? malloc(total_bytes) : NULL;
+        if (total_bytes && !buf) {
+            free(packed);
+            mw_bad_alloc(d, X_ChangeProperty);
+            return 0;
+        }
+        if (mode == PropModePrepend) {
+            if (data && addn) memcpy(buf, data, (size_t)addn * unit);
+            if (old && old->data && oldn)
+                memcpy(buf + (size_t)addn * unit, old->data, (size_t)oldn * unit);
+        } else {
+            if (old && old->data && oldn)
+                memcpy(buf, old->data, (size_t)oldn * unit);
+            if (data && addn)
+                memcpy(buf + (size_t)oldn * unit, data, (size_t)addn * unit);
+        }
+        mw_set_prop(d, win, property, type, format, buf, oldn + addn);
         free(buf);
     }
     /* If this is the broker's proxy requestor window, remember what the

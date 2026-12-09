@@ -429,6 +429,13 @@ void mw_toplevel_create(MwWindow *win)
         int relx = rx - tx, rely = ry - ty;
         if (rely < 0) rely = 0;
         tl->positioner = xdg_wm_base_create_positioner(dp->wm_base);
+        if (!tl->positioner) {
+            xdg_surface_destroy(tl->xdg_surface);
+            wl_surface_set_user_data(tl->surface, NULL);
+            wl_surface_destroy(tl->surface);
+            free(tl); win->tl = NULL;
+            return;
+        }
         xdg_positioner_set_size(tl->positioner, w, h);
         xdg_positioner_set_anchor_rect(tl->positioner, relx, rely, 1, 1);
         xdg_positioner_set_anchor(tl->positioner, XDG_POSITIONER_ANCHOR_TOP_LEFT);
@@ -439,9 +446,16 @@ void mw_toplevel_create(MwWindow *win)
             XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_FLIP_Y);
         tl->xdg_popup = xdg_surface_get_popup(tl->xdg_surface,
                                               ptl->tl->xdg_surface, tl->positioner);
-        xdg_popup_add_listener(tl->xdg_popup, &popup_listener, tl);
         xdg_positioner_destroy(tl->positioner);
         tl->positioner = NULL;
+        if (!tl->xdg_popup) {
+            xdg_surface_destroy(tl->xdg_surface);
+            wl_surface_set_user_data(tl->surface, NULL);
+            wl_surface_destroy(tl->surface);
+            free(tl); win->tl = NULL;
+            return;
+        }
+        xdg_popup_add_listener(tl->xdg_popup, &popup_listener, tl);
         if (MW_TRACE())
             fprintf(stderr, "MW: popup for 0x%lx rel=(%d,%d) %dx%d anchored to 0x%lx\n",
                     win->id, relx, rely, w, h, ptl->id);
@@ -450,6 +464,13 @@ void mw_toplevel_create(MwWindow *win)
     }
 
     tl->xdg_toplevel = xdg_surface_get_toplevel(tl->xdg_surface);
+    if (!tl->xdg_toplevel) {
+        xdg_surface_destroy(tl->xdg_surface);
+        wl_surface_set_user_data(tl->surface, NULL);
+        wl_surface_destroy(tl->surface);
+        free(tl); win->tl = NULL;
+        return;
+    }
     xdg_toplevel_add_listener(tl->xdg_toplevel, &toplevel_listener, tl);
 
     /* Report the application's identity to the compositor.  The WM_CLASS
@@ -553,10 +574,12 @@ void mw_toplevel_create(MwWindow *win)
     if (dp->deco_mgr) {
         tl->deco = zxdg_decoration_manager_v1_get_toplevel_decoration(dp->deco_mgr,
                                                                       tl->xdg_toplevel);
-        zxdg_toplevel_decoration_v1_add_listener(tl->deco, &mw_deco_listener, tl);
-        zxdg_toplevel_decoration_v1_set_mode(tl->deco,
-            tl->undecorated ? ZXDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE
-                            : ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE);
+        if (tl->deco) {
+            zxdg_toplevel_decoration_v1_add_listener(tl->deco, &mw_deco_listener, tl);
+            zxdg_toplevel_decoration_v1_set_mode(tl->deco,
+                tl->undecorated ? ZXDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE
+                                : ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE);
+        }
     }
     /* Assume the compositor will decorate us whenever it can; deco_configure()
      * corrects this if it turns out to be a client-side-decoration

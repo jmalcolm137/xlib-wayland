@@ -903,17 +903,21 @@ static void seat_caps(void *data, struct wl_seat *seat, uint32_t caps)
     dp->seat_caps = caps;
     if ((caps & WL_SEAT_CAPABILITY_KEYBOARD) && !dp->wl_keyboard) {
         dp->wl_keyboard = wl_seat_get_keyboard(seat);
-        wl_keyboard_add_listener(dp->wl_keyboard, &mw_keyboard_listener, d);
+        if (dp->wl_keyboard)
+            wl_keyboard_add_listener(dp->wl_keyboard, &mw_keyboard_listener, d);
     }
     if ((caps & WL_SEAT_CAPABILITY_POINTER) && !dp->wl_pointer) {
         dp->wl_pointer = wl_seat_get_pointer(seat);
-        wl_pointer_add_listener(dp->wl_pointer, &pointer_listener, d);
-        if (dp->global_ptr_observe)
-            mw_input_ensure_observers(d);
+        if (dp->wl_pointer) {
+            wl_pointer_add_listener(dp->wl_pointer, &pointer_listener, d);
+            if (dp->global_ptr_observe)
+                mw_input_ensure_observers(d);
+        }
     }
     if ((caps & WL_SEAT_CAPABILITY_TOUCH) && !dp->wl_touch) {
         dp->wl_touch = wl_seat_get_touch(seat);
-        wl_touch_add_listener(dp->wl_touch, &touch_listener, d);
+        if (dp->wl_touch)
+            wl_touch_add_listener(dp->wl_touch, &touch_listener, d);
     }
 }
 

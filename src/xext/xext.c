@@ -281,14 +281,20 @@ Bool XShmPutImage(Display *dpy, Drawable d, GC gc, XImage *image,
 Bool XShmGetImage(Display *dpy, Drawable d, XImage *image, int x, int y,
                   unsigned long plane_mask)
 {
+    if (!dpy || !image || !image->data || image->width <= 0 || image->height <= 0 ||
+        image->bytes_per_line <= 0)
+        return False;
     XImage *src = XGetImage(dpy, d, x, y, (unsigned)image->width,
                             (unsigned)image->height, plane_mask, ZPixmap);
-    if (!src) return False;
+    if (!src || !src->data || src->bytes_per_line <= 0) {
+        if (src) XDestroyImage(src);
+        return False;
+    }
     size_t row_bytes = (size_t)(image->bytes_per_line < src->bytes_per_line
                                 ? image->bytes_per_line : src->bytes_per_line);
     for (int row = 0; row < image->height; row++)
-        memcpy(image->data + (size_t)row * image->bytes_per_line,
-               src->data + (size_t)row * src->bytes_per_line,
+        memcpy(image->data + (size_t)row * (size_t)image->bytes_per_line,
+               src->data + (size_t)row * (size_t)src->bytes_per_line,
                row_bytes);
     XDestroyImage(src);
     return True;

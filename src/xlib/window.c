@@ -67,6 +67,7 @@ static void paint_background(MwWindow *win, int x, int y, int w, int h)
 
     XRectangle r = { (short)x, (short)y, (unsigned short)w, (unsigned short)h };
     MwCanvas *c = mw_canvas_begin(win->surface, NULL, 0, 0, 0);
+    if (!c) return;
     mw_clip_rects(c, &r, 1, 0, 0);
     mw_set_operator(c, GXcopy);
 

@@ -1773,7 +1773,16 @@ static cairo_surface_t *poly_mask_new(MwSurface *ds, double x1, double y1,
     if (b > mh) b = mh;
     if (r <= l || b <= t) return NULL;
     cairo_surface_t *mask = cairo_image_surface_create(CAIRO_FORMAT_A8, r - l, b - t);
+    if (!mask || cairo_surface_status(mask) != CAIRO_STATUS_SUCCESS) {
+        if (mask) cairo_surface_destroy(mask);
+        return NULL;
+    }
     cairo_t *c = cairo_create(mask);
+    if (!c || cairo_status(c) != CAIRO_STATUS_SUCCESS) {
+        if (c) cairo_destroy(c);
+        cairo_surface_destroy(mask);
+        return NULL;
+    }
     cairo_translate(c, -l, -t);
     cairo_set_source_rgba(c, 1, 1, 1, 1);
     *bx = l; *by = t;
@@ -2078,6 +2087,8 @@ static void build_pict_formats(Display *d,
                                xRenderQueryPictFormatsReply *rep,
                                unsigned char **data, size_t *len)
 {
+    memset(rep, 0, sizeof *rep);
+    rep->type = 1; /* X_Reply */
     size_t nformats = 6;
     size_t payload = nformats * sz_xPictFormInfo
                    + sz_xPictScreen + 2 * (sz_xPictDepth + sz_xPictVisual)

@@ -320,6 +320,10 @@ static void test_fonts_16bit_and_info(Display *d)
         { text16 + 2, 2, 4, None },
     };
     XDrawText16(d, pm, gc, 60, 16, items16, 2);
+    /* NULL gc / NULL chars must not crash */
+    CHECK(XDrawText16(d, pm, NULL, 0, 0, items16, 1) == 0);
+    XTextItem16 bad16 = { NULL, 2, 0, None };
+    CHECK(XDrawText16(d, pm, gc, 0, 0, &bad16, 1) == 1);
 
     XImage *img = XGetImage(d, pm, 0, 0, 120, 40, AllPlanes, ZPixmap);
     CHECK(img != NULL);

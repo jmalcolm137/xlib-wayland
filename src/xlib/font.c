@@ -478,11 +478,11 @@ int XDrawImageString16(Display *d, Drawable dr, GC gc, int x, int y,
 int XDrawText16(Display *d, Drawable dr, GC gc, int x, int y,
                 XTextItem16 *items, int nitems)
 {
-    if (!items || nitems <= 0) return 1;
+    if (!gc || !items || nitems <= 0) return 0;
     for (int i = 0; i < nitems; i++) {
         if (items[i].font != None) XSetFont(d, gc, items[i].font);
         x += items[i].delta;
-        if (items[i].nchars > 0) {
+        if (items[i].nchars > 0 && items[i].chars) {
             XDrawString16(d, dr, gc, x, y, items[i].chars, items[i].nchars);
             x += XTextWidth16(gc->xfont ? gc->xfont->fs : NULL,
                               items[i].chars, items[i].nchars);

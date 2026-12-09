@@ -269,7 +269,9 @@ static void prim_add(MwPrimOffer *o, const char *mime)
         o->mimes = n;
         o->mimecap = cap;
     }
-    o->mimes[o->nmimes++] = strdup(mime);
+    char *dup = strdup(mime);
+    if (!dup) return;
+    o->mimes[o->nmimes++] = dup;
 }
 
 static void prim_offer_free(MwPrimOffer *o)
@@ -366,7 +368,9 @@ static void offer_add_mime(MwWlOffer *o, const char *mime)
         o->mimes = n;
         o->mimecap = cap;
     }
-    o->mimes[o->nmimes++] = strdup(mime);
+    char *dup = strdup(mime);
+    if (!dup) return;
+    o->mimes[o->nmimes++] = dup;
 }
 
 /* Bridge payload advertised by another shim on a Motif drag: the initiator's
@@ -691,6 +695,7 @@ static void dd_data_offer(void *data, struct wl_data_device *dd, struct wl_data_
     XDisplayImpl *dp = MWD(d);
     (void)dd;
     MwWlOffer *o = calloc(1, sizeof *o);
+    if (!o) { wl_data_offer_destroy(id); return; }
     o->offer = id;
     o->d = d;
     wl_data_offer_add_listener(id, &offer_listener, o);
@@ -759,9 +764,11 @@ static void dd_enter(void *data, struct wl_data_device *dd, uint32_t serial,
     /* Tell the compositor which type we would take and that we are a copy
      * target, so it keeps sending motion and a drop.  An XDND window takes
      * non-text types too (image/png, text/uri-list ...). */
-    bool xdnd_target = !o->motif_drag && mw_xdnd_aware(d, dp->drag_window);
-    drag_accept(dp, o, xdnd_target);
-    if (wl_proxy_get_version((struct wl_proxy *)offer) >= 3)
+    const char *motif_drag = o ? o->motif_drag : NULL;
+    const char *mime = o ? o->mime : NULL;
+    bool xdnd_target = !motif_drag && mw_xdnd_aware(d, dp->drag_window);
+    if (o) drag_accept(dp, o, xdnd_target);
+    if (offer && wl_proxy_get_version((struct wl_proxy *)offer) >= 3)
         wl_data_offer_set_actions(offer,
             WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY |
             WL_DATA_DEVICE_MANAGER_DND_ACTION_MOVE,
@@ -770,15 +777,15 @@ static void dd_enter(void *data, struct wl_data_device *dd, uint32_t serial,
 
     double fx = wl_fixed_to_double(x), fy = wl_fixed_to_double(y);
     dp->drag_xdnd = false;
-    if (o->motif_drag) {
-        mw_dnd_wl_enter(d, s, fx, fy, o->mime, o->motif_drag);
+    if (motif_drag) {
+        mw_dnd_wl_enter(d, s, fx, fy, mime, motif_drag);
     } else if (mw_xdnd_aware(d, dp->drag_window)) {
         /* The X window under the drag accepts XDND; present the Wayland offer as
          * an XDND source to it. */
         dp->drag_xdnd = true;
         mw_xdnd_wl_enter(d, s, fx, fy);
-    } else {
-        mw_dnd_wl_enter(d, s, fx, fy, o->mime, o->motif_drag);
+    } else if (o) {
+        mw_dnd_wl_enter(d, s, fx, fy, mime, motif_drag);
     }
 }
 
@@ -928,13 +935,15 @@ void mw_clipboard_init(Display *d)
 
     if (dp->dnd_mgr && dp->wl_seat && !dp->data_device) {
         dp->data_device = wl_data_device_manager_get_data_device(dp->dnd_mgr, dp->wl_seat);
-        wl_data_device_add_listener(dp->data_device, &device_listener, d);
+        if (dp->data_device)
+            wl_data_device_add_listener(dp->data_device, &device_listener, d);
     }
     if (dp->primary_mgr && dp->wl_seat && !dp->primary_device) {
         dp->primary_device = zwp_primary_selection_device_manager_v1_get_device(
                                  dp->primary_mgr, dp->wl_seat);
-        zwp_primary_selection_device_v1_add_listener(dp->primary_device,
-                                                     &primary_device_listener, d);
+        if (dp->primary_device)
+            zwp_primary_selection_device_v1_add_listener(dp->primary_device,
+                                                         &primary_device_listener, d);
     }
     mw_dnd_init(d);
 }

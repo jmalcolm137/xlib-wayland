@@ -386,6 +386,17 @@ static void check_xext(Display *d, Window w)
     int smaj = 0, smin = 0; Bool pix = True;
     CHECK(XShmQueryVersion(d, &smaj, &smin, &pix) && smaj == 1);
     CHECK(XShmPixmapFormat(d) == ZPixmap);
+    /* XShmGetImage rejects NULL, empty, or negative bytes_per_line safely */
+    Window shm_root = DefaultRootWindow(d);
+    CHECK(XShmGetImage(d, shm_root, NULL, 0, 0, AllPlanes) == False);
+    XImage bad_shm;
+    memset(&bad_shm, 0, sizeof bad_shm);
+    bad_shm.width = 4; bad_shm.height = 4; bad_shm.bytes_per_line = -16;
+    char dummy_buf[64];
+    bad_shm.data = dummy_buf;
+    CHECK(XShmGetImage(d, shm_root, &bad_shm, 0, 0, AllPlanes) == False);
+    bad_shm.bytes_per_line = 16; bad_shm.width = 0;
+    CHECK(XShmGetImage(d, shm_root, &bad_shm, 0, 0, AllPlanes) == False);
     CHECK(XShmGetEventBase(d) > 0);
 }
 
