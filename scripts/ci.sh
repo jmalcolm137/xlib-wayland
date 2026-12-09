@@ -12,6 +12,8 @@
 #                   then the unit, abi, integration and
 #                   clients suites
 #   sanitize        ASan + UBSan build; unit and integration suites
+#   tsan            ThreadSanitizer build; unit suite
+#   lint            shellcheck + generated table drift check
 #   coverage        coverage build; unit and integration suites; HTML and
 #                   text reports in build-coverage/coverage/
 #   apps            build libXt and Open Motif against the shim, then the
@@ -32,6 +34,7 @@ DEPS=(
     libxinerama libxau xorgproto libpng
     python python-pillow gcovr
     # X clients for the clients suite (scripts/run-x11-clients.sh)
+    shellcheck
     xterm xorg-xmessage xorg-xlogo xorg-xload xorg-xcalc xorg-xclock
     xorg-xman xorg-xedit xorg-xev xorg-xdpyinfo xorg-xinput xorg-setxkbmap
     # libXt and Open Motif (the apps job)
@@ -94,6 +97,23 @@ sanitize)
     export UBSAN_OPTIONS="halt_on_error=1:abort_on_error=1:print_stacktrace=1"
     say "tests"
     run_suites build-sanitize unit integration
+    ;;
+tsan)
+    say "build (TSan)"
+    setup build-tsan -Dbuildtype=debug \
+        -Db_sanitize=thread -Db_lundef=false
+    export TSAN_OPTIONS="halt_on_error=1:second_deadlock_stack=1"
+    say "tests"
+    run_suites build-tsan unit
+    ;;
+lint)
+    say "check rgb_table.h generator drift"
+    diff -u src/xlib/rgb_table.h <(python3 scripts/gen-rgb-table.py data/rgb.txt)
+    if command -v shellcheck >/dev/null 2>&1; then
+        say "shellcheck"
+        shellcheck -S warning scripts/xlib-wayland-run scripts/ci.sh \
+            tests/abi/check-exports.sh tests/abi/check-xorg.sh
+    fi
     ;;
 coverage)
     say "build (coverage)"

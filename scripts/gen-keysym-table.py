@@ -30,7 +30,7 @@ def main() -> int:
             continue
         seen.add(name)
         val = int(m.group(2), 16)
-        rows.append(f'    {{ "{name}", 0x{val:x} }},\n')
+        rows.append(f'    {{ "{name}", 0x{val:04x} }},\n')
 
     out_text = "".join(rows)
     if args.output == "-":

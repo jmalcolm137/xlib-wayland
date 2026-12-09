@@ -2,3 +2,7 @@ option('tests', type: 'boolean', value: true,
        description: 'Build the test programs')
 option('tools', type: 'boolean', value: true,
        description: 'Build the headless test compositor')
+option('cde', type: 'boolean', value: true,
+       description: 'Enable CDE / Motif desktop integration hooks (workspace, ToolTalk, Motif helper)')
+option('fuzz', type: 'boolean', value: false,
+       description: 'Build libFuzzer harnesses under tests/fuzz (requires clang)')

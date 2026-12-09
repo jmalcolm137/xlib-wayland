@@ -5,6 +5,8 @@ project('xlib-wayland', 'c',
   default_options: ['c_std=gnu11', 'warning_level=2', 'buildtype=release'])
 
 cc = meson.get_compiler('c')
+strict_c_args = cc.get_supported_arguments(['-Wmissing-prototypes', '-Wshadow'])
+cde_c_args = get_option('cde') ? ['-DMW_ENABLE_CDE=1'] : ['-DMW_ENABLE_CDE=0']
 
 wl_dep      = dependency('wayland-client')
 wcursor_dep = dependency('wayland-cursor')
@@ -103,6 +105,7 @@ libx11 = shared_library('X11',
   raster_sources, wayland_sources, xlib_sources, client_protos,
   include_directories: inc,
   dependencies: libx11_deps,
+  c_args: strict_c_args + cde_c_args,
   gnu_symbol_visibility: 'hidden',
   link_args: cc.get_supported_link_arguments(['-Wl,-Bsymbolic-functions']) + [libx11_map_arg],
   link_depends: libx11_map,
@@ -112,207 +115,120 @@ libx11 = shared_library('X11',
 
 pkg = import('pkgconfig')
 # The .pc versions are what consumers' configure scripts compare against.
-# Xlib's real ABI/version is 1.x; many builds require `x11` and check nothing
-# more, but reporting the project version (0.1.0) misleads version-gated checks
-# and tools that display it.  Report the Xlib version we are ABI-compatible
-# with.
+# Report the upstream Xorg ABI versions we are compatible with.
 pkg.generate(libx11,
   name: 'x11',
   filebase: 'x11',
   version: '1.8.13',
-  description: 'Xlib API implemented on Wayland (Motif/Wayland)')
+  description: 'Xlib API implemented on Wayland (xlib-wayland)')
 
-# An Xft built on the shim's own raster/font path.  There is no Render
-# extension, and none is needed: the shim already rasterises text with
-# FreeType/fontconfig/cairo, so libXft.so.2 here draws through the mw_xft_*
-# bridge instead of uploading glyphs to a server.  Installed next to libX11 so
-# that -lXft resolves to it.
-libxft = shared_library('Xft',
-  'src/xft/xft.c',
-  include_directories: inc,
-  dependencies: [x_headers, fc_dep, ft_dep, cairo_dep, xrender_dep, m_dep],
-  link_with: libx11,
-  gnu_symbol_visibility: 'hidden',
-  version: '2.0.0',
-  soversion: '2',
-  install: true)
+# Extension client libraries: thin facades over libX11's mw_ext.h / xftbridge.h
+# with hidden symbol visibility and upstream SONAME / pkg-config parity.
+ext_specs = [
+  {
+    'name': 'Xft', 'src': 'src/xft/xft.c',
+    'deps': [x_headers, fc_dep, ft_dep, cairo_dep, xrender_dep, m_dep],
+    'ver': '2.0.0', 'so': '2', 'pc_name': 'xft', 'pc_ver': '2.3.6',
+    'desc': 'Xft over the xlib-wayland raster font path',
+    'reqs': ['x11', 'fontconfig', 'freetype2', 'xrender'],
+  },
+  {
+    'name': 'Xrandr', 'src': 'src/xrandr/xrandr.c',
+    'deps': [x_headers, m_dep],
+    'ver': '2.0.2', 'so': '2', 'pc_name': 'xrandr', 'pc_ver': '1.4.0',
+    'desc': 'X Resize and Rotate (RandR 1.4) over Wayland',
+    'reqs': ['x11'],
+  },
+  {
+    'name': 'Xfixes', 'src': 'src/xfixes/xfixes.c',
+    'deps': [x_headers],
+    'ver': '3.1.0', 'so': '3', 'pc_name': 'xfixes', 'pc_ver': '6.0.2',
+    'desc': 'XFixes over xlib-wayland',
+    'reqs': ['x11'],
+  },
+  {
+    'name': 'Xcursor', 'src': 'src/xcursor/xcursor.c',
+    'deps': [x_headers],
+    'ver': '1.2.3', 'so': '1', 'pc_name': 'xcursor', 'pc_ver': '1.2.3',
+    'desc': 'X cursor loading over xlib-wayland',
+    'reqs': ['x11'],
+  },
+  {
+    'name': 'Xext', 'src': 'src/xext/xext.c',
+    'deps': [x_headers],
+    'ver': '6.4.0', 'so': '6', 'pc_name': 'xext', 'pc_ver': '1.3.7',
+    'desc': 'X extensions (SHAPE/SHM/Sync, extutil) over xlib-wayland',
+    'reqs': ['x11'],
+  },
+  {
+    'name': 'Xdamage', 'src': 'src/xdamage/xdamage.c',
+    'deps': [x_headers],
+    'ver': '1.1.7', 'so': '1', 'pc_name': 'xdamage', 'pc_ver': '1.1.7',
+    'desc': 'X Damage over xlib-wayland',
+    'reqs': ['x11'],
+  },
+  {
+    'name': 'Xcomposite', 'src': 'src/xcomposite/xcomposite.c',
+    'deps': [x_headers],
+    'ver': '1.0.0', 'so': '1', 'pc_name': 'xcomposite', 'pc_ver': '0.4.7',
+    'desc': 'X Composite over xlib-wayland',
+    'reqs': ['x11'],
+  },
+  {
+    'name': 'Xinerama', 'src': 'src/xinerama/xinerama.c',
+    'deps': [x_headers],
+    'ver': '1.1.6', 'so': '1', 'pc_name': 'xinerama', 'pc_ver': '1.1.6',
+    'desc': 'Xinerama monitor geometry over xlib-wayland',
+    'reqs': ['x11'],
+  },
+  {
+    'name': 'X11-xcb', 'src': 'src/x11xcb/x11xcb.c',
+    'deps': [x_headers, xcb_dep],
+    'ver': '1.0.0', 'so': '1', 'pc_name': 'x11-xcb', 'pc_ver': '1.8.13',
+    'desc': 'Xlib/XCB glue for xlib-wayland',
+    'reqs': ['x11', 'xcb'],
+  },
+]
 
-# libXft's real version line is 2.3.x; GTK2 requires `xft >= 2.0.0`, so a
-# .pc version of 0.1.0 (the project version) fails its configure outright.
-pkg.generate(libxft,
-  name: 'xft',
-  filebase: 'xft',
-  version: '2.3.6',
-  description: 'Xft over the Motif/Wayland raster font path',
-  requires: 'x11')
+ext_libs = {}
+foreach e : ext_specs
+  lib = shared_library(e['name'],
+    e['src'],
+    include_directories: inc,
+    dependencies: e['deps'],
+    link_with: libx11,
+    c_args: strict_c_args,
+    gnu_symbol_visibility: 'hidden',
+    version: e['ver'],
+    soversion: e['so'],
+    install: true)
+  pkg.generate(lib,
+    name: e['pc_name'],
+    filebase: e['pc_name'],
+    version: e['pc_ver'],
+    description: e['desc'],
+    requires: e['reqs'])
+  ext_libs += { e['name']: lib }
+endforeach
 
-# RandR lives in its own library, as in Xorg.  We advertise 1.4 (the single
-# monitor covers the wl_output; XRRGetOutputInfo reports its physical size, so
-# GDK derives a real DPI).  Installing libXrandr.so.2 here shadows the host's
-# -- the same soname -- so GTK2/GDK use this facade instead of issuing RandR
-# wire requests that we do not implement (which made XRRQueryVersion return 0
-# and left GDK without monitor millimetres).
-libxrandr = shared_library('Xrandr',
-  'src/xrandr/xrandr.c',
-  include_directories: inc,
-  dependencies: [x_headers, m_dep],
-  link_with: libx11,
-  gnu_symbol_visibility: 'hidden',
-  version: '2.0.2',
-  soversion: '2',
-  install: true)
+libxft        = ext_libs['Xft']
+libxrandr     = ext_libs['Xrandr']
+libxfixes     = ext_libs['Xfixes']
+libxcursor    = ext_libs['Xcursor']
+libxext       = ext_libs['Xext']
+libxdamage    = ext_libs['Xdamage']
+libxcomposite = ext_libs['Xcomposite']
+libxinerama   = ext_libs['Xinerama']
+libx11xcb     = ext_libs['X11-xcb']
 
-pkg.generate(libxrandr,
-  name: 'xrandr',
-  filebase: 'xrandr',
-  version: '1.4.0',
-  description: 'X Resize and Rotate (RandR 1.4) over Wayland',
-  requires: 'x11')
-
-# libXfixes: GDK uses XFixes for clipboard owner-change notifications,
-# regions and cursor changes.  Shadowing the host's libXfixes.so.3 (same
-# soname) keeps GDK from sending XFixes protocol we do not speak; the work is
-# in src/xlib/xfixes.c.
-libxfixes = shared_library('Xfixes',
-  'src/xfixes/xfixes.c',
-  include_directories: inc,
-  dependencies: x_headers,
-  link_with: libx11,
-  gnu_symbol_visibility: 'hidden',
-  version: '3.1.0',
-  soversion: '3',
-  install: true)
-
-pkg.generate(libxfixes,
-  name: 'xfixes',
-  filebase: 'xfixes',
-  version: '6.0.2',
-  description: 'XFixes over the Motif/Wayland shim',
-  requires: 'x11')
-
-# libXcursor: GDK loads themed cursors through it.  Named/shape lookups become
-# Wayland cursor-theme lookups and image cursors become ARGB Wayland cursor
-# buffers (src/xlib/cursor.c).
-libxcursor = shared_library('Xcursor',
-  'src/xcursor/xcursor.c',
-  include_directories: inc,
-  dependencies: x_headers,
-  link_with: libx11,
-  gnu_symbol_visibility: 'hidden',
-  version: '1.2.3',
-  soversion: '1',
-  install: true)
-
-pkg.generate(libxcursor,
-  name: 'xcursor',
-  filebase: 'xcursor',
-  version: '1.2.3',
-  description: 'X cursor loading over the Motif/Wayland shim',
-  requires: 'x11')
-
-# libXext: carries extutil (used by libXi/libXtst/libXv/... to find their
-# display) plus SHAPE/MIT-SHM/Sync.  Shadowing the host's libXext.so.6 routes
-# GDK's SHM/Sync calls to us.  XShape* lives here, as in Xorg, over the window
-# shape state in libX11 (src/xlib/xshape.c).
-libxext = shared_library('Xext',
-  'src/xext/xext.c',
-  include_directories: inc,
-  dependencies: x_headers,
-  link_with: libx11,
-  gnu_symbol_visibility: 'hidden',
-  version: '6.4.0',
-  soversion: '6',
-  install: true)
-
-pkg.generate(libxext,
-  name: 'xext',
-  filebase: 'xext',
-  version: '1.3.7',
-  description: 'X extensions (SHAPE/SHM/Sync, extutil) over the Motif/Wayland shim',
-  requires: 'x11')
-
-# libXdamage / libXcomposite: GDK's composited-window path.  The shim owns
-# _NET_WM_CM_S0 and exposes a depth-32 ARGB visual, so GTK requests RGBA
-# windows; redirect is a no-op (the Wayland compositor does the compositing)
-# and DAMAGE objects live in libX11 (src/xlib/xdamage.c).
-libxdamage = shared_library('Xdamage',
-  'src/xdamage/xdamage.c',
-  include_directories: inc,
-  dependencies: x_headers,
-  link_with: libx11,
-  gnu_symbol_visibility: 'hidden',
-  version: '1.1.7',
-  soversion: '1',
-  install: true)
-
-pkg.generate(libxdamage,
-  name: 'xdamage',
-  filebase: 'xdamage',
-  version: '1.1.7',
-  description: 'X Damage over the Motif/Wayland shim',
-  requires: 'x11')
-
-libxcomposite = shared_library('Xcomposite',
-  'src/xcomposite/xcomposite.c',
-  include_directories: inc,
-  dependencies: x_headers,
-  link_with: libx11,
-  gnu_symbol_visibility: 'hidden',
-  version: '1.0.0',
-  soversion: '1',
-  install: true)
-
-pkg.generate(libxcomposite,
-  name: 'xcomposite',
-  filebase: 'xcomposite',
-  version: '0.4.7',
-  description: 'X Composite over the Motif/Wayland shim',
-  requires: 'x11')
-
-# libXinerama: the pre-RandR multi-monitor extension.  Reports the Wayland
-# output(s) as Xinerama screens (src/xlib/xinerama.c).
-libxinerama = shared_library('Xinerama',
-  'src/xinerama/xinerama.c',
-  include_directories: inc,
-  dependencies: x_headers,
-  link_with: libx11,
-  gnu_symbol_visibility: 'hidden',
-  version: '1.1.6',
-  soversion: '1',
-  install: true)
-
-pkg.generate(libxinerama,
-  name: 'xinerama',
-  filebase: 'xinerama',
-  version: '1.1.6',
-  description: 'Xinerama monitor geometry over the Motif/Wayland shim',
-  requires: 'x11')
-
-# libX11-xcb: XCB-based toolkits call XGetXCBConnection to reach the server's
-# MIT-SHM extension through XCB (Firefox's nsShmImage).  The shim has no XCB
-# transport, so XGetXCBConnection returns a libxcb error-state connection and
-# such probes see the extension as absent, falling back to XPutImage.  The
-# same soname as Xorg's library lets it shadow the host one at run time.
-libx11xcb = shared_library('X11-xcb',
-  'src/x11xcb/x11xcb.c',
-  include_directories: inc,
-  dependencies: [x_headers, xcb_dep],
-  link_with: libx11,
-  gnu_symbol_visibility: 'hidden',
-  version: '1.0.0',
-  soversion: '1',
-  install: true)
-
-pkg.generate(libx11xcb,
-  name: 'x11-xcb',
-  filebase: 'x11-xcb',
-  version: '1.8.13',
-  description: 'Xlib/XCB glue for the Motif/Wayland Xlib shim',
-  requires: 'x11')
+install_data('scripts/xlib-wayland-run',
+  install_dir: get_option('bindir'),
+  install_mode: 'rwxr-xr-x')
 
 # ---------------------------------------------------------------- tests/tools
 
 if get_option('tests')
+  xi_dep = dependency('xi')
   test_draw = executable('test_draw', 'tests/test_draw.c',
     include_directories: inc,
     dependencies: [wl_dep],
@@ -434,14 +350,14 @@ if get_option('tests')
   # Compositing path: depth-32 ARGB visual, _NET_WM_CM_S0, XComposite/XDamage.
   executable('test_composite', 'tests/test_composite.c',
     include_directories: inc,
-    dependencies: [wl_dep, dependency('xrender')],
+    dependencies: [wl_dep, xrender_dep],
     link_with: [libx11, libxcomposite, libxdamage],
     install: false)
 
   # XInput2 touch: device classes from the Wayland seat, XI_Touch* events.
   executable('test_xi2_touch', 'tests/test_xi2_touch.c',
     include_directories: inc,
-    dependencies: [wl_dep, dependency('xi')],
+    dependencies: [wl_dep, xi_dep],
     link_with: [libx11],
     install: false)
 
@@ -462,7 +378,7 @@ if get_option('tests')
   # Xft Render-level entry points draw through a Picture.
   executable('test_xftrender', 'tests/test_xftrender.c',
     include_directories: inc,
-    dependencies: [wl_dep, dependency('xrender'), dependency('xft')],
+    dependencies: [wl_dep, x_headers, xrender_dep, fc_dep, ft_dep],
     link_with: [libx11, libxft],
     install: false)
 
@@ -476,7 +392,7 @@ if get_option('tests')
   # XI2 pointer/keyboard events from Wayland input.
   executable('test_xi2_events', 'tests/test_xi2_events.c',
     include_directories: inc,
-    dependencies: [wl_dep, dependency('xi')],
+    dependencies: [wl_dep, xi_dep],
     link_with: [libx11],
     install: false)
 
@@ -484,7 +400,7 @@ if get_option('tests')
   # XIGetSelectedEvents.
   executable('test_render_extra', 'tests/test_render_extra.c',
     include_directories: inc,
-    dependencies: [wl_dep, xrender_dep, dependency('xft'), dependency('xi')],
+    dependencies: [wl_dep, x_headers, xrender_dep, fc_dep, ft_dep, xi_dep],
     link_with: [libx11, libxft],
     install: false)
 
@@ -508,7 +424,7 @@ if get_option('tests')
     include_directories: inc, link_with: libx11, install: false)
   executable('test_xft', 'tests/test_xft.c',
     include_directories: inc,
-    dependencies: [xrender_dep, dependency('xft')],
+    dependencies: [x_headers, xrender_dep, fc_dep, ft_dep],
     link_with: [libx11, libxft],
     install: false)
 endif

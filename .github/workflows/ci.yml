@@ -47,6 +47,27 @@ jobs:
           name: testlog-sanitize
           path: build-sanitize/meson-logs/
 
+  tsan:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: scripts/ci.sh deps
+      - run: scripts/ci.sh tsan
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: testlog-tsan
+          path: build-tsan/meson-logs/
+
+  lint:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: scripts/ci.sh deps
+      - run: scripts/ci.sh lint
+
   coverage:
     runs-on: ubuntu-latest
     container: archlinux:latest
