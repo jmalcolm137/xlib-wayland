@@ -1,0 +1,413 @@
+/*
+ * X11 behavioral conformance suite (part 4):
+ * Window stacking & hierarchy (XConfigureWindow stack modes/siblings,
+ * XRestackWindows, XCirculateSubwindows*, subwindow lifecycle, background/border),
+ * ICCCM properties & atom batch APIs, 16-bit font metrics/drawing/info,
+ * and XImage/XBitmap round-trips.
+ */
+#define _POSIX_C_SOURCE 200809L
+#include <X11/Xlib.h>
+#include <X11/Xutil.h>
+#include <X11/Xatom.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+static int g_pass = 0, g_fail = 0;
+#define CHECK(expr) do { \
+    if (expr) { g_pass++; printf("ok %d - %s\n", g_pass + g_fail, #expr); } \
+    else { g_fail++; printf("not ok %d - %s (line %d)\n", g_pass + g_fail, #expr, __LINE__); } \
+} while (0)
+
+static int g_last_err = 0;
+static int err_capture(Display *d, XErrorEvent *ev)
+{
+    (void)d;
+    g_last_err = ev->error_code;
+    return 0;
+}
+
+static int query_order(Display *d, Window par, Window *out, int cap)
+{
+    Window root = 0, parent = 0, *kids = NULL;
+    unsigned int nkids = 0;
+    if (!XQueryTree(d, par, &root, &parent, &kids, &nkids)) return -1;
+    int n = (int)nkids < cap ? (int)nkids : cap;
+    for (int i = 0; i < n; i++) out[i] = kids[i];
+    if (kids) XFree(kids);
+    return (int)nkids;
+}
+
+static void test_window_stacking_and_lifecycle(Display *d)
+{
+    Window root = DefaultRootWindow(d);
+    Window par = XCreateSimpleWindow(d, root, 0, 0, 200, 200, 0, 0, 0);
+    Window other = XCreateSimpleWindow(d, root, 0, 0, 50, 50, 0, 0, 0);
+    /* Three overlapping children: initial bottom-to-top order is c1, c2, c3. */
+    Window c1 = XCreateSimpleWindow(d, par, 10, 10, 60, 60, 1, 0, 0x111111);
+    Window c2 = XCreateSimpleWindow(d, par, 20, 20, 60, 60, 1, 0, 0x222222);
+    Window c3 = XCreateSimpleWindow(d, par, 30, 30, 60, 60, 1, 0, 0x333333);
+
+    Window ord[8];
+    CHECK(query_order(d, par, ord, 8) == 3);
+    CHECK(ord[0] == c1 && ord[1] == c2 && ord[2] == c3);
+
+    /* XConfigureWindow: geometry + border_width */
+    XWindowChanges wc;
+    memset(&wc, 0, sizeof wc);
+    wc.x = 12; wc.y = 14; wc.width = 64; wc.height = 66; wc.border_width = 3;
+    CHECK(XConfigureWindow(d, c1, CWX | CWY | CWWidth | CWHeight | CWBorderWidth, &wc) != 0);
+    XWindowAttributes wa;
+    CHECK(XGetWindowAttributes(d, c1, &wa) != 0);
+    CHECK(wa.x == 12 && wa.y == 14 && wa.width == 64 && wa.height == 66 && wa.border_width == 3);
+
+    /* CWStackMode without CWSibling: Above / Below */
+    wc.stack_mode = Above;
+    CHECK(XConfigureWindow(d, c1, CWStackMode, &wc) != 0);
+    CHECK(query_order(d, par, ord, 8) == 3 && ord[0] == c2 && ord[1] == c3 && ord[2] == c1);
+
+    wc.stack_mode = Below;
+    CHECK(XConfigureWindow(d, c1, CWStackMode, &wc) != 0);
+    CHECK(query_order(d, par, ord, 8) == 3 && ord[0] == c1 && ord[1] == c2 && ord[2] == c3);
+
+    /* CWStackMode with CWSibling: Above / Below */
+    wc.sibling = c2; wc.stack_mode = Above;
+    CHECK(XConfigureWindow(d, c1, CWSibling | CWStackMode, &wc) != 0);
+    CHECK(query_order(d, par, ord, 8) == 3 && ord[0] == c2 && ord[1] == c1 && ord[2] == c3);
+
+    wc.sibling = c2; wc.stack_mode = Below;
+    CHECK(XConfigureWindow(d, c3, CWSibling | CWStackMode, &wc) != 0);
+    CHECK(query_order(d, par, ord, 8) == 3 && ord[0] == c3 && ord[1] == c2 && ord[2] == c1);
+
+    /* TopIf / BottomIf / Opposite (overlapping siblings) */
+    wc.stack_mode = TopIf;
+    CHECK(XConfigureWindow(d, c3, CWStackMode, &wc) != 0);
+    CHECK(query_order(d, par, ord, 8) == 3 && ord[2] == c3); /* raised to top */
+
+    wc.stack_mode = BottomIf;
+    CHECK(XConfigureWindow(d, c3, CWStackMode, &wc) != 0);
+    CHECK(query_order(d, par, ord, 8) == 3 && ord[0] == c3); /* lowered to bottom */
+
+    wc.sibling = c1; wc.stack_mode = Opposite;
+    CHECK(XConfigureWindow(d, c3, CWSibling | CWStackMode, &wc) != 0);
+    CHECK(query_order(d, par, ord, 8) == 3 && ord[2] == c3); /* c1 occluded c3 -> top */
+
+    wc.sibling = c1; wc.stack_mode = Opposite;
+    CHECK(XConfigureWindow(d, c3, CWSibling | CWStackMode, &wc) != 0);
+    CHECK(query_order(d, par, ord, 8) == 3 && ord[0] == c3); /* c3 occluded c1 -> bottom */
+
+    /* CWSibling error checks: non-sibling -> BadMatch, nonexistent -> BadWindow */
+    XErrorHandler prev = XSetErrorHandler(err_capture);
+    g_last_err = 0;
+    wc.sibling = other; wc.stack_mode = Above;
+    XConfigureWindow(d, c1, CWSibling | CWStackMode, &wc);
+    XSync(d, False);
+    CHECK(g_last_err == BadMatch);
+
+    g_last_err = 0;
+    wc.sibling = 0xdeadbeef; wc.stack_mode = Above;
+    XConfigureWindow(d, c1, CWSibling | CWStackMode, &wc);
+    XSync(d, False);
+    CHECK(g_last_err == BadWindow);
+    XSetErrorHandler(prev);
+
+    /* XRestackWindows: top-to-bottom list [c2, c1, c3] -> bottom-to-top [c3, c1, c2] */
+    Window restack[3] = { c2, c1, c3 };
+    CHECK(XRestackWindows(d, restack, 3) != 0);
+    CHECK(query_order(d, par, ord, 8) == 3 && ord[0] == c3 && ord[1] == c1 && ord[2] == c2);
+
+    /* XCirculateSubwindows: RaiseLowest & LowerHighest */
+    CHECK(XCirculateSubwindows(d, par, RaiseLowest) != 0);
+    CHECK(query_order(d, par, ord, 8) == 3 && ord[0] == c1 && ord[1] == c2 && ord[2] == c3);
+
+    CHECK(XCirculateSubwindows(d, par, LowerHighest) != 0);
+    CHECK(query_order(d, par, ord, 8) == 3 && ord[0] == c3 && ord[1] == c1 && ord[2] == c2);
+
+    /* Background, background pixmap, border */
+    CHECK(XSetWindowBackground(d, c1, 0x445566) != 0);
+    Pixmap bgpm = XCreatePixmap(d, par, 8, 8, DefaultDepth(d, DefaultScreen(d)));
+    CHECK(XSetWindowBackgroundPixmap(d, c1, bgpm) != 0);
+    CHECK(XSetWindowBackgroundPixmap(d, c1, None) != 0);
+    CHECK(XSetWindowBorder(d, c1, 0xabcdef) != 0);
+    XFreePixmap(d, bgpm);
+
+    /* MapSubwindows, UnmapSubwindows, Iconify, Withdraw, ReconfigureWMWindow, DestroySubwindows */
+    CHECK(XMapWindow(d, par) != 0);
+    CHECK(XMapSubwindows(d, par) != 0);
+    CHECK(XGetWindowAttributes(d, c1, &wa) != 0 && wa.map_state == IsViewable);
+    CHECK(XUnmapSubwindows(d, par) != 0);
+    CHECK(XGetWindowAttributes(d, c1, &wa) != 0 && wa.map_state == IsUnmapped);
+
+    wc.width = 210; wc.height = 220;
+    CHECK(XReconfigureWMWindow(d, par, DefaultScreen(d), CWWidth | CWHeight, &wc) != 0);
+    CHECK(XIconifyWindow(d, par, DefaultScreen(d)) != 0);
+    CHECK(XWithdrawWindow(d, par, DefaultScreen(d)) != 0);
+
+    CHECK(XDestroySubwindows(d, par) != 0);
+    CHECK(query_order(d, par, ord, 8) == 0);
+
+    XDestroyWindow(d, other);
+    XDestroyWindow(d, par);
+}
+
+static void test_properties_and_atoms(Display *d)
+{
+    Window root = DefaultRootWindow(d);
+    Window w = XCreateSimpleWindow(d, root, 0, 0, 100, 100, 0, 0, 0);
+
+    /* XInternAtoms + XGetAtomNames */
+    char *names_in[3] = { "MW_CONF_A", "MW_CONF_B", "MW_CONF_C" };
+    Atom atoms[3] = { 0, 0, 0 };
+    CHECK(XInternAtoms(d, names_in, 3, False, atoms) != 0);
+    CHECK(atoms[0] != None && atoms[1] != None && atoms[2] != None);
+    CHECK(atoms[0] != atoms[1] && atoms[1] != atoms[2]);
+
+    char *names_out[3] = { NULL, NULL, NULL };
+    CHECK(XGetAtomNames(d, atoms, 3, names_out) != 0);
+    CHECK(names_out[0] && strcmp(names_out[0], "MW_CONF_A") == 0);
+    CHECK(names_out[1] && strcmp(names_out[1], "MW_CONF_B") == 0);
+    CHECK(names_out[2] && strcmp(names_out[2], "MW_CONF_C") == 0);
+    for (int i = 0; i < 3; i++) XFree(names_out[i]);
+
+    /* XListProperties + XRotateWindowProperties */
+    long v1 = 10, v2 = 20, v3 = 30;
+    XChangeProperty(d, w, atoms[0], XA_CARDINAL, 32, PropModeReplace, (unsigned char *)&v1, 1);
+    XChangeProperty(d, w, atoms[1], XA_CARDINAL, 32, PropModeReplace, (unsigned char *)&v2, 1);
+    XChangeProperty(d, w, atoms[2], XA_CARDINAL, 32, PropModeReplace, (unsigned char *)&v3, 1);
+
+    int nprops = 0;
+    Atom *plist = XListProperties(d, w, &nprops);
+    CHECK(plist != NULL && nprops == 3);
+    XFree(plist);
+
+    /* Rotate +1: atoms[0] -> atoms[1], atoms[1] -> atoms[2], atoms[2] -> atoms[0] */
+    CHECK(XRotateWindowProperties(d, w, atoms, 3, 1) != 0);
+    Atom actual_type; int actual_fmt; unsigned long nitems, after; unsigned char *prop = NULL;
+    CHECK(XGetWindowProperty(d, w, atoms[0], 0, 1, False, XA_CARDINAL,
+                             &actual_type, &actual_fmt, &nitems, &after, &prop) == Success);
+    CHECK(prop && nitems == 1 && *(long *)prop == 30);
+    XFree(prop);
+
+    /* Rotate -1: restores original */
+    CHECK(XRotateWindowProperties(d, w, atoms, 3, -1) != 0);
+    prop = NULL;
+    CHECK(XGetWindowProperty(d, w, atoms[0], 0, 1, False, XA_CARDINAL,
+                             &actual_type, &actual_fmt, &nitems, &after, &prop) == Success);
+    CHECK(prop && nitems == 1 && *(long *)prop == 10);
+    XFree(prop);
+
+    /* Missing property in XRotateWindowProperties triggers BadMatch */
+    Atom missing = XInternAtom(d, "MW_CONF_MISSING", False);
+    Atom bad_list[2] = { atoms[0], missing };
+    XErrorHandler prev = XSetErrorHandler(err_capture);
+    g_last_err = 0;
+    XRotateWindowProperties(d, w, bad_list, 2, 1);
+    XSync(d, False);
+    CHECK(g_last_err == BadMatch);
+    XSetErrorHandler(prev);
+
+    /* XSetStandardProperties + XGetIconName */
+    char *argv[] = { "prog", "--flag" };
+    XSizeHints sh;
+    memset(&sh, 0, sizeof sh);
+    sh.flags = PMinSize | PMaxSize;
+    sh.min_width = 50; sh.min_height = 40;
+    sh.max_width = 800; sh.max_height = 600;
+    CHECK(XSetStandardProperties(d, w, "StdTitle", "StdIcon", None, argv, 2, &sh) != 0);
+    char *icon_name = NULL;
+    CHECK(XGetIconName(d, w, &icon_name) != 0 && icon_name && strcmp(icon_name, "StdIcon") == 0);
+    XFree(icon_name);
+
+    /* XSetWMSizeHints / XGetWMSizeHints on arbitrary atom */
+    Atom custom_sh = XInternAtom(d, "MW_CUSTOM_SIZE_HINTS", False);
+    XSetWMSizeHints(d, w, &sh, custom_sh);
+    XSizeHints sh_out;
+    long supplied = 0;
+    memset(&sh_out, 0, sizeof sh_out);
+    CHECK(XGetWMSizeHints(d, w, &sh_out, &supplied, custom_sh) != 0);
+    CHECK(sh_out.min_width == 50 && sh_out.min_height == 40 &&
+          sh_out.max_width == 800 && sh_out.max_height == 600);
+
+    /* XSetWMProperties */
+    XTextProperty win_tp, icon_tp;
+    char *wn = "WMPropWin", *in = "WMPropIcon";
+    CHECK(XStringListToTextProperty(&wn, 1, &win_tp) != 0);
+    CHECK(XStringListToTextProperty(&in, 1, &icon_tp) != 0);
+    XWMHints *wmh = XAllocWMHints();
+    wmh->flags = InputHint | StateHint;
+    wmh->input = True;
+    wmh->initial_state = NormalState;
+    XClassHint *ch = XAllocClassHint();
+    ch->res_name = "myres";
+    ch->res_class = "MyClass";
+    XSetWMProperties(d, w, &win_tp, &icon_tp, argv, 2, &sh, wmh, ch);
+    XFree(win_tp.value);
+    XFree(icon_tp.value);
+    XFree(wmh);
+    XFree(ch);
+
+    char *got_icon = NULL;
+    CHECK(XGetIconName(d, w, &got_icon) != 0 && got_icon && strcmp(got_icon, "WMPropIcon") == 0);
+    XFree(got_icon);
+
+    /* XSetWMColormapWindows / XGetWMColormapWindows */
+    Window cw_in[2] = { w, root };
+    CHECK(XSetWMColormapWindows(d, w, cw_in, 2) != 0);
+    Window *cw_out = NULL;
+    int ncw = 0;
+    CHECK(XGetWMColormapWindows(d, w, &cw_out, &ncw) != 0);
+    CHECK(ncw == 2 && cw_out[0] == w && cw_out[1] == root);
+    XFree(cw_out);
+
+    XDestroyWindow(d, w);
+}
+
+static void test_fonts_16bit_and_info(Display *d)
+{
+    /* XListFontsWithInfo + XFreeFontInfo */
+    int count = 0;
+    XFontStruct *info = NULL;
+    char **names = XListFontsWithInfo(d, "*", 10, &count, &info);
+    CHECK(names != NULL && count > 0 && info != NULL);
+    CHECK(info[0].ascent > 0 && info[0].max_bounds.width > 0);
+    CHECK(XFreeFontInfo(names, info, count) != 0);
+
+    /* XLoadFont + XUnloadFont */
+    Font fid = XLoadFont(d, "fixed");
+    CHECK(fid != None);
+    CHECK(XUnloadFont(d, fid) != 0);
+
+    /* XGetFontProperty */
+    XFontStruct *fs = XLoadQueryFont(d, "fixed");
+    CHECK(fs != NULL);
+    unsigned long propval = 999;
+    CHECK(XGetFontProperty(fs, XA_POINT_SIZE, &propval) == False && propval == 0);
+
+    XFontProp fp = { XA_POINT_SIZE, 120 };
+    XFontStruct fake = *fs;
+    fake.properties = &fp;
+    fake.n_properties = 1;
+    CHECK(XGetFontProperty(&fake, XA_POINT_SIZE, &propval) == True && propval == 120);
+
+    /* 16-bit text metrics & drawing (XDrawString16, XDrawImageString16, XDrawText16) */
+    XChar2b text16[4] = { {0, 'A'}, {0, 'B'}, {0, 'C'}, {0, 'D'} };
+    int w16 = XTextWidth16(fs, text16, 4);
+    CHECK(w16 > 0);
+
+    int dir = 0, asc = 0, desc = 0;
+    XCharStruct overall;
+    XTextExtents16(fs, text16, 4, &dir, &asc, &desc, &overall);
+    CHECK(overall.width == w16 && asc > 0);
+
+    XQueryTextExtents16(d, fs->fid, text16, 4, &dir, &asc, &desc, &overall);
+    CHECK(overall.width == w16);
+
+    Window root = DefaultRootWindow(d);
+    Pixmap pm = XCreatePixmap(d, root, 120, 40, DefaultDepth(d, DefaultScreen(d)));
+    GC gc = XCreateGC(d, pm, 0, NULL);
+    XSetFont(d, gc, fs->fid);
+    XSetForeground(d, gc, 0x000000);
+    XFillRectangle(d, pm, gc, 0, 0, 120, 40);
+
+    XSetForeground(d, gc, 0xffffff);
+    XSetBackground(d, gc, 0x002244);
+    XDrawString16(d, pm, gc, 4, 16, text16, 4);
+    XDrawImageString16(d, pm, gc, 4, 34, text16, 4);
+
+    XTextItem16 items16[2] = {
+        { text16, 2, 0, None },
+        { text16 + 2, 2, 4, None },
+    };
+    XDrawText16(d, pm, gc, 60, 16, items16, 2);
+
+    XImage *img = XGetImage(d, pm, 0, 0, 120, 40, AllPlanes, ZPixmap);
+    CHECK(img != NULL);
+    int lit = 0;
+    for (int y = 0; y < 40; y++)
+        for (int x = 0; x < 120; x++)
+            if ((XGetPixel(img, x, y) & 0xffffff) == 0xffffff) lit++;
+    CHECK(lit > 10);
+    XDestroyImage(img);
+
+    XFreeGC(d, gc);
+    XFreePixmap(d, pm);
+    XFreeFont(d, fs);
+}
+
+static void test_image_and_bitmap_roundtrip(Display *d)
+{
+    Window root = DefaultRootWindow(d);
+    unsigned int depth = (unsigned int)DefaultDepth(d, DefaultScreen(d));
+
+    /* 8x4 checkerboard bitmap (LSB first per byte) */
+    static const char bits[4] = { 0x55, (char)0xaa, 0x55, (char)0xaa };
+    Pixmap pm = XCreatePixmapFromBitmapData(d, root, (char *)bits, 8, 4,
+                                            0x00ff00, 0x0000ff, depth);
+    CHECK(pm != None);
+
+    XImage *img = XGetImage(d, pm, 0, 0, 8, 4, AllPlanes, ZPixmap);
+    CHECK(img != NULL);
+    CHECK((XGetPixel(img, 0, 0) & 0xffffff) == 0x00ff00);
+    CHECK((XGetPixel(img, 1, 0) & 0xffffff) == 0x0000ff);
+    CHECK((XGetPixel(img, 0, 1) & 0xffffff) == 0x0000ff);
+    CHECK((XGetPixel(img, 1, 1) & 0xffffff) == 0x00ff00);
+
+    /* XGetSubImage into a larger destination XImage at offset (2, 1) */
+    char *buf = calloc(16 * 8, 4);
+    XImage *dst = XCreateImage(d, DefaultVisual(d, DefaultScreen(d)), depth,
+                               ZPixmap, 0, buf, 16, 8, 32, 16 * 4);
+    CHECK(dst != NULL);
+    XImage *ret = XGetSubImage(d, pm, 0, 0, 8, 4, AllPlanes, ZPixmap, dst, 2, 1);
+    CHECK(ret == dst);
+    CHECK((XGetPixel(dst, 2, 1) & 0xffffff) == 0x00ff00);
+    CHECK((XGetPixel(dst, 3, 1) & 0xffffff) == 0x0000ff);
+    CHECK((XGetPixel(dst, 0, 0) & 0xffffff) == 0x000000);
+
+    /* XSubImage + XAddPixel */
+    XImage *sub = XSubImage(dst, 2, 1, 4, 2);
+    CHECK(sub != NULL);
+    CHECK((XGetPixel(sub, 0, 0) & 0xffffff) == 0x00ff00);
+    CHECK(XAddPixel(sub, 1) != 0);
+    CHECK((XGetPixel(sub, 0, 0) & 0xffffff) == 0x00ff01);
+    XDestroyImage(sub);
+    XDestroyImage(dst);
+    XDestroyImage(img);
+    XFreePixmap(d, pm);
+
+    /* XWriteBitmapFile + XReadBitmapFile round-trip with hotspot */
+    Pixmap bm = XCreateBitmapFromData(d, root, bits, 8, 4);
+    CHECK(bm != None);
+    char path[] = "/tmp/mw-xbm-XXXXXX";
+    int fd = mkstemp(path);
+    CHECK(fd >= 0);
+    if (fd >= 0) close(fd);
+    CHECK(XWriteBitmapFile(d, path, bm, 8, 4, 3, 2) == BitmapSuccess);
+
+    unsigned int rw = 0, rh = 0;
+    int xh = -1, yh = -1;
+    Pixmap bm2 = None;
+    CHECK(XReadBitmapFile(d, root, path, &rw, &rh, &bm2, &xh, &yh) == BitmapSuccess);
+    CHECK(rw == 8 && rh == 4 && xh == 3 && yh == 2 && bm2 != None);
+    unlink(path);
+    XFreePixmap(d, bm2);
+    XFreePixmap(d, bm);
+}
+
+int main(void)
+{
+    Display *d = XOpenDisplay(NULL);
+    if (!d) {
+        printf("1..0 # SKIP cannot open display\n");
+        return 0;
+    }
+
+    test_window_stacking_and_lifecycle(d);
+    test_properties_and_atoms(d);
+    test_fonts_16bit_and_info(d);
+    test_image_and_bitmap_roundtrip(d);
+
+    XCloseDisplay(d);
+    printf("1..%d\n", g_pass + g_fail);
+    return g_fail ? 1 : 0;
+}

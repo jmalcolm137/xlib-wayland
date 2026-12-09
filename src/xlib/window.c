@@ -147,6 +147,52 @@ static void link_top(MwWindow *parent, MwWindow *win)
     parent->last_child = win;
 }
 
+static void link_bottom(MwWindow *parent, MwWindow *win)
+{
+    win->parent = parent;
+    win->next_sib = parent->children;
+    win->prev_sib = NULL;
+    if (parent->children) parent->children->prev_sib = win;
+    else parent->last_child = win;
+    parent->children = win;
+}
+
+static void link_above(MwWindow *parent, MwWindow *win, MwWindow *sib)
+{
+    win->parent = parent;
+    win->prev_sib = sib;
+    win->next_sib = sib->next_sib;
+    if (sib->next_sib) sib->next_sib->prev_sib = win;
+    else parent->last_child = win;
+    sib->next_sib = win;
+}
+
+static void link_below(MwWindow *parent, MwWindow *win, MwWindow *sib)
+{
+    win->parent = parent;
+    win->next_sib = sib;
+    win->prev_sib = sib->prev_sib;
+    if (sib->prev_sib) sib->prev_sib->next_sib = win;
+    else parent->children = win;
+    sib->prev_sib = win;
+}
+
+static bool windows_overlap(const MwWindow *a, const MwWindow *b)
+{
+    int ax2 = a->x + a->w + 2 * a->border_width;
+    int ay2 = a->y + a->h + 2 * a->border_width;
+    int bx2 = b->x + b->w + 2 * b->border_width;
+    int by2 = b->y + b->h + 2 * b->border_width;
+    return a->x < bx2 && ax2 > b->x && a->y < by2 && ay2 > b->y;
+}
+
+static bool window_is_above(const MwWindow *a, const MwWindow *b)
+{
+    for (const MwWindow *c = b->next_sib; c; c = c->next_sib)
+        if (c == a) return true;
+    return false;
+}
+
 void mw_window_damage_rect(MwWindow *win, int x, int y, int w, int h)
 {
     if (!win || w <= 0 || h <= 0) return;
@@ -923,6 +969,18 @@ int XConfigureWindow(Display *d, Window w, unsigned int value_mask,
 {
     MwWindow *win = mw_window(d, w);
     if (!win) { mw_bad_resource(d, BadWindow, X_ConfigureWindow, w); return 0; }
+    MwWindow *sib = NULL;
+    if (value_mask & CWSibling) {
+        sib = mw_window(d, values->sibling);
+        if (!sib) {
+            mw_bad_resource(d, BadWindow, X_ConfigureWindow, values->sibling);
+            return 0;
+        }
+        if (sib->parent != win->parent) {
+            mw_deliver_error(d, BadMatch, X_ConfigureWindow, 0, values->sibling, 0);
+            return 0;
+        }
+    }
     int x = win->x, y = win->y;
     int width = win->w, height = win->h;
     if (value_mask & CWX) x = values->x;
@@ -932,6 +990,59 @@ int XConfigureWindow(Display *d, Window w, unsigned int value_mask,
     if (value_mask & CWBorderWidth) win->border_width = values->border_width;
     if (value_mask & (CWX | CWY | CWWidth | CWHeight))
         mw_window_move_resize(win, x, y, width, height);
+    if ((value_mask & CWStackMode) && win->parent) {
+        MwWindow *par = win->parent;
+        int mode = values->stack_mode;
+        if (sib && sib != win) {
+            if (mode == Above) {
+                unlink_child(win);
+                link_above(par, win, sib);
+            } else if (mode == Below) {
+                unlink_child(win);
+                link_below(par, win, sib);
+            } else if (mode == TopIf) {
+                if (window_is_above(sib, win) && windows_overlap(sib, win)) {
+                    unlink_child(win);
+                    link_top(par, win);
+                }
+            } else if (mode == BottomIf) {
+                if (window_is_above(win, sib) && windows_overlap(win, sib)) {
+                    unlink_child(win);
+                    link_bottom(par, win);
+                }
+            } else if (mode == Opposite) {
+                if (window_is_above(sib, win) && windows_overlap(sib, win)) {
+                    unlink_child(win);
+                    link_top(par, win);
+                } else if (window_is_above(win, sib) && windows_overlap(win, sib)) {
+                    unlink_child(win);
+                    link_bottom(par, win);
+                }
+            }
+        } else if (!sib) {
+            if (mode == Above) {
+                unlink_child(win);
+                link_top(par, win);
+            } else if (mode == Below) {
+                unlink_child(win);
+                link_bottom(par, win);
+            } else if (mode == TopIf || mode == BottomIf || mode == Opposite) {
+                bool occluded = false, occludes = false;
+                for (MwWindow *c = win->next_sib; c; c = c->next_sib)
+                    if (windows_overlap(c, win)) { occluded = true; break; }
+                for (MwWindow *c = win->prev_sib; c; c = c->prev_sib)
+                    if (windows_overlap(win, c)) { occludes = true; break; }
+                if ((mode == TopIf || mode == Opposite) && occluded) {
+                    unlink_child(win);
+                    link_top(par, win);
+                } else if ((mode == BottomIf || mode == Opposite) && occludes) {
+                    unlink_child(win);
+                    link_bottom(par, win);
+                }
+            }
+        }
+        mw_window_damage(par);
+    }
     dispatch_configure_notify(d, win);
     mw_window_damage(win);
     return 1;

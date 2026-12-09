@@ -70,7 +70,11 @@ GContext XGContextFromGC(GC gc) { return gc ? gc->gid : 0; }
 void XFlushGC(Display *d, GC gc) { (void)d; (void)gc; }
 
 int XCirculateSubwindows(Display *d, Window w, int direction)
-{ (void)d; (void)w; (void)direction; return 1; }
+{
+    if (direction == RaiseLowest) return XCirculateSubwindowsUp(d, w);
+    if (direction == LowerHighest) return XCirculateSubwindowsDown(d, w);
+    return 1;
+}
 int XCirculateSubwindowsUp(Display *d, Window w)
 {
     MwWindow *win = mw_window(d, w);
@@ -89,7 +93,13 @@ int XCirculateSubwindowsDown(Display *d, Window w)
 
 int XRestackWindows(Display *d, Window *windows, int n)
 {
-    (void)d; (void)windows; (void)n;
+    if (!d || !windows || n < 2) return 1;
+    for (int i = 1; i < n; i++) {
+        XWindowChanges wc;
+        wc.sibling = windows[i - 1];
+        wc.stack_mode = Below;
+        XConfigureWindow(d, windows[i], CWSibling | CWStackMode, &wc);
+    }
     return 1;
 }
 
@@ -107,7 +117,15 @@ int XFreeFontPath(char **list)
     return 1;
 }
 int XFreeFontInfo(char **names, XFontStruct *free_info, int actual_count)
-{ (void)names; (void)free_info; (void)actual_count; return 1; }
+{
+    if (names) XFreeFontNames(names);
+    if (free_info) {
+        for (int i = 0; i < actual_count; i++)
+            free(free_info[i].properties);
+        free(free_info);
+    }
+    return 1;
+}
 
 int XAddHosts(Display *d, XHostAddress *hosts, int num_hosts)
 { (void)d; (void)hosts; (void)num_hosts; return 1; }

@@ -196,15 +196,47 @@ int XFreeFontNames(char **list)
 char **XListFontsWithInfo(Display *d, _Xconst char *pattern, int maxnames,
                           int *count, XFontStruct **info)
 {
-    (void)d; (void)pattern; (void)maxnames; (void)info;
-    if (count) *count = 0;
-    return NULL;
+    int n = 0;
+    char **names = XListFonts(d, pattern, maxnames, &n);
+    if (count) *count = n;
+    if (!names || n <= 0) {
+        if (info) *info = NULL;
+        return names;
+    }
+    XFontStruct *arr = calloc((size_t)n, sizeof(XFontStruct));
+    if (!arr) {
+        XFreeFontNames(names);
+        if (count) *count = 0;
+        if (info) *info = NULL;
+        return NULL;
+    }
+    for (int i = 0; i < n; i++) {
+        XFontStruct *fs = XLoadQueryFont(d, names[i]);
+        if (fs) {
+            arr[i] = *fs;
+            arr[i].fid = None;
+            arr[i].per_char = NULL;
+            arr[i].properties = NULL;
+            arr[i].n_properties = 0;
+            XFreeFont(d, fs);
+        }
+    }
+    if (info) *info = arr;
+    else free(arr);
+    return names;
 }
 
 Bool XGetFontProperty(XFontStruct *fs, Atom atom, unsigned long *value)
 {
-    (void)atom;
     if (!fs) return False;
+    if (fs->properties && fs->n_properties > 0) {
+        for (int i = 0; i < fs->n_properties; i++) {
+            if (fs->properties[i].name == atom) {
+                if (value) *value = fs->properties[i].card32;
+                return True;
+            }
+        }
+    }
     if (value) *value = 0;
     return False;
 }

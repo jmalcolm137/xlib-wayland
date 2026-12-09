@@ -985,6 +985,7 @@ int XRotateWindowProperties(Display *d, Window w, Atom properties[],
         props[i] = mw_get_prop(d, win, properties[i]);
         if (!props[i]) {
             free(props);
+            mw_deliver_error(d, BadMatch, X_RotateProperties, 0, w, 0);
             return 1;
         }
     }
