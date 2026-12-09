@@ -53,6 +53,8 @@ void mw_surface_write_png(MwSurface *s, const char *path);
 
 /* Signal that mw_surface_data() was written to directly. */
 void mw_surface_mark_dirty(MwSurface *s);
+/* Flush any pending backend drawing before reading mw_surface_data(). */
+void mw_surface_flush(MwSurface *s);
 
 /* ---------------------------------------------------------------- canvases */
 

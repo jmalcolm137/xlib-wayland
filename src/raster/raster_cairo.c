@@ -148,6 +148,11 @@ void mw_surface_mark_dirty(MwSurface *s)
     if (s) cairo_surface_mark_dirty(s->cs);
 }
 
+void mw_surface_flush(MwSurface *s)
+{
+    if (s && s->cs) cairo_surface_flush(s->cs);
+}
+
 void *mw_surface_native(MwSurface *s)
 {
     return s ? (void *)s->cs : NULL;

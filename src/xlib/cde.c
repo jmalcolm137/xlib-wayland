@@ -4,9 +4,11 @@
 #include "internal.h"
 
 #include <fcntl.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/file.h>
 #include <unistd.h>
 
 /* Read the Workspace Manager state: workspace names (comma separated) and the
@@ -26,10 +28,11 @@ static void mw_read_workspace_state(char *names, size_t namesz, int *current)
                  (rt && *rt) ? rt : "/tmp");
         state = path;
     }
-    int fd = mw_state_open(state, O_RDONLY, 0);
+    int fd = mw_state_open(state, O_RDONLY, LOCK_SH);
     if (fd >= 0) {
         size_t len = 0;
         char *buf = mw_state_read(fd, 64 * 1024, &len);
+        flock(fd, LOCK_UN);
         close(fd);
         if (buf) {
             for (char *p = buf; *p; ) {
@@ -97,24 +100,28 @@ static void mw_set_workspace_props(Display *d, MwWindow *wm)
  * state.  Only a window carrying the synthetic list is the WM window. */
 void mw_refresh_workspace_props(Display *d, MwWindow *win)
 {
-    Atom pl = mw_intern_atom(d, "_DT_WORKSPACE_LIST", false);
-    if (mw_get_prop(d, win, pl))
+    XDisplayImpl *dp = MWD(d);
+    if (dp->cde_ws_list == None)
+        dp->cde_ws_list = mw_intern_atom(d, "_DT_WORKSPACE_LIST", false);
+    if (mw_get_prop(d, win, dp->cde_ws_list))
         mw_set_workspace_props(d, win);
 }
 
 void mw_cde_before_prop_get(Display *d, MwWindow *win, Atom property)
 {
-    Atom ws_list = mw_intern_atom(d, "_DT_WORKSPACE_LIST", true);
-    Atom ws_cur  = mw_intern_atom(d, "_DT_WORKSPACE_CURRENT", true);
-    if ((ws_list != None && property == ws_list) ||
-        (ws_cur != None && property == ws_cur))
+    XDisplayImpl *dp = MWD(d);
+    if ((dp->cde_ws_list != None && property == dp->cde_ws_list) ||
+        (dp->cde_ws_cur != None && property == dp->cde_ws_cur))
         mw_refresh_workspace_props(d, win);
 }
 
 void mw_cde_patch_smprop(Display *d, Atom property, int format,
                          unsigned long nitems, unsigned char *data)
 {
-    if (property == mw_intern_atom(d, "_DT_SM_WINDOW_INFO", false) &&
+    XDisplayImpl *dp = MWD(d);
+    if (dp->cde_sm_win_info == None)
+        dp->cde_sm_win_info = mw_intern_atom(d, "_DT_SM_WINDOW_INFO", true);
+    if (dp->cde_sm_win_info != None && property == dp->cde_sm_win_info &&
         format == 32 && nitems >= 2 && data) {
         /* Substitute our local proxy window for the manager's. */
         uint32_t v = (uint32_t)mw_smprop_proxy_window(d);
@@ -142,64 +149,44 @@ const char *mw_cde_motif_helper(void)
     return (helper && *helper) ? helper : NULL;
 }
 
+static int g_no_wm_info;
+static pthread_once_t g_wm_info_once = PTHREAD_ONCE_INIT;
+
+static void check_no_wm_info(void)
+{
+    /* Read once without calling unsetenv() (which races with concurrent
+     * getenv() calls in multi-threaded processes). */
+    const char *e = getenv("CDE_NO_WM_INFO");
+    g_no_wm_info = (e && *e) ? 1 : 0;
+}
+
 void mw_init_wm_window(Display *d)
 {
     XDisplayImpl *dp = MWD(d);
     MwWindow *root = mw_window(d, MWSCR(d)->root);
     if (!root) return;
 
-    /* Advertise the ToolTalk session on the root window, as a real X server's
-     * session manager does. */
-    {
-        const char *tt = getenv("TT_SESSION");
-        if (tt && *tt) {
-            Atom a1 = mw_intern_atom(d, "_SUN_TT_SESSION", False);
-            Atom a2 = mw_intern_atom(d, "TT_SESSION", False);
-            mw_set_prop(d, root, a1, XA_STRING, 8,
-                        (const unsigned char *)tt, strlen(tt));
-            mw_set_prop(d, root, a2, XA_STRING, 8,
-                        (const unsigned char *)tt, strlen(tt));
-        }
-    }
-
-    /* Consume CDE_NO_WM_INFO once so dtwm can claim the screen without passing
-     * the opt-out on to child apps it launches. */
-    static int no_wm_info = -1;
-    if (no_wm_info < 0) {
-        no_wm_info = getenv("CDE_NO_WM_INFO") ? 1 : 0;
-        if (no_wm_info)
-            unsetenv("CDE_NO_WM_INFO");
-    }
-    if (no_wm_info) return;
-
+    /* Minimal EWMH identification is always published (independent of CDE
+     * opt-outs) so toolkits enable _NET_WM_MOVERESIZE and _NET_WM_STATE. */
     MwWindow *wm = mw_create_window(d, root->id, 0, 0, 1, 1, 0, 24,
                                     InputOutput, &dp->visual, 0, NULL);
     if (!wm) return;
 
-    Atom mwm_info = mw_intern_atom(d, "_MOTIF_WM_INFO", False);
-    uint32_t info[2];
-    info[0] = 1;                  /* flags */
-    info[1] = (uint32_t)wm->id;   /* wmWindow */
-    mw_set_prop(d, root, mwm_info, mwm_info, 32, (const unsigned char *)info, 2);
-
-    mw_set_workspace_props(d, wm);
-
-    /* Minimal EWMH identification so toolkits enable _NET_WM_MOVERESIZE etc. */
     {
-        Atom supported = mw_intern_atom(d, "_NET_SUPPORTED", False);
-        Atom check     = mw_intern_atom(d, "_NET_SUPPORTING_WM_CHECK", False);
+        Atom supported = mw_intern_atom(d, "_NET_SUPPORTED", false);
+        Atom check     = mw_intern_atom(d, "_NET_SUPPORTING_WM_CHECK", false);
         unsigned long atoms[16];
         int n = 0;
         atoms[n++] = supported;
         atoms[n++] = check;
-        atoms[n++] = mw_intern_atom(d, "_NET_WM_NAME", False);
-        atoms[n++] = mw_intern_atom(d, "_NET_WM_MOVERESIZE", False);
-        atoms[n++] = mw_intern_atom(d, "_NET_CLOSE_WINDOW", False);
-        atoms[n++] = mw_intern_atom(d, "_NET_ACTIVE_WINDOW", False);
-        atoms[n++] = mw_intern_atom(d, "_NET_WM_STATE", False);
-        atoms[n++] = mw_intern_atom(d, "_NET_WM_STATE_FULLSCREEN", False);
-        atoms[n++] = mw_intern_atom(d, "_NET_WM_STATE_MAXIMIZED_VERT", False);
-        atoms[n++] = mw_intern_atom(d, "_NET_WM_STATE_MAXIMIZED_HORZ", False);
+        atoms[n++] = mw_intern_atom(d, "_NET_WM_NAME", false);
+        atoms[n++] = mw_intern_atom(d, "_NET_WM_MOVERESIZE", false);
+        atoms[n++] = mw_intern_atom(d, "_NET_CLOSE_WINDOW", false);
+        atoms[n++] = mw_intern_atom(d, "_NET_ACTIVE_WINDOW", false);
+        atoms[n++] = mw_intern_atom(d, "_NET_WM_STATE", false);
+        atoms[n++] = mw_intern_atom(d, "_NET_WM_STATE_FULLSCREEN", false);
+        atoms[n++] = mw_intern_atom(d, "_NET_WM_STATE_MAXIMIZED_VERT", false);
+        atoms[n++] = mw_intern_atom(d, "_NET_WM_STATE_MAXIMIZED_HORZ", false);
         XChangeProperty(d, root->id, supported, XA_ATOM, 32, PropModeReplace,
                         (unsigned char *)atoms, n);
         unsigned long wid = wm->id;
@@ -208,9 +195,36 @@ void mw_init_wm_window(Display *d)
         XChangeProperty(d, wm->id, check, XA_WINDOW, 32, PropModeReplace,
                         (unsigned char *)&wid, 1);
         const char *name = "xlib-wayland";
-        XChangeProperty(d, wm->id, mw_intern_atom(d, "_NET_WM_NAME", False),
-                        mw_intern_atom(d, "UTF8_STRING", False), 8,
+        XChangeProperty(d, wm->id, mw_intern_atom(d, "_NET_WM_NAME", false),
+                        mw_intern_atom(d, "UTF8_STRING", false), 8,
                         PropModeReplace, (const unsigned char *)name,
                         (int)strlen(name));
     }
+
+    /* Advertise the ToolTalk session on the root window, as a real X server's
+     * session manager does. */
+    {
+        const char *tt = getenv("TT_SESSION");
+        if (tt && *tt) {
+            Atom a1 = mw_intern_atom(d, "_SUN_TT_SESSION", false);
+            Atom a2 = mw_intern_atom(d, "TT_SESSION", false);
+            mw_set_prop(d, root, a1, XA_STRING, 8,
+                        (const unsigned char *)tt, strlen(tt));
+            mw_set_prop(d, root, a2, XA_STRING, 8,
+                        (const unsigned char *)tt, strlen(tt));
+        }
+    }
+
+    pthread_once(&g_wm_info_once, check_no_wm_info);
+    if (g_no_wm_info) return;
+
+    Atom mwm_info = mw_intern_atom(d, "_MOTIF_WM_INFO", false);
+    uint32_t info[2];
+    info[0] = 1;                  /* flags */
+    info[1] = (uint32_t)wm->id;   /* wmWindow */
+    mw_set_prop(d, root, mwm_info, mwm_info, 32, (const unsigned char *)info, 2);
+
+    dp->cde_ws_list = mw_intern_atom(d, "_DT_WORKSPACE_LIST", false);
+    dp->cde_ws_cur  = mw_intern_atom(d, "_DT_WORKSPACE_CURRENT", false);
+    mw_set_workspace_props(d, wm);
 }

@@ -857,6 +857,11 @@ typedef struct _XDisplayImpl {
     /* X11 session protocol relay (session.c). */
     int                         session_fd;
     char                        session_path[192];
+
+    /* Cached CDE property atoms (avoid per-XGetWindowProperty interning). */
+    Atom                        cde_ws_list;
+    Atom                        cde_ws_cur;
+    Atom                        cde_sm_win_info;
 } XDisplayImpl;
 
 #define MWD(d)     ((XDisplayImpl *)(d))

@@ -1,5 +1,6 @@
 /* window.c — the in-process X window tree and window-management API. */
 #include "internal.h"
+#include <X11/Xproto.h>
 
 #include <fcntl.h>
 #include <stdlib.h>
@@ -811,7 +812,7 @@ Window XCreateWindow(Display *d, Window parent, int x, int y,
     MwWindow *w = mw_create_window(d, parent, x, y, (int)width, (int)height,
                                    (int)border_width, depth, c_class, visual,
                                    valuemask, attributes);
-    if (!w) { mw_bad_alloc(d, 1 /* X_CreateWindow */); return None; }
+    if (!w) { mw_bad_alloc(d, X_CreateWindow); return None; }
     return w->id;
 }
 
@@ -850,7 +851,7 @@ int XDestroySubwindows(Display *d, Window w)
 int XMapWindow(Display *d, Window w)
 {
     MwWindow *win = mw_window(d, w);
-    if (!win) { mw_bad_resource(d, BadWindow, 8 /* X_MapWindow */, w); return 0; }
+    if (!win) { mw_bad_resource(d, BadWindow, X_MapWindow, w); return 0; }
     mw_map_window(d, win, false);
     return 1;
 }
@@ -858,7 +859,7 @@ int XMapWindow(Display *d, Window w)
 int XMapRaised(Display *d, Window w)
 {
     MwWindow *win = mw_window(d, w);
-    if (!win) { mw_bad_resource(d, BadWindow, 8 /* X_MapWindow */, w); return 0; }
+    if (!win) { mw_bad_resource(d, BadWindow, X_MapWindow, w); return 0; }
     mw_map_window(d, win, true);
     return 1;
 }
@@ -866,7 +867,8 @@ int XMapRaised(Display *d, Window w)
 int XMapSubwindows(Display *d, Window w)
 {
     MwWindow *win = mw_window(d, w);
-    if (win) for (MwWindow *c = win->children; c; c = c->next_sib)
+    if (!win) { mw_bad_resource(d, BadWindow, X_MapSubwindows, w); return 0; }
+    for (MwWindow *c = win->children; c; c = c->next_sib)
         mw_map_window(d, c, false);
     return 1;
 }
@@ -874,7 +876,7 @@ int XMapSubwindows(Display *d, Window w)
 int XUnmapWindow(Display *d, Window w)
 {
     MwWindow *win = mw_window(d, w);
-    if (!win) { mw_bad_resource(d, BadWindow, 10 /* X_UnmapWindow */, w); return 0; }
+    if (!win) { mw_bad_resource(d, BadWindow, X_UnmapWindow, w); return 0; }
     mw_unmap_window(d, win);
     return 1;
 }
@@ -882,7 +884,8 @@ int XUnmapWindow(Display *d, Window w)
 int XUnmapSubwindows(Display *d, Window w)
 {
     MwWindow *win = mw_window(d, w);
-    if (win) for (MwWindow *c = win->children; c; c = c->next_sib)
+    if (!win) { mw_bad_resource(d, BadWindow, X_UnmapSubwindows, w); return 0; }
+    for (MwWindow *c = win->children; c; c = c->next_sib)
         mw_unmap_window(d, c);
     return 1;
 }
@@ -919,7 +922,7 @@ int XConfigureWindow(Display *d, Window w, unsigned int value_mask,
                      XWindowChanges *values)
 {
     MwWindow *win = mw_window(d, w);
-    if (!win) { mw_bad_resource(d, BadWindow, 12 /* X_ConfigureWindow */, w); return 0; }
+    if (!win) { mw_bad_resource(d, BadWindow, X_ConfigureWindow, w); return 0; }
     int x = win->x, y = win->y;
     int width = win->w, height = win->h;
     if (value_mask & CWX) x = values->x;
@@ -937,7 +940,7 @@ int XConfigureWindow(Display *d, Window w, unsigned int value_mask,
 int XMoveWindow(Display *d, Window w, int x, int y)
 {
     MwWindow *win = mw_window(d, w);
-    if (!win) { mw_bad_resource(d, BadWindow, 12 /* X_ConfigureWindow */, w); return 0; }
+    if (!win) { mw_bad_resource(d, BadWindow, X_ConfigureWindow, w); return 0; }
     mw_window_move_resize(win, x, y, win->w, win->h);
     dispatch_configure_notify(d, win);
     return 1;
@@ -946,7 +949,7 @@ int XMoveWindow(Display *d, Window w, int x, int y)
 int XResizeWindow(Display *d, Window w, unsigned int width, unsigned int height)
 {
     MwWindow *win = mw_window(d, w);
-    if (!win) { mw_bad_resource(d, BadWindow, 12 /* X_ConfigureWindow */, w); return 0; }
+    if (!win) { mw_bad_resource(d, BadWindow, X_ConfigureWindow, w); return 0; }
     mw_window_move_resize(win, win->x, win->y, (int)width, (int)height);
     dispatch_configure_notify(d, win);
     return 1;
@@ -956,7 +959,7 @@ int XMoveResizeWindow(Display *d, Window w, int x, int y,
                       unsigned int width, unsigned int height)
 {
     MwWindow *win = mw_window(d, w);
-    if (!win) { mw_bad_resource(d, BadWindow, 12 /* X_ConfigureWindow */, w); return 0; }
+    if (!win) { mw_bad_resource(d, BadWindow, X_ConfigureWindow, w); return 0; }
     mw_window_move_resize(win, x, y, (int)width, (int)height);
     /* window_resize() has already exposed the window; exposing
      * the whole window here as well made every widget repaint from scratch on
@@ -968,7 +971,7 @@ int XMoveResizeWindow(Display *d, Window w, int x, int y,
 int XRaiseWindow(Display *d, Window w)
 {
     MwWindow *win = mw_window(d, w);
-    if (!win) { mw_bad_resource(d, BadWindow, 12 /* X_ConfigureWindow */, w); return 0; }
+    if (!win) { mw_bad_resource(d, BadWindow, X_ConfigureWindow, w); return 0; }
     if (!win->parent) return 0;
     /* unlink_child() clears win->parent, so it has to be read first --
      * dereferencing it afterwards crashed on the NULL.  NEdit calls this to
@@ -984,7 +987,7 @@ int XRaiseWindow(Display *d, Window w)
 int XLowerWindow(Display *d, Window w)
 {
     MwWindow *win = mw_window(d, w);
-    if (!win) { mw_bad_resource(d, BadWindow, 12 /* X_ConfigureWindow */, w); return 0; }
+    if (!win) { mw_bad_resource(d, BadWindow, X_ConfigureWindow, w); return 0; }
     if (!win->parent) return 0;
     MwWindow *par = win->parent;
     unlink_child(win);
@@ -1007,7 +1010,7 @@ int XReparentWindow(Display *d, Window w, Window parent, int x, int y)
      * every walk up the tree would loop forever). */
     for (MwWindow *a = par; a; a = a->parent)
         if (a == win) {
-            mw_deliver_error(d, BadMatch, 7 /* X_ReparentWindow */, 0, w, 0);
+            mw_deliver_error(d, BadMatch, X_ReparentWindow, 0, w, 0);
             return 0;
         }
     MwWindow *old = win->parent;
@@ -1147,7 +1150,7 @@ Status XGetGeometry(Display *d, Drawable dr, Window *root_return,
         if (depth_return) *depth_return = pm->depth;
         return 1;
     }
-    mw_bad_resource(d, BadDrawable, 14 /* X_GetGeometry */, dr);
+    mw_bad_resource(d, BadDrawable, X_GetGeometry, dr);
     return 0;
 }
 
@@ -1155,7 +1158,7 @@ Status XGetWindowAttributes(Display *d, Window w, XWindowAttributes *attr)
 {
     MwWindow *win = mw_window(d, w);
     if (!win) {
-        mw_bad_resource(d, BadWindow, 3 /* X_GetWindowAttributes */, w);
+        mw_bad_resource(d, BadWindow, X_GetWindowAttributes, w);
         return 0;
     }
     memset(attr, 0, sizeof *attr);
@@ -1190,7 +1193,7 @@ int XChangeWindowAttributes(Display *d, Window w, unsigned long mask,
 {
     MwWindow *win = mw_window(d, w);
     if (!win) {
-        mw_bad_resource(d, BadWindow, 2 /* X_ChangeWindowAttributes */, w);
+        mw_bad_resource(d, BadWindow, X_ChangeWindowAttributes, w);
         return 0;
     }
     if (!attr) return 0;
@@ -1217,7 +1220,7 @@ Status XQueryTree(Display *d, Window w, Window *root_return, Window *parent_retu
 {
     MwWindow *win = mw_window(d, w);
     if (!win) {
-        mw_bad_resource(d, BadWindow, 15 /* X_QueryTree */, w);
+        mw_bad_resource(d, BadWindow, X_QueryTree, w);
         return 0;
     }
     if (root_return) *root_return = MWSCR(d)->root;
@@ -1306,7 +1309,7 @@ int XSetInputFocus(Display *d, Window w, int revert_to, Time time)
     MwWindow *win = NULL;
     if (w > PointerRoot) {
         win = mw_window(d, w);
-        if (!win) { mw_bad_resource(d, BadWindow, 42 /* X_SetInputFocus */, w); return 0; }
+        if (!win) { mw_bad_resource(d, BadWindow, X_SetInputFocus, w); return 0; }
     }
     mw_set_focus(d, win);
     MWD(d)->focus_explicit = true;

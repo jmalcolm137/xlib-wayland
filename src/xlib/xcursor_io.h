@@ -81,7 +81,10 @@ static inline FILE *mw_xcur_scan_theme(const char *theme, const char *name,
                                        const char *search_path, int depth)
 {
     if (!theme || !*theme || !name || !*name || depth > 16) return NULL;
-    if (strchr(theme, '/') || strchr(name, '/')) return NULL;
+    if (strchr(theme, '/') || strchr(name, '/') ||
+        strcmp(theme, "..") == 0 || strcmp(name, "..") == 0 ||
+        strcmp(theme, ".") == 0 || strcmp(name, ".") == 0)
+        return NULL;
     if (!search_path || !*search_path) search_path = mw_xcur_default_path();
 
     FILE *f = NULL;
@@ -131,16 +134,20 @@ static inline uint32_t *mw_xcur_read_best_image(FILE *f, int size,
     if (hdr < MW_XCUR_HEADER_LEN || hdr > len ||
         ntoc > MW_XCUR_MAX_TOC || ntoc > (len - hdr) / 12)
         goto done;
-    uint32_t best = 0, pos = 0;
+    uint32_t target = size > 0 ? (uint32_t)size : 0;
+    uint32_t best = 0, best_dist = UINT32_MAX, pos = 0;
     for (uint32_t i = 0; i < ntoc; i++) {
         const unsigned char *t = buf + hdr + i * 12;
         if (mw_xcur_rd32(t) != MW_XCUR_IMAGE_TYPE) continue;
         uint32_t sub = mw_xcur_rd32(t + 4);
-        if (!pos || abs((int)sub - size) < abs((int)best - size)) {
+        uint32_t dist = sub > target ? sub - target : target - sub;
+        if (!pos || dist < best_dist) {
             best = sub;
+            best_dist = dist;
             pos = mw_xcur_rd32(t + 8);
         }
     }
+    (void)best;
     if (!pos || pos > len || len - pos < MW_XCUR_IMAGE_HEADER_LEN) goto done;
     const unsigned char *c = buf + pos;
     uint32_t cw = mw_xcur_rd32(c + 16), ch = mw_xcur_rd32(c + 20);

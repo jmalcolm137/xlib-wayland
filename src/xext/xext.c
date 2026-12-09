@@ -218,12 +218,7 @@ Status XShmQueryVersion(Display *dpy, int *major, int *minor, Bool *pixmaps)
     return True;
 }
 
-/* Event numbers are allocated in src/xlib/internal.h (MW_XSHM_EVENT_BASE,
- * MW_XSYNC_*): they must not collide with another extension's. */
-#define MW_XSHM_EVENT_BASE  95
-#define MW_XSYNC_EVENT_BASE 96
-#define MW_XSYNC_ERROR_BASE 156
-
+/* MW_XSHM_EVENT_BASE / MW_XSYNC_* are imported from mw_ext.h. */
 int XShmGetEventBase(Display *dpy) { (void)dpy; return MW_XSHM_EVENT_BASE; }
 
 /* The image struct is Xlib's, but its pixels belong to the caller's shm

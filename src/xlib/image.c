@@ -1,5 +1,6 @@
 /* image.c — XImage objects and pixmaps (including bitmaps). */
 #include "internal.h"
+#include <X11/Xproto.h>
 
 #include <limits.h>
 #include <stdlib.h>
@@ -379,13 +380,13 @@ Pixmap XCreatePixmap(Display *d, Drawable dr, unsigned int width,
 {
     (void)dr;
     MwPixmap *pm = calloc(1, sizeof *pm);
-    if (!pm) { mw_bad_alloc(d, 53 /* X_CreatePixmap */); return None; }
+    if (!pm) { mw_bad_alloc(d, X_CreatePixmap); return None; }
     pm->id = mw_alloc_id(d);
     pm->w = (int)width; pm->h = (int)height;
     pm->depth = (int)depth;
     pm->screen = MWSCR(d);
     pm->surface = mw_surface_create((int)width, (int)height);
-    if (!pm->surface) { free(pm); mw_bad_alloc(d, 53 /* X_CreatePixmap */); return None; }
+    if (!pm->surface) { free(pm); mw_bad_alloc(d, X_CreatePixmap); return None; }
     mw_surface_clear(pm->surface, 0x00000000);
     mw_register(d, pm->id, MW_OBJ_PIXMAP, pm);
     if (MW_TRACE_RENDER())

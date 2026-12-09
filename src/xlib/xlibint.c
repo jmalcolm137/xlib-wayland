@@ -413,7 +413,15 @@ void *XESetPrintErrorValues(Display *d, int ext, void *p) { (void)d; (void)ext; 
 void *XESetCopyEventCookie(Display *d, int ext, void *p) { (void)d; (void)ext; (void)p; return NULL; }
 void *XESetWireToEventCookie(Display *d, int ext, void *p) { (void)d; (void)ext; (void)p; return NULL; }
 
-/* ------------------------------------------------------- threading */
+/* ------------------------------------------------------- threading
+ *
+ * Threading contract: XInitThreads() enables the per-display recursive mutex
+ * used by XLockDisplay() / XUnlockDisplay(), and global tables (Xrm quarks,
+ * RGB colour database, FreeType init, error handlers) are thread-safe.
+ * Public Xlib entry points do NOT implicitly acquire display_lock, so
+ * multi-threaded callers sharing a Display* must bracket calls with
+ * XLockDisplay() / XUnlockDisplay().
+ */
 
 static int g_threads_enabled = 0;
 

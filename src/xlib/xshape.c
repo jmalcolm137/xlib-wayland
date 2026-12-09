@@ -65,6 +65,7 @@ void mw_shape_combine_mask(Display *d, Window dest, int kind, int x_off, int y_o
     mw_render_drain(d);
     MwPixmap *pm = mw_pixmap(d, src);
     if (!pm || !pm->surface) return;
+    mw_surface_flush(pm->surface);
     int pw = mw_surface_width(pm->surface);
     int ph = mw_surface_height(pm->surface);
     const uint32_t *px = (const uint32_t *)mw_surface_data(pm->surface);
@@ -104,6 +105,21 @@ void mw_shape_combine_shape(Display *d, Window dest, int kind, int x_off, int y_
 {
     (void)src_kind;
     MwWindow *s = mw_window(d, src);
+    if (s && s->has_shape) {
+        int n = 0;
+        pixman_box32_t *boxes = pixman_region32_rectangles(&s->shape, &n);
+        XRectangle *rects = n > 0 ? malloc((size_t)n * sizeof *rects) : NULL;
+        if (n > 0 && !rects) return;
+        for (int i = 0; i < n; i++) {
+            rects[i].x = (short)boxes[i].x1;
+            rects[i].y = (short)boxes[i].y1;
+            rects[i].width = (unsigned short)(boxes[i].x2 - boxes[i].x1);
+            rects[i].height = (unsigned short)(boxes[i].y2 - boxes[i].y1);
+        }
+        mw_shape_combine_rectangles(d, dest, kind, x_off, y_off, rects, n, op, YXBanded);
+        free(rects);
+        return;
+    }
     XRectangle box = { (short)x_off, (short)y_off,
                        (unsigned short)(s ? s->w : 0), (unsigned short)(s ? s->h : 0) };
     mw_shape_combine_rectangles(d, dest, kind, 0, 0, &box, 1, op, 0);

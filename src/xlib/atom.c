@@ -1,5 +1,6 @@
 /* atom.c — atoms, window properties, ICCCM WM hints, text properties. */
 #include "internal.h"
+#include <X11/Xproto.h>
 
 #include <stdlib.h>
 #include <string.h>
@@ -380,11 +381,11 @@ int XChangeProperty(Display *d, Window w, Atom property, Atom type, int format,
 {
     MwWindow *win = mw_window(d, w);
     if (!win) {
-        mw_bad_resource(d, BadWindow, 18 /* X_ChangeProperty */, w);
+        mw_bad_resource(d, BadWindow, X_ChangeProperty, w);
         return 0;
     }
     if ((format != 8 && format != 16 && format != 32) || nelements < 0) {
-        mw_deliver_error(d, BadValue, 18 /* X_ChangeProperty */, 0, w, 0);
+        mw_deliver_error(d, BadValue, X_ChangeProperty, 0, w, 0);
         return 0;
     }
 
@@ -394,7 +395,7 @@ int XChangeProperty(Display *d, Window w, Atom property, Atom type, int format,
     if (mode == PropModePrepend || mode == PropModeAppend) {
         MwProp *old = mw_get_prop(d, win, property);
         if (old && (old->type != type || old->format != format)) {
-            mw_deliver_error(d, BadMatch, 18 /* X_ChangeProperty */, 0, w, 0);
+            mw_deliver_error(d, BadMatch, X_ChangeProperty, 0, w, 0);
             return 1;
         }
     }
@@ -469,7 +470,7 @@ int XGetWindowProperty(Display *d, Window w, Atom property, long long_offset,
 {
     MwWindow *win = mw_window(d, w);
     if (!win) {
-        mw_bad_resource(d, BadWindow, 20 /* X_GetProperty */, w);
+        mw_bad_resource(d, BadWindow, X_GetProperty, w);
         return BadWindow;
     }
     mw_cde_before_prop_get(d, win, property);
@@ -586,7 +587,7 @@ int XDeleteProperty(Display *d, Window w, Atom property)
 {
     MwWindow *win = mw_window(d, w);
     if (!win) {
-        mw_bad_resource(d, BadWindow, 19 /* X_DeleteProperty */, w);
+        mw_bad_resource(d, BadWindow, X_DeleteProperty, w);
         return 0;
     }
     if (mw_del_prop(d, win, property))

@@ -837,14 +837,14 @@ int XcursorGetDefaultSize(Display *dpy)
 XcursorBool XcursorSetResizable(Display *dpy, XcursorBool flag)
 {
     (void)dpy;
-    resizable = flag ? XcursorTrue : XcursorFalse;
+    __atomic_store_n(&resizable, flag ? XcursorTrue : XcursorFalse, __ATOMIC_RELEASE);
     return XcursorTrue;
 }
 
 XcursorBool XcursorGetResizable(Display *dpy)
 {
     (void)dpy;
-    return resizable;
+    return __atomic_load_n(&resizable, __ATOMIC_ACQUIRE);
 }
 
 XcursorBool XcursorSetTheme(Display *dpy, const char *theme)
@@ -863,37 +863,93 @@ char *XcursorGetTheme(Display *dpy)
 XcursorBool XcursorSetThemeCore(Display *dpy, XcursorBool flag)
 {
     (void)dpy;
-    theme_core = flag ? XcursorTrue : XcursorFalse;
+    __atomic_store_n(&theme_core, flag ? XcursorTrue : XcursorFalse, __ATOMIC_RELEASE);
     return XcursorTrue;
 }
 
 XcursorBool XcursorGetThemeCore(Display *dpy)
 {
     (void)dpy;
-    return theme_core;
+    return __atomic_load_n(&theme_core, __ATOMIC_ACQUIRE);
 }
 
 /* ------------------------------------------- Xlib cursor hook entry points */
+
+/* Minimal RFC 1321 MD5 matching libXcursor's XcursorImageHash. */
+typedef struct { uint32_t s[4]; uint64_t bits; unsigned char buf[64]; } XcMd5;
+
+static void md5_block(uint32_t s[4], const unsigned char b[64])
+{
+    static const uint32_t k[64] = {
+        0xd76aa478u,0xe8c7b756u,0x242070dbu,0xc1bdceeeu,0xf57c0fafu,0x4787c62au,0xa8304613u,0xfd469501u,
+        0x698098d8u,0x8b44f7afu,0xffff5bb1u,0x895cd7beu,0x6b901122u,0xfd987193u,0xa679438eu,0x49b40821u,
+        0xf61e2562u,0xc040b340u,0x265e5a51u,0xe9b6c7aau,0xd62f105du,0x02441453u,0xd8a1e681u,0xe7d3fbc8u,
+        0x21e1cde6u,0xc33707d6u,0xf4d50d87u,0x455a14edu,0xa9e3e905u,0xfcefa3f8u,0x676f02d9u,0x8d2a4c8au,
+        0xfffa3942u,0x8771f681u,0x6d9d6122u,0xfde5380cu,0xa4beea44u,0x4bdecfa9u,0xf6bb4b60u,0xbebfbc70u,
+        0x289b7ec6u,0xeaa127fau,0xd4ef3085u,0x04881d05u,0xd9d4d039u,0xe6db99e5u,0x1fa27cf8u,0xc4ac5665u,
+        0xf4292244u,0x432aff97u,0xab9423a7u,0xfc93a039u,0x655b59c3u,0x8f0ccc92u,0xffeff47du,0x85845dd1u,
+        0x6fa87e4fu,0xfe2ce6e0u,0xa3014314u,0x4e0811a1u,0xf7537e82u,0xbd3af235u,0x2ad7d2bbu,0xeb86d391u,
+    };
+    static const unsigned r[64] = {
+        7,12,17,22,7,12,17,22,7,12,17,22,7,12,17,22,
+        5, 9,14,20,5, 9,14,20,5, 9,14,20,5, 9,14,20,
+        4,11,16,23,4,11,16,23,4,11,16,23,4,11,16,23,
+        6,10,15,21,6,10,15,21,6,10,15,21,6,10,15,21,
+    };
+    uint32_t m[16];
+    for (int i = 0; i < 16; i++) m[i] = mw_xcur_rd32(b + i * 4);
+    uint32_t a = s[0], bb = s[1], c = s[2], d = s[3];
+    for (int i = 0; i < 64; i++) {
+        uint32_t f, g;
+        if (i < 16)      { f = (bb & c) | ((~bb) & d); g = (uint32_t)i; }
+        else if (i < 32) { f = (d & bb) | ((~d) & c);  g = (uint32_t)(5 * i + 1) & 15u; }
+        else if (i < 48) { f = bb ^ c ^ d;             g = (uint32_t)(3 * i + 5) & 15u; }
+        else             { f = c ^ (bb | (~d));        g = (uint32_t)(7 * i) & 15u; }
+        uint32_t tmp = d;
+        d = c; c = bb;
+        uint32_t v = a + f + k[i] + m[g];
+        bb = bb + ((v << r[i]) | (v >> (32u - r[i])));
+        a = tmp;
+    }
+    s[0] += a; s[1] += bb; s[2] += c; s[3] += d;
+}
+
+static void md5_update(XcMd5 *ctx, const unsigned char *data, size_t len)
+{
+    size_t idx = (size_t)((ctx->bits >> 3) & 63u);
+    ctx->bits += (uint64_t)len * 8u;
+    for (size_t i = 0; i < len; i++) {
+        ctx->buf[idx++] = data[i];
+        if (idx == 64) { md5_block(ctx->s, ctx->buf); idx = 0; }
+    }
+}
 
 void XcursorImageHash(XImage *image,
                       unsigned char hash[XCURSOR_BITMAP_HASH_SIZE])
 {
     memset(hash, 0, XCURSOR_BITMAP_HASH_SIZE);
     if (!image || image->width <= 0 || image->height <= 0) return;
-    /* Deterministic 128-bit FNV-1a-style fingerprint of the bitmap pixels. */
-    uint64_t h1 = 14695981039346656037ULL;
-    uint64_t h2 = 0x9e3779b97f4a7c15ULL;
-    h1 = (h1 ^ (uint64_t)image->width) * 1099511628211ULL;
-    h2 = (h2 ^ (uint64_t)image->height) * 1099511628211ULL;
+    XcMd5 ctx = { { 0x67452301u, 0xefcdab89u, 0x98badcfeu, 0x10325476u }, 0, {0} };
     for (int y = 0; y < image->height; y++) {
         for (int x = 0; x < image->width; x++) {
-            unsigned long p = XGetPixel(image, x, y) & 1UL;
-            h1 = (h1 ^ (p + (uint64_t)x)) * 1099511628211ULL;
-            h2 = (h2 ^ (p + (uint64_t)y)) * 1099511628211ULL;
+            unsigned char b = (unsigned char)(XGetPixel(image, x, y) ? 1 : 0);
+            md5_update(&ctx, &b, 1);
         }
     }
-    memcpy(hash, &h1, 8);
-    memcpy(hash + 8, &h2, 8);
+    uint64_t total_bits = ctx.bits;
+    unsigned char pad = 0x80;
+    md5_update(&ctx, &pad, 1);
+    unsigned char zero = 0;
+    while (((ctx.bits >> 3) & 63u) != 56u) md5_update(&ctx, &zero, 1);
+    unsigned char len_le[8];
+    for (int i = 0; i < 8; i++) len_le[i] = (unsigned char)(total_bits >> (8 * i));
+    md5_update(&ctx, len_le, 8);
+    for (int i = 0; i < 4; i++) {
+        hash[i * 4 + 0] = (unsigned char)(ctx.s[i]);
+        hash[i * 4 + 1] = (unsigned char)(ctx.s[i] >> 8);
+        hash[i * 4 + 2] = (unsigned char)(ctx.s[i] >> 16);
+        hash[i * 4 + 3] = (unsigned char)(ctx.s[i] >> 24);
+    }
 }
 
 void XcursorNoticeCreateBitmap(Display *dpy, Pixmap pid,
@@ -921,8 +977,11 @@ Cursor XcursorTryShapeCursor(Display *dpy, Font source_font, Font mask_font,
                              XColor _Xconst *foreground,
                              XColor _Xconst *background)
 {
-    (void)source_font; (void)mask_font; (void)mask_char;
-    (void)foreground; (void)background;
-    if ((source_char >> 1) >= (unsigned int)NUM_STANDARD_NAMES) return None;
+    (void)source_font; (void)mask_font; (void)foreground; (void)background;
+    /* Standard cursorfont shapes are even glyph indices paired with mask_char == source_char + 1. */
+    if ((source_char & 1u) != 0 ||
+        (mask_char != 0 && mask_char != source_char + 1) ||
+        (source_char >> 1) >= (unsigned int)NUM_STANDARD_NAMES)
+        return None;
     return XcursorShapeLoadCursor(dpy, source_char);
 }
