@@ -133,7 +133,7 @@ t_xm_flow() {
     # of a hardcoded point (the old dialog-local 52,435 went stale and OK was
     # never pressed, wedging the nested loop).  The menu steps around it are
     # stable.
-    FLOW_OPEN='sleep 1500\nmotion 31 19\nsleep 400\nbutton press left\nsleep 700\nmotion 26 15\nsleep 400\nbutton release left\nsleep 2000\n'
+    FLOW_OPEN='sleep 1500\nmotion 31 19\nsleep 400\nbutton press left\nwait popup\nmotion 26 15\nsleep 400\nbutton release left\nsleep 2000\n'
     printf "$FLOW_OPEN"'sleep 4000\n' > "$WORK/flow-probe.input"
     FLOW_PROBE=mwflowprobe
     XDG_RUNTIME_DIR="$RUNTIME" "$BUILD/headless-compositor" \
@@ -160,7 +160,7 @@ t_xm_flow() {
         printf "$FLOW_OPEN"
         printf 'motion %d %d\nsleep 500\nbutton press left\nsleep 300\nbutton release left\nsleep 2000\n' \
             "$OKX" "$OKY"
-        printf 'motion 31 19\nsleep 500\nbutton press left\nsleep 700\nmotion 26 36\nsleep 400\nbutton release left\nsleep 2000\n'
+        printf 'motion 31 19\nsleep 500\nbutton press left\nwait popup\nmotion 26 36\nsleep 400\nbutton release left\nsleep 2000\n'
     } > "$WORK/flow.input"
     INPUT="$WORK/flow.input" HC_TIMEOUT=12 \
         run_headless flow mwflow 500x400 "$WORK/flow.png" \

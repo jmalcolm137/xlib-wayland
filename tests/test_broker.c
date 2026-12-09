@@ -17,6 +17,7 @@
 #include <poll.h>
 #include <time.h>
 #include <unistd.h>
+#include "mw_wait.h"
 
 #define SEL "MW_TEST_SHARED_SEL"
 #define NBYTES (200 * 1024)
@@ -45,7 +46,7 @@ static int owner(int ready_fd)
     long end = now_ms() + 15000;
     pid_t parent = getppid();
     while (now_ms() < end && getppid() == parent) {   /* stop if orphaned */
-        if (!XPending(d)) { usleep(5000); continue; }
+        if (!XPending(d)) { mw_test_wait(d, 50); continue; }
         XEvent ev;
         XNextEvent(d, &ev);
         if (ev.type != SelectionRequest) continue;
@@ -201,7 +202,7 @@ int main(void)
     int got = 0;
     while (now_ms() - t0 < 12000) {
         if (XCheckTypedWindowEvent(d, w, SelectionNotify, &ev)) { got = 1; break; }
-        usleep(5000);
+        mw_test_wait(d, 50);
         XPending(d);
     }
     long elapsed = now_ms() - t0;

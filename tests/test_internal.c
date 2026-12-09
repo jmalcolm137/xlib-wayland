@@ -1175,6 +1175,28 @@ static void check_round6(Display *d)
     }
 }
 
+/* The helper runs as separate processes that append to `path`: read it until
+ * every string in `want` is there (or 2 s pass), rather than sleeping a fixed
+ * time and hoping they have all run. */
+static void read_log_until(const char *path, char *buf, size_t n,
+                           const char *const *want)
+{
+    for (int tries = 0; tries < 200; tries++) {
+        buf[0] = 0;
+        FILE *f = fopen(path, "r");
+        if (f) {
+            size_t got = fread(buf, 1, n - 1, f);
+            buf[got] = 0;
+            fclose(f);
+        }
+        bool all = true;
+        for (const char *const *w = want; *w; w++)
+            if (!strstr(buf, *w)) { all = false; break; }
+        if (all) return;
+        usleep(10 * 1000);
+    }
+}
+
 static void check_motif_hints(Display *d, Window root)
 {
     char dir[] = "/tmp/mw-mwm-XXXXXX";
@@ -1204,15 +1226,11 @@ static void check_motif_hints(Display *d, Window root)
     MwWindow *mw = mw_window(d, w);
     CHECK(mw && mw->tl && !mw->tl->undecorated);
     mw_apply_motif_functions(d, mw);
-    usleep(50000);
 
-    FILE *lf = fopen(logf, "r");
-    char buf[2048] = { 0 };
-    if (lf) {
-        size_t n = fread(buf, 1, sizeof buf - 1, lf);
-        buf[n] = 0;
-        fclose(lf);
-    }
+    char buf[2048];
+    static const char *const want1[] = { "cde-decor-notitle", "cde-decor-nomenu",
+                                         "cde-func-min", "cde-func-max", NULL };
+    read_log_until(logf, buf, sizeof buf, want1);
     CHECK(strstr(buf, "cde-decor-noborder") == NULL);
     CHECK(strstr(buf, "cde-decor-notitle") != NULL);
     CHECK(strstr(buf, "cde-decor-nomenu") != NULL);
@@ -1224,14 +1242,9 @@ static void check_motif_hints(Display *d, Window root)
     long hints2[5] = { 2, 0, 1 | 2 /* MWM_DECOR_ALL | MWM_DECOR_BORDER */, 0, 0 };
     XChangeProperty(d, w, motif, motif, 32, PropModeReplace,
                     (unsigned char *)hints2, 5);
-    usleep(50000);
-    memset(buf, 0, sizeof buf);
-    lf = fopen(logf, "r");
-    if (lf) {
-        size_t n = fread(buf, 1, sizeof buf - 1, lf);
-        buf[n] = 0;
-        fclose(lf);
-    }
+    static const char *const want2[] = { "decor -a default", "cde-decor-noborder",
+                                         NULL };
+    read_log_until(logf, buf, sizeof buf, want2);
     CHECK(strstr(buf, "decor -a default") != NULL);
     CHECK(strstr(buf, "cde-decor-noborder") != NULL);
     CHECK(strstr(buf, "cde-decor-notitle") == NULL);

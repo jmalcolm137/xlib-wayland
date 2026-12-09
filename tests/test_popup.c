@@ -21,6 +21,7 @@
 #include <string.h>
 #include <unistd.h>
 #include <sys/time.h>
+#include "mw_wait.h"
 
 /* Height of the client-side titlebar the shim reserves for toplevels.  A
  * popup gets no titlebar, so the two coordinate spaces differ. */
@@ -321,6 +322,6 @@ int main(int argc, char **argv)
             fflush(stdout);
             return 1;
         }
-        usleep(5000);
+        mw_test_wait(dpy, 50);
     }
 }

@@ -272,6 +272,7 @@ enum mw_action_kind {
 	ACT_AXIS,
 	ACT_TOUCH,
 	ACT_WAIT,
+	ACT_MARK,
 };
 
 /* What an ACT_WAIT step waits for: an event the client causes after the
@@ -303,6 +304,7 @@ struct mw_action {
 	int has_xy;       /* motion only: the coordinates are meaningful */
 	int resizing;     /* ACT_RESIZE: carry XDG_TOPLEVEL_STATE_RESIZING */
 	int timeout_ms;   /* ACT_WAIT */
+	char mark[64];    /* ACT_MARK */
 };
 
 struct mw_compositor {
@@ -3622,6 +3624,14 @@ static int parse_script(struct mw_compositor *comp, const char *path)
 			a.y = atoi(y);
 			a.has_xy = 1;
 			a.resizing = 1;
+		} else if (!strcmp(tok, "mark")) {
+			/* mark TEXT: print "HC: mark TEXT" on stderr when the script
+			 * gets here, so a test can start a peer at that point. */
+			char *text = strtok_r(NULL, "\r\n", &save);
+			if (!text)
+				BAD_LINE("expected mark TEXT");
+			a.kind = ACT_MARK;
+			snprintf(a.mark, sizeof a.mark, "%s", text);
 		} else if (!strcmp(tok, "wait")) {
 			/* wait mapped|unmapped|configure|commit [TIMEOUT_MS]:
 			 * hold the script until the client does that (after the
@@ -3905,6 +3915,9 @@ static void execute_action(struct mw_compositor *comp, struct mw_action *a)
 	case ACT_SLEEP:
 	case ACT_WAIT:      /* handled by script_timer_func */
 		break;
+	case ACT_MARK:
+		fprintf(stderr, "HC: mark %s\n", a->mark);
+		break;
 	case ACT_SCREENSHOT:
 		capture_and_exit(comp);
 		break;
@@ -4183,6 +4196,7 @@ static void usage(const char *argv0)
 		"                                       default %d ms, else fail)\n"
 		"                    wait popup|nopopup [MS]\n"
 		"                                      (until a popup is / is not up)\n"
+		"                    mark TEXT         (print \"HC: mark TEXT\" on stderr)\n"
 		"                    screenshot\n"
 		"\n"
 		"Exit status: 0; %d bad script; %d a wait timed out;\n"

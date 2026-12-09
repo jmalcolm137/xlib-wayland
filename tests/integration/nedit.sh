@@ -109,7 +109,7 @@ t_nedit_clip_to_wl() {
         printf 'motion 30 36\nsleep 120\nmotion 60 36\nsleep 120\nmotion 85 36\nsleep 200\n'
         printf 'button release left\nsleep 700\n'
         printf 'key press 42\nsleep 100\nkey press 111\nkey release 111\nsleep 150\nkey release 42\n'
-        printf 'sleep 6000\n'
+        printf 'sleep 500\nmark cut\nsleep 6000\n'
     } > "$WORK/neclip.input"
     printf 'hello\nworld\n' > "$WORK/neclip.txt"
     NESOCK="mwneclip$$"
@@ -125,7 +125,7 @@ t_nedit_clip_to_wl() {
         LD_LIBRARY_PATH="$LIBPATH:${LD_LIBRARY_PATH:-}" \
         "$NEDIT_BIN" "$WORK/neclip.txt" >"$WORK/neclip.ne" 2>&1 &
     NEPID=$!
-    sleep 7
+    wait_for_line "$WORK/neclip.hc" 'HC: mark cut' 20
     XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY="$NESOCK" \
         LD_LIBRARY_PATH="$LIBPATH:${LD_LIBRARY_PATH:-}" \
         "$BUILD/clip_wl" receive >"$WORK/neclip.peer" 2>&1
@@ -158,7 +158,7 @@ t_nedit_paste_wl() {
         printf 'sleep 3500\nmotion 100 36\nsleep 300\nbutton press left\nbutton release left\nsleep 400\n'
         printf 'key press 29\nkey press 53\nkey release 53\nkey release 29\nsleep 600\n'
         printf 'key press 29\nkey press 46\nkey release 46\nkey release 29\nsleep 600\n'
-        printf 'sleep 6000\n'
+        printf 'mark copied\nsleep 6000\n'
         printf 'motion 250 36\nsleep 400\nbutton press left\nbutton release left\nsleep 500\n'
         printf 'key press 42\nsleep 100\nkey press 110\nkey release 110\nsleep 150\nkey release 42\n'
         printf 'sleep 3000\n'
@@ -177,17 +177,11 @@ t_nedit_paste_wl() {
         LD_LIBRARY_PATH="$LIBPATH:${LD_LIBRARY_PATH:-}" \
         "$NEDIT_BIN" "$WORK/nepaste.txt" >"$WORK/nepaste.ne" 2>&1 &
     NPPID=$!
-    # The compositor gates the input script on the first window appearing, so
-    # NEdit's Ctrl+C lands ~4.8s after *that*, not after a fixed wall time.
-    # Offer the Wayland clipboard just after the copy (from the recorded script
-    # start) so the test really exercises "NEdit owned, another client copied";
-    # otherwise NEdit's own copy can win the race and it rightly pastes its own
+    # Offer the Wayland clipboard just after NEdit's copy (the script marks
+    # it) so the test really exercises "NEdit owned, another client copied";
+    # offered too early, NEdit's own copy wins and it rightly pastes its own
     # text.
-    for _ in $(seq 1 400); do
-        grep -q 'HC: script start' "$WORK/nepaste.hc" 2>/dev/null && break
-        sleep 0.05
-    done
-    sleep 6.5
+    wait_for_line "$WORK/nepaste.hc" 'HC: mark copied' 20
     XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY="$NPSOCK" \
         LD_LIBRARY_PATH="$LIBPATH:${LD_LIBRARY_PATH:-}" \
         "$BUILD/clip_wl" offer 0123456789ABCDEFGHIJ >"$WORK/nepaste.wl" 2>&1

@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <sys/time.h>
 #include <unistd.h>
+#include "mw_wait.h"
 
 static long now_ms(void)
 {
@@ -46,7 +47,7 @@ int main(void)
             default: other++; break;
             }
         }
-        usleep(10000);
+        mw_test_wait(d, 50);
     }
 
     if (down == 2 && up == 1 && right == 1 && left == 0 && other == 0) {

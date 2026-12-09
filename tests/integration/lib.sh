@@ -88,6 +88,18 @@ build_xt() { # name
         -L"$BUILD" -L"$APPS/lib" -lXt -lX11 ${CFLAGS:-}
 }
 
+# wait_for_line FILE REGEX [SECONDS]: until a line matching REGEX (grep -E)
+# appears in FILE -- a peer's readiness line, or a compositor "HC: mark" --
+# instead of sleeping a fixed time.  Fails the test on timeout.
+wait_for_line() {
+    local file="$1" re="$2" secs="${3:-10}" i
+    for i in $(seq 1 $((secs * 20))); do
+        grep -Eq "$re" "$file" 2>/dev/null && return 0
+        sleep 0.05
+    done
+    fail "timed out waiting for '$re' in $(basename "$file")"
+}
+
 wait_ready() { # file
     for _ in $(seq 1 100); do
         grep -q READY "$1" 2>/dev/null && return 0
@@ -162,7 +174,7 @@ run_clip_case() { # name, timeout, server-cmd, client-cmd, expected
         LD_LIBRARY_PATH="$LIBPATH:${LD_LIBRARY_PATH:-}" \
         eval "$server" >"$WORK/$name.server" 2>&1 &
     local sp=$!
-    sleep 0.7
+    wait_for_line "$WORK/$name.server" '^(OWNING|OFFERED)$'
     XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY="$sock" \
         LD_LIBRARY_PATH="$LIBPATH:${LD_LIBRARY_PATH:-}" \
         eval "$client" >"$WORK/$name.client" 2>&1 || true

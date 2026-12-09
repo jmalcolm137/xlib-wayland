@@ -25,6 +25,7 @@
 
 #include <stdio.h>
 #include <unistd.h>
+#include "mw_wait.h"
 
 int main(void)
 {
@@ -101,7 +102,7 @@ int main(void)
     /* Stay up until the compositor takes its frame. */
     for (;;) {
         while (XPending(d)) { XEvent e; XNextEvent(d, &e); }
-        usleep(20000);
+        mw_test_wait(d, 200);
     }
     return 0;
 }

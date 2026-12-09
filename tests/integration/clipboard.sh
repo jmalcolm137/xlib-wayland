@@ -61,7 +61,7 @@ t_clip_stale_owner() {
         LD_LIBRARY_PATH="$LIBPATH:${LD_LIBRARY_PATH:-}" \
         "$BUILD/clip_x" own-then-convert stale-x-text >"$WORK/stale.x" 2>&1 &
     STALEXP=$!
-    sleep 0.8
+    wait_for_line "$WORK/stale.x" '^OWNING$'
     XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY="$STALESOCK" \
         LD_LIBRARY_PATH="$LIBPATH:${LD_LIBRARY_PATH:-}" \
         "$BUILD/clip_wl" offer fresh-wayland-text >"$WORK/stale.wl" 2>&1

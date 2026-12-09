@@ -13,6 +13,7 @@
 #include <string.h>
 #include <unistd.h>
 #include <sys/time.h>
+#include "mw_wait.h"
 
 static double now_ms(void)
 {
@@ -130,7 +131,7 @@ int main(int argc, char **argv)
                 break;
             }
         }
-        usleep(5000);
+        mw_test_wait(d, 50);
     }
 
     printf("events: %d exposes, %d others\n", exposes, others);

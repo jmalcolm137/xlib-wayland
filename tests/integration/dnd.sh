@@ -68,7 +68,9 @@ t_xdnd_x_to_wl() {
         LD_LIBRARY_PATH="$LIBPATH:${LD_LIBRARY_PATH:-}" \
         "$BUILD/xdnd_source_x" >"$WORK/xsrc.src" 2>&1 &
     XSRC=$!
-    sleep 0.6
+    # The source's window must be up before the target's, which the
+    # compositor then treats as the window under the pointer.
+    wait_for_line "$WORK/xsrc.hc" 'HC: script start'
     XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY="$XSRCSOCK" \
         LD_LIBRARY_PATH="$LIBPATH:${LD_LIBRARY_PATH:-}" \
         "$BUILD/dnd_target_wl" >"$WORK/xsrc.tgt" 2>&1 &
