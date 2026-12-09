@@ -1120,12 +1120,7 @@ int XLowerWindow(Display *d, Window w)
     if (!win->parent) return 0;
     MwWindow *par = win->parent;
     unlink_child(win);
-    win->parent = par;
-    win->next_sib = par->children;
-    win->prev_sib = NULL;
-    if (par->children) par->children->prev_sib = win;
-    par->children = win;
-    if (!par->last_child) par->last_child = win;
+    link_bottom(par, win);
     mw_window_damage(par);
     return 1;
 }

@@ -1167,6 +1167,36 @@ void mw_clipboard_handle_ready(Display *d)
 
 /* ----------------------------------------------------- Wayland -> X serve */
 
+static bool make_nb_pipe(int fds[2])
+{
+    if (pipe(fds) != 0) return false;
+    fcntl(fds[0], F_SETFL, fcntl(fds[0], F_GETFL) | O_NONBLOCK);
+    fcntl(fds[1], F_SETFD, FD_CLOEXEC);
+    fcntl(fds[0], F_SETFD, FD_CLOEXEC);
+    return true;
+}
+
+static void start_clip_fetch(Display *d, int read_fd, bool is_dnd, bool latin1,
+                             Atom selection, Atom target, Atom prop,
+                             Window requestor, Time time)
+{
+    XDisplayImpl *dp = MWD(d);
+    MwClipFetch *f = &dp->clip_fetch;
+    f->active = true;
+    f->is_dnd = is_dnd;
+    f->latin1 = latin1;
+    f->fd = read_fd;
+    f->data = NULL;
+    f->len = f->cap = 0;
+    f->selection = selection;
+    f->target = target;
+    f->property = prop;
+    f->requestor = requestor;
+    f->time = time;
+    f->deadline_ms = now_ms() + CLIP_FETCH_TIMEOUT_MS;
+    mw_io_update_wake(d);
+}
+
 /* Serve an X PRIMARY convert from the current Wayland primary offer. */
 static bool prim_xconvert(Display *d, Atom target, Atom property,
                           Window requestor, Time time)
@@ -1195,29 +1225,13 @@ static bool prim_xconvert(Display *d, Atom target, Atom property,
     if (!m) return false;
 
     int fds[2];
-    if (pipe(fds) != 0) return false;
-    fcntl(fds[0], F_SETFL, fcntl(fds[0], F_GETFL) | O_NONBLOCK);
-    fcntl(fds[1], F_SETFD, FD_CLOEXEC);
-    fcntl(fds[0], F_SETFD, FD_CLOEXEC);
+    if (!make_nb_pipe(fds)) return false;
 
     zwp_primary_selection_offer_v1_receive(o->offer, m, fds[1]);
     close(fds[1]);
     wl_display_flush(dp->wl_display);
 
-    MwClipFetch *f = &dp->clip_fetch;
-    f->active = true;
-    f->is_dnd = false;
-    f->latin1 = latin1;
-    f->fd = fds[0];
-    f->data = NULL;
-    f->len = f->cap = 0;
-    f->selection = XA_PRIMARY;
-    f->target = target;
-    f->property = prop;
-    f->requestor = requestor;
-    f->time = time;
-    f->deadline_ms = now_ms() + CLIP_FETCH_TIMEOUT_MS;
-    mw_io_update_wake(d);
+    start_clip_fetch(d, fds[0], false, latin1, XA_PRIMARY, target, prop, requestor, time);
     return true;
 }
 
@@ -1253,10 +1267,7 @@ bool mw_clipboard_xconvert(Display *d, Atom selection, Atom target,
     if (!m) return false;
 
     int fds[2];
-    if (pipe(fds) != 0) return false;
-    fcntl(fds[0], F_SETFL, fcntl(fds[0], F_GETFL) | O_NONBLOCK);
-    fcntl(fds[1], F_SETFD, FD_CLOEXEC);
-    fcntl(fds[0], F_SETFD, FD_CLOEXEC);
+    if (!make_nb_pipe(fds)) return false;
 
     /* The compositor hands the write end to the source and we read the data.
      * receive() takes ownership of the fd, so we must not close it ourselves. */
@@ -1264,20 +1275,7 @@ bool mw_clipboard_xconvert(Display *d, Atom selection, Atom target,
     close(fds[1]);
     wl_display_flush(dp->wl_display);
 
-    MwClipFetch *f = &dp->clip_fetch;
-    f->active = true;
-    f->is_dnd = false;
-    f->latin1 = latin1;
-    f->fd = fds[0];
-    f->data = NULL;
-    f->len = f->cap = 0;
-    f->selection = selection;
-    f->target = target;
-    f->property = prop;
-    f->requestor = requestor;
-    f->time = time;
-    f->deadline_ms = now_ms() + CLIP_FETCH_TIMEOUT_MS;
-    mw_io_update_wake(d);
+    start_clip_fetch(d, fds[0], false, latin1, selection, target, prop, requestor, time);
     return true;
 }
 

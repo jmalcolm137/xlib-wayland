@@ -2001,6 +2001,29 @@ static void req_triangles(Display *d, const unsigned char *b, size_t len)
     cairo_surface_destroy(mask);
 }
 
+static void points_bbox(const unsigned char *p, size_t n,
+                        double *bx1, double *by1, double *bx2, double *by2)
+{
+    double x1 = 1e30, y1 = 1e30, x2 = -1e30, y2 = -1e30;
+    for (size_t i = 0; i < n; i++) {
+        xPointFixed q; memcpy(&q, p + i * 8, 8);
+        double x = frac(q.x), y = frac(q.y);
+        if (x < x1) x1 = x;
+        if (x > x2) x2 = x;
+        if (y < y1) y1 = y;
+        if (y > y2) y2 = y;
+    }
+    *bx1 = x1; *by1 = y1; *bx2 = x2; *by2 = y2;
+}
+
+static void add_tri_path(cairo_t *mc, xPointFixed p0, xPointFixed p1, xPointFixed p2)
+{
+    cairo_move_to(mc, frac(p0.x), frac(p0.y));
+    cairo_line_to(mc, frac(p1.x), frac(p1.y));
+    cairo_line_to(mc, frac(p2.x), frac(p2.y));
+    cairo_close_path(mc);
+}
+
 /* TriStrip and TriFan share the Triangles header but take a bare point list and
  * join consecutive points into triangles, as the Render extension (and GL)
  * define them: a fan keeps the first point in every triangle, a strip slides a
@@ -2012,19 +2035,11 @@ static void req_tri_fan(Display *d, const unsigned char *b, size_t len)
     MwRenderPicture *dst = pic(d, r->dst), *src = pic(d, r->src);
     size_t n = (len - sz_xRenderTriStripReq) / 8;   /* xPointFixed */
     const unsigned char *p = b + sz_xRenderTriStripReq;
-    if (n < 3) return;
-    xPointFixed a; memcpy(&a, p, 8);
     MwSurface *ds = pic_surface(d, dst);
-    if (!ds) return;
-    double bx1 = 1e30, by1 = 1e30, bx2 = -1e30, by2 = -1e30;
-    for (size_t i = 0; i < n; i++) {
-        xPointFixed q; memcpy(&q, p + i * 8, 8);
-        double x = frac(q.x), y = frac(q.y);
-        if (x < bx1) bx1 = x;
-        if (x > bx2) bx2 = x;
-        if (y < by1) by1 = y;
-        if (y > by2) by2 = y;
-    }
+    if (!ds || n < 3) return;
+    xPointFixed a; memcpy(&a, p, 8);
+    double bx1, by1, bx2, by2;
+    points_bbox(p, n, &bx1, &by1, &bx2, &by2);
     cairo_t *mc = NULL;
     int mbx = 0, mby = 0;
     cairo_surface_t *mask = poly_mask_new(ds, bx1, by1, bx2, by2, &mbx, &mby, &mc);
@@ -2033,10 +2048,7 @@ static void req_tri_fan(Display *d, const unsigned char *b, size_t len)
         xPointFixed q, c;
         memcpy(&q, p + i * 8, 8);
         memcpy(&c, p + (i + 1) * 8, 8);
-        cairo_move_to(mc, frac(a.x), frac(a.y));
-        cairo_line_to(mc, frac(q.x), frac(q.y));
-        cairo_line_to(mc, frac(c.x), frac(c.y));
-        cairo_close_path(mc);
+        add_tri_path(mc, a, q, c);
     }
     apply_poly_mask(d, dst, src, r->op, mask, mc, mbx, mby, r->xSrc, r->ySrc,
                     a.x >> 16, a.y >> 16);
@@ -2052,15 +2064,8 @@ static void req_tri_strip(Display *d, const unsigned char *b, size_t len)
     const unsigned char *p = b + sz_xRenderTriStripReq;
     MwSurface *ds = pic_surface(d, dst);
     if (!ds || n < 3) return;
-    double bx1 = 1e30, by1 = 1e30, bx2 = -1e30, by2 = -1e30;
-    for (size_t i = 0; i < n; i++) {
-        xPointFixed q; memcpy(&q, p + i * 8, 8);
-        double x = frac(q.x), y = frac(q.y);
-        if (x < bx1) bx1 = x;
-        if (x > bx2) bx2 = x;
-        if (y < by1) by1 = y;
-        if (y > by2) by2 = y;
-    }
+    double bx1, by1, bx2, by2;
+    points_bbox(p, n, &bx1, &by1, &bx2, &by2);
     cairo_t *mc = NULL;
     int mbx = 0, mby = 0;
     cairo_surface_t *mask = poly_mask_new(ds, bx1, by1, bx2, by2, &mbx, &mby, &mc);
@@ -2070,10 +2075,7 @@ static void req_tri_strip(Display *d, const unsigned char *b, size_t len)
         memcpy(&p0, p + i * 8, 8);
         memcpy(&p1, p + (i + 1) * 8, 8);
         memcpy(&p2, p + (i + 2) * 8, 8);
-        cairo_move_to(mc, frac(p0.x), frac(p0.y));
-        cairo_line_to(mc, frac(p1.x), frac(p1.y));
-        cairo_line_to(mc, frac(p2.x), frac(p2.y));
-        cairo_close_path(mc);
+        add_tri_path(mc, p0, p1, p2);
     }
     xPointFixed f0 = { 0, 0 };
     if (n) memcpy(&f0, p, 8);
