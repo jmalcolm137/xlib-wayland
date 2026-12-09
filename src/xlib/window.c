@@ -208,28 +208,27 @@ static void mw_read_workspace_state(char *names, size_t namesz, int *current)
                  (rt && *rt) ? rt : "/tmp");
         state = path;
     }
-    int fd = open(state, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+    int fd = mw_state_open(state, O_RDONLY, 0);
     if (fd >= 0) {
-        struct stat st;
-        if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_uid == getuid()) {
-            FILE *f = fdopen(fd, "r");
-            if (f) {
-                char line[512];
-                while (fgets(line, sizeof line, f)) {
-                    if (strncmp(line, "names=", 6) == 0) {
-                        size_t n = strcspn(line + 6, "\r\n");
-                        if (n >= namesz) n = namesz - 1;
-                        memcpy(names, line + 6, n);
-                        names[n] = 0;
-                    } else if (strncmp(line, "current=", 8) == 0) {
-                        *current = atoi(line + 8);
-                    }
+        size_t len = 0;
+        char *buf = mw_state_read(fd, 64 * 1024, &len);
+        close(fd);
+        if (buf) {
+            for (char *p = buf; *p; ) {
+                char *nl = strchr(p, '\n');
+                if (nl) *nl = '\0';
+                if (strncmp(p, "names=", 6) == 0) {
+                    size_t n = strcspn(p + 6, "\r\n");
+                    if (n >= namesz) n = namesz - 1;
+                    memcpy(names, p + 6, n);
+                    names[n] = 0;
+                } else if (strncmp(p, "current=", 8) == 0) {
+                    *current = atoi(p + 8);
                 }
-                fclose(f);
-                fd = -1;
+                p = nl ? nl + 1 : p + strlen(p);
             }
+            free(buf);
         }
-        if (fd >= 0) close(fd);
     }
 
     const char *env = getenv("CDE_WS_NAMES");
@@ -1343,13 +1342,17 @@ Status XGetGeometry(Display *d, Drawable dr, Window *root_return,
         if (depth_return) *depth_return = pm->depth;
         return 1;
     }
+    mw_bad_resource(d, BadDrawable, 14 /* X_GetGeometry */, dr);
     return 0;
 }
 
 Status XGetWindowAttributes(Display *d, Window w, XWindowAttributes *attr)
 {
     MwWindow *win = mw_window(d, w);
-    if (!win) return 0;
+    if (!win) {
+        mw_bad_resource(d, BadWindow, 3 /* X_GetWindowAttributes */, w);
+        return 0;
+    }
     memset(attr, 0, sizeof *attr);
     attr->x = win->x; attr->y = win->y;
     attr->width = win->w; attr->height = win->h;
@@ -1381,7 +1384,11 @@ int XChangeWindowAttributes(Display *d, Window w, unsigned long mask,
                             XSetWindowAttributes *attr)
 {
     MwWindow *win = mw_window(d, w);
-    if (!win || !attr) return 0;
+    if (!win) {
+        mw_bad_resource(d, BadWindow, 2 /* X_ChangeWindowAttributes */, w);
+        return 0;
+    }
+    if (!attr) return 0;
     if (mask & CWBackPixel)    { win->background_pixel = attr->background_pixel; win->background_pixmap = None; win->have_background = true; }
     if (mask & CWBackPixmap)   { win->background_pixmap = attr->background_pixmap; if (attr->background_pixmap != None) win->have_background = true; }
     if (mask & CWBorderPixel)  win->border_pixel = attr->border_pixel;
@@ -1404,7 +1411,10 @@ Status XQueryTree(Display *d, Window w, Window *root_return, Window *parent_retu
                   Window **children_return, unsigned int *nchildren_return)
 {
     MwWindow *win = mw_window(d, w);
-    if (!win) return 0;
+    if (!win) {
+        mw_bad_resource(d, BadWindow, 15 /* X_QueryTree */, w);
+        return 0;
+    }
     if (root_return) *root_return = MWSCR(d)->root;
     if (parent_return) *parent_return = win->parent ? win->parent->id : None;
     int n = 0;

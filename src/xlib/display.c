@@ -183,10 +183,24 @@ Display *XOpenDisplay(_Xconst char *display_name)
      * memory. */
     {
         char *ob = calloc(1, 1u << 20);
+        if (!ob) {
+            free(dp->vendor);
+            free(dp);
+            return NULL;
+        }
         dp->last_req = ob;
         dp->buffer = ob;
         dp->bufptr = ob;
-        dp->bufmax = ob ? ob + (1u << 20) : NULL;
+        dp->bufmax = ob + (1u << 20);
+    }
+    {
+        pthread_mutexattr_t ma;
+        if (pthread_mutexattr_init(&ma) == 0) {
+            pthread_mutexattr_settype(&ma, PTHREAD_MUTEX_RECURSIVE);
+            if (pthread_mutex_init(&dp->display_lock, &ma) == 0)
+                dp->display_lock_inited = true;
+            pthread_mutexattr_destroy(&ma);
+        }
     }
     dp->default_screen = 0;
     dp->nscreens = 1;
@@ -203,6 +217,7 @@ Display *XOpenDisplay(_Xconst char *display_name)
      * is no X server, so the name is informational only — we always connect
      * through WAYLAND_DISPLAY / the default Wayland socket. */
     if (mw_wl_connect(dp, NULL) != 0) {
+        if (dp->display_lock_inited) pthread_mutex_destroy(&dp->display_lock);
         free(dp->buffer);
         free(dp->vendor);
         free(dp->display_name);
@@ -480,6 +495,7 @@ int XCloseDisplay(Display *d)
     free(dp->display_name);
     free(dp->xdefaults);
     for (int i = 0; i < 8; i++) free(dp->cutbuf[i]);
+    if (dp->display_lock_inited) pthread_mutex_destroy(&dp->display_lock);
     free(dp);
     return 1;
 }

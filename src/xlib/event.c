@@ -66,6 +66,20 @@ void mw_deliver_error(Display *d, int code, int request, int minor,
     }
 }
 
+void mw_bad_resource(Display *d, int code, int request, XID resource)
+{
+    if (!d) return;
+    mw_deliver_error(d, code, request, 0, resource, 0);
+    if (MWD(d)->syncing) mw_dispatch_errors(d);
+}
+
+void mw_bad_alloc(Display *d, int request)
+{
+    if (!d) return;
+    mw_deliver_error(d, BadAlloc, request, 0, 0, 0);
+    if (MWD(d)->syncing) mw_dispatch_errors(d);
+}
+
 /* -------------------------------------------------------------- event queue */
 
 static size_t mw_event_size(int type)

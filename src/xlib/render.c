@@ -2170,6 +2170,12 @@ static void handle_request(Display *d, const unsigned char *b, size_t len,
     (void)req_query_pict_formats;
 }
 
+void mw_render_request(Display *d, const unsigned char *req, size_t len,
+                       unsigned long seq)
+{
+    handle_request(d, req, len, seq);
+}
+
 void mw_render_drain(Display *d)
 {
     XDisplayImpl *dp = MWD(d);
@@ -2199,14 +2205,8 @@ void mw_render_drain(Display *d)
         if (MW_TRACE_RENDER())
             fprintf(stderr, "MW: drain req major=%d minor=%d len=%u\n",
                     p[0], p[1], len);
-        if (p[0] == (unsigned char)mw_render_opcode()) {
-            handle_request(d, p, len, req_seq);
+        if (mw_ext_dispatch_request(d, p, len, req_seq))
             n++;
-        } else {
-            /* No-reply XI requests (XISelectEvents) are processed as they
-             * pass through; reply requests are answered in _XReply. */
-            mw_xi2_request(d, p, len);
-        }
         req_seq++;
         p += len;
     }

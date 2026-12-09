@@ -137,37 +137,13 @@ static uint64_t now_ms(void)
     return (uint64_t)ts.tv_sec * 1000u + (uint64_t)(ts.tv_nsec / 1000000);
 }
 
-static const char *hexchars = "0123456789abcdef";
-
-static void hexenc(const char *s, char *out, size_t outsz)
+static void hexenc_str(const char *s, char *out, size_t outsz)
 {
-    size_t i = 0;
-    for (; s && *s && i + 2 < outsz; s++) {
-        out[i++] = hexchars[((unsigned char)*s) >> 4];
-        out[i++] = hexchars[((unsigned char)*s) & 0xf];
-    }
-    out[i] = 0;
-}
-
-static int hexval(int c)
-{
-    if (c >= '0' && c <= '9') return c - '0';
-    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
-    return -1;
-}
-
-/* Decode "in" into out (may contain NULs); returns length. */
-static size_t hexdec(const char *in, unsigned char *out, size_t outsz)
-{
-    size_t n = 0;
-    while (in[0] && in[1] && n < outsz) {
-        int h = hexval(in[0]), l = hexval(in[1]);
-        if (h < 0 || l < 0) break;
-        out[n++] = (unsigned char)((h << 4) | l);
-        in += 2;
-    }
-    return n;
+    if (!out || outsz == 0) return;
+    if (!s) { out[0] = 0; return; }
+    size_t n = strlen(s);
+    if (n > (outsz - 1) / 2) n = (outsz - 1) / 2;
+    mw_hex_encode((const unsigned char *)s, n, out);
 }
 
 /* ---------------------------------------------------------- shared registry */
@@ -503,9 +479,9 @@ static bool xfer_start(Display *d, Atom selection, Atom target, Atom property,
     const char *tname = XGetAtomName(d, target);
     const char *pname = XGetAtomName(d, property == None ? target : property);
     char hs[512], ht[512], hp[512];
-    hexenc(selname, hs, sizeof hs);
-    hexenc(tname ? tname : "", ht, sizeof ht);
-    hexenc(pname ? pname : "", hp, sizeof hp);
+    hexenc_str(selname, hs, sizeof hs);
+    hexenc_str(tname ? tname : "", ht, sizeof ht);
+    hexenc_str(pname ? pname : "", hp, sizeof hp);
     char msg[1700];
     unsigned id = ++b->xfer_id_seq;
     int  mlen = snprintf(msg, sizeof msg, "C %u %s %s %s\n", id, hs, ht, hp);
@@ -688,9 +664,9 @@ static void serve_finish(Display *d, bool refuse)
     const char *tn = XGetAtomName(d, b->serve.target);
     const char *pn = XGetAtomName(d, b->serve.property);
     char hs[512], ht[512], hp[512], hy[512] = "";
-    hexenc(sn ? sn : "", hs, sizeof hs);
-    hexenc(tn ? tn : "", ht, sizeof ht);
-    hexenc(pn ? pn : "", hp, sizeof hp);
+    hexenc_str(sn ? sn : "", hs, sizeof hs);
+    hexenc_str(tn ? tn : "", ht, sizeof ht);
+    hexenc_str(pn ? pn : "", hp, sizeof hp);
     if (sn) XFree((char *)sn);
     if (tn) XFree((char *)tn);
     if (pn) XFree((char *)pn);
@@ -702,7 +678,7 @@ static void serve_finish(Display *d, bool refuse)
         hl = snprintf(head, sizeof head, "R %u %s %s %s\n", b->serve.id, hs, ht, hp);
     } else {
         const char *yn = XGetAtomName(d, b->serve.ptype);
-        hexenc(yn ? yn : "", hy, sizeof hy);
+        hexenc_str(yn ? yn : "", hy, sizeof hy);
         if (yn) XFree((char *)yn);
         hl = snprintf(head, sizeof head, "D %u %s %s %s %s %d %lu %zu\n",
                       b->serve.id, hs, ht, hp, hy, b->serve.pformat,
@@ -789,9 +765,9 @@ static void serve_read(Display *d)
     }
 
     char selname[256] = "", tname[256] = "", pname[256] = "";
-    hexdec(hs, (unsigned char *)selname, sizeof selname - 1);
-    hexdec(ht, (unsigned char *)tname, sizeof tname - 1);
-    hexdec(hp, (unsigned char *)pname, sizeof pname - 1);
+    mw_hex_decode(hs, (unsigned char *)selname, sizeof selname - 1);
+    mw_hex_decode(ht, (unsigned char *)tname, sizeof tname - 1);
+    mw_hex_decode(hp, (unsigned char *)pname, sizeof pname - 1);
 
     /* Only a selection this process already knows can have an owner here, so
      * look it up without creating it: a peer must not be able to grow the
@@ -996,9 +972,9 @@ static void xfer_read(Display *d)
             unsigned char *data = (fmt == 8 || fmt == 16 || fmt == 32)
                                   ? malloc(nbytes ? nbytes : 1) : NULL;
             char tname[256] = "";
-            hexdec(hy, (unsigned char *)tname, sizeof tname - 1);
+            mw_hex_decode(hy, (unsigned char *)tname, sizeof tname - 1);
             char tgname[256] = "";
-            hexdec(ht, (unsigned char *)tgname, sizeof tgname - 1);
+            mw_hex_decode(ht, (unsigned char *)tgname, sizeof tgname - 1);
             TR("xfer D target=%s type=%s fmt=%d nitems=%lu nbytes=%zu hexlen=%zu\n",
                tgname, tname, fmt, nit, nbytes, strlen(hex));
 
@@ -1006,7 +982,7 @@ static void xfer_read(Display *d)
              * more than the bytes that actually arrived. */
             size_t unit = fmt == 32 ? 4 : fmt == 16 ? 2 : 1;
             if (data) {
-                size_t got = hexdec(hex, data, nbytes);
+                size_t got = mw_hex_decode(hex, data, nbytes);
                 if (nit > got / unit) nit = got / unit;
                 TR("xfer data target=%s type=%s fmt=%d nitems=%lu nbytes=%zu got=%zu\n",
                    tgname, tname, fmt, nit, nbytes, got);

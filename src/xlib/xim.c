@@ -988,9 +988,7 @@ static int im_lookup(struct _XIC *ic, XKeyEvent *event, char *buffer,
         n = XLookupString(event, tmp, (int)sizeof tmp, &ks, NULL);
         if (utf8 && n == 1 && (unsigned char)tmp[0] >= 0x80) {
             unsigned char c = (unsigned char)tmp[0];
-            tmp[0] = (char)(0xc0 | (c >> 6));
-            tmp[1] = (char)(0x80 | (c & 0x3f));
-            n = 2;
+            n = (int)mw_utf8_put((unsigned char *)tmp, c);
         }
     }
     retry.valid = false;
@@ -1031,20 +1029,11 @@ int Xutf8LookupString(XIC ic, XKeyEvent *event, char *buffer, int nbytes,
     return im_lookup(ic, event, buffer, nbytes, keysym, status, true);
 }
 
-/* Decode one UTF-8 sequence; invalid input yields U+FFFD and consumes a byte. */
 static int utf8_decode(const unsigned char *s, int len, uint32_t *cp)
 {
-    unsigned char c = s[0];
-    int n = c < 0x80 ? 1 : (c & 0xe0) == 0xc0 ? 2 : (c & 0xf0) == 0xe0 ? 3
-          : (c & 0xf8) == 0xf0 ? 4 : 0;
-    if (n == 0 || n > len) { *cp = 0xfffd; return 1; }
-    uint32_t v = n == 1 ? c : c & (0x7f >> n);
-    for (int i = 1; i < n; i++) {
-        if ((s[i] & 0xc0) != 0x80) { *cp = 0xfffd; return 1; }
-        v = (v << 6) | (s[i] & 0x3f);
-    }
-    *cp = v;
-    return n;
+    const unsigned char *p = s;
+    *cp = mw_utf8_next(&p, s + len);
+    return (int)(p - s);
 }
 
 int XwcLookupString(XIC ic, XKeyEvent *event, wchar_t *buffer, int nchars,

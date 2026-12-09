@@ -104,21 +104,16 @@ static void session_deliver(Display *d, Atom msg)
     for (MwWindow *w = root->children; w; w = w->next_sib) {
         if (w->input_only || !w->mapped) continue;
 
-        Atom type; int fmt; unsigned long n = 0, ba = 0;
-        unsigned char *data = NULL;
-        int ok = XGetWindowProperty(d, w->id, wmproto, 0, 32, False, XA_ATOM,
-                                    &type, &fmt, &n, &ba, &data);
-        if (ok != Success) continue;
+        unsigned long n = 0;
+        unsigned char *data = mw_prop_get(d, w->id, wmproto, XA_ATOM, 32, &n);
+        if (!data) continue;
         int has = 0;
-        if (data && fmt != 32) { XFree(data); data = NULL; }
-        if (data) {
-            for (unsigned long i = 0; i < n; i++) {
-                long v = 0;
-                memcpy(&v, data + i * sizeof(long), sizeof(long));
-                if ((Atom)v == msg) { has = 1; break; }
-            }
-            XFree(data);
+        for (unsigned long i = 0; i < n; i++) {
+            long v = 0;
+            memcpy(&v, data + i * sizeof(long), sizeof(long));
+            if ((Atom)v == msg) { has = 1; break; }
         }
+        XFree(data);
         if (!has) continue;
 
         XClientMessageEvent ev;

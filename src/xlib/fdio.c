@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <sys/socket.h>
 
@@ -131,6 +132,57 @@ bool mw_fd_owned_regular(int fd)
     struct stat st;
     return fd >= 0 && fstat(fd, &st) == 0 && S_ISREG(st.st_mode) &&
            st.st_uid == getuid();
+}
+
+int mw_state_open(const char *path, int flags, int lock_op)
+{
+    if (!path || !*path) return -1;
+    int fd = open(path, flags | O_NOFOLLOW | O_CLOEXEC, 0600);
+    if (fd < 0) return -1;
+    if (!mw_fd_owned_regular(fd)) {
+        close(fd);
+        return -1;
+    }
+    if (lock_op != 0) {
+        while (flock(fd, lock_op) < 0) {
+            if (errno == EINTR) continue;
+            close(fd);
+            return -1;
+        }
+    }
+    return fd;
+}
+
+char *mw_state_read(int fd, size_t max_bytes, size_t *out_len)
+{
+    if (out_len) *out_len = 0;
+    if (fd < 0) return NULL;
+    size_t cap = 4096;
+    if (max_bytes && cap > max_bytes) cap = max_bytes;
+    char *buf = malloc(cap + 1);
+    if (!buf) return NULL;
+    size_t n = 0;
+    for (;;) {
+        if (max_bytes && n >= max_bytes) break;
+        if (n == cap) {
+            size_t ncap = cap * 2;
+            if (max_bytes && ncap > max_bytes) ncap = max_bytes;
+            char *nb = realloc(buf, ncap + 1);
+            if (!nb) { free(buf); return NULL; }
+            buf = nb;
+            cap = ncap;
+        }
+        size_t want = cap - n;
+        ssize_t r = read(fd, buf + n, want);
+        if (r > 0) { n += (size_t)r; continue; }
+        if (r == 0) break;
+        if (errno == EINTR) continue;
+        free(buf);
+        return NULL;
+    }
+    buf[n] = '\0';
+    if (out_len) *out_len = n;
+    return buf;
 }
 
 /* The runtime directory is 0700, but a socket path is still reachable by

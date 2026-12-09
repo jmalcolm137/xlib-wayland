@@ -299,6 +299,27 @@ MwProp *mw_get_prop(Display *d, MwWindow *win, Atom a)
     return NULL;
 }
 
+unsigned char *mw_prop_get(Display *d, Window w, Atom prop, Atom req_type,
+                           int expected_fmt, unsigned long *nitems_out)
+{
+    if (nitems_out) *nitems_out = 0;
+    Atom actual_type = None;
+    int actual_fmt = 0;
+    unsigned long nitems = 0, bytes_after = 0;
+    unsigned char *data = NULL;
+    if (XGetWindowProperty(d, w, prop, 0, 0x7fffffffL, False, req_type,
+                           &actual_type, &actual_fmt, &nitems, &bytes_after,
+                           &data) != Success || !data)
+        return NULL;
+    if ((req_type != AnyPropertyType && actual_type != req_type) ||
+        (expected_fmt != 0 && actual_fmt != expected_fmt)) {
+        XFree(data);
+        return NULL;
+    }
+    if (nitems_out) *nitems_out = nitems;
+    return data;
+}
+
 int mw_set_prop(Display *d, MwWindow *win, Atom a, Atom type, int format,
                 const unsigned char *data, unsigned long nitems)
 {
@@ -358,7 +379,10 @@ int XChangeProperty(Display *d, Window w, Atom property, Atom type, int format,
                     int mode, _Xconst unsigned char *data, int nelements)
 {
     MwWindow *win = mw_window(d, w);
-    if (!win) return 0;
+    if (!win) {
+        mw_bad_resource(d, BadWindow, 18 /* X_ChangeProperty */, w);
+        return 0;
+    }
     if ((format != 8 && format != 16 && format != 32) || nelements < 0) {
         mw_deliver_error(d, BadValue, 18 /* X_ChangeProperty */, 0, w, 0);
         return 0;
@@ -444,7 +468,10 @@ int XGetWindowProperty(Display *d, Window w, Atom property, long long_offset,
                        unsigned char **prop_return)
 {
     MwWindow *win = mw_window(d, w);
-    if (!win) return BadWindow;
+    if (!win) {
+        mw_bad_resource(d, BadWindow, 20 /* X_GetProperty */, w);
+        return BadWindow;
+    }
     Atom ws_list = atom_find_local(d, "_DT_WORKSPACE_LIST");
     Atom ws_cur  = atom_find_local(d, "_DT_WORKSPACE_CURRENT");
     if ((ws_list != None && property == ws_list) ||
@@ -567,7 +594,10 @@ done:
 int XDeleteProperty(Display *d, Window w, Atom property)
 {
     MwWindow *win = mw_window(d, w);
-    if (!win) return 0;
+    if (!win) {
+        mw_bad_resource(d, BadWindow, 19 /* X_DeleteProperty */, w);
+        return 0;
+    }
     if (mw_del_prop(d, win, property))
         prop_notify(d, win, property, PropertyDelete);
     return 1;

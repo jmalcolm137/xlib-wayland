@@ -1339,6 +1339,107 @@ static void check_key_grab_inside_focus(Display *d, Window root)
     drain(d);
 }
 
+static void check_phase4_consolidation(Display *d, Window root)
+{
+    /* Shared UTF-8 helpers (utf8.h). */
+    unsigned char ub[16];
+    size_t n = 0;
+    n += mw_utf8_put(ub + n, 'A');
+    n += mw_utf8_put(ub + n, 0x00E9u);    /* é */
+    n += mw_utf8_put(ub + n, 0x20ACu);    /* € */
+    n += mw_utf8_put(ub + n, 0x1F600u);   /* 😀 */
+    n += mw_utf8_put(ub + n, 0xD800u);    /* surrogate -> U+FFFD */
+    CHECK(n == 1 + 2 + 3 + 4 + 3);
+    const unsigned char *p = ub, *end = ub + n;
+    CHECK(mw_utf8_next(&p, end) == 'A');
+    CHECK(mw_utf8_next(&p, end) == 0x00E9u);
+    CHECK(mw_utf8_next(&p, end) == 0x20ACu);
+    CHECK(mw_utf8_next(&p, end) == 0x1F600u);
+    CHECK(mw_utf8_next(&p, end) == 0xFFFDu);
+    CHECK(p == end);
+
+    /* Shared hex codec. */
+    const unsigned char raw[3] = { 0x0a, 0xbc, 0xef };
+    char hx[16];
+    unsigned char dec[4] = { 0 };
+    mw_hex_encode(raw, 3, hx);
+    CHECK(strcmp(hx, "0abcef") == 0);
+    CHECK(mw_hex_decode(hx, dec, sizeof dec) == 3);
+    CHECK(memcmp(dec, raw, 3) == 0);
+
+    /* Shared array growth helper. */
+    int *arr = NULL;
+    size_t cap = 0;
+    CHECK(MW_GROW(arr, cap, 5) && cap >= 5 && arr != NULL);
+    CHECK(MW_GROW(arr, cap, 40) && cap >= 40);
+    free(arr);
+
+    /* Shared property fetch helper. */
+    Atom pa = XInternAtom(d, "_MW_PROP_GET_TEST", False);
+    XChangeProperty(d, root, pa, XA_STRING, 8, PropModeReplace,
+                    (const unsigned char *)"ok", 2);
+    unsigned long ni = 0;
+    unsigned char *pv = mw_prop_get(d, root, pa, XA_STRING, 8, &ni);
+    CHECK(pv != NULL && ni == 2 && memcmp(pv, "ok", 2) == 0);
+    XFree(pv);
+    CHECK(mw_prop_get(d, root, pa, XA_STRING, 32, &ni) == NULL);
+    XDeleteProperty(d, root, pa);
+
+    /* Extension list lookup. */
+    XExtData e1 = { 10, NULL, NULL, NULL }, e2 = { 20, NULL, NULL, NULL };
+    XExtData *elist = NULL;
+    XAddToExtensionList(&elist, &e1);
+    XAddToExtensionList(&elist, &e2);
+    CHECK(XFindOnExtensionList(&elist, 10) == &e1);
+    CHECK(XFindOnExtensionList(&elist, 20) == &e2);
+    CHECK(XFindOnExtensionList(&elist, 99) == NULL);
+
+    /* Real X error delivery + unknown extension opcode BadRequest. */
+    XErrorHandler prev = XSetErrorHandler(on_error);
+    last_error = 0;
+    XWindowAttributes wa;
+    CHECK(XGetWindowAttributes(d, (Window)0xdeadbeefUL, &wa) == 0);
+    XSync(d, False);
+    CHECK(last_error == BadWindow);
+
+    last_error = 0;
+    Atom at; int af; unsigned long ba; unsigned char *data = NULL;
+    CHECK(XGetWindowProperty(d, (Window)0xdeadbeefUL, pa, 0, 1, False,
+                             AnyPropertyType, &at, &af, &ni, &ba, &data) == BadWindow);
+    XSync(d, False);
+    CHECK(last_error == BadWindow);
+
+    last_error = 0;
+    Window rr = None, pr = None, *ch = NULL; unsigned int nc = 0;
+    CHECK(XQueryTree(d, (Window)0xdeadbeefUL, &rr, &pr, &ch, &nc) == 0);
+    XSync(d, False);
+    CHECK(last_error == BadWindow);
+
+    last_error = 0;
+    int gx, gy; unsigned int gw, gh, gbw, gd;
+    CHECK(XGetGeometry(d, (Drawable)0xdeadbeefUL, &rr, &gx, &gy, &gw, &gh, &gbw, &gd) == 0);
+    XSync(d, False);
+    CHECK(last_error == BadDrawable);
+
+    last_error = 0;
+    unsigned char bad_req[4] = { 250, 1, 1, 0 };
+    CHECK(!mw_ext_dispatch_request(d, bad_req, sizeof bad_req, 1));
+    XSync(d, False);
+    CHECK(last_error == BadRequest);
+    XSetErrorHandler(prev);
+
+    /* Threading: XInitThreads + recursive XLockDisplay/XUnlockDisplay + Xrm. */
+    CHECK(XInitThreads() != 0);
+    XLockDisplay(d);
+    XLockDisplay(d);
+    XUnlockDisplay(d);
+    XUnlockDisplay(d);
+    XrmQuark q1 = XrmStringToQuark("mw_phase4_quark");
+    XrmQuark q2 = XrmStringToQuark("mw_phase4_quark");
+    CHECK(q1 != NULLQUARK && q1 == q2);
+    CHECK(strcmp(XrmQuarkToString(q1), "mw_phase4_quark") == 0);
+}
+
 int main(void)
 {
     check_write_all();
@@ -1378,6 +1479,7 @@ int main(void)
     check_motif_hints(d, root);
     check_expose_on_viewable(d, root);
     check_key_grab_inside_focus(d, root);
+    check_phase4_consolidation(d, root);
 
     XDestroyWindow(d, w);
     XCloseDisplay(d);

@@ -135,38 +135,6 @@ static Atom a_host_name(Display *d)
 static Atom a_sun_host(Display *d)
 { return mw_intern_atom(d, "_SUN_FILE_HOST_NAME", False); }
 
-/* ------------------------------------------------------------- hex */
-
-static void hex_encode(const unsigned char *in, size_t n, char *out)
-{
-    static const char *h = "0123456789abcdef";
-    for (size_t i = 0; i < n; i++) {
-        out[i * 2] = h[in[i] >> 4];
-        out[i * 2 + 1] = h[in[i] & 0xf];
-    }
-    out[n * 2] = 0;
-}
-
-static int hex_val(int c)
-{
-    if (c >= '0' && c <= '9') return c - '0';
-    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
-    return -1;
-}
-
-static size_t hex_decode(const char *in, unsigned char *out, size_t outsz)
-{
-    size_t n = 0;
-    while (in[0] && in[1] && n < outsz) {
-        int h = hex_val(in[0]), l = hex_val(in[1]);
-        if (h < 0 || l < 0) break;
-        out[n++] = (unsigned char)((h << 4) | l);
-        in += 2;
-    }
-    return n;
-}
-
 /* ------------------------------------------------- Motif tables */
 
 /* Motif keeps a persistent drag window (an InputOnly child of the root) that
@@ -368,7 +336,7 @@ static void dnd_apply_payload(Display *d, MwDnd *x, const char *hexpayload)
     unsigned char raw[4096];
     /* Leave room for a terminator so a payload without a final NUL never
      * makes the string scans below run into uninitialised stack. */
-    size_t n = hex_decode(hexpayload, raw, sizeof raw - 1);
+    size_t n = mw_hex_decode(hexpayload, raw, sizeof raw - 1);
     if (n == 0) return;
     raw[n] = 0;
 
@@ -796,7 +764,7 @@ static void build_payload(Display *d, MwDnd *x)
 
     char *hex = malloc(rl * 2 + 1);
     if (!hex) return;
-    hex_encode(raw, rl, hex);
+    mw_hex_encode(raw, rl, hex);
     x->payload = hex;
     TR("built payload %zu targets\n", (size_t)n);
 }

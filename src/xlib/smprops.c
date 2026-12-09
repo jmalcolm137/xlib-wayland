@@ -43,28 +43,11 @@ static char *smp_read_all(void)
 {
     char path[256];
     if (!smp_path(path, sizeof path)) return NULL;
-    int fd = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+    int fd = mw_state_open(path, O_RDONLY, LOCK_SH);
     if (fd < 0) return NULL;
-    flock(fd, LOCK_SH);
-    char *text = NULL;
-    size_t len = 0, cap = 0;
-    for (;;) {
-        if (len + 4096 + 1 > cap) {
-            if (cap >= SMP_FILE_MAX) break;
-            size_t ncap = cap ? cap * 2 : 16384;
-            char *t = realloc(text, ncap);
-            if (!t) break;
-            text = t;
-            cap = ncap;
-        }
-        ssize_t n = read(fd, text + len, cap - 1 - len);
-        if (n < 0 && errno == EINTR) continue;
-        if (n <= 0) break;
-        len += (size_t)n;
-    }
+    char *text = mw_state_read(fd, SMP_FILE_MAX, NULL);
     flock(fd, LOCK_UN);
     close(fd);
-    if (text) text[len] = 0;
     return text;
 }
 
@@ -95,33 +78,6 @@ bool mw_smprop_is_shared(Display *d, Atom prop)
     return name ? smp_interest(name) : false;
 }
 
-static const char *hexc = "0123456789abcdef";
-static void hexenc(const unsigned char *in, size_t n, char *out)
-{
-    for (size_t i = 0; i < n; i++) {
-        out[i * 2] = hexc[(in[i] >> 4) & 0xf];
-        out[i * 2 + 1] = hexc[in[i] & 0xf];
-    }
-    out[n * 2] = 0;
-}
-static int hexv(int c)
-{
-    if (c >= '0' && c <= '9') return c - '0';
-    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
-    return -1;
-}
-static size_t hexdec(const char *in, unsigned char *out, size_t outsz)
-{
-    size_t n = 0;
-    while (in[0] && in[1] && n < outsz) {
-        int h = hexv(in[0]), l = hexv(in[1]);
-        if (h < 0 || l < 0) break;
-        out[n++] = (unsigned char)((h << 4) | l);
-        in += 2;
-    }
-    return n;
-}
 
 void mw_smprop_publish(Display *d, Atom prop, Atom type, int format,
                        const unsigned char *data, unsigned long nitems)
@@ -144,7 +100,7 @@ void mw_smprop_publish(Display *d, Atom prop, Atom type, int format,
     size_t line_cap = strlen(pname) + strlen(tname ? tname : "") + bytes * 2 + 64;
     char  *line = malloc(line_cap);
     if (!hex || !line) { free(hex); free(line); XFree((char *)pname); if (tname) XFree((char *)tname); return; }
-    hexenc(data, bytes, hex);
+    mw_hex_encode(data, bytes, hex);
     int ll = snprintf(line, line_cap, "%s\t%s\t%d\t%lu\t%s\n", pname, tname ? tname : "",
                       format, nitems, hex);
     if (ll < 0 || (size_t)ll >= line_cap) ll = 0;
@@ -257,7 +213,7 @@ bool mw_smprop_lookup(Display *d, Atom prop, Atom *type, int *format,
         if (bytes > SMP_MAX || strlen(hx) != bytes * 2) break;
         unsigned char *out = malloc(bytes ? bytes : 1);
         if (!out) break;
-        if (hexdec(hx, out, bytes) != bytes) { free(out); break; }
+        if (mw_hex_decode(hx, out, bytes) != bytes) { free(out); break; }
         if (type) *type = tn[0] ? XInternAtom(d, tn, False) : None;
         if (format) *format = fmt;
         if (nitems) *nitems = nit;

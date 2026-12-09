@@ -18,24 +18,12 @@ struct _XOC { struct _XOM *om; };
 
 static MwXFont *fs_font(XFontSet fs) { return (MwXFont *)fs; }
 
-/* Decode one UTF-8 character; a malformed or truncated sequence yields
- * U+FFFD and consumes one byte (never reading past `end`). */
 static unsigned int utf8_next(const char **sp, const char *end)
 {
-    const unsigned char *s = (const unsigned char *)*sp;
-    const unsigned char *e = (const unsigned char *)end;
-    if (s >= e) return 0;
-    unsigned int c = *s;
-    int n = c < 0x80 ? 0 : (c & 0xE0) == 0xC0 ? 1 : (c & 0xF0) == 0xE0 ? 2
-          : (c & 0xF8) == 0xF0 ? 3 : -1;
-    if (n < 0 || s + 1 + n > e) { *sp = (const char *)(s + 1); return 0xFFFD; }
-    unsigned int v = n == 0 ? c : c & (0x3Fu >> n);
-    for (int i = 1; i <= n; i++) {
-        if ((s[i] & 0xC0) != 0x80) { *sp = (const char *)(s + 1); return 0xFFFD; }
-        v = (v << 6) | (s[i] & 0x3F);
-    }
-    *sp = (const char *)(s + 1 + n);
-    return v;
+    const unsigned char *p = (const unsigned char *)*sp;
+    uint32_t cp = mw_utf8_next(&p, (const unsigned char *)end);
+    *sp = (const char *)p;
+    return cp;
 }
 
 static int utf8_text_width(XFontSet fs, _Xconst char *s, int n)
@@ -160,14 +148,8 @@ static void wc_draw(Display *d, Drawable dr, XFontSet fs, GC gc, int x, int y,
     char *buf = malloc((size_t)n * 4 + 1);
     if (!buf) return;
     int o = 0;
-    for (int i = 0; i < n; i++) {
-        unsigned int c = (unsigned int)s[i];
-        if (c > 0x10FFFF || (c >= 0xD800 && c <= 0xDFFF)) c = 0xFFFD;
-        if (c < 0x80) buf[o++] = (char)c;
-        else if (c < 0x800) { buf[o++] = (char)(0xC0|(c>>6)); buf[o++] = (char)(0x80|(c&0x3F)); }
-        else if (c < 0x10000) { buf[o++] = (char)(0xE0|(c>>12)); buf[o++] = (char)(0x80|((c>>6)&0x3F)); buf[o++] = (char)(0x80|(c&0x3F)); }
-        else { buf[o++] = (char)(0xF0|(c>>18)); buf[o++] = (char)(0x80|((c>>12)&0x3F)); buf[o++] = (char)(0x80|((c>>6)&0x3F)); buf[o++] = (char)(0x80|(c&0x3F)); }
-    }
+    for (int i = 0; i < n; i++)
+        o += (int)mw_utf8_put((unsigned char *)buf + o, (uint32_t)s[i]);
     mb_draw(d, dr, fs, gc, x, y, buf, o, image);
     free(buf);
 }
@@ -268,22 +250,6 @@ char *XSetOCValues(XOC oc, ...) { (void)oc; return NULL; }
 
 /* --------------------------------------------------- wc text properties */
 
-static size_t utf8_put(unsigned char *o, unsigned int c)
-{
-    if (c > 0x10FFFF || (c >= 0xD800 && c <= 0xDFFF)) c = 0xFFFD;
-    if (c < 0x80) { o[0] = (unsigned char)c; return 1; }
-    if (c < 0x800) { o[0] = (unsigned char)(0xC0 | (c >> 6));
-                     o[1] = (unsigned char)(0x80 | (c & 0x3F)); return 2; }
-    if (c < 0x10000) { o[0] = (unsigned char)(0xE0 | (c >> 12));
-                       o[1] = (unsigned char)(0x80 | ((c >> 6) & 0x3F));
-                       o[2] = (unsigned char)(0x80 | (c & 0x3F)); return 3; }
-    o[0] = (unsigned char)(0xF0 | (c >> 18));
-    o[1] = (unsigned char)(0x80 | ((c >> 12) & 0x3F));
-    o[2] = (unsigned char)(0x80 | ((c >> 6) & 0x3F));
-    o[3] = (unsigned char)(0x80 | (c & 0x3F));
-    return 4;
-}
-
 /* As in libX11: the strings NUL-separated, nitems not counting the final
  * NUL, and the encoding by `style` -- XStringStyle is Latin-1 STRING (a
  * character outside it fails the conversion: XNoMemory is not right, so the
@@ -306,7 +272,7 @@ int XwcTextListToTextProperty(Display *d, wchar_t **list, int count,
                 if (c > 0xFF) { c = '?'; unconvertible++; }
                 buf[o++] = (unsigned char)c;
             } else {
-                o += utf8_put(buf + o, c);
+                o += mw_utf8_put(buf + o, c);
             }
         }
         if (i + 1 < count) buf[o++] = 0;
@@ -488,7 +454,7 @@ static int text_list_to_property(Display *d, char **list, int count,
                 if (c > 0xFF) { c = '?'; unconvertible++; }
                 buf[o++] = (unsigned char)c;
             } else {
-                o += utf8_put(buf + o, c);
+                o += mw_utf8_put(buf + o, c);
             }
         }
         if (i + 1 < count) buf[o++] = 0;
@@ -539,7 +505,7 @@ static int text_property_to_list(Display *d, const XTextProperty *tp,
         while (p < end) {
             unsigned int c = text_next(&p, end, utf8_in);
             if (utf8_out) {
-                o += utf8_put(s + o, c);
+                o += mw_utf8_put(s + o, c);
             } else {
                 if (c > 0xFF) { c = '?'; unconvertible++; }
                 s[o++] = (unsigned char)c;

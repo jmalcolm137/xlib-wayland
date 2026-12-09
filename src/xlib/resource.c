@@ -27,6 +27,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
+#include <pthread.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -46,6 +47,7 @@ typedef struct QuarkNode {
 
 #define QUARK_BUCKETS 1024
 
+static pthread_mutex_t quark_lock = PTHREAD_MUTEX_INITIALIZER;
 static QuarkNode *quark_buckets[QUARK_BUCKETS];
 static char     **quark_names = NULL;
 static int        quark_count = 0;
@@ -97,22 +99,31 @@ intern(const char *s)
         return NULLQUARK;
 
     h = hash_string(s);
+    pthread_mutex_lock(&quark_lock);
     for (n = quark_buckets[h % QUARK_BUCKETS]; n; n = n->next)
-        if (n->hash == h && strcmp(n->name, s) == 0)
-            return n->quark;
+        if (n->hash == h && strcmp(n->name, s) == 0) {
+            q = n->quark;
+            pthread_mutex_unlock(&quark_lock);
+            return q;
+        }
 
     q = (XrmQuark)(quark_count + 1);
-    if (q >= quark_cap && !grow_quarks((int)q))
+    if (q >= quark_cap && !grow_quarks((int)q)) {
+        pthread_mutex_unlock(&quark_lock);
         return NULLQUARK;
+    }
 
     copy = (char *)malloc(strlen(s) + 1);
-    if (!copy)
+    if (!copy) {
+        pthread_mutex_unlock(&quark_lock);
         return NULLQUARK;
+    }
     strcpy(copy, s);
 
     node = (QuarkNode *)malloc(sizeof(*node));
     if (!node) {
         free(copy);
+        pthread_mutex_unlock(&quark_lock);
         return NULLQUARK;
     }
     node->hash = h;
@@ -122,6 +133,7 @@ intern(const char *s)
     quark_buckets[h % QUARK_BUCKETS] = node;
     quark_names[q] = copy;
     quark_count = (int)q;
+    pthread_mutex_unlock(&quark_lock);
     return q;
 }
 
@@ -157,19 +169,23 @@ XrmPermStringToQuark(const char *name)
 XrmQuark
 XrmUniqueQuark(void)
 {
+    pthread_mutex_lock(&quark_lock);
     XrmQuark q = next_unique;
     next_unique--;
     if (next_unique == 0)      /* never hand out NULLQUARK */
         next_unique = -1;
+    pthread_mutex_unlock(&quark_lock);
     return q;
 }
 
 XrmString
 XrmQuarkToString(XrmQuark quark)
 {
-    if (quark <= 0 || (int)quark > quark_count)
-        return NULLSTRING;
-    return quark_names[quark];
+    pthread_mutex_lock(&quark_lock);
+    XrmString res = (quark <= 0 || (int)quark > quark_count)
+                  ? NULLSTRING : quark_names[quark];
+    pthread_mutex_unlock(&quark_lock);
+    return res;
 }
 
 static int

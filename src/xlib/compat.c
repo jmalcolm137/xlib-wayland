@@ -239,73 +239,130 @@ char *XGetDefault(Display *d, _Xconst char *prog, _Xconst char *name)
 
 /* --------------------------------------------------------- extensions */
 
+static bool render_enabled(void)
+{
+    return (mw_trace_flags() & MW_TF_NO_RENDER) == 0;
+}
+
+static void xi2_request_wrap(Display *d, const unsigned char *req, size_t len,
+                             unsigned long seq)
+{
+    (void)seq;
+    mw_xi2_request(d, req, len);
+}
+
+/* Single authoritative extension registry driving XQueryExtension,
+ * XListExtensions, buffered request dispatch, _XReply and _XRead. */
+static const MwExtOps mw_ext_table[] = {
+    { "XInputExtension", 131, 70, 137, NULL,
+      xi2_request_wrap, mw_xi2_reply, mw_xi2_read, NULL },
+    { "RENDER",          138, 0, 142, render_enabled,
+      mw_render_request, mw_render_reply, mw_render_read,
+      mw_render_dispatch_async },
+    { "SHAPE",           139, 64, 64, NULL, NULL, NULL, NULL, NULL },
+    { "RANDR",           140, 90, 90, NULL, NULL, NULL, NULL, NULL },
+    { "XFIXES",          141, MW_XFIXES_EVENT_BASE, MW_XFIXES_ERROR_BASE,
+      NULL, NULL, NULL, NULL, NULL },
+    { "DAMAGE",          142, MW_XDAMAGE_EVENT_BASE, MW_XDAMAGE_ERROR_BASE,
+      NULL, NULL, NULL, NULL, NULL },
+    { "MIT-SHM",         143, MW_XSHM_EVENT_BASE, 128,
+      NULL, NULL, NULL, NULL, NULL },
+    { "SYNC",            144, MW_XSYNC_EVENT_BASE, MW_XSYNC_ERROR_BASE,
+      NULL, NULL, NULL, NULL, NULL },
+    { "Composite",       145, 0, 0, NULL, NULL, NULL, NULL, NULL },
+    { "XINERAMA",        146, 0, 0, NULL, NULL, NULL, NULL, NULL },
+};
+
+#define MW_EXT_COUNT (sizeof(mw_ext_table) / sizeof(mw_ext_table[0]))
+
+static const MwExtOps *ext_by_name(const char *name)
+{
+    if (!name) return NULL;
+    for (size_t i = 0; i < MW_EXT_COUNT; i++) {
+        if (strcmp(mw_ext_table[i].name, name) == 0) {
+            if (mw_ext_table[i].enabled && !mw_ext_table[i].enabled())
+                return NULL;
+            return &mw_ext_table[i];
+        }
+    }
+    return NULL;
+}
+
+static const MwExtOps *ext_by_opcode(int opcode)
+{
+    for (size_t i = 0; i < MW_EXT_COUNT; i++) {
+        if (mw_ext_table[i].opcode == opcode) {
+            if (mw_ext_table[i].enabled && !mw_ext_table[i].enabled())
+                return NULL;
+            return &mw_ext_table[i];
+        }
+    }
+    return NULL;
+}
+
+bool mw_ext_dispatch_request(Display *d, const unsigned char *req, size_t len,
+                             unsigned long seq)
+{
+    if (!req || len < 4) return false;
+    const MwExtOps *ext = ext_by_opcode(req[0]);
+    if (ext) {
+        if (ext->request) ext->request(d, req, len, seq);
+        return true;
+    }
+    static unsigned char warned[256];
+    if (MW_TRACE() && !warned[req[0]]) {
+        warned[req[0]] = 1;
+        fprintf(stderr, "MW: unknown request opcode %u (minor %u, len %zu)\n",
+                req[0], req[1], len);
+    }
+    mw_deliver_error(d, BadRequest, req[0], req[1], 0, 0);
+    return false;
+}
+
+int mw_ext_reply(Display *d, void *rep)
+{
+    for (size_t i = 0; i < MW_EXT_COUNT; i++) {
+        if (mw_ext_table[i].enabled && !mw_ext_table[i].enabled()) continue;
+        if (mw_ext_table[i].dispatch_async)
+            mw_ext_table[i].dispatch_async(d);
+    }
+    if (!rep) return 0;
+    for (size_t i = 0; i < MW_EXT_COUNT; i++) {
+        if (mw_ext_table[i].enabled && !mw_ext_table[i].enabled()) continue;
+        if (mw_ext_table[i].reply && mw_ext_table[i].reply(d, rep))
+            return 1;
+    }
+    return 0;
+}
+
+int mw_ext_read(Display *d, char *data, size_t size)
+{
+    for (size_t i = 0; i < MW_EXT_COUNT; i++) {
+        if (mw_ext_table[i].enabled && !mw_ext_table[i].enabled()) continue;
+        if (mw_ext_table[i].read) {
+            int r = mw_ext_table[i].read(d, data, size);
+            if (r >= 0) return r;
+        }
+    }
+    return -1;
+}
+
 Bool XQueryExtension(Display *d, _Xconst char *name, int *major_opcode,
                      int *first_event, int *first_error)
 {
     (void)d;
     if (MW_TRACE())
         fprintf(stderr, "MW: XQueryExtension \"%s\"\n", name ? name : "(null)");
-    if (mw_xi2_query_extension(name, major_opcode, first_event, first_error))
-        return True;
-    if (name && strcmp(name, "RENDER") == 0) {
-        if (mw_trace_flags() & MW_TF_NO_RENDER)
-            return False;
-        if (major_opcode) *major_opcode = mw_render_opcode();
-        if (first_event) *first_event = 0;
-        if (first_error) *first_error = 142;
-        return True;
-    }
-    if (name && strcmp(name, "SHAPE") == 0) {
-        if (major_opcode) *major_opcode = 139;
-        if (first_event) *first_event = 64;
-        if (first_error) *first_error = 64;
-        return True;
-    }
-    if (name && strcmp(name, "RANDR") == 0) {
-        if (major_opcode) *major_opcode = 140;
-        if (first_event) *first_event = 90;
-        if (first_error) *first_error = 90;
-        return True;
-    }
-    if (name && strcmp(name, "XFIXES") == 0) {
-        if (major_opcode) *major_opcode = 141;
-        if (first_event) *first_event = MW_XFIXES_EVENT_BASE;
-        if (first_error) *first_error = MW_XFIXES_ERROR_BASE;
-        return True;
-    }
-    if (name && strcmp(name, "DAMAGE") == 0) {
-        if (major_opcode) *major_opcode = 142;
-        if (first_event) *first_event = MW_XDAMAGE_EVENT_BASE;
-        if (first_error) *first_error = MW_XDAMAGE_ERROR_BASE;
-        return True;
-    }
-    if (name && strcmp(name, "MIT-SHM") == 0) {
-        if (major_opcode) *major_opcode = 143;
-        if (first_event) *first_event = MW_XSHM_EVENT_BASE;
-        if (first_error) *first_error = 128;
-        return True;
-    }
-    if (name && strcmp(name, "SYNC") == 0) {
-        if (major_opcode) *major_opcode = 144;
-        if (first_event) *first_event = MW_XSYNC_EVENT_BASE;
-        if (first_error) *first_error = MW_XSYNC_ERROR_BASE;
-        return True;
-    }
-    if (name && strcmp(name, "Composite") == 0) {
-        if (major_opcode) *major_opcode = 145;
-        if (first_event) *first_event = 0;
-        if (first_error) *first_error = 0;
-        return True;
-    }
-    if (name && strcmp(name, "XINERAMA") == 0) {
-        if (major_opcode) *major_opcode = 146;
-        if (first_event) *first_event = 0;
-        if (first_error) *first_error = 0;
+    const MwExtOps *ext = ext_by_name(name);
+    if (ext) {
+        if (major_opcode) *major_opcode = ext->opcode;
+        if (first_event)  *first_event  = ext->event_base;
+        if (first_error)  *first_error  = ext->error_base;
         return True;
     }
     if (major_opcode) *major_opcode = 0;
-    if (first_event) *first_event = 0;
-    if (first_error) *first_error = 0;
+    if (first_event)  *first_event  = 0;
+    if (first_error)  *first_error  = 0;
     return False;
 }
 
@@ -343,15 +400,14 @@ XExtCodes *XInitExtension(Display *d, _Xconst char *name)
 char **XListExtensions(Display *d, int *nextensions)
 {
     (void)d;
-    static const char *const base[] = {
-        "SHAPE", "RANDR", "RENDER", "XFIXES", "DAMAGE",
-        "MIT-SHM", "SYNC", "Composite", "XINERAMA"
-    };
-    int n = (int)(sizeof base / sizeof base[0]) + 1;
-    char **e = calloc((size_t)n + 1, sizeof(char *));
+    char **e = calloc(MW_EXT_COUNT + 1, sizeof(char *));
     if (!e) { if (nextensions) *nextensions = 0; return NULL; }
-    for (int i = 0; i < n - 1; i++) e[i] = strdup(base[i]);
-    e[n - 1] = strdup(mw_xi2_extension_name());
+    int n = 0;
+    for (size_t i = 0; i < MW_EXT_COUNT; i++) {
+        if (mw_ext_table[i].enabled && !mw_ext_table[i].enabled()) continue;
+        e[n] = strdup(mw_ext_table[i].name);
+        if (e[n]) n++;
+    }
     e[n] = NULL;
     if (nextensions) *nextensions = n;
     return e;
@@ -375,7 +431,12 @@ XExtCodes *XAddExtension(Display *d)
 XExtData **XEHeadOfExtensionList(XEDataObject object)
 { (void)object; return NULL; }
 XExtData *XFindOnExtensionList(XExtData **head, int number)
-{ (void)head; (void)number; return NULL; }
+{
+    if (!head) return NULL;
+    for (XExtData *e = *head; e; e = e->next)
+        if (e->number == number) return e;
+    return NULL;
+}
 
 MW_EXPORT int (*XESetCloseDisplay(Display *d, int extension,
                         int (*proc)(Display *, XExtCodes *)))(Display *, XExtCodes *)
@@ -519,11 +580,10 @@ int XSetIconSizes(Display *d, Window w, XIconSize *size_list, int count)
 
 int XGetIconSizes(Display *d, Window w, XIconSize **size_list, int *count)
 {
-    Atom at; int af; unsigned long ni, ba; unsigned char *data = NULL;
-    if (XGetWindowProperty(d, w, XA_WM_ICON_SIZE, 0, 0x7fffffff, False,
-                           XA_WM_ICON_SIZE, &at, &af, &ni, &ba, &data) != Success
-        || !data) { *size_list = NULL; *count = 0; return 0; }
-    if (af != 32) { free(data); *size_list = NULL; *count = 0; return 0; }
+    unsigned long ni = 0;
+    unsigned char *data = mw_prop_get(d, w, XA_WM_ICON_SIZE, XA_WM_ICON_SIZE,
+                                      32, &ni);
+    if (!data) { *size_list = NULL; *count = 0; return 0; }
     /* Property data comes back as a long array; XIconSize holds ints. */
     int n = (int)(ni / 6);
     XIconSize *out = n ? malloc((size_t)n * sizeof(XIconSize)) : NULL;

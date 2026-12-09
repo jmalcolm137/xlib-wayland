@@ -140,25 +140,21 @@ int _XReply(Display *d, void *rep, int extra, Bool discard)
 {
     (void)extra; (void)discard;
     /* Dispatch the buffered request(s); the last, if it wants a reply, is
-     * answered here before falling back to the generic zero reply. */
+     * answered through the unified extension table before returning failure. */
     mw_render_drain(d);
-    /* Replies for Render queries sent before the one _XReply waits for belong
-     * to async handlers (libXrender reads only the last of a pipelined pair). */
-    mw_render_dispatch_async(d);
-    if (rep && mw_render_reply(d, rep)) return 1;
-    if (rep && mw_xi2_reply(d, rep)) return 1;
+    if (mw_ext_reply(d, rep)) return 1;
     /* A reply is 32 bytes.  Zeroing sizeof(long)*8 (64) instead overwrote the
-     * caller's stack whenever it passed the usual `xReply rep;` -- latent until
-     * an extension library actually got to issue a request and read its reply. */
+     * caller's stack whenever it passed the usual `xReply rep;`. */
     if (rep) memset(rep, 0, 32);
-    return 1;
+    mw_dispatch_errors(d);
+    return 0;
 }
 
 int _XRead(Display *d, char *data, long size)
 {
     if (data && size > 0) {
-        if (mw_render_read(d, data, (size_t)size) >= 0) return (int)size;
-        if (mw_xi2_read(d, data, (size_t)size) < 0) memset(data, 0, (size_t)size);
+        if (mw_ext_read(d, data, (size_t)size) < 0)
+            memset(data, 0, (size_t)size);
     }
     return (int)size;
 }
@@ -171,8 +167,7 @@ int _XRead32(Display *d, long *data, long len)
     if (data && len > 0) {
         size_t n = (size_t)len / 4;
         uint32_t *w = (uint32_t *)data;
-        if (mw_render_read(d, (char *)data, n * 4) < 0 &&
-            mw_xi2_read(d, (char *)data, n * 4) < 0)
+        if (mw_ext_read(d, (char *)data, n * 4) < 0)
             memset(data, 0, n * 4);
         for (size_t i = n; i-- > 0; )
             data[i] = (long)(int32_t)w[i];
@@ -183,8 +178,8 @@ int _XRead32(Display *d, long *data, long len)
 int _XReadPad(Display *d, char *data, long size)
 {
     if (data && size > 0) {
-        if (mw_render_read(d, data, (size_t)size) >= 0) return (int)size;
-        if (mw_xi2_read(d, data, (size_t)size) < 0) memset(data, 0, (size_t)size);
+        if (mw_ext_read(d, data, (size_t)size) < 0)
+            memset(data, 0, (size_t)size);
     }
     return (int)size;
 }
@@ -366,7 +361,22 @@ int _XDefaultIOError(Display *d) { (void)d; return 1; }
 void _XDefaultIOErrorExit(Display *d, void *user) { (void)d; (void)user; }
 void _XDefaultWireError(Display *d, XErrorEvent *e, void *rep)
 { (void)d; (void)e; (void)rep; }
-int _XError(Display *d, void *rep) { (void)d; (void)rep; return 0; }
+int _XError(Display *d, void *rep)
+{
+    if (!d || !rep) return 0;
+    /* Wire xError layout (Xproto.h): [0]=type, [1]=errorCode, [2..3]=seq,
+     * [4..7]=resourceID, [8..9]=minorCode, [10]=majorCode. */
+    const unsigned char *b = (const unsigned char *)rep;
+    int code = b[1];
+    uint32_t res = 0;
+    uint16_t minor = 0;
+    memcpy(&res, b + 4, sizeof res);
+    memcpy(&minor, b + 8, sizeof minor);
+    int major = b[10];
+    mw_deliver_error(d, code, major, minor, (XID)res, b[0]);
+    mw_dispatch_errors(d);
+    return 0;
+}
 int _XIOError(Display *d) { return mw_io_error(d, "io error"); }
 
 /* Display lifecycle internals. */
@@ -398,10 +408,31 @@ void *XESetWireToEventCookie(Display *d, int ext, void *p) { (void)d; (void)ext;
 
 /* ------------------------------------------------------- threading */
 
-Status XInitThreads(void) { return 1; }
+static int g_threads_enabled = 0;
+
+Status XInitThreads(void)
+{
+    __atomic_store_n(&g_threads_enabled, 1, __ATOMIC_RELEASE);
+    return 1;
+}
+
 Status XFreeThreads(void) { return 1; }
-void XLockDisplay(Display *d) { (void)d; }
-void XUnlockDisplay(Display *d) { (void)d; }
+
+void XLockDisplay(Display *d)
+{
+    if (!d || !__atomic_load_n(&g_threads_enabled, __ATOMIC_ACQUIRE)) return;
+    XDisplayImpl *dp = MWD(d);
+    if (dp->display_lock_inited)
+        pthread_mutex_lock(&dp->display_lock);
+}
+
+void XUnlockDisplay(Display *d)
+{
+    if (!d || !__atomic_load_n(&g_threads_enabled, __ATOMIC_ACQUIRE)) return;
+    XDisplayImpl *dp = MWD(d);
+    if (dp->display_lock_inited)
+        pthread_mutex_unlock(&dp->display_lock);
+}
 
 /* ------------------------------------------------------- public tail */
 

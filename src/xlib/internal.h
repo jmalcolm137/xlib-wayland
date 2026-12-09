@@ -50,10 +50,14 @@
 #define MW_MAX(a, b) ((a) > (b) ? (a) : (b))
 
 #include "trace.h"
+#include "utf8.h"
 
 uint64_t mw_now_ms(void);
 void     mw_hex_encode(const unsigned char *in, size_t n, char *out);
-int      mw_hex_decode(const char *hex, unsigned char *out, size_t max_bytes);
+size_t   mw_hex_decode(const char *hex, unsigned char *out, size_t max_bytes);
+bool     mw_grow(void **ptr, size_t *cap, size_t need, size_t elem_size);
+#define  MW_GROW(ptr, cap, need) \
+    mw_grow((void **)&(ptr), &(cap), (need), sizeof(*(ptr)))
 void     mw_send_selection_notify(Display *d, Window requestor, Atom selection,
                                   Atom target, Atom property, Time time);
 
@@ -784,6 +788,10 @@ typedef struct _XDisplayImpl {
     /* data of the last cookie event taken, until XGetEventData claims it */
     void                       *cookie_unclaimed;
 
+    /* per-display recursive lock for XInitThreads / XLockDisplay */
+    pthread_mutex_t             display_lock;
+    bool                        display_lock_inited;
+
     /* the database XGetDefault looks things up in (built on first use) */
     XrmDatabase                 defaults_db;
 
@@ -882,6 +890,11 @@ ssize_t   mw_write_some(int fd, const void *buf, size_t len);
 bool      mw_runtime_dir(char *buf, size_t n);
 /* True when fd is a regular file owned by this user (shared state files). */
 bool      mw_fd_owned_regular(int fd);
+/* Open a shared state file safely (O_NOFOLLOW | O_CLOEXEC, owner/regular
+ * check, optional flock: 0, LOCK_SH or LOCK_EX).  Returns fd or -1. */
+int       mw_state_open(const char *path, int flags, int lock_op);
+/* Read at most `max_bytes` from `fd` into a NUL-terminated heap buffer. */
+char     *mw_state_read(int fd, size_t max_bytes, size_t *out_len);
 /* True when the peer of a connected Unix socket runs as this user. */
 bool      mw_peer_is_self(int fd);
 /* getenv for variables that name files or programs: NULL in a setuid or
@@ -1077,6 +1090,11 @@ void     mw_update_modmap(Display *d);
 
 /* properties (atom.c) */
 MwProp   *mw_get_prop(Display *d, MwWindow *win, Atom a);
+/* Fetch a window property via XGetWindowProperty, validating req_type (unless
+ * AnyPropertyType) and expected_fmt (unless 0).  Returns heap buffer (free
+ * with XFree) or NULL on absence/mismatch. */
+unsigned char *mw_prop_get(Display *d, Window w, Atom prop, Atom req_type,
+                           int expected_fmt, unsigned long *nitems_out);
 int       mw_set_prop(Display *d, MwWindow *win, Atom a, Atom type, int format,
                       const unsigned char *data, unsigned long nitems);
 int       mw_del_prop(Display *d, MwWindow *win, Atom a);
@@ -1325,9 +1343,31 @@ void      mw_xim_overlay(Display *d, MwToplevel *tl);
 
 void      mw_shape_init(Display *d);
 
+/* Unified extension table (compat.c): drives XQueryExtension, XListExtensions,
+ * buffered request dispatch, _XReply and _XRead. */
+typedef struct {
+    const char *name;
+    int         opcode;
+    int         event_base;
+    int         error_base;
+    bool      (*enabled)(void);
+    void      (*request)(Display *d, const unsigned char *req, size_t len,
+                         unsigned long seq);
+    int       (*reply)(Display *d, void *rep);
+    int       (*read)(Display *d, char *data, size_t size);
+    void      (*dispatch_async)(Display *d);
+} MwExtOps;
+
+bool mw_ext_dispatch_request(Display *d, const unsigned char *req, size_t len,
+                             unsigned long seq);
+int  mw_ext_reply(Display *d, void *rep);
+int  mw_ext_read(Display *d, char *data, size_t size);
+
 /* Render extension (render.c): intercepts libXrender's wire requests under the
  * major opcode XQueryExtension("RENDER") returns. */
 int  mw_render_opcode(void);
+void mw_render_request(Display *d, const unsigned char *req, size_t len,
+                       unsigned long seq);
 MW_EXPORT void mw_render_finish(Display *d);
 void mw_render_fini(Display *d);
 int  mw_render_reply(Display *d, void *rep);
@@ -1366,6 +1406,8 @@ void          mw_set_io_error_handler(XIOErrorHandler h);
 XIOErrorHandler mw_io_error_handler_get(void);
 void          mw_deliver_error(Display *d, int code, int request, int minor,
                                XID resource, int type);
+void          mw_bad_resource(Display *d, int code, int request, XID resource);
+void          mw_bad_alloc(Display *d, int request);
 void          mw_dispatch_errors(Display *d);
 
 #endif /* MW_XLIB_INTERNAL_H */

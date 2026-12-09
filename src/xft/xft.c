@@ -25,6 +25,7 @@
 #include <string.h>
 
 #include "xftbridge.h"
+#include "utf8.h"
 
 struct _XftDraw {
     Display    *dpy;
@@ -63,21 +64,7 @@ static unsigned xft_argb(const XftColor *c)
 
 static int utf8_put(unsigned int c, char *o)
 {
-    if (c < 0x80) { o[0] = (char)c; return 1; }
-    if (c < 0x800) {
-        o[0] = (char)(0xC0 | (c >> 6)); o[1] = (char)(0x80 | (c & 0x3F)); return 2;
-    }
-    if (c < 0x10000) {
-        o[0] = (char)(0xE0 | (c >> 12));
-        o[1] = (char)(0x80 | ((c >> 6) & 0x3F));
-        o[2] = (char)(0x80 | (c & 0x3F));
-        return 3;
-    }
-    o[0] = (char)(0xF0 | (c >> 18));
-    o[1] = (char)(0x80 | ((c >> 12) & 0x3F));
-    o[2] = (char)(0x80 | ((c >> 6) & 0x3F));
-    o[3] = (char)(0x80 | (c & 0x3F));
-    return 4;
+    return (int)mw_utf8_put((unsigned char *)o, c);
 }
 
 /* Convert 8/16/32-bit characters to UTF-8.  The 8-bit form is Latin-1. */
