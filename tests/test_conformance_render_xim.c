@@ -329,11 +329,9 @@ static void test_xim_and_xic(Display *d)
     XDestroyWindow(d, w);
 }
 
-static int g_after_calls = 0;
 static int after_fn(Display *d)
 {
     (void)d;
-    g_after_calls++;
     return 0;
 }
 

@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # lib.sh — shared setup and helpers for the integration tests.  Sourced by the
 # area scripts in this directory; each of those runs exactly one test, named
 # on its command line, and exits 0 (pass), 1 (fail) or 77 (skip), so meson can
@@ -94,8 +95,8 @@ build_xt() { # name
 # appears in FILE -- a peer's readiness line, or a compositor "HC: mark" --
 # instead of sleeping a fixed time.  Fails the test on timeout.
 wait_for_line() {
-    local file="$1" re="$2" secs="${3:-10}" i
-    for i in $(seq 1 $((secs * 20))); do
+    local file="$1" re="$2" secs="${3:-10}"
+    for _ in $(seq 1 $((secs * 20))); do
         grep -Eq "$re" "$file" 2>/dev/null && return 0
         sleep 0.05
     done

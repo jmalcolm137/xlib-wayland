@@ -49,7 +49,9 @@ jobs:
 
   tsan:
     runs-on: ubuntu-latest
-    container: archlinux:latest
+    container:
+      image: archlinux:latest
+      options: --security-opt seccomp=unconfined
     steps:
       - uses: actions/checkout@v4
       - run: scripts/ci.sh deps

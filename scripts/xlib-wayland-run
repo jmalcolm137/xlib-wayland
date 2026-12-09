@@ -26,7 +26,7 @@ if [ "$#" -eq 0 ]; then
     exit 2
 fi
 
-script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 repo_build="$script_dir/../build"
 
 find_libdir() {

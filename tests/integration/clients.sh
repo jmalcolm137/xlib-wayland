@@ -22,7 +22,7 @@ t_xev() {
     printf 'sleep 1500\nmotion 90 90\nsleep 300\nbutton press left\nsleep 150\nbutton release left\nsleep 200\nkey press 38\nsleep 120\nkey release 38\nsleep 200\nmotion 380 280\nsleep 300\nmotion 20 20\nsleep 1200\n' > "$WORK/xev.input"
     INPUT="$WORK/xev.input" HC_TIMEOUT=8 \
         run_headless xev mwxev 400x300 "$WORK/xev.png" "$xev"
-    local missing= e
+    local missing='' e
     for e in Expose PropertyNotify FocusIn KeymapNotify EnterNotify LeaveNotify \
              MotionNotify ButtonPress ButtonRelease KeyPress KeyRelease; do
         grep -q "^$e event" "$WORK/xev.client" || missing="$missing $e"
@@ -42,7 +42,7 @@ t_xdpyinfo() {
     local xdpy; xdpy="$(find_client xdpyinfo)"
     [ -n "$xdpy" ] || skip "xdpyinfo is not installed"
     run_headless xdpyinfo mwxdpy 640x480 "$WORK/xdpyinfo.png" "$xdpy"
-    local missing= line
+    local missing='' line
     for line in "version number" "vendor string:" "maximum request size" \
                 "motion buffer size" "keycode range" "number of extensions" \
                 "default screen number" "number of screens" "dimensions" \
@@ -80,7 +80,7 @@ t_setxkbmap() {
     local setxkb; setxkb="$(find_client setxkbmap)"
     [ -n "$setxkb" ] || skip "setxkbmap is not installed"
     run_headless setxkbmap mwskb 400x300 "$WORK/setxkbmap.png" "$setxkb" -query
-    local missing= line
+    local missing='' line
     for line in "rules:" "model:" "layout:"; do
         grep -q "$line" "$WORK/setxkbmap.client" || missing="$missing '$line'"
     done
