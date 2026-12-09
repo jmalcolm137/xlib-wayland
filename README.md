@@ -118,9 +118,12 @@ podman run --rm -v "$PWD:/src:Z" -w /src archlinux:latest \
 Writing a test: a C program includes `tests/harness.h` (`CHECK`, `NOTE`,
 `return mw_test_done();`) and is registered in `meson.build`; a scenario is a
 `t_<name>` function in a `tests/integration/<area>.sh` file, listed in
-`tests/integration/meson.build`. Scripts for the compositor's `--input` should
-wait for the client (`wait popup`, `wait nopopup`, `wait mapped`, ...) rather
-than sleep; `headless-compositor --help` lists the commands.
+`tests/integration/meson.build`; pixel checks go in `tests/pixcheck.py`.
+Synchronise on events, not time: compositor `--input` scripts wait for the
+client (`wait popup`, `wait nopopup`, `wait mapped`, ...) and can `mark` a
+point that a shell script waits for with `wait_for_line`; peers print a
+readiness line; C clients block with `mw_test_wait()` (`tests/mw_wait.h`).
+`headless-compositor --help` lists the commands and options.
 
 There is no drop-in conformance suite for an in-process `libX11`: the X Test
 Suite exercises the X wire protocol (which this shim does not speak), and libX11
