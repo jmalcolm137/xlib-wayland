@@ -119,7 +119,10 @@ int XFreeFontPath(char **list)
 int XFreeFontInfo(char **names, XFontStruct *free_info, int actual_count)
 {
     if (names) XFreeFontNames(names);
-    if (free_info) {
+    /* XQueryFont returns a borrowed xf->fs (fid != None) and callers free it
+     * with XFreeFontInfo(NULL, fs, 0) or (NULL, fs, 1).  Only free arrays
+     * allocated by XListFontsWithInfo (actual_count > 0 && fid == None). */
+    if (free_info && actual_count > 0 && free_info[0].fid == None) {
         for (int i = 0; i < actual_count; i++)
             free(free_info[i].properties);
         free(free_info);
