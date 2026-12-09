@@ -689,6 +689,72 @@ static void check_text_raster_op(Display *d, Window root)
     XFreePixmap(d, pm);
 }
 
+/* Zero-width ("thin") lines draw both endpoints, whichever way they run;
+ * CapNotLast leaves out the final one.  A polyline's shared vertices and a
+ * closed polyline's closing point are drawn once (so GXxor keeps them). */
+static int inked(Display *d, Pixmap pm, int x, int y)
+{
+    return pixel_at(d, pm, x, y) != 0xffffff;
+}
+
+static void check_thin_line_ends(Display *d, Window root)
+{
+    Pixmap pm = filled_pixmap(d, root, 30, 30, 0xffffff);
+    GC gc = XCreateGC(d, pm, 0, NULL);
+    XGCValues v;
+    v.foreground = 0;
+    XChangeGC(d, gc, GCForeground, &v);
+    XFillRectangle(d, pm, gc, 0, 0, 0, 0);
+
+    /* Left to right, right to left, and a diagonal. */
+    XDrawLine(d, pm, gc, 2, 5, 10, 5);
+    CHECK(inked(d, pm, 2, 5) && inked(d, pm, 10, 5));
+    CHECK(!inked(d, pm, 1, 5) && !inked(d, pm, 11, 5));
+    XDrawLine(d, pm, gc, 20, 8, 12, 8);
+    CHECK(inked(d, pm, 20, 8) && inked(d, pm, 12, 8));
+    CHECK(!inked(d, pm, 21, 8) && !inked(d, pm, 11, 8));
+    XDrawLine(d, pm, gc, 1, 12, 10, 18);
+    CHECK(inked(d, pm, 1, 12) && inked(d, pm, 10, 18));
+    CHECK(!inked(d, pm, 11, 18) && !inked(d, pm, 10, 19));
+    XDrawLine(d, pm, gc, 25, 25, 25, 25);           /* a point */
+    CHECK(inked(d, pm, 25, 25) && !inked(d, pm, 26, 25) && !inked(d, pm, 25, 26));
+
+    /* CapNotLast: the final endpoint is left out, the first is not. */
+    XSetLineAttributes(d, gc, 0, LineSolid, CapNotLast, JoinMiter);
+    XDrawLine(d, pm, gc, 2, 22, 10, 22);
+    CHECK(inked(d, pm, 2, 22) && inked(d, pm, 9, 22) && !inked(d, pm, 10, 22));
+    XDrawLine(d, pm, gc, 20, 27, 20, 27);           /* a point: nothing */
+    CHECK(!inked(d, pm, 20, 27));
+    XSegment seg[2] = { { 12, 2, 16, 2 }, { 20, 2, 24, 2 } };
+    XDrawSegments(d, pm, gc, seg, 2);
+    CHECK(inked(d, pm, 12, 2) && !inked(d, pm, 16, 2));
+    CHECK(inked(d, pm, 20, 2) && !inked(d, pm, 24, 2));
+    XFreePixmap(d, pm);
+
+    /* GXxor polylines: vertices are covered once, so they stay inked, and
+     * drawing again restores the pixmap. */
+    pm = filled_pixmap(d, root, 30, 30, 0xffffff);
+    XSetLineAttributes(d, gc, 0, LineSolid, CapButt, JoinMiter);
+    XSetFunction(d, gc, GXxor);
+    XSetForeground(d, gc, 0xffffff);
+    XPoint open[3] = { { 2, 2 }, { 12, 2 }, { 12, 12 } };
+    XDrawLines(d, pm, gc, open, 3, CoordModeOrigin);
+    CHECK(inked(d, pm, 2, 2) && inked(d, pm, 12, 2) && inked(d, pm, 12, 12));
+    XPoint closed[4] = { { 15, 15 }, { 25, 15 }, { 25, 25 }, { 15, 15 } };
+    XDrawLines(d, pm, gc, closed, 4, CoordModeOrigin);
+    CHECK(inked(d, pm, 15, 15) && inked(d, pm, 25, 15) && inked(d, pm, 25, 25));
+    XDrawLines(d, pm, gc, open, 3, CoordModeOrigin);
+    XDrawLines(d, pm, gc, closed, 4, CoordModeOrigin);
+    XImage *im = XGetImage(d, pm, 0, 0, 30, 30, AllPlanes, ZPixmap);
+    int left = 0;
+    for (int y = 0; im && y < 30; y++)
+        for (int x = 0; x < 30; x++) left += pix(im, x, y) != 0xffffff;
+    CHECK(left == 0);
+    if (im) XDestroyImage(im);
+    XFreeGC(d, gc);
+    XFreePixmap(d, pm);
+}
+
 /* Core font metrics, as Motif and Xaw lay text out with them. */
 static void check_font_metrics(Display *d)
 {
@@ -773,6 +839,7 @@ static void run_display_checks(Display *d)
     check_stipples(d, root);
     check_latin1_text(d, root);
     check_text_raster_op(d, root);
+    check_thin_line_ends(d, root);
     check_image_text(d, root);
     XDestroyWindow(d, win);
 }

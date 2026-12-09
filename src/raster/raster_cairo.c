@@ -161,6 +161,8 @@ struct MwCanvas {
     int        gx;
     int        lw;              /* line width */
     double     snap;            /* 0 or 0.5 pixel-grid nudge for strokes */
+    bool       thin;            /* line width 0: X's "thin" lines */
+    bool       not_last;        /* CapNotLast: a thin line omits its last point */
     uint32_t   plane_mask;      /* X plane mask (RGB bits) */
     bool       has_clip;        /* non-trivial clip installed */
 };
@@ -432,6 +434,8 @@ void mw_set_line(MwCanvas *c, int width, int line_style, int cap, int join,
 {
     c->lw = width > 0 ? width : 1;
     cairo_set_line_width(c->cr, width > 0 ? width : 1.0);
+    c->thin = width <= 0;
+    c->not_last = cap == CapNotLast;
 
     cairo_line_cap_t lc = CAIRO_LINE_CAP_BUTT;
     switch (cap) {
@@ -457,8 +461,12 @@ void mw_set_line(MwCanvas *c, int width, int line_style, int cap, int join,
         double stack_d[16];
         double *d = n <= 16 ? stack_d : calloc((size_t)n, sizeof(double));
         if (d) {
-            for (int i = 0; i < n; i++) d[i] = (unsigned char)dashes[i];
-            cairo_set_dash(c->cr, d, n, dash_offset);
+            double total = 0, off = dash_offset;
+            for (int i = 0; i < n; i++) { d[i] = (unsigned char)dashes[i]; total += d[i]; }
+            /* A thin line's path starts half a pixel before its first point
+             * (see thin_subpath), so the pattern starts half a pixel early. */
+            if (width <= 0 && total > 0) off = fmod(off - 0.5 + total, total);
+            cairo_set_dash(c->cr, d, n, off);
             if (d != stack_d) free(d);
         }
     } else {
@@ -740,9 +748,68 @@ void mw_arc(MwCanvas *c, double x, double y, double w, double h,
     }
 }
 
+/* A thin (zero-width) line as a path.  X draws both endpoints of a thin
+ * line (CapNotLast leaves out the last); a width-1 butt-capped stroke from
+ * point to point puts each endpoint's pixel centre exactly on the stroke's
+ * end, where the half-open coverage keeps one end and drops the other
+ * depending on the direction.  So the path starts half a pixel before the
+ * first point and ends half a pixel past the last (or short of it, for
+ * CapNotLast), putting the endpoint pixels clearly in or out.  A closed
+ * polyline has no ends: it is closed, so the shared point is drawn once.
+ * `xy` holds n absolute points, already snapped. */
+static void thin_dir(const double *xy, int from, int to, int step, double *ux, double *uy)
+{
+    *ux = 1; *uy = 0;                        /* a single point: any direction */
+    for (int k = from + step; k != to + step; k += step) {
+        double dx = xy[2 * from] - xy[2 * k], dy = xy[2 * from + 1] - xy[2 * k + 1];
+        double len = hypot(dx, dy);
+        if (len > 0) { *ux = dx / len; *uy = dy / len; return; }
+    }
+}
+
+static void thin_subpath(MwCanvas *c, const double *xy, int n)
+{
+    if (n <= 0) return;
+    if (n == 1) { cairo_move_to(c->cr, xy[0], xy[1]); return; }
+    if (n > 2 && xy[0] == xy[2 * (n - 1)] && xy[1] == xy[2 * (n - 1) + 1]) {
+        cairo_move_to(c->cr, xy[0], xy[1]);
+        for (int i = 1; i < n - 1; i++) cairo_line_to(c->cr, xy[2 * i], xy[2 * i + 1]);
+        cairo_close_path(c->cr);
+        return;
+    }
+    double ux, uy;
+    thin_dir(xy, 0, n - 1, 1, &ux, &uy);          /* pointing back from p0 */
+    cairo_move_to(c->cr, xy[0] + 0.5 * ux, xy[1] + 0.5 * uy);
+    for (int i = 1; i < n - 1; i++) cairo_line_to(c->cr, xy[2 * i], xy[2 * i + 1]);
+    double vx, vy;
+    thin_dir(xy, n - 1, 0, -1, &vx, &vy);         /* pointing on past p(n-1) */
+    double ext = c->not_last ? -0.5 : 0.5;
+    if (vx == 1 && vy == 0 && ux == 1 && uy == 0 &&
+        xy[0] == xy[2 * (n - 1)] && xy[1] == xy[2 * (n - 1) + 1]) {
+        vx = -1;                                   /* a point: span its pixel */
+    }
+    cairo_line_to(c->cr, xy[2 * (n - 1)] + ext * vx, xy[2 * (n - 1) + 1] + ext * vy);
+}
+
 void mw_polygon(MwCanvas *c, const XPoint *pts, int n, int relative, int filled)
 {
     if (n <= 0) return;
+    if (c->thin && !filled) {
+        double stack_xy[128], *xy = n <= 64 ? stack_xy : malloc(sizeof *xy * 2 * (size_t)n);
+        if (!xy) return;
+        double x = pts[0].x, y = pts[0].y;
+        for (int i = 0; i < n; i++) {
+            if (i > 0) {
+                if (relative) { x += pts[i].x; y += pts[i].y; }
+                else          { x = pts[i].x;  y = pts[i].y; }
+            }
+            xy[2 * i] = x + c->snap;
+            xy[2 * i + 1] = y + c->snap;
+        }
+        thin_subpath(c, xy, n);
+        if (xy != stack_xy) free(xy);
+        return;
+    }
     double x = pts[0].x + c->snap, y = pts[0].y + c->snap;
     cairo_move_to(c->cr, x, y);
     for (int i = 1; i < n; i++) {
@@ -756,6 +823,12 @@ void mw_polygon(MwCanvas *c, const XPoint *pts, int n, int relative, int filled)
 void mw_segments(MwCanvas *c, const XSegment *seg, int n)
 {
     for (int i = 0; i < n; i++) {
+        if (c->thin) {
+            double xy[4] = { seg[i].x1 + c->snap, seg[i].y1 + c->snap,
+                             seg[i].x2 + c->snap, seg[i].y2 + c->snap };
+            thin_subpath(c, xy, 2);
+            continue;
+        }
         cairo_move_to(c->cr, seg[i].x1 + c->snap, seg[i].y1 + c->snap);
         cairo_line_to(c->cr, seg[i].x2 + c->snap, seg[i].y2 + c->snap);
     }

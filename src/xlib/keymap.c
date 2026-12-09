@@ -623,12 +623,13 @@ MW_EXPORT unsigned int KeySymToUcs4(KeySym keysym)
 XModifierKeymap *XNewModifiermap(int max_keys_per_mod)
 {
     if (max_keys_per_mod < 0) max_keys_per_mod = 0;
-    XModifierKeymap *m = malloc(sizeof *m);
+    /* One block, as XGetModifierMapping allocates: XFreeModifiermap frees
+     * the map with a single free (the separate key array leaked). */
+    size_t count = (size_t)max_keys_per_mod * 8;
+    XModifierKeymap *m = calloc(1, sizeof *m + count * sizeof(KeyCode));
     if (!m) return NULL;
     m->max_keypermod = max_keys_per_mod;
-    size_t count = (size_t)max_keys_per_mod * 8;
-    m->modifiermap = count ? calloc(count, sizeof(KeyCode)) : NULL;
-    if (count && !m->modifiermap) { free(m); return NULL; }
+    m->modifiermap = count ? (KeyCode *)(m + 1) : NULL;
     return m;
 }
 

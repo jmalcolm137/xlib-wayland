@@ -1033,17 +1033,16 @@ static void check_rop_bands(Display *d, Window root)
     XDrawLine(d, pm, gc, 0, 0, 2999, 1999);
     CHECK(mw_rop_mask_peak > 0 && mw_rop_mask_peak <= 3000u * 128u);
     /* Every row of the line is drawn (no gaps at band edges), and drawing
-     * it again restores everything.  (The final endpoint's row is left out:
-     * zero-width lines do not yet draw their last pixel.) */
+     * it again restores everything. */
     XImage *im = XGetImage(d, pm, 0, 0, 3000, 2000, AllPlanes, ZPixmap);
     int rows = 0;
-    for (int y = 0; im && y < 1999; y++) {
+    for (int y = 0; im && y < 2000; y++) {
         int hit = 0;
         for (int x = 0; x < 3000 && !hit; x++)
             hit = (XGetPixel(im, x, y) & 0xffffff) == 0xedcba9;
         rows += hit;
     }
-    CHECK(rows == 1999);
+    CHECK(rows == 2000);
     if (im) XDestroyImage(im);
     XDrawLine(d, pm, gc, 0, 0, 2999, 1999);
     im = XGetImage(d, pm, 0, 0, 3000, 2000, AllPlanes, ZPixmap);
