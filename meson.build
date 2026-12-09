@@ -334,10 +334,11 @@ if get_option('tests')
     include_directories: inc,
     link_with: libx11)
 
-  # The libXext/libXfixes/libXdamage facades through their public APIs.
+  # The libXext/libXfixes/libXdamage/libX11-xcb facades through their public APIs.
   test_ext = executable('test_ext', 'tests/test_ext.c',
     include_directories: inc,
-    link_with: [libx11, libxext, libxfixes, libxdamage])
+    dependencies: [xcb_dep],
+    link_with: [libx11, libxext, libxfixes, libxdamage, libx11xcb])
 
   # White-box tests of the event queue, window tree, keymap and wire helpers.
   # Links libx11's objects directly so internal mw_* symbols stay hidden in

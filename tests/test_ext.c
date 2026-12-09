@@ -11,6 +11,8 @@ typedef struct _MwXextError xError;
 #include <X11/extensions/sync.h>
 #include <X11/extensions/Xfixes.h>
 #include <X11/extensions/Xdamage.h>
+#include <X11/Xlib-xcb.h>
+#include <xcb/xcb.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -201,6 +203,14 @@ int main(void)
     memset(&hooks, 0, sizeof hooks);
     hooks.close_display = on_close;
     CHECK(XextAddDisplay(&info, d, "SHAPE", &hooks, 0, NULL) != NULL);
+
+    /* libX11-xcb facade: returns a valid error-state xcb_connection_t. */
+    xcb_connection_t *xc = XGetXCBConnection(d);
+    CHECK(xc != NULL);
+    CHECK(xcb_connection_has_error(xc) != 0);
+    XSetEventQueueOwner(d, XCBOwnsEventQueue);
+    XSetEventQueueOwner(d, XlibOwnsEventQueue);
+
     XCloseDisplay(d);
     CHECK(closed == 1);
 

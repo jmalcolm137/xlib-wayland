@@ -4,6 +4,7 @@
  * `meson test` through tests/with-compositor.sh). */
 #define _GNU_SOURCE
 #include "internal.h"
+#include "utf8.h"
 
 #include <X11/XKBlib.h>
 #include <X11/Xatom.h>
@@ -1440,6 +1441,215 @@ static void check_phase4_consolidation(Display *d, Window root)
     CHECK(strcmp(XrmQuarkToString(q1), "mw_phase4_quark") == 0);
 }
 
+typedef struct {
+    Display *d;
+    int      id;
+    int      ok;
+} ThreadTestArg;
+
+static void *thread_stress_fn(void *arg)
+{
+    ThreadTestArg *a = arg;
+    Colormap cmap = DefaultColormap(a->d, DefaultScreen(a->d));
+    int ok = 1;
+    for (int i = 0; i < 200; i++) {
+        XLockDisplay(a->d);
+        XColor col;
+        if (!XParseColor(a->d, cmap, "steelblue", &col) ||
+            (col.red >> 8) != 70 || (col.green >> 8) != 130 || (col.blue >> 8) != 180)
+            ok = 0;
+        XUnlockDisplay(a->d);
+
+        char qname[64];
+        snprintf(qname, sizeof qname, "mw_mt_quark_%d_%d", a->id, i % 16);
+        XrmQuark q = XrmStringToQuark(qname);
+        if (q == NULLQUARK || strcmp(XrmQuarkToString(q), qname) != 0)
+            ok = 0;
+    }
+    a->ok = ok;
+    return NULL;
+}
+
+static void check_hardening_coverage(Display *d, Window root)
+{
+    /* 1. CDE workspace state file + synthetic WM window + EWMH _NET_SUPPORTED. */
+    char ws_path[] = "/tmp/mw-test-wsm-XXXXXX";
+    int wfd = mkstemp(ws_path);
+    CHECK(wfd >= 0);
+    if (wfd >= 0) {
+        const char *ws_data = "names=alpha,beta,gamma\ncurrent=1\n";
+        CHECK(write(wfd, ws_data, strlen(ws_data)) == (ssize_t)strlen(ws_data));
+        close(wfd);
+        setenv("CDE_WSM_STATE", ws_path, 1);
+
+        Atom mwm_info = XInternAtom(d, "_MOTIF_WM_INFO", False);
+        Atom type = None; int fmt = 0;
+        unsigned long n = 0, after = 0;
+        unsigned char *data = NULL;
+        CHECK(XGetWindowProperty(d, root, mwm_info, 0, 2, False, AnyPropertyType,
+                                 &type, &fmt, &n, &after, &data) == Success);
+        CHECK(data != NULL && fmt == 32 && n >= 2);
+        Window wm_win = None;
+        if (data && n >= 2) {
+            long *vals = (long *)data;
+            wm_win = (Window)vals[1];
+        }
+        XFree(data);
+        CHECK(wm_win != None);
+
+        if (wm_win != None) {
+            Atom ws_list = XInternAtom(d, "_DT_WORKSPACE_LIST", False);
+            Atom ws_cur  = XInternAtom(d, "_DT_WORKSPACE_CURRENT", False);
+            data = NULL; n = 0;
+            CHECK(XGetWindowProperty(d, wm_win, ws_list, 0, 16, False, XA_ATOM,
+                                     &type, &fmt, &n, &after, &data) == Success);
+            CHECK(data != NULL && fmt == 32 && n == 3);
+            Atom beta = XInternAtom(d, "beta", True);
+            CHECK(beta != None);
+            XFree(data);
+
+            data = NULL; n = 0;
+            CHECK(XGetWindowProperty(d, wm_win, ws_cur, 0, 4, False, XA_ATOM,
+                                     &type, &fmt, &n, &after, &data) == Success);
+            CHECK(data != NULL && fmt == 32 && n == 1 && (Atom)((long *)data)[0] == beta);
+            XFree(data);
+        }
+
+        Atom net_sup = XInternAtom(d, "_NET_SUPPORTED", True);
+        data = NULL; n = 0;
+        CHECK(net_sup != None);
+        CHECK(XGetWindowProperty(d, root, net_sup, 0, 32, False, XA_ATOM,
+                                 &type, &fmt, &n, &after, &data) == Success);
+        CHECK(data != NULL && n >= 8);
+        XFree(data);
+
+        unsetenv("CDE_WSM_STATE");
+        unlink(ws_path);
+    }
+
+    /* 2. XSETTINGS config file parsing & _XSETTINGS_SETTINGS publication. */
+    char xs_path[] = "/tmp/mw-test-xsettings-XXXXXX";
+    int xfd = mkstemp(xs_path);
+    CHECK(xfd >= 0);
+    if (xfd >= 0) {
+        const char *xs_data = "Net/ThemeName = TestTheme\nXft/DPI = 98304\n";
+        CHECK(write(xfd, xs_data, strlen(xs_data)) == (ssize_t)strlen(xs_data));
+        close(xfd);
+        setenv("XLIB_WAYLAND_XSETTINGS", xs_path, 1);
+        mw_xsettings_fini(d);
+        mw_xsettings_init(d);
+
+        Atom xs_sel  = XInternAtom(d, "_XSETTINGS_S0", False);
+        Atom xs_prop = XInternAtom(d, "_XSETTINGS_SETTINGS", False);
+        Window owner = XGetSelectionOwner(d, xs_sel);
+        CHECK(owner != None);
+        if (owner != None) {
+            Atom type = None; int fmt = 0;
+            unsigned long n = 0, after = 0;
+            unsigned char *data = NULL;
+            CHECK(XGetWindowProperty(d, owner, xs_prop, 0, 1024, False, AnyPropertyType,
+                                     &type, &fmt, &n, &after, &data) == Success);
+            CHECK(data != NULL && fmt == 8 && n > 20);
+            bool has_theme = false;
+            for (unsigned long i = 0; data && i + 9 <= n; i++) {
+                if (memcmp(data + i, "TestTheme", 9) == 0) { has_theme = true; break; }
+            }
+            CHECK(has_theme);
+            XFree(data);
+        }
+        unsetenv("XLIB_WAYLAND_XSETTINGS");
+        unlink(xs_path);
+    }
+
+    /* 3. Shared session-manager properties (smprops.c) publish/lookup round-trip. */
+    {
+        setenv("XLIB_WAYLAND_SHARE_PROPERTIES", "MW_TEST_SM_", 1);
+        Atom a = XInternAtom(d, "MW_TEST_SM_FOO", False);
+        const unsigned char val[] = "hello";
+        mw_smprop_publish(d, a, XA_STRING, 8, val, 5);
+        Atom st = None; int sf = 0; unsigned long sn = 0; unsigned char *sd = NULL;
+        CHECK(mw_smprop_lookup(d, a, &st, &sf, &sn, &sd));
+        CHECK(st == XA_STRING && sf == 8 && sn == 5 && sd && memcmp(sd, "hello", 5) == 0);
+        free(sd);
+        unsetenv("XLIB_WAYLAND_SHARE_PROPERTIES");
+    }
+
+    /* 4. X resources loading (xresources.c) via XENVIRONMENT. */
+    char xr_path[] = "/tmp/mw-test-xres-XXXXXX";
+    int rfd = mkstemp(xr_path);
+    CHECK(rfd >= 0);
+    if (rfd >= 0) {
+        const char *xr_data = "MwTestApp.greeting: value42\n";
+        CHECK(write(rfd, xr_data, strlen(xr_data)) == (ssize_t)strlen(xr_data));
+        close(rfd);
+        setenv("XENVIRONMENT", xr_path, 1);
+        mw_load_resources(d);
+        const char *rms = XResourceManagerString(d);
+        CHECK(rms != NULL && strstr(rms, "value42") != NULL);
+        unsetenv("XENVIRONMENT");
+        unlink(xr_path);
+    }
+
+    /* 5. UTF-8 helper: valid multibyte + overlong rejection. */
+    {
+        const unsigned char e_acute[] = { 0xc3, 0xa9 };
+        const unsigned char *p = e_acute;
+        CHECK(mw_utf8_next(&p, e_acute + 2) == 0xe9 && p == e_acute + 2);
+        const unsigned char euro[] = { 0xe2, 0x82, 0xac };
+        p = euro;
+        CHECK(mw_utf8_next(&p, euro + 3) == 0x20ac && p == euro + 3);
+        const unsigned char overlong2[] = { 0xc0, 0x80 };
+        CHECK(mw_utf8_seq_len(overlong2, 2) == 0);
+        p = overlong2;
+        CHECK(mw_utf8_next(&p, overlong2 + 2) == 0xFFFDu);
+        const unsigned char overlong3[] = { 0xe0, 0x80, 0x80 };
+        CHECK(mw_utf8_seq_len(overlong3, 3) == 0);
+        p = overlong3;
+        CHECK(mw_utf8_next(&p, overlong3 + 3) == 0xFFFDu);
+    }
+
+    /* 6. Expanded X error delivery (window.c / drawing.c). */
+    {
+        XErrorHandler prev = XSetErrorHandler(on_error);
+        last_error = 0;
+        CHECK(XMapWindow(d, (Window)0xdeadbeefUL) == 0);
+        XSync(d, False);
+        CHECK(last_error == BadWindow);
+
+        last_error = 0;
+        CHECK(XResizeWindow(d, (Window)0xdeadbeefUL, 10, 10) == 0);
+        XSync(d, False);
+        CHECK(last_error == BadWindow);
+
+        last_error = 0;
+        CHECK(XSetInputFocus(d, (Window)0xdeadbeefUL, RevertToParent, CurrentTime) == 0);
+        XSync(d, False);
+        CHECK(last_error == BadWindow);
+
+        last_error = 0;
+        CHECK(XChangeGC(d, NULL, 0, NULL) == 0);
+        XSync(d, False);
+        CHECK(last_error == BadGC);
+        XSetErrorHandler(prev);
+    }
+
+    /* 7. Multi-threaded stress test (XLockDisplay + XParseColor + Xrm). */
+    {
+        pthread_t th[4];
+        ThreadTestArg args[4];
+        for (int i = 0; i < 4; i++) {
+            args[i].d = d;
+            args[i].id = i;
+            args[i].ok = 0;
+            CHECK(pthread_create(&th[i], NULL, thread_stress_fn, &args[i]) == 0);
+        }
+        for (int i = 0; i < 4; i++) {
+            pthread_join(th[i], NULL);
+            CHECK(args[i].ok == 1);
+        }
+    }
+}
+
 int main(void)
 {
     check_write_all();
@@ -1480,6 +1690,7 @@ int main(void)
     check_expose_on_viewable(d, root);
     check_key_grab_inside_focus(d, root);
     check_phase4_consolidation(d, root);
+    check_hardening_coverage(d, root);
 
     XDestroyWindow(d, w);
     XCloseDisplay(d);
