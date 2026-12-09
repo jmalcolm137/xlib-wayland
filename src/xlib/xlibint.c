@@ -253,6 +253,15 @@ int _XDeqAsyncHandler(Display *d, void *handler)
     }
     return 0;
 }
+
+/* No wire replies arrive here, so an async error handler never matches one.
+ * libglvnd's libGLX imports this (and is linked BIND_NOW). */
+Bool _XAsyncErrorHandler(Display *d, void *rep, char *buf, int len,
+                         XPointer data)
+{
+    (void)d; (void)rep; (void)buf; (void)len; (void)data;
+    return False;
+}
 /* Copy a synthesised reply into the caller's buffer, the way Xlib does when it
  * reads one off the wire: the fixed 32-byte reply, then any extra words.  The
  * async handler libXrender registers for QueryVersion calls this and then

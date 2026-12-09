@@ -720,6 +720,7 @@ _XAllocID
 _XAllocIDs
 _XAllocScratch
 _XAllocTemp
+_XAsyncErrorHandler
 _XCopyEventCookie
 _XCopyToArg
 _XCreateMutex_fn
