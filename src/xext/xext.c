@@ -24,10 +24,19 @@ typedef struct _MwXextError xError;
 #include <X11/extensions/Xdbe.h>
 #include <X11/extensions/MITMisc.h>
 #include <X11/extensions/security.h>
+#include <X11/extensions/shape.h>
+#include <X11/extensions/multibuf.h>
+#include <X11/extensions/Xag.h>
+#include <X11/extensions/Xcup.h>
+#include <X11/extensions/XEVI.h>
+#include <X11/extensions/XLbx.h>
+#include <X11/extensions/Xge.h>
+#include <X11/extensions/xtestext1.h>
 
 #include "mw_ext.h"
 #include <X11/Xauth.h>
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -97,11 +106,93 @@ XExtDisplayInfo *XextFindDisplay(XExtensionInfo *extinfo, Display *dpy)
     return NULL;
 }
 
-int XMissingExtension(Display *dpy, _Xconst char *ext_name)
+/* As libXext: an extension library reports a missing extension through a
+ * replaceable handler, by default a message on stderr. */
+static int default_extension_error(Display *dpy, _Xconst char *ext_name,
+                                   _Xconst char *reason)
 {
-    (void)dpy; (void)ext_name;
+    fprintf(stderr, "Xlib:  extension \"%s\" %s on display \"%s\".\n",
+            ext_name, reason, dpy ? DisplayString(dpy) : "");
     return 0;
 }
+
+static XextErrorHandler extension_error = default_extension_error;
+
+XextErrorHandler XSetExtensionErrorHandler(XextErrorHandler handler)
+{
+    XextErrorHandler old = extension_error;
+    extension_error = handler ? handler : default_extension_error;
+    return old;
+}
+
+int XMissingExtension(Display *dpy, _Xconst char *ext_name)
+{
+    return extension_error(dpy, ext_name ? ext_name : X_EXTENSION_UNKNOWN,
+                           X_EXTENSION_MISSING);
+}
+
+/* ---------------------------------------------------------------- SHAPE */
+
+/* The shape itself is window state in libX11 (src/xlib/xshape.c). */
+Bool XShapeQueryExtension(Display *dpy, int *event_base, int *error_base)
+{
+    int major;
+    return XQueryExtension(dpy, SHAPENAME, &major, event_base, error_base);
+}
+
+Status XShapeQueryVersion(Display *dpy, int *major, int *minor)
+{
+    (void)dpy;
+    if (major) *major = 1;
+    if (minor) *minor = 1;
+    return 1;
+}
+
+void XShapeCombineRectangles(Display *dpy, Window dest, int kind, int x_off,
+                             int y_off, XRectangle *rects, int n_rects,
+                             int op, int ordering)
+{ mw_shape_combine_rectangles(dpy, dest, kind, x_off, y_off, rects, n_rects, op, ordering); }
+
+void XShapeCombineMask(Display *dpy, Window dest, int kind, int x_off, int y_off,
+                       Pixmap src, int op)
+{ mw_shape_combine_mask(dpy, dest, kind, x_off, y_off, src, op); }
+
+void XShapeCombineRegion(Display *dpy, Window dest, int kind, int x_off,
+                         int y_off, Region r, int op)
+{
+    XRectangle *rects = NULL;
+    int n = mw_region_rectangles(r, &rects);
+    if (n < 0) return;
+    mw_shape_combine_rectangles(dpy, dest, kind, x_off, y_off, rects, n, op, 0);
+    free(rects);
+}
+
+void XShapeCombineShape(Display *dpy, Window dest, int kind, int x_off, int y_off,
+                        Window src, int src_kind, int op)
+{ mw_shape_combine_shape(dpy, dest, kind, x_off, y_off, src, src_kind, op); }
+
+void XShapeOffsetShape(Display *dpy, Window dest, int kind, int x_off, int y_off)
+{ mw_shape_offset_shape(dpy, dest, kind, x_off, y_off); }
+
+Status XShapeQueryExtents(Display *dpy, Window w, Bool *bounding_shaped,
+                          int *xbs, int *ybs, unsigned int *wbs,
+                          unsigned int *hbs, Bool *clip_shaped,
+                          int *xcs, int *ycs, unsigned int *wcs,
+                          unsigned int *hcs)
+{
+    return mw_shape_query_extents(dpy, w, bounding_shaped, xbs, ybs, wbs, hbs,
+                                  clip_shaped, xcs, ycs, wcs, hcs);
+}
+
+XRectangle *XShapeGetRectangles(Display *dpy, Window w, int kind, int *count,
+                                int *ordering)
+{ return mw_shape_get_rectangles(dpy, w, kind, count, ordering); }
+
+void XShapeSelectInput(Display *dpy, Window w, unsigned long mask)
+{ (void)dpy; (void)w; (void)mask; }
+
+unsigned long XShapeInputSelected(Display *dpy, Window w)
+{ (void)dpy; (void)w; return 0; }
 
 /* ------------------------------------------------------------------ SHM */
 
@@ -364,21 +455,55 @@ void XdbeFreeVisualInfo(XdbeScreenVisualInfo *v) { (void)v; }
 XdbeBackBufferAttributes *XdbeGetBackBufferAttributes(Display *dpy, XdbeBackBuffer b)
 { (void)dpy; (void)b; return NULL; }
 
-/* Xmbuf (no public header installed; the two entry points xdpyinfo probes). */
-Status XmbufQueryExtension(Display *dpy, int *e, int *r)
-{ (void)dpy; if (e) *e = 0; if (r) *r = 0; return 0; }
+/* Multi-buffering: the extension is absent. */
+Bool XmbufQueryExtension(Display *dpy, int *e, int *r)
+{ (void)dpy; if (e) *e = 0; if (r) *r = 0; return False; }
 Status XmbufGetVersion(Display *dpy, int *maj, int *min)
 { (void)dpy; if (maj) *maj = 0; if (min) *min = 0; return 0; }
-Status XmbufGetScreenInfo(Display *dpy, Drawable d, int *nmono, int *nstereo,
-                          void **onmono, void **onstereo)
+int XmbufCreateBuffers(Display *dpy, Window w, int count, int update_action,
+                       int update_hint, Multibuffer *buffers)
+{ (void)dpy; (void)w; (void)count; (void)update_action; (void)update_hint; (void)buffers; return 0; }
+void XmbufDestroyBuffers(Display *dpy, Window w) { (void)dpy; (void)w; }
+void XmbufDisplayBuffers(Display *dpy, int count, Multibuffer *buffers,
+                         int min_delay, int max_delay)
+{ (void)dpy; (void)count; (void)buffers; (void)min_delay; (void)max_delay; }
+Status XmbufGetWindowAttributes(Display *dpy, Window w, XmbufWindowAttributes *attr)
+{ (void)dpy; (void)w; (void)attr; return 0; }
+void XmbufChangeWindowAttributes(Display *dpy, Window w, unsigned long mask,
+                                 XmbufSetWindowAttributes *attr)
+{ (void)dpy; (void)w; (void)mask; (void)attr; }
+Status XmbufGetBufferAttributes(Display *dpy, Multibuffer b, XmbufBufferAttributes *attr)
+{ (void)dpy; (void)b; (void)attr; return 0; }
+void XmbufChangeBufferAttributes(Display *dpy, Multibuffer b, unsigned long mask,
+                                 XmbufSetBufferAttributes *attr)
+{ (void)dpy; (void)b; (void)mask; (void)attr; }
+Status XmbufGetScreenInfo(Display *dpy, Drawable d, int *nmono,
+                          XmbufBufferInfo **mono, int *nstereo,
+                          XmbufBufferInfo **stereo)
 {
     (void)dpy; (void)d;
     if (nmono) *nmono = 0;
+    if (mono) *mono = NULL;
     if (nstereo) *nstereo = 0;
-    if (onmono) *onmono = NULL;
-    if (onstereo) *onstereo = NULL;
+    if (stereo) *stereo = NULL;
     return 0;
 }
+Window XmbufCreateStereoWindow(Display *dpy, Window parent, int x, int y,
+                               unsigned int width, unsigned int height,
+                               unsigned int border_width, int depth,
+                               unsigned int class, Visual *visual,
+                               unsigned long mask, XSetWindowAttributes *attr,
+                               Multibuffer *left, Multibuffer *right)
+{
+    (void)dpy; (void)parent; (void)x; (void)y; (void)width; (void)height;
+    (void)border_width; (void)depth; (void)class; (void)visual; (void)mask; (void)attr;
+    if (left) *left = None;
+    if (right) *right = None;
+    return None;
+}
+void XmbufClearBufferArea(Display *dpy, Multibuffer b, int x, int y,
+                          unsigned int width, unsigned int height, Bool exposures)
+{ (void)dpy; (void)b; (void)x; (void)y; (void)width; (void)height; (void)exposures; }
 
 /* MIT-SUNDRY-NONSTANDARD and XSecurity. */
 Bool   XMITMiscQueryExtension(Display *dpy, int *e, int *r)
@@ -389,6 +514,8 @@ Bool   XMITMiscGetBugMode(Display *dpy) { (void)dpy; return False; }
 Status XSecurityQueryExtension(Display *dpy, int *e, int *r)
 { (void)dpy; if (e) *e = 0; if (r) *r = 0; return 0; }
 Xauth *XSecurityAllocXauth(void) { return NULL; }
+Status XSecurityRevokeAuthorization(Display *dpy, XSecurityAuthorization id)
+{ (void)dpy; (void)id; return 0; }
 void   XSecurityFreeXauth(Xauth *a) { (void)a; }
 Xauth *XSecurityGenerateAuthorization(Display *dpy, Xauth *auth,
                                       unsigned long mask,
@@ -412,3 +539,108 @@ Status XSyncTriggerFence(Display *dpy, XSyncFence f) { (void)dpy; (void)f; retur
 Status XSyncResetFence(Display *dpy, XSyncFence f) { (void)dpy; (void)f; return 0; }
 Status XSyncSetPriority(Display *dpy, XID id, int priority)
 { (void)dpy; (void)id; (void)priority; return 0; }
+/* Every client has the default priority, 0. */
+Status XSyncGetPriority(Display *dpy, XID id, int *priority)
+{ (void)dpy; (void)id; if (priority) *priority = 0; return 1; }
+
+/* -------------------------------------------- Generic Event Extension */
+
+/* GenericEvents (XInput2) are delivered in-process; report GE exactly when
+ * the extension table does, so the two queries agree. */
+Bool XGEQueryExtension(Display *dpy, int *event_base, int *error_base)
+{
+    int major;
+    return XQueryExtension(dpy, "Generic Event Extension", &major,
+                           event_base, error_base);
+}
+
+Bool XGEQueryVersion(Display *dpy, int *major, int *minor)
+{
+    int ev, err;
+    if (!XGEQueryExtension(dpy, &ev, &err)) return False;
+    if (major) *major = 1;
+    if (minor) *minor = 0;
+    return True;
+}
+
+/* ------------------------------------- obsolete extensions, all absent */
+
+/* Application groups, colormap utilisation, extended visual information, LBX
+ * and the XTest-1 input synthesis predate any compositor: each reports its
+ * extension missing and every request fails, as libXext does against a
+ * server without them. */
+Bool XagQueryVersion(Display *dpy, int *maj, int *min)
+{ (void)dpy; if (maj) *maj = 0; if (min) *min = 0; return False; }
+Status XagCreateEmbeddedApplicationGroup(Display *dpy, VisualID root_visual,
+                                         Colormap cmap, unsigned long black,
+                                         unsigned long white, XAppGroup *ret)
+{
+    (void)dpy; (void)root_visual; (void)cmap; (void)black; (void)white;
+    if (ret) *ret = None;
+    return 0;
+}
+Status XagCreateNonembeddedApplicationGroup(Display *dpy, XAppGroup *ret)
+{ (void)dpy; if (ret) *ret = None; return 0; }
+Status XagDestroyApplicationGroup(Display *dpy, XAppGroup group)
+{ (void)dpy; (void)group; return 0; }
+Status XagGetApplicationGroupAttributes(Display *dpy, XAppGroup group, ...)
+{ (void)dpy; (void)group; return 0; }
+Status XagQueryApplicationGroup(Display *dpy, XID resource_base, XAppGroup *ret)
+{ (void)dpy; (void)resource_base; if (ret) *ret = None; return 0; }
+Status XagCreateAssociation(Display *dpy, Window *window_ret, void *system_window)
+{ (void)dpy; (void)system_window; if (window_ret) *window_ret = None; return 0; }
+Status XagDestroyAssociation(Display *dpy, Window window)
+{ (void)dpy; (void)window; return 0; }
+
+Bool XcupQueryVersion(Display *dpy, int *maj, int *min)
+{ (void)dpy; if (maj) *maj = 0; if (min) *min = 0; return False; }
+Status XcupGetReservedColormapEntries(Display *dpy, int screen, XColor **colors,
+                                      int *ncolors)
+{ (void)dpy; (void)screen; if (colors) *colors = NULL; if (ncolors) *ncolors = 0; return 0; }
+Status XcupStoreColors(Display *dpy, Colormap cmap, XColor *colors, int ncolors)
+{ (void)dpy; (void)cmap; (void)colors; (void)ncolors; return 0; }
+
+Bool XeviQueryExtension(Display *dpy) { (void)dpy; return False; }
+Status XeviQueryVersion(Display *dpy, int *maj, int *min)
+{ (void)dpy; if (maj) *maj = 0; if (min) *min = 0; return 0; }
+Status XeviGetVisualInfo(Display *dpy, VisualID *query, int nquery,
+                         ExtendedVisualInfo **info, int *ninfo)
+{
+    (void)dpy; (void)query; (void)nquery;
+    if (info) *info = NULL;
+    if (ninfo) *ninfo = 0;
+    return BadImplementation;
+}
+
+Bool XLbxQueryExtension(Display *dpy, int *request, int *event_base, int *error_base)
+{
+    (void)dpy;
+    if (request) *request = 0;
+    if (event_base) *event_base = 0;
+    if (error_base) *error_base = 0;
+    return False;
+}
+Bool XLbxQueryVersion(Display *dpy, int *maj, int *min)
+{ (void)dpy; if (maj) *maj = 0; if (min) *min = 0; return False; }
+int XLbxGetEventBase(Display *dpy) { (void)dpy; return -1; }
+
+/* XTest-1 (not XTEST): every call returns -1, "extension not present". */
+int XTestInputActionType = 0;
+int XTestFakeAckType = 1;
+int XTestFakeInput(Display *dpy, char *actions, int size, int ack)
+{ (void)dpy; (void)actions; (void)size; (void)ack; return -1; }
+int XTestGetInput(Display *dpy, int handling) { (void)dpy; (void)handling; return -1; }
+int XTestQueryInputSize(Display *dpy, unsigned long *size)
+{ (void)dpy; if (size) *size = 0; return -1; }
+int XTestPressKey(Display *dpy, int device, unsigned long delay,
+                  unsigned int keycode, unsigned int action)
+{ (void)dpy; (void)device; (void)delay; (void)keycode; (void)action; return -1; }
+int XTestPressButton(Display *dpy, int device, unsigned long delay,
+                     unsigned int button, unsigned int action)
+{ (void)dpy; (void)device; (void)delay; (void)button; (void)action; return -1; }
+int XTestMovePointer(Display *dpy, int device, unsigned long delay[], int x[],
+                     int y[], unsigned int count)
+{ (void)dpy; (void)device; (void)delay; (void)x; (void)y; (void)count; return -1; }
+int XTestFlush(Display *dpy) { (void)dpy; return -1; }
+int XTestStopInput(Display *dpy) { (void)dpy; return -1; }
+int XTestReset(Display *dpy) { (void)dpy; return -1; }

@@ -57,6 +57,93 @@ int main(void)
           mon[0].width == DisplayWidth(d, 0) && mon[0].height == DisplayHeight(d, 0));
     if (mon) XRRFreeMonitors(mon);
 
+    XRRMonitorInfo *am = XRRAllocateMonitor(d, 3);
+    CHECK(am && am->noutput == 3 && am->outputs);
+    if (am) {
+        am->outputs[2] = 3;
+        XRRFreeMonitors(am);
+    }
+
+    XRRModeInfo *mi = XRRAllocModeInfo("800x600", 7);
+    CHECK(mi && mi->nameLength == 7 && strcmp(mi->name, "800x600") == 0);
+    CHECK(mi && XRRCreateMode(d, root, mi) == None);
+    if (mi) XRRFreeModeInfo(mi);
+
+    /* The RandR 1.0 screen configuration: the output as the only size. */
+    XRRScreenConfiguration *sc = XRRGetScreenInfo(d, root);
+    CHECK(sc != NULL);
+    if (sc) {
+        int nsizes = 0, nrates = 0;
+        Rotation rot = 0;
+        XRRScreenSize *sizes = XRRConfigSizes(sc, &nsizes);
+        CHECK(sizes && nsizes == 1 && sizes[0].width == DisplayWidth(d, 0) &&
+              sizes[0].height == DisplayHeight(d, 0) && sizes[0].mwidth > 0);
+        CHECK(XRRConfigCurrentConfiguration(sc, &rot) == 0 && rot == RR_Rotate_0);
+        CHECK(XRRConfigRotations(sc, &rot) == RR_Rotate_0 && rot == RR_Rotate_0);
+        short rate = XRRConfigCurrentRate(sc);
+        short *rates = XRRConfigRates(sc, 0, &nrates);
+        CHECK(rate > 0 && rates && nrates == 1 && rates[0] == rate);
+        CHECK(XRRConfigRates(sc, 1, &nrates) == NULL && nrates == 0);
+        Time ct = 0;
+        CHECK(XRRConfigTimes(sc, &ct) != 0 && ct != 0);
+        CHECK(XRRSetScreenConfig(d, sc, root, 0, RR_Rotate_0, CurrentTime) ==
+              RRSetConfigSuccess);
+        CHECK(XRRSetScreenConfigAndRate(d, sc, root, 0, RR_Rotate_0, rate,
+                                        CurrentTime) == RRSetConfigSuccess);
+        CHECK(XRRSetScreenConfig(d, sc, root, 1, RR_Rotate_0, CurrentTime) ==
+              RRSetConfigFailed);
+        CHECK(XRRSetScreenConfig(d, sc, root, 0, RR_Rotate_90, CurrentTime) ==
+              RRSetConfigFailed);
+        CHECK(XRRSetScreenConfigAndRate(d, sc, root, 0, RR_Rotate_0,
+                                        (short)(rate + 7), CurrentTime) ==
+              RRSetConfigFailed);
+        XRRFreeScreenConfigInfo(sc);
+    }
+    int nsz = 0, nrt = 0;
+    XRRScreenSize *sz = XRRSizes(d, 0, &nsz);
+    CHECK(sz && nsz == 1 && sz[0].width == DisplayWidth(d, 0));
+    CHECK(XRRRates(d, 0, 0, &nrt) && nrt == 1);
+
+    /* Transform, panning and properties of the single CRTC and output. */
+    XRRScreenResources *r2 = XRRGetScreenResources(d, root);
+    if (r2 && r2->ncrtc >= 1) {
+        RRCrtc crtc = r2->crtcs[0];
+        XRRCrtcTransformAttributes *ta = NULL;
+        CHECK(XRRGetCrtcTransform(d, crtc, &ta) && ta);
+        if (ta) {
+            int identity = 1;
+            for (int i = 0; i < 3; i++)
+                for (int j = 0; j < 3; j++)
+                    if (ta->currentTransform.matrix[i][j] !=
+                        (i == j ? XDoubleToFixed(1) : 0))
+                        identity = 0;
+            CHECK(identity && ta->currentFilter && ta->currentNparams == 0);
+            XFree(ta);
+        }
+        CHECK(XRRGetCrtcGammaSize(d, crtc) == 256);
+        XRRCrtcGamma *gam = XRRGetCrtcGamma(d, crtc);
+        CHECK(gam && gam->size == 256 && gam->red[0] == 0 &&
+              gam->green[255] == 65535 && gam->blue[128] > 32000);
+        if (gam) XRRFreeGamma(gam);
+        XRRPanning *pan = XRRGetPanning(d, r2, crtc);
+        CHECK(pan && pan->width == 0 && pan->height == 0 &&
+              pan->track_width == 0 && pan->border_left == 0);
+        if (pan) {
+            CHECK(XRRSetPanning(d, r2, crtc, pan) == RRSetConfigSuccess);
+            pan->width = 2 * (unsigned)DisplayWidth(d, 0);
+            pan->height = (unsigned)DisplayHeight(d, 0);
+            CHECK(XRRSetPanning(d, r2, crtc, pan) == RRSetConfigFailed);
+            XRRFreePanning(pan);
+        }
+        int nprop = -1;
+        Atom *props = XRRListOutputProperties(d, r2->outputs[0], &nprop);
+        CHECK(nprop == 0);
+        if (props) XFree(props);
+        CHECK(XRRQueryOutputProperty(d, r2->outputs[0],
+                                     XInternAtom(d, "EDID", False)) == NULL);
+    }
+    if (r2) XRRFreeScreenResources(r2);
+
     /* Selecting RandR events is accepted (the output does not change here). */
     XRRSelectInput(d, root, RRScreenChangeNotifyMask);
     XSync(d, False);

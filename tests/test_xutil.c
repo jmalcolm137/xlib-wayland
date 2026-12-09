@@ -6,6 +6,7 @@
 #include <X11/Xutil.h>
 #include <X11/Xatom.h>
 #include <X11/Xlocale.h>
+#include <X11/XKBlib.h>
 
 #include <locale.h>
 #include <stdlib.h>
@@ -178,6 +179,65 @@ static void check_ic_values(Display *d, Window w)
     XCloseIM(im);
 }
 
+/* libX11-internal, used by XIM servers (ibus-x11); no public header. */
+typedef Bool (*FilterFunc)(Display *, Window, XEvent *, XPointer);
+void _XRegisterFilterByType(Display *, Window, int, int, FilterFunc, XPointer);
+void _XRegisterFilterByMask(Display *, Window, unsigned long, FilterFunc, XPointer);
+void _XUnregisterFilter(Display *, Window, FilterFunc, XPointer);
+
+static int filtered;
+static Bool count_filter(Display *d, Window w, XEvent *ev, XPointer data)
+{
+    (void)d; (void)w; (void)ev;
+    filtered++;
+    return data != NULL;
+}
+
+/* Registered filters claim matching events in XFilterEvent; others pass. */
+static void check_filters(Display *d, Window w)
+{
+    XEvent ev = { 0 };
+    ev.xkey.type = KeyPress;
+    ev.xkey.display = d;
+    ev.xkey.window = w;
+    CHECK(!XFilterEvent(&ev, None));
+
+    _XRegisterFilterByType(d, w, KeyPress, KeyRelease, count_filter, (XPointer)1);
+    CHECK(XFilterEvent(&ev, None) && filtered == 1);
+    ev.xkey.type = ButtonPress;
+    CHECK(!XFilterEvent(&ev, None) && filtered == 1);        /* out of range */
+    ev.xkey.type = KeyRelease;
+    CHECK(XFilterEvent(&ev, w) && filtered == 2);
+    CHECK(!XFilterEvent(&ev, w + 1) && filtered == 2);       /* other window */
+    _XUnregisterFilter(d, w, count_filter, (XPointer)1);
+    CHECK(!XFilterEvent(&ev, None) && filtered == 2);
+
+    /* By mask; a filter returning False lets the event through. */
+    _XRegisterFilterByMask(d, w, ExposureMask, count_filter, NULL);
+    ev.xexpose.type = Expose;
+    CHECK(!XFilterEvent(&ev, None) && filtered == 3);
+    _XUnregisterFilter(d, w, count_filter, NULL);
+}
+
+/* The repeat rate is the compositor's (wl_keyboard.repeat_info), and setting
+ * it changes this client's repeat. */
+static void check_repeat_rate(Display *d)
+{
+    unsigned int delay = 0, interval = 0;
+    CHECK(XkbGetAutoRepeatRate(d, XkbUseCoreKbd, &delay, &interval));
+    CHECK(delay > 0 && interval > 0);
+    XkbDescPtr desc = XkbGetKeyboard(d, XkbControlsMask, XkbUseCoreKbd);
+    if (desc && desc->ctrls)
+        CHECK(desc->ctrls->repeat_delay == delay &&
+              desc->ctrls->repeat_interval == interval);
+    if (desc) XkbFreeKeyboard(desc, 0, True);
+
+    CHECK(XkbSetAutoRepeatRate(d, XkbUseCoreKbd, 300, 40));
+    CHECK(XkbGetAutoRepeatRate(d, XkbUseCoreKbd, &delay, &interval));
+    CHECK(delay == 300 && interval == 40);
+    CHECK(!XkbSetAutoRepeatRate(d, XkbUseCoreKbd, 300, 0));
+}
+
 int main(void)
 {
     setlocale(LC_ALL, "C.UTF-8");
@@ -191,6 +251,8 @@ int main(void)
     check_bitmap_files(d, root);
     check_text_properties(d);
     check_ic_values(d, w);
+    check_filters(d, w);
+    check_repeat_rate(d);
 
     XDestroyWindow(d, w);
     XCloseDisplay(d);

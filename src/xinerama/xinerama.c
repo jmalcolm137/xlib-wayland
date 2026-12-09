@@ -7,6 +7,7 @@
  */
 #include <X11/Xlib.h>
 #include <X11/extensions/Xinerama.h>
+#include <X11/extensions/panoramiXext.h>
 
 #include <stdlib.h>
 
@@ -51,4 +52,44 @@ XineramaScreenInfo *XineramaQueryScreens(Display *dpy, int *number)
     }
     if (number) *number = n;
     return s;
+}
+
+/* The older PanoramiX API, over the same monitor list. */
+Bool XPanoramiXQueryExtension(Display *dpy, int *event_base, int *error_base)
+{ return XineramaQueryExtension(dpy, event_base, error_base); }
+
+Status XPanoramiXQueryVersion(Display *dpy, int *major, int *minor)
+{ return XineramaQueryVersion(dpy, major, minor); }
+
+XPanoramiXInfo *XPanoramiXAllocInfo(void)
+{ return calloc(1, sizeof(XPanoramiXInfo)); }
+
+Status XPanoramiXGetState(Display *dpy, Drawable drawable, XPanoramiXInfo *info)
+{
+    if (!info) return 0;
+    info->window = drawable;
+    info->State = XineramaIsActive(dpy);
+    return 1;
+}
+
+Status XPanoramiXGetScreenCount(Display *dpy, Drawable drawable,
+                                XPanoramiXInfo *info)
+{
+    if (!info) return 0;
+    info->window = drawable;
+    info->ScreenCount = mw_xinerama_count(dpy);
+    return 1;
+}
+
+Status XPanoramiXGetScreenSize(Display *dpy, Drawable drawable, int screen,
+                               XPanoramiXInfo *info)
+{
+    if (!info || screen < 0 || screen >= mw_xinerama_count(dpy)) return 0;
+    int x = 0, y = 0, w = 0, h = 0;
+    mw_xinerama_screen(dpy, screen, &x, &y, &w, &h);
+    info->window = drawable;
+    info->screen = screen;
+    info->width = w;
+    info->height = h;
+    return 1;
 }

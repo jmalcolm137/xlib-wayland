@@ -53,6 +53,7 @@ void         mw_update_modmap(Display *d);
 
 /* XIM (xim.c) */
 void mw_xim_init(Display *d);
+void mw_xim_fini(Display *d);
 void mw_xim_overlay(Display *d, MwToplevel *tl);
 const struct zwp_text_input_v3_listener *mw_xim_text_input_listener(void);
 

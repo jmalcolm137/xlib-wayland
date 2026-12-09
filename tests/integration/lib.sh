@@ -71,13 +71,15 @@ need_apps() {
         || skip "set MW_APPS_PREFIX to a prefix with Motif and Xt (scripts/build-stack.sh)"
 }
 
-# Build a Motif/Xt test program against the apps prefix, into $WORK.
+# Build a Motif/Xt test program against the apps prefix, into $WORK.  The
+# prefix libraries' dependencies (libXext, libX11) resolve to this build at link
+# time too (-rpath-link), not to whatever copy the prefix's RUNPATH holds.
 build_motif() { # name
     local name="$1"
     need_apps
     [ -x "$WORK/$name" ] && return 0
     cc -o "$WORK/$name" "$ROOT/tests/$name.c" -I"$APPS/include" \
-        -L"$BUILD" -L"$APPS/lib" -lXm -lXt -lX11 ${CFLAGS:-}
+        -L"$BUILD" -L"$APPS/lib" -Wl,-rpath-link,"$BUILD" -lXm -lXt -lX11 ${CFLAGS:-}
 }
 build_xt() { # name
     local name="$1"
@@ -85,7 +87,7 @@ build_xt() { # name
         || skip "set MW_APPS_PREFIX to a prefix with libXt"
     [ -x "$WORK/$name" ] && return 0
     cc -o "$WORK/$name" "$ROOT/tests/$name.c" -I"$APPS/include" \
-        -L"$BUILD" -L"$APPS/lib" -lXt -lX11 ${CFLAGS:-}
+        -L"$BUILD" -L"$APPS/lib" -Wl,-rpath-link,"$BUILD" -lXt -lX11 ${CFLAGS:-}
 }
 
 # wait_for_line FILE REGEX [SECONDS]: until a line matching REGEX (grep -E)

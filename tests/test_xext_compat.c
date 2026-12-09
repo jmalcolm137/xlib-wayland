@@ -1,0 +1,127 @@
+/* test_xext_compat.c — libXext's API beyond SHM/Sync: XShape (in libXext, as
+ * in Xorg, over libX11's window shape), the extension error handler, the
+ * Generic Event Extension query, and the obsolete extensions, which must all
+ * report themselves absent.  Needs a compositor (run by `meson test`). */
+#include <X11/Xlib.h>
+#include <X11/Xutil.h>
+#include <X11/Xproto.h>
+#include <X11/extensions/Xext.h>
+#include <X11/extensions/extutil.h>
+#include <X11/extensions/shape.h>
+#include <X11/extensions/sync.h>
+#include <X11/extensions/multibuf.h>
+#include <X11/extensions/Xag.h>
+#include <X11/extensions/Xcup.h>
+#include <X11/extensions/XEVI.h>
+#include <X11/extensions/XLbx.h>
+#include <X11/extensions/Xge.h>
+#include <X11/extensions/xtestext1.h>
+
+#include <string.h>
+
+#include "harness.h"
+
+static int handler_calls;
+static char handler_ext[64], handler_reason[64];
+
+static int ext_handler(Display *d, _Xconst char *ext, _Xconst char *reason)
+{
+    (void)d;
+    handler_calls++;
+    strncpy(handler_ext, ext, sizeof handler_ext - 1);
+    strncpy(handler_reason, reason, sizeof handler_reason - 1);
+    return 0;
+}
+
+static void check_shape(Display *d, Window w)
+{
+    int ev = 0, err = 0, maj = 0, min = 0;
+    CHECK(XShapeQueryExtension(d, &ev, &err));
+    CHECK(XShapeQueryVersion(d, &maj, &min) && maj == 1);
+
+    XRectangle r[2] = { { 0, 0, 10, 10 }, { 20, 0, 10, 10 } };
+    XShapeCombineRectangles(d, w, ShapeBounding, 0, 0, r, 2, ShapeSet, Unsorted);
+    int n = 0, ord = 0;
+    XRectangle *got = XShapeGetRectangles(d, w, ShapeBounding, &n, &ord);
+    CHECK(got && n == 2 && got[1].x == 20 && got[1].width == 10);
+    XFree(got);
+
+    XShapeOffsetShape(d, w, ShapeBounding, 5, 0);
+    Bool bs = False, cs = True;
+    int xb = 0, yb = 0, xc, yc;
+    unsigned wb = 0, hb = 0, wc, hc;
+    CHECK(XShapeQueryExtents(d, w, &bs, &xb, &yb, &wb, &hb, &cs, &xc, &yc, &wc, &hc));
+    CHECK(bs && xb == 5 && wb == 30 && hb == 10 && !cs);
+
+    Region reg = XCreateRegion();
+    XRectangle box = { 0, 0, 4, 4 };
+    XUnionRectWithRegion(&box, reg, reg);
+    XShapeCombineRegion(d, w, ShapeBounding, 1, 1, reg, ShapeSet);
+    XDestroyRegion(reg);
+    got = XShapeGetRectangles(d, w, ShapeBounding, &n, &ord);
+    CHECK(got && n == 1 && got[0].x == 1 && got[0].width == 4);
+    XFree(got);
+
+    /* Unsetting the bounding shape (a None mask) restores the full window. */
+    XShapeCombineMask(d, w, ShapeBounding, 0, 0, None, ShapeSet);
+    CHECK(XShapeQueryExtents(d, w, &bs, &xb, &yb, &wb, &hb, &cs, &xc, &yc, &wc, &hc));
+    CHECK(!bs && wb == 50);
+}
+
+static void check_extutil(Display *d)
+{
+    /* XMissingExtension goes through the handler, which can be replaced and
+     * restored; passing NULL reinstates the default. */
+    XextErrorHandler old = XSetExtensionErrorHandler(ext_handler);
+    CHECK(old != NULL);
+    XMissingExtension(d, "NO-SUCH-EXTENSION");
+    CHECK(handler_calls == 1 && strcmp(handler_ext, "NO-SUCH-EXTENSION") == 0 &&
+          strcmp(handler_reason, X_EXTENSION_MISSING) == 0);
+    CHECK(XSetExtensionErrorHandler(NULL) == ext_handler);
+    CHECK(XSetExtensionErrorHandler(old) != ext_handler);
+
+    /* GE is reported exactly when the extension table has it. */
+    int op, ev, err, gev, gerr;
+    CHECK(XGEQueryExtension(d, &gev, &gerr) ==
+          XQueryExtension(d, "Generic Event Extension", &op, &ev, &err));
+
+    int prio = -1;
+    CHECK(XSyncGetPriority(d, None, &prio) && prio == 0);
+}
+
+static void check_obsolete(Display *d, Window w)
+{
+    int a = 1, b = 1, c = 1;
+    CHECK(!XmbufQueryExtension(d, &a, &b));
+    Multibuffer bufs[2];
+    CHECK(XmbufCreateBuffers(d, w, 2, MultibufferUpdateActionUndefined,
+                             MultibufferUpdateHintFrequent, bufs) == 0);
+    CHECK(!XagQueryVersion(d, &a, &b));
+    XAppGroup g = 1;
+    CHECK(!XagCreateNonembeddedApplicationGroup(d, &g) && g == None);
+    CHECK(!XcupQueryVersion(d, &a, &b));
+    XColor *cols = (XColor *)1;
+    CHECK(!XcupGetReservedColormapEntries(d, 0, &cols, &a) && !cols && a == 0);
+    CHECK(!XeviQueryExtension(d));
+    CHECK(!XLbxQueryExtension(d, &a, &b, &c));
+    CHECK(XLbxGetEventBase(d) == -1);
+    unsigned long sz = 1;
+    CHECK(XTestQueryInputSize(d, &sz) == -1);
+    CHECK(XTestFlush(d) == -1);
+}
+
+int main(void)
+{
+    Display *d = XOpenDisplay(NULL);
+    if (!d)
+        return mw_no_display();
+    Window w = XCreateSimpleWindow(d, DefaultRootWindow(d), 0, 0, 50, 40, 0, 0, 0);
+
+    check_shape(d, w);
+    check_extutil(d);
+    check_obsolete(d, w);
+
+    XDestroyWindow(d, w);
+    XCloseDisplay(d);
+    return mw_test_done();
+}

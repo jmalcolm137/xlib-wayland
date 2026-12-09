@@ -1,5 +1,7 @@
-/* xshape.c — the SHAPE extension, tracked locally for bounding/clip. */
+/* xshape.c — per-window SHAPE state, tracked locally for bounding/clip.  The
+ * XShape* API itself is in libXext (src/xext/xext.c), which calls these. */
 #include "internal.h"
+#include "mw_ext.h"
 
 #pragma GCC visibility push(default)
 #include <X11/extensions/shape.h>
@@ -9,23 +11,7 @@
 
 void mw_shape_init(Display *d) { (void)d; }
 
-Bool XShapeQueryExtension(Display *d, int *event_base, int *error_base)
-{
-    (void)d;
-    if (event_base) *event_base = 64;
-    if (error_base) *error_base = 64;
-    return True;
-}
-
-Status XShapeQueryVersion(Display *d, int *major, int *minor)
-{
-    (void)d;
-    if (major) *major = 1;
-    if (minor) *minor = 1;
-    return 1;
-}
-
-void XShapeCombineRectangles(Display *d, Window dest, int kind, int x_off,
+void mw_shape_combine_rectangles(Display *d, Window dest, int kind, int x_off,
                              int y_off, XRectangle *rects, int n_rects,
                              int op, int ordering)
 {
@@ -62,7 +48,7 @@ void XShapeCombineRectangles(Display *d, Window dest, int kind, int x_off,
     mw_window_damage(w);
 }
 
-void XShapeCombineMask(Display *d, Window dest, int kind, int x_off, int y_off,
+void mw_shape_combine_mask(Display *d, Window dest, int kind, int x_off, int y_off,
                        Pixmap src, int op)
 {
     (void)x_off; (void)y_off; (void)src; (void)op;
@@ -74,27 +60,17 @@ void XShapeCombineMask(Display *d, Window dest, int kind, int x_off, int y_off,
     }
 }
 
-void XShapeCombineRegion(Display *d, Window dest, int kind, int x_off,
-                         int y_off, Region r, int op)
-{
-    XRectangle *rects = NULL;
-    int n = mw_region_rectangles(r, &rects);
-    if (n < 0) return;
-    XShapeCombineRectangles(d, dest, kind, x_off, y_off, rects, n, op, 0);
-    free(rects);
-}
-
-void XShapeCombineShape(Display *d, Window dest, int kind, int x_off, int y_off,
+void mw_shape_combine_shape(Display *d, Window dest, int kind, int x_off, int y_off,
                         Window src, int src_kind, int op)
 {
     (void)src_kind;
     MwWindow *s = mw_window(d, src);
     XRectangle box = { (short)x_off, (short)y_off,
                        (unsigned short)(s ? s->w : 0), (unsigned short)(s ? s->h : 0) };
-    XShapeCombineRectangles(d, dest, kind, 0, 0, &box, 1, op, 0);
+    mw_shape_combine_rectangles(d, dest, kind, 0, 0, &box, 1, op, 0);
 }
 
-void XShapeOffsetShape(Display *d, Window dest, int kind, int x_off, int y_off)
+void mw_shape_offset_shape(Display *d, Window dest, int kind, int x_off, int y_off)
 {
     (void)kind;
     MwWindow *w = mw_window(d, dest);
@@ -104,7 +80,7 @@ void XShapeOffsetShape(Display *d, Window dest, int kind, int x_off, int y_off)
     }
 }
 
-Status XShapeQueryExtents(Display *d, Window w, Bool *bounding_shaped,
+Status mw_shape_query_extents(Display *d, Window w, Bool *bounding_shaped,
                           int *xbs, int *ybs, unsigned int *wbs,
                           unsigned int *hbs, Bool *clip_shaped,
                           int *xcs, int *ycs, unsigned int *wcs,
@@ -133,7 +109,7 @@ Status XShapeQueryExtents(Display *d, Window w, Bool *bounding_shaped,
     return 1;
 }
 
-XRectangle *XShapeGetRectangles(Display *d, Window w, int kind, int *count,
+XRectangle *mw_shape_get_rectangles(Display *d, Window w, int kind, int *count,
                                 int *ordering)
 {
     (void)kind;
@@ -160,8 +136,3 @@ XRectangle *XShapeGetRectangles(Display *d, Window w, int kind, int *count,
     pixman_region32_fini(&reg);
     return out;
 }
-
-void XShapeSelectInput(Display *d, Window w, unsigned long mask)
-{ (void)d; (void)w; (void)mask; }
-
-unsigned long XShapeInputSelected(Display *d, Window w) { (void)d; (void)w; return 0; }

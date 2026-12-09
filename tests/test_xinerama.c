@@ -2,12 +2,14 @@
  *
  * Xinerama is the pre-RandR multi-monitor extension: clients enumerate monitors
  * with XineramaQueryScreens().  This checks the extension is present and that
- * the single screen matches the root window.
+ * the single screen matches the root window, through both APIs.
  */
 #include <X11/Xlib.h>
 #include <X11/extensions/Xinerama.h>
+#include <X11/extensions/panoramiXext.h>
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <unistd.h>
 
 int main(void)
@@ -30,6 +32,16 @@ int main(void)
     int ok = ext && ver && active && n >= 1 && s &&
              s[0].width == rw && s[0].height == rh &&
              s[0].x_org == 0 && s[0].y_org == 0;
+
+    /* The older PanoramiX calls describe the same screen. */
+    Window root = DefaultRootWindow(d);
+    XPanoramiXInfo *pi = XPanoramiXAllocInfo();
+    ok = ok && pi && XPanoramiXQueryExtension(d, &eb, &er) &&
+         XPanoramiXGetState(d, root, pi) && pi->State &&
+         XPanoramiXGetScreenCount(d, root, pi) && pi->ScreenCount == n &&
+         XPanoramiXGetScreenSize(d, root, 0, pi) && pi->width == rw &&
+         pi->height == rh && !XPanoramiXGetScreenSize(d, root, n, pi);
+    free(pi);
 
     printf("XINERAMA:ext=%d ver=%d.%d active=%d n=%d screen0=%dx%d+%d+%d root=%dx%d\n",
            ext, maj, min, active, n,

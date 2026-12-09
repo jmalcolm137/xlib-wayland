@@ -1,8 +1,8 @@
-/* test_xext.c — exercise the libXext facade (SHM and Sync) plus XShape fallback.
+/* test_xext.c — exercise the libXext facade: SHM, Sync and XShape.
  *
- * The shim installs its own libXext.so.6; this links it (not libX11's XShape)
- * and checks MIT-SHM works end to end (create/attach/put), that Sync reports
- * present, and that XShape resolves to the shim's libX11 implementation.
+ * The shim installs its own libXext.so.6; this links it and checks MIT-SHM
+ * works end to end (create/attach/put), and that Sync and SHAPE report
+ * present.  tests/test_xext_compat.c covers the rest of libXext.
  */
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>

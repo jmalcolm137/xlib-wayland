@@ -910,14 +910,133 @@ XIM XIMOfIC(XIC ic) { return ic ? ic->im : NULL; }
 
 /* -------------------------------------------------------- input filtering */
 
+/* Event filters registered through libX11's internal _XRegisterFilterBy*
+ * (used by XIM servers such as ibus-x11), consulted by XFilterEvent as in
+ * libX11: newest first, and the first one matching the window and either the
+ * event's mask or its type range decides. */
+typedef Bool (*MwFilterFunc)(Display *, Window, XEvent *, XPointer);
+typedef struct MwFilter {
+    struct MwFilter *next;
+    Display *display;
+    Window window;
+    unsigned long mask;
+    int start_type, end_type;
+    MwFilterFunc func;
+    XPointer data;
+} MwFilter;
+
+static MwFilter *filters;
+static pthread_mutex_t filters_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static void filter_add(Display *d, Window w, unsigned long mask, int start,
+                       int end, MwFilterFunc func, XPointer data)
+{
+    MwFilter *f = calloc(1, sizeof *f);
+    if (!f) return;
+    *f = (MwFilter){ .display = d, .window = w, .mask = mask, .start_type = start,
+                     .end_type = end, .func = func, .data = data };
+    pthread_mutex_lock(&filters_lock);
+    f->next = filters;
+    filters = f;
+    pthread_mutex_unlock(&filters_lock);
+}
+
+MW_EXPORT void _XRegisterFilterByMask(Display *d, Window w, unsigned long mask,
+                                      MwFilterFunc func, XPointer data)
+{ filter_add(d, w, mask, 0, -1, func, data); }
+
+MW_EXPORT void _XRegisterFilterByType(Display *d, Window w, int start_type,
+                                      int end_type, MwFilterFunc func,
+                                      XPointer data)
+{ filter_add(d, w, 0, start_type, end_type, func, data); }
+
+MW_EXPORT void _XUnregisterFilter(Display *d, Window w, MwFilterFunc func,
+                                  XPointer data)
+{
+    pthread_mutex_lock(&filters_lock);
+    for (MwFilter **pp = &filters; *pp;) {
+        MwFilter *f = *pp;
+        if (f->display == d && f->window == w && f->func == func && f->data == data) {
+            *pp = f->next;
+            free(f);
+        } else {
+            pp = &f->next;
+        }
+    }
+    pthread_mutex_unlock(&filters_lock);
+}
+
+void mw_xim_fini(Display *d)
+{
+    pthread_mutex_lock(&filters_lock);
+    for (MwFilter **pp = &filters; *pp;) {
+        MwFilter *f = *pp;
+        if (f->display == d) { *pp = f->next; free(f); }
+        else pp = &f->next;
+    }
+    pthread_mutex_unlock(&filters_lock);
+}
+
+static unsigned long event_to_mask(int type)
+{
+    switch (type) {
+    case KeyPress:         return KeyPressMask;
+    case KeyRelease:       return KeyReleaseMask;
+    case ButtonPress:      return ButtonPressMask;
+    case ButtonRelease:    return ButtonReleaseMask;
+    case MotionNotify:     return PointerMotionMask | PointerMotionHintMask |
+                                  Button1MotionMask | Button2MotionMask |
+                                  Button3MotionMask | Button4MotionMask |
+                                  Button5MotionMask | ButtonMotionMask;
+    case EnterNotify:      return EnterWindowMask;
+    case LeaveNotify:      return LeaveWindowMask;
+    case FocusIn:
+    case FocusOut:         return FocusChangeMask;
+    case KeymapNotify:     return KeymapStateMask;
+    case Expose:           return ExposureMask;
+    case VisibilityNotify: return VisibilityChangeMask;
+    case CreateNotify:     return SubstructureNotifyMask;
+    case DestroyNotify:
+    case UnmapNotify:
+    case MapNotify:
+    case ReparentNotify:
+    case ConfigureNotify:
+    case GravityNotify:
+    case CirculateNotify:  return StructureNotifyMask | SubstructureNotifyMask;
+    case MapRequest:
+    case ConfigureRequest:
+    case CirculateRequest: return SubstructureRedirectMask;
+    case ResizeRequest:    return ResizeRedirectMask;
+    case PropertyNotify:   return PropertyChangeMask;
+    case ColormapNotify:   return ColormapChangeMask;
+    default:               return 0;
+    }
+}
+
 Bool XFilterEvent(XEvent *event, Window w)
 {
-    (void)event; (void)w;
     /* Keys the IME consumes never reach this process: the compositor routes
      * them to the input method and forwards only what it declines.  A commit
      * (and every ordinary key) must therefore pass through untouched; the
-     * commit synthesised in ti_commit_event() is read by XmbLookupString(). */
-    return False;
+     * commit synthesised in ti_commit_event() is read by XmbLookupString().
+     * Only explicitly registered filters can claim an event. */
+    if (!event) return False;
+    Window win = w ? w : event->xany.window;
+    unsigned long mask = event_to_mask(event->type);
+    MwFilter match = { 0 };
+    pthread_mutex_lock(&filters_lock);
+    for (MwFilter *f = filters; f; f = f->next) {
+        if (f->display == event->xany.display && f->window == win &&
+            ((mask & f->mask) ||
+             (event->type >= f->start_type && event->type <= f->end_type))) {
+            match = *f;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&filters_lock);
+    /* Called unlocked: a filter may register or remove filters. */
+    return match.func ? match.func(event->xany.display, match.window, event,
+                                   match.data) : False;
 }
 
 /* ------------------------------------------------------ string lookup / reset */

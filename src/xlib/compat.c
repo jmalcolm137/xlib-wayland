@@ -154,12 +154,6 @@ Status XFetchName(Display *d, Window w, char **name)
     return 1;
 }
 
-MW_EXPORT void XSetName(Display *d, Window w, _Xconst char *name)
-{
-    XChangeProperty(d, w, XA_WM_NAME, XA_STRING, 8, PropModeReplace,
-                    (const unsigned char *)name, (int)strlen(name));
-}
-
 /* ----------------------------------------------------------- Xrm default */
 
 /* As in libX11: an Xrm lookup of "program.name" / "Program.Name" in the

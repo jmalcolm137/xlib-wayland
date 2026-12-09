@@ -35,8 +35,8 @@ t_xfixes() {
 
 t_xext() {
     say "libXext facade: MIT-SHM blit, Sync, and XShape"
-    # The shim installs its own libXext.so.6: SHM/Sync come from the facade, XShape
-    # resolves through to the shim's libX11.  extutil must stay faithful for the
+    # The shim installs its own libXext.so.6: SHM, Sync and XShape come from the
+    # facade (XShape over libX11's window shape).  extutil must stay faithful for the
     # libXi/libXtst clients the matrix runs (xinput, xdpyinfo).
     XE_SOCK="mwext$$"
     XDG_RUNTIME_DIR="$RUNTIME" "$BUILD/headless-compositor" \
@@ -54,7 +54,7 @@ t_xext() {
     if [ "$XE" = 0 ] && grep -Eq \
        'XEXT:shm=1 ver=[0-9.]+ pixmaps=[01] put=1 sync=1 sver=[0-9.]+ shape=1' \
        "$WORK/xext.out"; then
-        echo "  ok   libXext: SHM round trip, Sync present, XShape via libX11"
+        echo "  ok   libXext: SHM round trip, Sync and XShape present"
     else
         echo "  FAIL: libXext facade"
         sed 's/^/  /' "$WORK/xext.out"

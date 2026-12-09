@@ -459,6 +459,7 @@ int XCloseDisplay(Display *d)
      * stop it first so it never polls a closed (or reused) descriptor. */
     mw_wakeup_stop(dp);
     mw_contexts_fini(d);
+    mw_xim_fini(d);
     mw_cursor_fini(d);
     mw_xdnd_fini(d);
     mw_xsettings_fini(d);

@@ -139,6 +139,7 @@ struct MwCursor {
     bool                      created_surface;
     /* XFixesChangeCursor support: a cursor whose image was replaced. */
     Cursor                    alias_to;
+    Atom                      xfixes_name;   /* XFixesSetCursorName */
     /* An ARGB cursor built from an XcursorImage (libXcursor), if any. */
     uint32_t                 *img_pixels;
     int                       img_w, img_h, img_hx, img_hy;
@@ -829,6 +830,9 @@ typedef struct _XDisplayImpl {
     /* XFIXES (xfixes.c) */
     MwXfixesSel                *xfixes_sels;
     MwXfixesRegion             *xfixes_regions;
+    int                         xfixes_hide_count; /* nested XFixesHideCursor */
+    int                         xfixes_disconnect_mode;
+    Cursor                      cursor_shown;   /* last cursor applied */
 
     /* DAMAGE (xdamage.c) */
     MwDamage                   *damages;
@@ -1170,6 +1174,9 @@ bool      mw_dnd_source_send(Display *d, const char *mime, int fd);
 void      mw_cursor_init(Display *d);
 void      mw_cursor_fini(Display *d);
 char     *mw_cursor_theme_get(Display *d);
+void      mw_cursor_reapply(Display *d);
+uint32_t *mw_cursor_pixels(Display *d, MwCursor *c, int *w, int *h,
+                           int *xhot, int *yhot);
 
 /* XFIXES / DAMAGE internal lifecycle (bridge exports in mw_ext.h) */
 void      mw_xfixes_init(Display *d);

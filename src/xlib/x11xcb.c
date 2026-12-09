@@ -24,3 +24,11 @@ xcb_connection_t *XGetXCBConnection(Display *dpy)
     pthread_once(&conn_once, conn_init);
     return conn;
 }
+
+/* Events always arrive through Xlib here: there is no XCB stream to hand over
+ * (Qt's and GStreamer's xcb code ask for XCBOwnsEventQueue, then find the
+ * connection above in its error state). */
+void XSetEventQueueOwner(Display *dpy, enum XEventQueueOwner owner)
+{
+    (void)dpy; (void)owner;
+}

@@ -341,8 +341,6 @@ KeySym _XTranslateKey(Display *d, KeyCode kc, unsigned int mods)
 { return mw_keysym_for_state(d, kc, mods); }
 void _XUpdateGCCache(Display *d, GC gc, unsigned long mask, void *attr)
 { (void)d; (void)gc; (void)mask; (void)attr; }
-void *_XGetGCValues(Display *d, GC gc, unsigned long mask, void *v)
-{ XGetGCValues(d, gc, mask, (XGCValues *)v); return v; }
 void _XSetClipRectangles(Display *d, GC gc, int x, int y, void *r, int n, int ord)
 { XSetClipRectangles(d, gc, x, y, (XRectangle *)r, n, ord); }
 int _XSetImage(XImage *src, XImage *dst, int sx, int sy, int dx, int dy,
@@ -403,8 +401,6 @@ void *XESetFreeGC(Display *d, int ext, void *p) { (void)d; (void)ext; (void)p; r
 void *XESetFlushGC(Display *d, int ext, void *p) { (void)d; (void)ext; (void)p; return NULL; }
 void *XESetCreateFont(Display *d, int ext, void *p) { (void)d; (void)ext; (void)p; return NULL; }
 void *XESetFreeFont(Display *d, int ext, void *p) { (void)d; (void)ext; (void)p; return NULL; }
-void *XESetCreateImage(Display *d, int ext, void *p) { (void)d; (void)ext; (void)p; return NULL; }
-void *XESetDestroyImage(Display *d, int ext, void *p) { (void)d; (void)ext; (void)p; return NULL; }
 void *XESetError(Display *d, int ext, void *p) { (void)d; (void)ext; (void)p; return NULL; }
 void *XESetErrorString(Display *d, int ext, void *p) { (void)d; (void)ext; (void)p; return NULL; }
 void *XESetEventToWire(Display *d, int ext, void *p) { (void)d; (void)ext; (void)p; return NULL; }

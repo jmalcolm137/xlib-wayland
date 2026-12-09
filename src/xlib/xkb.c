@@ -865,16 +865,26 @@ Bool XkbGetDetectableAutoRepeat(Display *dpy, Bool *supported)
 Bool XkbGetAutoRepeatRate(Display *dpy, unsigned int deviceSpec,
                           unsigned int *delayRtrn, unsigned int *intervalRtrn)
 {
-    (void)dpy; (void)deviceSpec;
-    if (delayRtrn) *delayRtrn = 500;
-    if (intervalRtrn) *intervalRtrn = 33;
+    (void)deviceSpec;
+    XDisplayImpl *dp = dpy ? MWD(dpy) : NULL;
+    if (!dp) return False;
+    /* wl_keyboard.repeat_info, as XkbGetControls reports it. */
+    if (delayRtrn) *delayRtrn = dp->repeat_delay > 0 ? (unsigned)dp->repeat_delay : 660;
+    if (intervalRtrn) *intervalRtrn = dp->repeat_rate > 0 ? 1000u / (unsigned)dp->repeat_rate : 25;
     return True;
 }
 
+/* Key repeat is generated in this process (keyboard.c), so the new values
+ * take effect for this client only, until the compositor sends new ones. */
 Bool XkbSetAutoRepeatRate(Display *dpy, unsigned int deviceSpec,
                           unsigned int delay, unsigned int interval)
 {
-    (void)dpy; (void)deviceSpec; (void)delay; (void)interval;
+    (void)deviceSpec;
+    XDisplayImpl *dp = dpy ? MWD(dpy) : NULL;
+    if (!dp || interval == 0) return False;
+    dp->repeat_delay = (int)delay;
+    dp->repeat_rate = (int)(1000u / interval);
+    if (dp->repeat_rate < 1) dp->repeat_rate = 1;
     return True;
 }
 

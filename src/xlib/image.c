@@ -454,20 +454,6 @@ Pixmap XCreatePixmapFromBitmapData(Display *d, Drawable dr, char *data,
     return p;
 }
 
-/* XPM-less helper used by some Motif code paths */
-MW_EXPORT Pixmap XCreatePixmapFromData(Display *d, Drawable dr, char *data,
-                             unsigned int width, unsigned int height,
-                             unsigned long fg, unsigned long bg, unsigned int depth)
-{ return XCreatePixmapFromBitmapData(d, dr, data, width, height, fg, bg, depth); }
-
-MW_EXPORT Pixmap XCreateDataFromPixmap(Display *d, Pixmap p, int *w, int *h, int *depth)
-{
-    (void)d;
-    MwPixmap *pm = mw_pixmap(d, p);
-    if (pm) { if (w) *w = pm->w; if (h) *h = pm->h; if (depth) *depth = pm->depth; }
-    return p;
-}
-
 /* -------------------------------------------------------- XBM file I/O */
 
 static int parse_xbm(_Xconst char *data, int *w, int *h, char **bits_out,

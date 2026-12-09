@@ -11,6 +11,7 @@
 #include "internal.h"
 
 #include <X11/extensions/Xfixes.h>
+#include <X11/extensions/shapeconst.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -27,6 +28,8 @@ void mw_xfixes_init(Display *d)
     XDisplayImpl *dp = MWD(d);
     dp->xfixes_sels = NULL;
     dp->xfixes_regions = NULL;
+    dp->xfixes_hide_count = 0;
+    dp->xfixes_disconnect_mode = XFixesClientDisconnectFlagDefault;
 }
 
 void mw_xfixes_fini(Display *d)
@@ -168,4 +171,99 @@ void mw_xfixes_change_cursor(Display *d, Cursor image, Cursor target)
     /* The alias is followed the next time a cursor is applied (the pointer
      * moving over a window re-evaluates it), which is enough for a theme
      * change. */
+}
+
+/* XFixesHideCursor / ShowCursor nest per client: the pointer stays hidden on
+ * our surfaces until every hide is matched by a show. */
+void mw_xfixes_hide_cursor(Display *d, Bool hide)
+{
+    XDisplayImpl *dp = MWD(d);
+    if (hide) dp->xfixes_hide_count++;
+    else if (dp->xfixes_hide_count > 0) dp->xfixes_hide_count--;
+    else return;
+    if (dp->xfixes_hide_count <= 1) mw_cursor_reapply(d);
+}
+
+/* The image of the cursor last applied (malloc'd ARGB), or NULL. */
+uint32_t *mw_xfixes_cursor_pixels(Display *d, int *w, int *h, int *xhot,
+                                  int *yhot, unsigned long *serial, Atom *name)
+{
+    MwCursor *c = mw_cursor(d, MWD(d)->cursor_shown);
+    if (!c) return NULL;
+    uint32_t *px = mw_cursor_pixels(d, c, w, h, xhot, yhot);
+    if (!px) return NULL;
+    *serial = c->id;
+    *name = mw_xfixes_cursor_name(d, c->id);
+    return px;
+}
+
+/* A cursor's name: one set with XFixesSetCursorName, else the theme name it
+ * was loaded by (libXcursor names its cursors the same way). */
+Atom mw_xfixes_cursor_name(Display *d, Cursor cursor)
+{
+    MwCursor *c = mw_cursor(d, cursor);
+    if (!c) return None;
+    if (c->xfixes_name == None && c->wl_name)
+        c->xfixes_name = XInternAtom(d, c->wl_name, False);
+    return c->xfixes_name;
+}
+
+void mw_xfixes_set_cursor_name(Display *d, Cursor cursor, Atom name)
+{
+    MwCursor *c = mw_cursor(d, cursor);
+    if (c) c->xfixes_name = name;
+}
+
+void mw_xfixes_change_cursor_by_name(Display *d, Cursor image, Atom name)
+{
+    XDisplayImpl *dp = MWD(d);
+    for (size_t i = 0; i < dp->table_cap; i++) {
+        if (!dp->table[i].id || dp->table[i].kind != MW_OBJ_CURSOR) continue;
+        MwCursor *c = dp->table[i].obj;
+        if (c && c->id != image && mw_xfixes_cursor_name(d, c->id) == name)
+            c->alias_to = image;
+    }
+}
+
+/* XFixesSetWindowShapeRegion: the region, offset, becomes the bounding/clip
+ * shape; None removes it.  Input shapes are not tracked. */
+void mw_xfixes_set_window_shape(Display *d, Window win, int kind, int x_off,
+                                int y_off, Region region)
+{
+    MwWindow *w = mw_window(d, win);
+    if (!w || (kind != ShapeBounding && kind != ShapeClip)) return;
+    if (w->has_shape) pixman_region32_fini(&w->shape);
+    w->has_shape = false;
+    if (region) {
+        XRectangle *rects = NULL;
+        int n = mw_region_rectangles(region, &rects);
+        pixman_region32_init(&w->shape);
+        w->has_shape = true;
+        for (int i = 0; i < n; i++)
+            pixman_region32_union_rect(&w->shape, &w->shape, rects[i].x + x_off,
+                                       rects[i].y + y_off, rects[i].width,
+                                       rects[i].height);
+        free(rects);
+    }
+    mw_window_damage(w);
+}
+
+/* XFixesCreateRegionFromGC: the GC's clip rectangles go into `out`; a clip
+ * mask is returned for the caller to turn into a region. */
+Pixmap mw_xfixes_gc_clip(GC gc, Region out)
+{
+    if (gc->clip_mask != None) return gc->clip_mask;
+    for (int i = 0; gc->has_clip_rects && i < gc->nclip; i++)
+        XUnionRectWithRegion(&gc->clip_rects[i], out, out);
+    return None;
+}
+
+void mw_xfixes_set_disconnect_mode(Display *d, int mode)
+{
+    MWD(d)->xfixes_disconnect_mode = mode;
+}
+
+int mw_xfixes_disconnect_mode(Display *d)
+{
+    return MWD(d)->xfixes_disconnect_mode;
 }

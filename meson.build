@@ -228,8 +228,8 @@ pkg.generate(libxcursor,
 
 # libXext: carries extutil (used by libXi/libXtst/libXv/... to find their
 # display) plus SHAPE/MIT-SHM/Sync.  Shadowing the host's libXext.so.6 routes
-# GDK's SHM/Sync calls to us; XShape is deliberately left undefined here so it
-# resolves to the shim's own libX11 (src/xlib/xshape.c).
+# GDK's SHM/Sync calls to us.  XShape* lives here, as in Xorg, over the window
+# shape state in libX11 (src/xlib/xshape.c).
 libxext = shared_library('Xext',
   'src/xext/xext.c',
   include_directories: inc,
@@ -337,7 +337,7 @@ if get_option('tests')
 
   # Registered at the end of the file, once the headless compositor exists.
   test_core = executable('test_core', 'tests/test_core.c',
-    include_directories: inc, link_with: libx11)
+    include_directories: inc, link_with: [libx11, libxext])
 
   # Render through the real libXrender request encoders.
   test_render = executable('test_render', 'tests/test_render.c',
@@ -393,10 +393,18 @@ if get_option('tests')
   # Colours, bitmap files, text properties, input-context values.
   test_xutil = executable('test_xutil', 'tests/test_xutil.c',
     include_directories: inc, link_with: libx11, install: false)
+  # libXext beyond SHM/Sync: XShape, extutil, GE, obsolete extensions.
+  test_xext_compat = executable('test_xext_compat', 'tests/test_xext_compat.c',
+    include_directories: inc, dependencies: x_headers,
+    link_with: [libx11, libxext], install: false)
   # The libXrandr facade.
   test_xrandr = executable('test_xrandr', 'tests/test_xrandr.c',
     include_directories: inc, dependencies: x_headers,
     link_with: [libx11, libxrandr], install: false)
+  # Xcursor files and themes, XLFD parsing, font lists, XftDrawChange.
+  test_xcursor_xft = executable('test_xcursor_xft', 'tests/test_xcursor_xft.c',
+    include_directories: inc, dependencies: [x_headers, fc_dep, ft_dep],
+    link_with: [libx11, libxcursor, libxft], install: false)
 
   # Format-32 property semantics (long array) and mask-based event selection.
   test_props = executable('test_props', 'tests/test_props.c',
@@ -425,10 +433,10 @@ if get_option('tests')
     install: false)
 
   # XFIXES / Xcursor facades: selection-owner notification + themed cursors.
-  executable('test_xfixes', 'tests/test_xfixes.c',
+  test_xfixes = executable('test_xfixes', 'tests/test_xfixes.c',
     include_directories: inc,
     dependencies: [wl_dep],
-    link_with: [libx11, libxfixes, libxcursor],
+    link_with: [libx11, libxext, libxfixes, libxcursor],
     install: false)
 
   # libXext facade: MIT-SHM blit, Sync, and XShape via libX11.
@@ -608,7 +616,10 @@ if get_option('tests')
     foreach t : [['unit', test_core, 30], ['internal', test_internal, 30],
                  ['security', test_security, 60], ['render', test_render, 30],
                  ['ext', test_ext, 30], ['props', test_props, 30],
-                 ['xutil', test_xutil, 30], ['xrandr', test_xrandr, 30]]
+                 ['xutil', test_xutil, 30], ['xrandr', test_xrandr, 30],
+                 ['xext-compat', test_xext_compat, 30],
+                 ['xfixes-api', test_xfixes, 30],
+                 ['xcursor-xft', test_xcursor_xft, 30]]
       test(t[0], with_compositor, args: [headless_compositor, t[1]],
         protocol: 'tap', suite: 'unit', timeout: t[2])
     endforeach

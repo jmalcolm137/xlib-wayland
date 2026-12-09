@@ -127,14 +127,13 @@ void XFixesRegionExtents(Display *dpy, XserverRegion dst, XserverRegion src)
 
 XserverRegion XFixesCreateRegionFromWindow(Display *dpy, Window window, int kind)
 {
-    (void)kind;                       /* no shapes beyond the window's box */
-    Window root;
-    int x, y;
-    unsigned int w = 0, h = 0, bw, depth;
-    if (!XGetGeometry(dpy, window, &root, &x, &y, &w, &h, &bw, &depth))
-        return (XserverRegion)mw_xfixes_new_region(dpy, NULL, 0);
-    XRectangle r = { 0, 0, (unsigned short)w, (unsigned short)h };
-    return (XserverRegion)mw_xfixes_new_region(dpy, &r, 1);
+    /* The window's shape (its box when unshaped); WindowRegionBounding and
+     * WindowRegionClip have the ShapeBounding / ShapeClip values. */
+    int n = 0, ordering;
+    XRectangle *rects = mw_shape_get_rectangles(dpy, window, kind, &n, &ordering);
+    XserverRegion id = (XserverRegion)mw_xfixes_new_region(dpy, rects, n);
+    free(rects);
+    return id;
 }
 
 void XFixesSetGCClipRegion(Display *dpy, GC gc, int clip_x_origin,
@@ -188,4 +187,187 @@ void XFixesChangeSaveSet(Display *dpy, Window win, int mode, int target,
                          int map)
 {
     (void)dpy; (void)win; (void)mode; (void)target; (void)map;
+}
+
+void XFixesExpandRegion(Display *dpy, XserverRegion dst, XserverRegion src,
+                        unsigned left, unsigned right, unsigned top,
+                        unsigned bottom)
+{
+    Region d = reg(dpy, dst), s = reg(dpy, src);
+    if (!d || !s) return;
+    XRectangle *rects = NULL;
+    int n = mw_region_rectangles(s, &rects);
+    if (n < 0) return;
+    region_set(d, NULL);
+    for (int i = 0; i < n; i++) {
+        XRectangle r = { (short)(rects[i].x - (int)left),
+                         (short)(rects[i].y - (int)top),
+                         (unsigned short)(rects[i].width + left + right),
+                         (unsigned short)(rects[i].height + top + bottom) };
+        XUnionRectWithRegion(&r, d, d);
+    }
+    free(rects);
+}
+
+/* The set pixels of a depth-1 pixmap. */
+static void bitmap_to_region(Display *dpy, Pixmap bitmap, Region out)
+{
+    Window root;
+    int x, y;
+    unsigned int w, h, bw, depth;
+    if (!XGetGeometry(dpy, bitmap, &root, &x, &y, &w, &h, &bw, &depth)) return;
+    XImage *img = XGetImage(dpy, bitmap, 0, 0, w, h, 1, XYPixmap);
+    if (!img) return;
+    for (unsigned int j = 0; j < h; j++) {
+        for (unsigned int i = 0; i < w; ) {
+            if (!XGetPixel(img, (int)i, (int)j)) { i++; continue; }
+            unsigned int start = i;
+            while (i < w && XGetPixel(img, (int)i, (int)j)) i++;
+            XRectangle r = { (short)start, (short)j,
+                             (unsigned short)(i - start), 1 };
+            XUnionRectWithRegion(&r, out, out);
+        }
+    }
+    XDestroyImage(img);
+}
+
+XserverRegion XFixesCreateRegionFromBitmap(Display *dpy, Pixmap bitmap)
+{
+    XserverRegion id = (XserverRegion)mw_xfixes_new_region(dpy, NULL, 0);
+    Region r = reg(dpy, id);
+    if (r) bitmap_to_region(dpy, bitmap, r);
+    return id;
+}
+
+XserverRegion XFixesCreateRegionFromGC(Display *dpy, GC gc)
+{
+    XserverRegion id = (XserverRegion)mw_xfixes_new_region(dpy, NULL, 0);
+    Region r = reg(dpy, id);
+    if (r && gc) {
+        Pixmap mask = mw_xfixes_gc_clip(gc, r);
+        if (mask != None) bitmap_to_region(dpy, mask, r);
+    }
+    return id;
+}
+
+XserverRegion XFixesCreateRegionFromPicture(Display *dpy, XID picture)
+{
+    XserverRegion id = (XserverRegion)mw_xfixes_new_region(dpy, NULL, 0);
+    Region r = reg(dpy, id);
+    if (r) mw_xfixes_picture_clip(dpy, picture, r);
+    return id;
+}
+
+void XFixesSetPictureClipRegion(Display *dpy, XID picture, int clip_x_origin,
+                                int clip_y_origin, XserverRegion region)
+{
+    mw_xfixes_set_picture_clip(dpy, picture, clip_x_origin, clip_y_origin,
+                               region ? reg(dpy, region) : NULL);
+}
+
+void XFixesSetWindowShapeRegion(Display *dpy, Window win, int shape_kind,
+                                int x_off, int y_off, XserverRegion region)
+{
+    Region r = region ? reg(dpy, region) : NULL;
+    if (region && !r) return;
+    mw_xfixes_set_window_shape(dpy, win, shape_kind, x_off, y_off, r);
+}
+
+/* One malloc block (struct, pixels, name), freed with XFree, as in libXfixes. */
+XFixesCursorImage *XFixesGetCursorImage(Display *dpy)
+{
+    int w = 0, h = 0, xhot = 0, yhot = 0;
+    unsigned long serial = 0;
+    Atom atom = None;
+    uint32_t *px = mw_xfixes_cursor_pixels(dpy, &w, &h, &xhot, &yhot, &serial,
+                                           &atom);
+    if (!px) return NULL;
+    char *name = atom != None ? XGetAtomName(dpy, atom) : NULL;
+    size_t npix = (size_t)w * (size_t)h;
+    size_t nlen = name ? strlen(name) + 1 : 1;
+    XFixesCursorImage *ci = malloc(sizeof *ci + npix * sizeof(unsigned long) + nlen);
+    if (ci) {
+        Window root, child;
+        int rx = 0, ry = 0, wx, wy;
+        unsigned int mask;
+        XQueryPointer(dpy, DefaultRootWindow(dpy), &root, &child, &rx, &ry,
+                      &wx, &wy, &mask);
+        ci->x = (short)rx;
+        ci->y = (short)ry;
+        ci->width = (unsigned short)w;
+        ci->height = (unsigned short)h;
+        ci->xhot = (unsigned short)xhot;
+        ci->yhot = (unsigned short)yhot;
+        ci->cursor_serial = serial;
+        ci->pixels = (unsigned long *)(ci + 1);
+        for (size_t i = 0; i < npix; i++) ci->pixels[i] = px[i];
+        char *n = (char *)(ci->pixels + npix);
+        strcpy(n, name ? name : "");
+        ci->atom = atom;
+        ci->name = n;
+    }
+    if (name) XFree(name);
+    free(px);
+    return ci;
+}
+
+void XFixesHideCursor(Display *dpy, Window win)
+{
+    (void)win;
+    mw_xfixes_hide_cursor(dpy, True);
+}
+
+void XFixesShowCursor(Display *dpy, Window win)
+{
+    (void)win;
+    mw_xfixes_hide_cursor(dpy, False);
+}
+
+void XFixesSetCursorName(Display *dpy, Cursor cursor, const char *name)
+{
+    if (name) mw_xfixes_set_cursor_name(dpy, cursor, XInternAtom(dpy, name, False));
+}
+
+/* The caller owns the returned string, as with libXfixes. */
+const char *XFixesGetCursorName(Display *dpy, Cursor cursor, Atom *atom)
+{
+    Atom a = mw_xfixes_cursor_name(dpy, cursor);
+    if (atom) *atom = a;
+    char *n = a != None ? XGetAtomName(dpy, a) : NULL;
+    char *copy = strdup(n ? n : "");
+    if (n) XFree(n);
+    return copy;
+}
+
+void XFixesChangeCursorByName(Display *dpy, Cursor source, const char *name)
+{
+    if (name)
+        mw_xfixes_change_cursor_by_name(dpy, source, XInternAtom(dpy, name, False));
+}
+
+/* Wayland has no portable way to confine the pointer to a line: barriers get
+ * an id callers can destroy, but are not enforced. */
+PointerBarrier XFixesCreatePointerBarrier(Display *dpy, Window w, int x1,
+                                          int y1, int x2, int y2,
+                                          int directions, int num_devices,
+                                          int *devices)
+{
+    (void)w; (void)x1; (void)y1; (void)x2; (void)y2; (void)directions;
+    (void)num_devices; (void)devices;
+    return (PointerBarrier)XAllocID(dpy);
+}
+
+void XFixesDestroyPointerBarrier(Display *dpy, PointerBarrier b)
+{
+    (void)dpy; (void)b;
+}
+
+void XFixesSetClientDisconnectMode(Display *dpy, int disconnect_mode)
+{
+    mw_xfixes_set_disconnect_mode(dpy, disconnect_mode);
+}
+
+int XFixesGetClientDisconnectMode(Display *dpy)
+{
+    return mw_xfixes_disconnect_mode(dpy);
 }

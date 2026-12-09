@@ -2,7 +2,7 @@
  *
  * Public X11 symbols stay unversioned to remain ABI-compatible in both
  * directions with Xorg's libX11.so.6.  Internal mw_* helpers stay hidden
- * except for the 40 bridge entry points imported by the sibling extension
+ * except for the 57 bridge entry points imported by the sibling extension
  * libraries in this repository.
  */
 {
@@ -32,14 +32,25 @@
     /* Private bridge: libXrandr (1) */
     mw_now;
 
-    /* Private bridge: libXfixes (7) */
+    /* Private bridge: libXfixes (18) */
     mw_region_rectangles;
     mw_xfixes_change_cursor;
+    mw_xfixes_change_cursor_by_name;
+    mw_xfixes_cursor_name;
+    mw_xfixes_cursor_pixels;
+    mw_xfixes_disconnect_mode;
     mw_xfixes_free_region;
+    mw_xfixes_gc_clip;
+    mw_xfixes_hide_cursor;
     mw_xfixes_new_region;
+    mw_xfixes_picture_clip;
     mw_xfixes_query;
     mw_xfixes_region;
     mw_xfixes_select_input;
+    mw_xfixes_set_cursor_name;
+    mw_xfixes_set_disconnect_mode;
+    mw_xfixes_set_picture_clip;
+    mw_xfixes_set_window_shape;
 
     /* Private bridge: libXcursor (7) */
     mw_cursor_from_image;
@@ -50,8 +61,14 @@
     mw_cursor_theme_peek;
     mw_cursor_theme_set;
 
-    /* Private bridge: libXext (2) */
+    /* Private bridge: libXext (8) */
     mw_queue_event;
+    mw_shape_combine_mask;
+    mw_shape_combine_rectangles;
+    mw_shape_combine_shape;
+    mw_shape_get_rectangles;
+    mw_shape_offset_shape;
+    mw_shape_query_extents;
     mw_xsync_new_counter;
 
     /* Private bridge: libXdamage (6) */

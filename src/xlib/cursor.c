@@ -3,6 +3,7 @@
 #include "internal.h"
 
 #include <wayland-cursor.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -161,24 +162,9 @@ static void apply_cursor(Display *d, MwCursor *c)
         if (!n || n == c) break;
         c = n;
     }
-    if (!dp->wl_pointer) return;
-    if (c && c->img_pixels) {
-        if (!c->img_buffer)
-            c->img_buffer = make_argb_buffer(d, c->img_pixels, c->img_w, c->img_h);
-        if (c->img_buffer) {
-            if (!c->surface) {
-                c->surface = wl_compositor_create_surface(dp->wl_compositor);
-                c->created_surface = c->surface != NULL;
-            }
-            wl_surface_attach(c->surface, c->img_buffer, 0, 0);
-            wl_surface_damage(c->surface, 0, 0, c->img_w, c->img_h);
-            wl_surface_commit(c->surface);
-            wl_pointer_set_cursor(dp->wl_pointer, dp->ptr_enter_serial,
-                                  c->surface, c->img_hx, c->img_hy);
-            return;
-        }
-    }
-    if ((!c || !c->wl) && dp->cursor_theme) {
+    if (c && c->img_pixels && !c->img_buffer)
+        c->img_buffer = make_argb_buffer(d, c->img_pixels, c->img_w, c->img_h);
+    if ((!c || (!c->img_buffer && !c->wl)) && dp->cursor_theme) {
         /* A cursor the theme does not provide, or a pixmap cursor (which we
          * cannot render), must not blank the pointer: fall back to the default
          * arrow. */
@@ -190,6 +176,7 @@ static void apply_cursor(Display *d, MwCursor *c)
                 if (dc) {
                     dc->id = mw_alloc_id(d);
                     dc->wl = def;
+                    dc->wl_name = strdup("left_ptr");
                     mw_register(d, dc->id, MW_OBJ_CURSOR, dc);
                     dp->default_cursor = dc;
                 }
@@ -197,21 +184,38 @@ static void apply_cursor(Display *d, MwCursor *c)
         }
         if (dp->default_cursor) c = dp->default_cursor;
     }
-    if (!c || !c->wl) {
+    /* Remembered for XFixesGetCursorImage and XFixesShowCursor. */
+    dp->cursor_shown = c ? c->id : None;
+    if (!dp->wl_pointer) return;
+    if (!c || (!c->img_buffer && !c->wl) || dp->xfixes_hide_count > 0) {
         wl_pointer_set_cursor(dp->wl_pointer, dp->ptr_enter_serial, NULL, 0, 0);
         return;
     }
-    struct wl_cursor_image *img = c->wl->images[0];
     if (!c->surface) {
         c->surface = wl_compositor_create_surface(dp->wl_compositor);
         c->created_surface = c->surface != NULL;
     }
+    if (c->img_buffer) {
+        wl_surface_attach(c->surface, c->img_buffer, 0, 0);
+        wl_surface_damage(c->surface, 0, 0, c->img_w, c->img_h);
+        wl_surface_commit(c->surface);
+        wl_pointer_set_cursor(dp->wl_pointer, dp->ptr_enter_serial,
+                              c->surface, c->img_hx, c->img_hy);
+        return;
+    }
+    struct wl_cursor_image *img = c->wl->images[0];
     struct wl_buffer *buf = wl_cursor_image_get_buffer(img);
     wl_surface_attach(c->surface, buf, 0, 0);
     wl_surface_damage(c->surface, 0, 0, (int32_t)img->width, (int32_t)img->height);
     wl_surface_commit(c->surface);
     wl_pointer_set_cursor(dp->wl_pointer, dp->ptr_enter_serial, c->surface,
                           img->hotspot_x, img->hotspot_y);
+}
+
+/* XFixesShowCursor: put the remembered cursor back. */
+void mw_cursor_reapply(Display *d)
+{
+    apply_cursor(d, mw_cursor(d, MWD(d)->cursor_shown));
 }
 
 int XDefineCursor(Display *d, Window w, Cursor cursor)
@@ -375,4 +379,130 @@ void mw_cursor_size_set(Display *d, int size)
     if (size <= 0 || size > 1024) return;
     dp->xcursor_size = size;
     cursor_theme_reload(d);
+}
+
+/* ------------------------------------------- cursor pixels (XFixes images) */
+
+/* libwayland-cursor keeps a theme cursor's pixels in a private shm pool, so
+ * XFixesGetCursorImage reads the Xcursor file it loaded: the first image of
+ * the nominal size nearest the theme size. */
+#define XCUR_MAGIC 0x72756358u           /* "Xcur" */
+#define XCUR_IMAGE 0xfffd0002u
+
+static uint32_t rd32(const unsigned char *p)
+{
+    return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 |
+           (uint32_t)p[3] << 24;
+}
+
+static uint32_t *xcursor_file_image(const char *path, int size, int *w, int *h,
+                                    int *xhot, int *yhot)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f) return NULL;
+    unsigned char *buf = NULL;
+    size_t len = 0;
+    if (fseek(f, 0, SEEK_END) == 0) {
+        long n = ftell(f);
+        if (n > 16 && n < (16l << 20) && fseek(f, 0, SEEK_SET) == 0 &&
+            (buf = malloc((size_t)n)) && fread(buf, 1, (size_t)n, f) == (size_t)n)
+            len = (size_t)n;
+    }
+    fclose(f);
+    uint32_t *out = NULL;
+    if (!len || rd32(buf) != XCUR_MAGIC) goto done;
+    uint32_t hdr = rd32(buf + 4), ntoc = rd32(buf + 12);
+    if (hdr < 16 || hdr > len || ntoc > (len - hdr) / 12) goto done;
+    uint32_t best = 0, pos = 0;
+    for (uint32_t i = 0; i < ntoc; i++) {
+        const unsigned char *t = buf + hdr + i * 12;
+        if (rd32(t) != XCUR_IMAGE) continue;
+        uint32_t sub = rd32(t + 4);
+        if (!pos || abs((int)sub - size) < abs((int)best - size)) {
+            best = sub;
+            pos = rd32(t + 8);
+        }
+    }
+    if (!pos || pos > len || len - pos < 36) goto done;
+    const unsigned char *c = buf + pos;
+    uint32_t cw = rd32(c + 16), ch = rd32(c + 20);
+    if (rd32(c + 4) != XCUR_IMAGE || cw == 0 || ch == 0 || cw > 0x7fff ||
+        ch > 0x7fff || (len - pos - 36) / 4 / cw < ch)
+        goto done;
+    out = malloc((size_t)cw * ch * 4);
+    if (!out) goto done;
+    for (size_t i = 0; i < (size_t)cw * ch; i++) out[i] = rd32(c + 36 + i * 4);
+    *w = (int)cw; *h = (int)ch;
+    *xhot = (int)rd32(c + 24); *yhot = (int)rd32(c + 28);
+done:
+    free(buf);
+    return out;
+}
+
+static uint32_t *theme_image(const char *theme, const char *name, int size,
+                             int *w, int *h, int *xhot, int *yhot, int depth)
+{
+    if (depth > 8 || !theme || !*theme || strchr(theme, '/')) return NULL;
+    const char *env = getenv("XCURSOR_PATH");
+    const char *path = env && *env ? env :
+        "~/.local/share/icons:~/.icons:/usr/share/icons:/usr/share/pixmaps";
+    const char *home = getenv("HOME");
+    char dir[1024], file[1400];
+    char inherits[512] = "";
+    for (const char *p = path; *p; ) {
+        size_t n = strcspn(p, ":");
+        if (n && n < sizeof dir) {
+            if (p[0] == '~' && home)
+                snprintf(dir, sizeof dir, "%s%.*s", home, (int)n - 1, p + 1);
+            else
+                snprintf(dir, sizeof dir, "%.*s", (int)n, p);
+            snprintf(file, sizeof file, "%s/%s/cursors/%s", dir, theme, name);
+            uint32_t *px = xcursor_file_image(file, size, w, h, xhot, yhot);
+            if (px) return px;
+            snprintf(file, sizeof file, "%s/%s/index.theme", dir, theme);
+            FILE *f = !*inherits ? fopen(file, "r") : NULL;
+            if (f) {
+                char line[512];
+                while (fgets(line, sizeof line, f))
+                    if (!strncmp(line, "Inherits", 8)) {
+                        char *v = strchr(line, '=');
+                        if (v) snprintf(inherits, sizeof inherits, "%s", v + 1);
+                        break;
+                    }
+                fclose(f);
+            }
+        }
+        p += n;
+        if (*p == ':') p++;
+    }
+    for (char *save = NULL, *t = strtok_r(inherits, ",; \t\r\n", &save); t;
+         t = strtok_r(NULL, ",; \t\r\n", &save)) {
+        uint32_t *px = theme_image(t, name, size, w, h, xhot, yhot, depth + 1);
+        if (px) return px;
+    }
+    return NULL;
+}
+
+/* The ARGB pixels of a cursor (malloc'd), or NULL when they are unknown. */
+uint32_t *mw_cursor_pixels(Display *d, MwCursor *c, int *w, int *h,
+                           int *xhot, int *yhot)
+{
+    XDisplayImpl *dp = MWD(d);
+    if (!c) return NULL;
+    if (c->img_pixels) {
+        uint32_t *px = malloc((size_t)c->img_w * c->img_h * 4);
+        if (!px) return NULL;
+        memcpy(px, c->img_pixels, (size_t)c->img_w * c->img_h * 4);
+        *w = c->img_w; *h = c->img_h; *xhot = c->img_hx; *yhot = c->img_hy;
+        return px;
+    }
+    if (!c->wl || !c->wl_name) return NULL;
+    const char *theme = dp->xcursor_theme && *dp->xcursor_theme
+                        ? dp->xcursor_theme : "default";
+    uint32_t *px = theme_image(theme, c->wl_name, dp->cursor_theme_size,
+                               w, h, xhot, yhot, 0);
+    if (!px && strcmp(theme, "default"))
+        px = theme_image("default", c->wl_name, dp->cursor_theme_size,
+                         w, h, xhot, yhot, 0);
+    return px;
 }

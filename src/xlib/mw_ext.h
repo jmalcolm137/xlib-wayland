@@ -51,6 +51,28 @@ MW_EXPORT void          mw_xfixes_free_region(Display *d, unsigned long region);
 MW_EXPORT Region        mw_xfixes_region(Display *d, unsigned long region);
 MW_EXPORT void          mw_xfixes_change_cursor(Display *d, Cursor image,
                                                 Cursor target);
+MW_EXPORT void          mw_xfixes_change_cursor_by_name(Display *d, Cursor image,
+                                                        Atom name);
+MW_EXPORT Atom          mw_xfixes_cursor_name(Display *d, Cursor cursor);
+MW_EXPORT void          mw_xfixes_set_cursor_name(Display *d, Cursor cursor,
+                                                  Atom name);
+MW_EXPORT void          mw_xfixes_hide_cursor(Display *d, Bool hide);
+MW_EXPORT uint32_t     *mw_xfixes_cursor_pixels(Display *d, int *w, int *h,
+                                                int *xhot, int *yhot,
+                                                unsigned long *serial,
+                                                Atom *name);
+MW_EXPORT void          mw_xfixes_set_window_shape(Display *d, Window win,
+                                                   int kind, int x_off,
+                                                   int y_off, Region region);
+MW_EXPORT void          mw_xfixes_set_picture_clip(Display *d,
+                                                   unsigned long picture,
+                                                   int x_origin, int y_origin,
+                                                   Region region);
+MW_EXPORT int           mw_xfixes_picture_clip(Display *d, unsigned long picture,
+                                               Region out);
+MW_EXPORT Pixmap        mw_xfixes_gc_clip(GC gc, Region out);
+MW_EXPORT void          mw_xfixes_set_disconnect_mode(Display *d, int mode);
+MW_EXPORT int           mw_xfixes_disconnect_mode(Display *d);
 MW_EXPORT unsigned long mw_xsync_new_counter(Display *d);
 
 /* DAMAGE bridge */
@@ -63,6 +85,26 @@ MW_EXPORT void          mw_xdamage_subtract(Display *d, unsigned long damage,
                                             unsigned long parts);
 MW_EXPORT void          mw_xdamage_add(Display *d, Drawable drawable,
                                        unsigned long region);
+
+/* SHAPE bridge (libXext's XShape* API; same arguments as the X calls) */
+MW_EXPORT void        mw_shape_combine_rectangles(Display *d, Window dest, int kind,
+                                                  int x_off, int y_off,
+                                                  XRectangle *rects, int n_rects,
+                                                  int op, int ordering);
+MW_EXPORT void        mw_shape_combine_mask(Display *d, Window dest, int kind,
+                                            int x_off, int y_off, Pixmap src, int op);
+MW_EXPORT void        mw_shape_combine_shape(Display *d, Window dest, int kind,
+                                             int x_off, int y_off, Window src,
+                                             int src_kind, int op);
+MW_EXPORT void        mw_shape_offset_shape(Display *d, Window dest, int kind,
+                                            int x_off, int y_off);
+MW_EXPORT Status      mw_shape_query_extents(Display *d, Window w, Bool *bounding_shaped,
+                                             int *xbs, int *ybs, unsigned int *wbs,
+                                             unsigned int *hbs, Bool *clip_shaped,
+                                             int *xcs, int *ycs, unsigned int *wcs,
+                                             unsigned int *hcs);
+MW_EXPORT XRectangle *mw_shape_get_rectangles(Display *d, Window w, int kind,
+                                              int *count, int *ordering);
 
 /* Xinerama bridge */
 MW_EXPORT int  mw_xinerama_count(Display *d);

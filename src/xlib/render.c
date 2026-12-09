@@ -135,6 +135,46 @@ int mw_render_picture_solid(Display *d, XID picture, unsigned short rgba[4])
     return 1;
 }
 
+/* XFixesSetPictureClipRegion: the region (None clears the clip) becomes the
+ * picture's rectangle clip, as SetPictureClipRectangles would. */
+void mw_xfixes_set_picture_clip(Display *d, unsigned long picture, int x_origin,
+                                int y_origin, Region region)
+{
+    MwRenderPicture *p = pic(d, picture);
+    if (!p) return;
+    if (p->has_clip) { pixman_region32_fini(&p->clip); p->has_clip = 0; }
+    p->has_clip_mask = 0;
+    p->clip_mask = None;
+    if (!region) return;
+    XRectangle *rects = NULL;
+    int n = mw_region_rectangles(region, &rects);
+    pixman_region32_init(&p->clip);
+    p->has_clip = 1;
+    for (int i = 0; i < n; i++)
+        pixman_region32_union_rect(&p->clip, &p->clip, rects[i].x + x_origin,
+                                   rects[i].y + y_origin, rects[i].width,
+                                   rects[i].height);
+    free(rects);
+}
+
+/* XFixesCreateRegionFromPicture: the picture's rectangle clip, added to
+ * `out`.  Returns 0 for an unknown picture. */
+int mw_xfixes_picture_clip(Display *d, unsigned long picture, Region out)
+{
+    MwRenderPicture *p = pic(d, picture);
+    if (!p) return 0;
+    if (!p->has_clip) return 1;
+    int n = 0;
+    pixman_box32_t *b = pixman_region32_rectangles(&p->clip, &n);
+    for (int i = 0; i < n; i++) {
+        XRectangle r = { (short)b[i].x1, (short)b[i].y1,
+                         (unsigned short)(b[i].x2 - b[i].x1),
+                         (unsigned short)(b[i].y2 - b[i].y1) };
+        XUnionRectWithRegion(&r, out, out);
+    }
+    return 1;
+}
+
 static MwGlyphSet *glyphset(Display *d, XID id)
 { return mw_lookup(d, id, MW_OBJ_GLYPHSET); }
 
