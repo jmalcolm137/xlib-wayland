@@ -5,6 +5,7 @@
 #define _GNU_SOURCE
 #include "internal.h"
 #include "wl_protos.h"
+#include "xlibint_decls.h"
 #include "utf8.h"
 
 #include <X11/XKBlib.h>
@@ -1681,6 +1682,82 @@ static void check_hardening_coverage(Display *d, Window root)
     }
 }
 
+static void check_xlibint_and_dnd(Display *d, Window root)
+{
+    XDisplayImpl *dp = MWD(d);
+
+    /* Xlib wire helpers: _XAllocID, _XAllocIDs, _XAllocScratch,
+     * _XSetLastRequestRead, _XGetHostname, _XReadPad, _XEatData* */
+    XID id0 = _XAllocID(d);
+    XID ids[3] = { 0, 0, 0 };
+    _XAllocIDs(d, ids, 3);
+    CHECK(id0 != None && ids[0] != None && ids[1] != ids[0] && ids[2] != ids[1]);
+
+    char *sc = _XAllocScratch(d, 64);
+    CHECK(sc != NULL);
+    CHECK(_XAllocScratch(d, (256UL << 20) + 1) == NULL);
+
+    _XSetLastRequestRead(d, 4242);
+    CHECK(XLastKnownRequestProcessed(d) == 4242);
+
+    char host[64] = { 0 };
+    _XGetHostname(host, (int)sizeof host);
+    CHECK(host[0] != '\0');
+
+    /* _XReadPad advances past 4-byte alignment padding; _XEatData* skips bytes */
+    static const unsigned char fake_src[16] = {
+        'A', 'B', 'C', 0xee,   /* 3-byte string + 1 pad byte */
+        'D', 'E', 'F', 'G',    /* 4 bytes to eat via _XEatDataWords(1) */
+        'H', 'I', 'J', 'K',    /* 4 bytes to eat via _XEatData(4) */
+        'Z', 'Z', 'Z', 'Z'     /* trailing sentinel */
+    };
+    unsigned char *fake_reply = malloc(sizeof fake_src);
+    memcpy(fake_reply, fake_src, sizeof fake_src);
+    dp->xi2_data = fake_reply;
+    dp->xi2_data_len = sizeof fake_src;
+    dp->xi2_data_off = 0;
+    char out3[4] = { 0 };
+    _XReadPad(d, out3, 3);
+    CHECK(memcmp(out3, "ABC", 3) == 0 && dp->xi2_data_off == 4);
+    _XEatDataWords(d, 1);
+    CHECK(dp->xi2_data_off == 8);
+    _XEatData(d, 4);
+    CHECK(dp->xi2_data_off == 12);
+    char tail[4] = { 0 };
+    _XRead(d, tail, 4);
+    CHECK(memcmp(tail, "ZZZZ", 4) == 0 && dp->xi2_data == NULL);
+
+    /* Motif DnD bridge (dnd.c): register a Motif drop site and drive
+     * enter -> motion -> drop -> leave without requiring libXm. */
+    Window site = XCreateSimpleWindow(d, root, 0, 0, 120, 120, 0, 0, 0);
+    XMapWindow(d, site);
+    XSync(d, False);
+    Atom recv_info = XInternAtom(d, "_MOTIF_DRAG_RECEIVER_INFO", False);
+    unsigned char rinfo[16] = { 'l', 0, 5 /* DYNAMIC */, 0 };
+    XChangeProperty(d, site, recv_info, recv_info, 8, PropModeReplace, rinfo, 16);
+    MwWindow *sw = mw_window(d, site);
+    if (sw && sw->tl && sw->tl->surface) {
+        XSync(d, True); /* clear prior events */
+        dp->drag_window = site;
+        mw_dnd_wl_enter(d, sw->tl->surface, 20.0, 25.0, "text/plain;charset=utf-8", NULL);
+        mw_dnd_wl_motion(d, 30.0, 35.0);
+        mw_dnd_wl_drop(d, (const unsigned char *)"hello-dnd", 9);
+        mw_dnd_wl_leave(d);
+        dp->drag_window = None;
+
+        Atom dnd_msg = XInternAtom(d, "_MOTIF_DRAG_AND_DROP_MESSAGE", False);
+        int got_msgs = 0;
+        while (XPending(d) > 0) {
+            XEvent ev;
+            XNextEvent(d, &ev);
+            if (ev.type == ClientMessage && ev.xclient.message_type == dnd_msg)
+                got_msgs++;
+        }
+        CHECK(got_msgs >= 2);
+    }
+    XDestroyWindow(d, site);
+}
+
 int main(void)
 {
     check_write_all();
@@ -1722,6 +1799,7 @@ int main(void)
     check_key_grab_inside_focus(d, root);
     check_phase4_consolidation(d, root);
     check_hardening_coverage(d, root);
+    check_xlibint_and_dnd(d, root);
 
     XDestroyWindow(d, w);
     XCloseDisplay(d);

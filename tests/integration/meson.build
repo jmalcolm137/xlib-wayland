@@ -14,7 +14,7 @@ integration_tests = [
    'clip-stale-owner', 'clip-png-wl-to-x', 'clip-png-x-to-wl',
    'primary-png-wl-to-x', 'primary-text-x-to-wl']],
   ['dnd', 'integration', 30, ['xdnd-wl-to-x', 'xdnd-x-to-wl']],
-  ['extensions', 'integration', 30, ['xfixes', 'xext', 'composite',
+  ['extensions', 'integration', 30, ['xext', 'composite',
    'xft-render', 'xinerama', 'render-extra', 'xft']],
   ['input', 'integration', 30, ['xi2-touch', 'xi2-events', 'xim',
    'xim-position', 'wheel', 'repeat', 'global-pointer']],

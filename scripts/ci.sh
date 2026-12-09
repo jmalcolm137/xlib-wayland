@@ -112,8 +112,12 @@ lint)
     if command -v shellcheck >/dev/null 2>&1; then
         say "shellcheck"
         shellcheck -S warning scripts/xlib-wayland-run scripts/ci.sh \
+            tests/with-compositor.sh tests/integration/*.sh \
             tests/abi/check-exports.sh tests/abi/check-xorg.sh
     fi
+    say "build option matrix (-Dcde=false and -Dtools=false -Dtests=false)"
+    setup build-nocde -Dcde=false -Dtests=false -Dtools=false
+    setup build-minimal -Dtools=false -Dtests=false
     ;;
 coverage)
     say "build (coverage)"
