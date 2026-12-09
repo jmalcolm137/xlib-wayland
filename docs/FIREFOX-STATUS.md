@@ -17,7 +17,7 @@ capability probes.
 1. Build and install the shim (see the README):
 
    ```sh
-   meson setup build && meson install -C build   # into ~/.local/xlib-wayland
+   meson setup build --prefix="$HOME/.local/xlib-wayland" && meson install -C build
    ```
 
 2. Point Firefox at the installed prefix with the reference mozconfig and
@@ -68,7 +68,7 @@ own compositor: `GDK_BACKEND=x11 MOZ_ENABLE_WAYLAND=0` and
   (`gfx.webrender.software`); there is no GPU/EGL path. The runner sets this,
   but it is the working configuration on any machine.
 - **No MIT-SHM.** XCB-based SHM is deliberately not implemented; Firefox falls
-  back to the core `XPutImage` upload path (see `src/xlib/x11xcb.c`).
+  back to the core `XPutImage` upload path (see `src/x11xcb/x11xcb.c`).
 - Menus, window dragging and focus switching have been exercised interactively
   on a KWin/Wayland session; rendering is also capture-verified headless. A
   software-composited window could be blanked when GDK reset a window's

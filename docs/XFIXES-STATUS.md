@@ -53,19 +53,15 @@ API.
 * `XcursorGet/SetTheme` and `XcursorGet/SetDefaultSize` drive the shim's
   `wl_cursor_theme`; `XcursorSupportsARGB` is true.
 * Reading a themed cursor's pixels back out (`XcursorLibraryLoadImages` /
-  `XcursorShapeLoadImages`) is **not** implemented, so `gdk_cursor_get_image()`
-  returns `NULL` (its callers handle that).
+  `XcursorShapeLoadImages`) is implemented via `src/xlib/xcursor_io.h`.
 
 ## Not yet
 
-* XDamage / XComposite / XSync / XShm — separate libraries (mostly in
-  `libXext`), still absent; GDK keeps its non-damage code paths.
-* `XFixesGetCursorImage`, pointer barriers and the rest of the Xcursor animate/
-  file API are not provided.
+* `XFixesGetCursorImage` and pointer barriers are not provided.
 
 ## Test
 
-`tests/test_xfixes.c` (run by `scripts/run-tests.sh` under the headless
+`tests/test_xfixes.c` (run by `meson test -C build xfixes-api` under the headless
 compositor) links the facades, registers a selection, changes its owner and
 checks the `XFixesSelectionNotify` arrives with the right fields, then loads a
 themed cursor and an image cursor.

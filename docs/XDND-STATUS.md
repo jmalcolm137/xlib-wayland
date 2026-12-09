@@ -25,7 +25,7 @@ as the XDND **source** to that client:
 
 The test compositor implements minimal drag routing (`start_drag` +
 `enter`/`motion`/`drop`); `tests/xdnd_target_x.c` is a raw-Xlib drop target, and
-`scripts/run-tests.sh` checks a `text/uri-list` drop end to end.
+`meson test -C build xdnd-wl-to-x xdnd-x-to-wl` checks both directions end to end.
 
 ## X → Wayland (a GDK/GTK2 drag onto a Wayland client)
 
@@ -50,8 +50,6 @@ to the Motif presentation.
 
 ## Not yet
 
-* A test of the X→Wayland direction's full data transfer to a Wayland drop
-  target (the send path is shared with the clipboard, which is covered).
 * `XdndActionMove`/`Link` semantics beyond advertising the actions; only Copy is
   negotiated.
 * `XdndProxy` (used by some toolkits to forward drags to a proxy window).

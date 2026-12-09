@@ -559,10 +559,11 @@ xlib-wayland/
 ### 5.2 Build system
 
 * `meson` for the shim (Wayland, Cairo, FreeType, fontconfig, xkbcommon, pixman,
-  `wayland-protocols >= 1.49`; `wayland-scanner` generates client/server glue for
-  `xdg-shell`, `xdg-decoration`, `viewporter`, `text-input-unstable-v3`,
-  `primary-selection-unstable-v1`, plus server-only `pointer-warp-v1`,
-  `xdg-activation-v1`, and vendored `ext-input-observation-v1`).
+  `wayland-protocols >= 1.24` (`>= 1.49` when `-Dtools=true`); `wayland-scanner`
+  generates client glue for `xdg-shell`, `xdg-decoration`, `viewporter`,
+  `text-input-unstable-v3`, `primary-selection-unstable-v1`, and vendored
+  `ext-input-observation-v1` / `serenity-window`, plus server glue for
+  `pointer-warp-v1`, `xdg-activation-v1`, and `ext-input-observation-v1`).
 * Upstream **libXt** and **Motif** build with their own Autotools, configured against our
   prefix (`PKG_CONFIG_PATH`, `--x-includes`, `--x-libraries`, `CPPFLAGS`, `LDFLAGS`). A wrapper
   `scripts/build-stack.sh` performs the whole chain reproducibly.

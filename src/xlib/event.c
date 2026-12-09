@@ -1,6 +1,8 @@
 /* event.c — XEvent queue, event retrieval, error delivery, synthetic events. */
 #include "internal.h"
 #include <X11/extensions/XShm.h>
+#include <X11/extensions/sync.h>
+#include <X11/extensions/shape.h>
 
 #include <X11/extensions/Xfixes.h>
 #include <X11/extensions/Xdamage.h>
@@ -150,11 +152,12 @@ static size_t mw_event_size(int type)
     case MW_XFIXES_EVENT_BASE:                 return sizeof(XFixesSelectionNotifyEvent);
     case MW_XDAMAGE_EVENT_BASE:                return sizeof(XDamageNotifyEvent);
     case MW_XSHM_EVENT_BASE:                   return sizeof(XShmCompletionEvent);
-    default:
-        /* Extension events (Shape, XFixes, XDamage, XSync, XRandR, XKB) can be
-         * larger than XAnyEvent; copy the full XEvent so fields are preserved. */
-        if (type >= LASTEvent) return sizeof(XEvent);
-        return sizeof(XAnyEvent);
+    case MW_XSYNC_EVENT_BASE + XSyncCounterNotify:
+                                               return sizeof(XSyncCounterNotifyEvent);
+    case MW_XSYNC_EVENT_BASE + XSyncAlarmNotify:
+                                               return sizeof(XSyncAlarmNotifyEvent);
+    case 64 + ShapeNotify:                     return sizeof(XShapeEvent);
+    default:                                   return sizeof(XAnyEvent);
     }
 }
 

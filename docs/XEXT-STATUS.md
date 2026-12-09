@@ -42,31 +42,27 @@ the implementation is client-side over the shim:
 `XSyncQueryExtension`/`XSyncInitialize` report present (3.1); the full
 `XSyncValue` arithmetic is implemented, and `XSyncCreateCounter` hands out ids
 (the shim's `mw_xsync_new_counter`).  There is no server clock, so
-`XSyncSetCounter`/`XSyncAwait` and the alarm/fence/priority calls are no-ops.
-GDK only uses the counter to publish `_NET_WM_SYNC_REQUEST_COUNTER`; nothing
-blocks on it.
+`XSyncCreateCounter`/`SetCounter`/`ChangeCounter`/`QueryCounter`/`DestroyCounter`,
+`XSyncCreateAlarm`/`ChangeAlarm`/`QueryAlarm`/`DestroyAlarm`, and
+`XSyncCreateFence`/`TriggerFence`/`ResetFence`/`QueryFence`/`DestroyFence`
+maintain real per-display state (cleaned up via `XESetCloseDisplay`).
 
 ## SHAPE
 
-SHAPE is **not** defined in this facade.  With the host libXext out of the
-search path, GDK's `XShape*` references resolve to the shim's own **libX11**
-(`src/xlib/xshape.c`), which already tracks the shape region for
-bounding/clip.  GDK uses `XShapeCombineMask` and `XShapeCombineRectangles`
-(both client rectangles/masks, not server regions), which that implementation
-handles, and `XShapeQueryExtension` reports SHAPE so
-`gdk_display_supports_shapes()` is true.
+`XShape*` is exported by `libXext.so.6` (`src/xext/xext.c`, delegating to
+`src/xlib/xshape.c` via `mw_ext.h`), matching real Xorg ABI. It tracks full
+1-bit bitmap and rectangle bounding/clip regions (`XShapeCombineMask`,
+`XShapeCombineRectangles`, `XShapeCombineShape`, etc.) and reports SHAPE via
+`XShapeQueryExtension`.
 
 ## Stubbed extensions
 
 DPMS, Xdbe, Xmbuf, MIT-SUNDRY and XSecurity are provided as stubs whose
 `QueryExtension` reports the extension missing, so clients that probe them
 (`xdpyinfo` lists them all) skip them cleanly instead of failing to link.
-Every libXext symbol referenced anywhere in the environment (clients under
-`/usr/bin`, the GTK2/MATE prefixes, `/usr/lib`) is defined; the only ones not
-in this facade are the `XShape*` family, which libX11 provides.
 
 ## Test
 
-`tests/test_xext.c` (run by `scripts/run-tests.sh`) does a full SHM round trip
-(create → attach → put → detach), checks Sync reports present, and checks SHAPE
-resolves through libX11.
+`tests/test_xext.c` (`meson test -C build xext`) and `tests/test_conformance_ext.c`
+(`meson test -C build conformance-ext`) verify SHM, Sync counters/alarms/fences,
+and all SHAPE operations.

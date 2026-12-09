@@ -5,6 +5,13 @@ All notable changes to `xlib-wayland` are documented in this file.
 ## [Unreleased]
 
 ### Added
+- Global pointer observation via `ext-input-observation-v1` and `serenity-window`
+  so unmodified `XQueryPointer` clients (such as `xeyes`) track the cursor across
+  the entire desktop on SDE, with end-to-end `global-pointer` integration test.
+- Six X11 behavioral conformance suites (`test_conformance_core`,
+  `test_conformance_input_draw`, `test_conformance_ext`, `test_conformance_x11_core`,
+  `test_conformance_render_xim`, `test_conformance_xkb_misc`) plus Motif DnD and
+  `xlibint` wire-helper unit tests, lifting line coverage above 81%.
 - Controlled ABI for `libX11.so.6` (`-fvisibility=hidden` + `src/xlib/libX11.map`)
   and all 9 extension facades (`libXft`, `libXrandr`, `libXfixes`, `libXcursor`,
   `libXext`, `libXdamage`, `libXcomposite`, `libXinerama`, `libX11-xcb`), verified
