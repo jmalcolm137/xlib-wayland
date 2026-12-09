@@ -1,0 +1,13 @@
+XcursorImageHash
+XcursorNoticeCreateBitmap
+XcursorNoticePutBitmap
+XcursorTryShapeBitmapCursor
+XcursorTryShapeCursor
+_XcursorCreateFontCursor
+_XcursorCreateGlyphCursor
+_XcursorFileLoadImage
+_XcursorFileLoadImages
+_XcursorFilenameLoadImages
+_XcursorGetDisplayInfo
+_XcursorShapeLoadImages
+_XcursorXcFileLoadImages

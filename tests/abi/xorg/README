@@ -1,0 +1,20 @@
+Reference export lists of the Xorg libraries this project replaces, used by
+check-xorg.sh.  Taken from Arch Linux packages, December 2026:
+
+  libX11.so.6, libX11-xcb.so.1   libx11 1.8.14
+  libXext.so.6                   libxext 1.3.7
+  libXfixes.so.3                 libxfixes 6.0.2
+  libXrandr.so.2                 libxrandr 1.5.5
+  libXcursor.so.1                libxcursor 1.2.3
+  libXft.so.2                    libxft 2.3.9
+  libXdamage.so.1                libxdamage 1.1.7
+  libXcomposite.so.1             libxcomposite 0.4.7
+  libXinerama.so.1               libxinerama 1.1.6
+
+Regenerate one (with the Xorg library installed, not this project's):
+
+  nm -D --defined-only /usr/lib/libXext.so.6 | awk '{print $NF}' |
+      LC_ALL=C sort -u > tests/abi/xorg/libXext.symbols
+
+lib*.gaps lists the Xorg exports deliberately not provided yet; nothing on a
+typical desktop imports them (most are libX11 internals and Xcms).
