@@ -119,11 +119,7 @@ char *XKeysymToString(KeySym ks)
         for (size_t i = 0; i < nnames && !out; i++)
             if (names[i]->ks == ks) out = names[i]->name;
         if (!out) {
-            if (nnames == cap) {
-                size_t ncap = cap ? cap * 2 : 16;
-                void *nn = realloc(names, ncap * sizeof *names);
-                if (nn) { names = nn; cap = ncap; }
-            }
+            (void)MW_GROW(names, cap, nnames + 1);
             struct ksname *e = nnames < cap ? malloc(sizeof *e) : NULL;
             if (e) {
                 unsigned long cp = ks & 0xffffff;

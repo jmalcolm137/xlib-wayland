@@ -340,11 +340,9 @@ static void ti_commit_event(Display *d, struct _XIC *ic, const char *text)
     char *copy = strdup(text);
     if (!copy) return;
     if (ic->ncommits == ic->commit_cap) {
-        int cap = ic->commit_cap ? ic->commit_cap * 2 : 4;
-        char **n = realloc(ic->commits, (size_t)cap * sizeof *n);
-        if (!n) { free(copy); return; }
-        ic->commits = n;
-        ic->commit_cap = cap;
+        size_t cap = (size_t)ic->commit_cap;
+        if (!MW_GROW(ic->commits, cap, cap + 1)) { free(copy); return; }
+        ic->commit_cap = (int)cap;
     }
     ic->commits[ic->ncommits++] = copy;
 

@@ -33,15 +33,17 @@ static const char *predef[] = {
  * same name there.  A per-process sequential table makes "Three" 0x47 here and
  * "Custom Data" there.  Share a name<->id table in the runtime directory so
  * every client agrees. */
-static const char *atom_file_path(void)
+static bool atom_file_path(char *path, size_t sz)
 {
-    static char path[1024];
     const char *p = mw_secure_getenv("XLIB_WAYLAND_ATOMS");
-    if (p && *p) return p;
+    if (p && *p) {
+        int n = snprintf(path, sz, "%s", p);
+        return n > 0 && (size_t)n < sz;
+    }
     const char *rt = mw_secure_getenv("XDG_RUNTIME_DIR");
-    if (!rt || rt[0] != '/') return NULL;      /* must be absolute (XDG spec) */
-    snprintf(path, sizeof path, "%s/xlib-wayland-atoms", rt);
-    return path;
+    if (!rt || rt[0] != '/') return false;     /* must be absolute (XDG spec) */
+    int n = snprintf(path, sz, "%s/xlib-wayland-atoms", rt);
+    return n > 0 && (size_t)n < sz;
 }
 
 #define MW_ATOM_ID_MAX 65536
@@ -66,12 +68,10 @@ static bool atom_table_ensure(Display *d, int id)
 
 static void atom_file_load(Display *d)
 {
-    const char *path = atom_file_path();
-    if (!path) return;
-    int fd = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+    char path[1024];
+    if (!atom_file_path(path, sizeof path)) return;
+    int fd = mw_state_open(path, O_RDONLY, LOCK_SH);
     if (fd < 0) return;
-    if (!mw_fd_owned_regular(fd)) { close(fd); return; }
-    flock(fd, LOCK_SH);
     FILE *f = fdopen(fd, "r");
     if (!f) { flock(fd, LOCK_UN); close(fd); return; }
     XDisplayImpl *dp = MWD(d);
@@ -95,12 +95,10 @@ static void atom_file_load(Display *d)
 /* Return the shared id for a name, or 0 if it has none.  */
 static int atom_file_lookup(const char *name)
 {
-    const char *path = atom_file_path();
-    if (!path) return 0;
-    int fd = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+    char path[1024];
+    if (!atom_file_path(path, sizeof path)) return 0;
+    int fd = mw_state_open(path, O_RDONLY, LOCK_SH);
     if (fd < 0) return 0;
-    if (!mw_fd_owned_regular(fd)) { close(fd); return 0; }
-    flock(fd, LOCK_SH);
     FILE *f = fdopen(fd, "r");
     if (!f) { flock(fd, LOCK_UN); close(fd); return 0; }
     char line[1024];
@@ -125,12 +123,10 @@ static int atom_file_lookup(const char *name)
 static int atom_file_add(const char *name)
 {
     if (!name || !*name || strlen(name) > 900 || strpbrk(name, "\r\n")) return 0;
-    const char *path = atom_file_path();
-    if (!path) return 0;
-    int fd = open(path, O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0600);
+    char path[1024];
+    if (!atom_file_path(path, sizeof path)) return 0;
+    int fd = mw_state_open(path, O_RDWR | O_CREAT, LOCK_EX);
     if (fd < 0) return 0;
-    if (!mw_fd_owned_regular(fd)) { close(fd); return 0; }
-    flock(fd, LOCK_EX);
     FILE *f = fdopen(fd, "r+");
     if (!f) { flock(fd, LOCK_UN); close(fd); return 0; }
     char line[1024];
@@ -221,13 +217,12 @@ Atom mw_intern_atom(Display *d, const char *name, Bool only_if_exists)
 /* Resolve an id added by another process after this one loaded the table. */
 static char *atom_file_lookup_id(int id)
 {
-    const char *path = atom_file_path();
-    if (!path) return NULL;
-    int fd = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+    char path[1024];
+    if (!atom_file_path(path, sizeof path)) return NULL;
+    int fd = mw_state_open(path, O_RDONLY, LOCK_SH);
     if (fd < 0) return NULL;
-    if (!mw_fd_owned_regular(fd)) { close(fd); return NULL; }
     FILE *f = fdopen(fd, "r");
-    if (!f) { close(fd); return NULL; }
+    if (!f) { flock(fd, LOCK_UN); close(fd); return NULL; }
     char line[1024];
     char *result = NULL;
     while (fgets(line, sizeof line, f)) {
@@ -685,9 +680,8 @@ int XSetIconName(Display *d, Window w, _Xconst char *icon_name)
 
 Status XGetIconName(Display *d, Window w, char **icon_name)
 {
-    Atom at; int af; unsigned long ni, ba; unsigned char *data = NULL;
-    if (XGetWindowProperty(d, w, XA_WM_ICON_NAME, 0, 1024, False, XA_STRING,
-                           &at, &af, &ni, &ba, &data) == Success && data) {
+    unsigned char *data = mw_prop_get(d, w, XA_WM_ICON_NAME, XA_STRING, 8, NULL);
+    if (data) {
         *icon_name = (char *)data;
         return 1;
     }
@@ -717,10 +711,9 @@ int XSetCommand(Display *d, Window w, char **argv, int argc)
 
 Status XGetCommand(Display *d, Window w, char ***argv, int *argc)
 {
-    Atom at; int af; unsigned long ni, ba; unsigned char *data = NULL;
-    if (XGetWindowProperty(d, w, XA_WM_COMMAND, 0, 0x7fffffff, False, XA_STRING,
-                           &at, &af, &ni, &ba, &data) != Success || !data)
-        return 0;
+    unsigned long ni = 0;
+    unsigned char *data = mw_prop_get(d, w, XA_WM_COMMAND, XA_STRING, 8, &ni);
+    if (!data) return 0;
     /* split on NUL like Xlib */
     int n = 0;
     for (unsigned long i = 0; i < ni; i++) if (data[i] == 0) n++;
@@ -756,10 +749,9 @@ int XSetClassHint(Display *d, Window w, XClassHint *ch)
 
 Status XGetClassHint(Display *d, Window w, XClassHint *ch)
 {
-    Atom at; int af; unsigned long ni, ba; unsigned char *data = NULL;
-    if (XGetWindowProperty(d, w, XA_WM_CLASS, 0, 1024, False, XA_STRING,
-                           &at, &af, &ni, &ba, &data) != Success || !data)
-        return 0;
+    unsigned long ni = 0;
+    unsigned char *data = mw_prop_get(d, w, XA_WM_CLASS, XA_STRING, 8, &ni);
+    if (!data) return 0;
     size_t rl = strnlen((char *)data, ni);
     ch->res_name = strndup((char *)data, rl);
     /* Only one string present: libX11 reports an empty class. */
@@ -851,17 +843,15 @@ void XSetWMNormalHints(Display *d, Window w, XSizeHints *hints)
 Status XGetWMNormalHints(Display *d, Window w, XSizeHints *hints,
                          long *supplied)
 {
-    Atom at; int af; unsigned long ni, ba; unsigned char *data = NULL;
+    unsigned long ni = 0;
     if (supplied) *supplied = 0;
-    if (XGetWindowProperty(d, w, XA_WM_NORMAL_HINTS, 0, sizeof(XSizeHints) / 4,
-                           False, XA_WM_SIZE_HINTS, &at, &af, &ni, &ba,
-                           &data) != Success || !data)
-        return 0;
-    /* A format-8/16 property of the right type holds n bytes, not n longs. */
-    if (af != 32 || !hints) { free(data); return 0; }
+    unsigned char *data = mw_prop_get(d, w, XA_WM_NORMAL_HINTS,
+                                      XA_WM_SIZE_HINTS, 32, &ni);
+    if (!data) return 0;
+    if (!hints) { XFree(data); return 0; }
     longs_to_size_hints((const long *)data, ni, hints);
     if (supplied) *supplied = hints->flags;
-    free(data);
+    XFree(data);
     return 1;
 }
 
@@ -891,12 +881,9 @@ int XSetWMHints(Display *d, Window w, XWMHints *hints)
 
 XWMHints *XGetWMHints(Display *d, Window w)
 {
-    Atom at; int af; unsigned long ni, ba; unsigned char *data = NULL;
-    if (XGetWindowProperty(d, w, XA_WM_HINTS, 0, sizeof(XWMHints) / 4, False,
-                           XA_WM_HINTS, &at, &af, &ni, &ba, &data) != Success
-        || !data)
-        return NULL;
-    if (af != 32) { free(data); return NULL; }
+    unsigned long ni = 0;
+    unsigned char *data = mw_prop_get(d, w, XA_WM_HINTS, XA_WM_HINTS, 32, &ni);
+    if (!data) return NULL;
     const long *p = (const long *)data;
     XWMHints *h = calloc(1, sizeof(XWMHints));
     if (!h) { free(data); return NULL; }
@@ -924,11 +911,10 @@ Status XSetWMProtocols(Display *d, Window w, Atom *protocols, int count)
 
 Status XGetWMProtocols(Display *d, Window w, Atom **protocols, int *count)
 {
-    Atom at; int af; unsigned long ni, ba; unsigned char *data = NULL;
-    if (XGetWindowProperty(d, w, mw_intern_atom(d, "WM_PROTOCOLS", True),
-                           0, 1024, False, XA_ATOM, &at, &af, &ni, &ba,
-                           &data) != Success || !data || af != 32) {
-        free(data);
+    unsigned long ni = 0;
+    unsigned char *data = mw_prop_get(d, w, mw_intern_atom(d, "WM_PROTOCOLS", True),
+                                      XA_ATOM, 32, &ni);
+    if (!data) {
         *protocols = NULL; *count = 0; return 0;
     }
     *protocols = (Atom *)data; *count = (int)ni;
@@ -944,13 +930,13 @@ int XSetTransientForHint(Display *d, Window w, Window prop_window)
 
 Status XGetTransientForHint(Display *d, Window w, Window *prop_window)
 {
-    Atom at; int af; unsigned long ni, ba; unsigned char *data = NULL;
-    if (XGetWindowProperty(d, w, XA_WM_TRANSIENT_FOR, 0, 1, False, XA_WINDOW,
-                           &at, &af, &ni, &ba, &data) != Success || !data)
-        return 0;
-    if (af != 32 || ni < 1 || !prop_window) { free(data); return 0; }
+    unsigned long ni = 0;
+    unsigned char *data = mw_prop_get(d, w, XA_WM_TRANSIENT_FOR, XA_WINDOW,
+                                      32, &ni);
+    if (!data) return 0;
+    if (ni < 1 || !prop_window) { XFree(data); return 0; }
     *prop_window = *(Window *)data;
-    free(data);
+    XFree(data);
     return 1;
 }
 
@@ -962,11 +948,10 @@ Status XSetWMColormapWindows(Display *d, Window w, Window *cw, int n)
 
 Status XGetWMColormapWindows(Display *d, Window w, Window **cw, int *n)
 {
-    Atom at; int af; unsigned long ni, ba; unsigned char *data = NULL;
-    if (XGetWindowProperty(d, w, mw_intern_atom(d, "WM_COLORMAP_WINDOWS", True),
-                           0, 1024, False, XA_WINDOW, &at, &af, &ni, &ba,
-                           &data) != Success || !data || af != 32) {
-        free(data);
+    unsigned long ni = 0;
+    unsigned char *data = mw_prop_get(d, w, mw_intern_atom(d, "WM_COLORMAP_WINDOWS", True),
+                                      XA_WINDOW, 32, &ni);
+    if (!data) {
         *cw = NULL; *n = 0; return 0;
     }
     *cw = (Window *)data; *n = (int)ni; return 1;
@@ -982,14 +967,13 @@ void XSetWMSizeHints(Display *d, Window w, XSizeHints *h, Atom a)
 
 Status XGetWMSizeHints(Display *d, Window w, XSizeHints *h, long *s, Atom a)
 {
-    Atom at; int af; unsigned long ni, ba; unsigned char *data = NULL;
-    if (XGetWindowProperty(d, w, a, 0, sizeof(XSizeHints) / 4, False,
-                           XA_WM_SIZE_HINTS, &at, &af, &ni, &ba, &data)
-        != Success || !data) return 0;
-    if (af != 32 || !h) { free(data); return 0; }
+    unsigned long ni = 0;
+    unsigned char *data = mw_prop_get(d, w, a, XA_WM_SIZE_HINTS, 32, &ni);
+    if (!data) return 0;
+    if (!h) { XFree(data); return 0; }
     longs_to_size_hints((const long *)data, ni, h);
     if (s) *s = h->flags;
-    free(data);
+    XFree(data);
     return 1;
 }
 

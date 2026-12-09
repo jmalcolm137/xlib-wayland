@@ -145,9 +145,8 @@ void Xutf8SetWMProperties(Display *d, Window w, _Xconst char *wn,
 
 Status XFetchName(Display *d, Window w, char **name)
 {
-    Atom at; int af; unsigned long ni, ba; unsigned char *data = NULL;
-    if (XGetWindowProperty(d, w, XA_WM_NAME, 0, 1024, False, AnyPropertyType,
-                           &at, &af, &ni, &ba, &data) != Success || !data) {
+    unsigned char *data = mw_prop_get(d, w, XA_WM_NAME, AnyPropertyType, 0, NULL);
+    if (!data) {
         *name = NULL; return 0;
     }
     *name = (char *)data;

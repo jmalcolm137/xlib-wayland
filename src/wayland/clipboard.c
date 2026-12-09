@@ -110,15 +110,8 @@ char *mw_clipboard_to_utf8(const unsigned char *in, size_t inlen, size_t *outlen
     char *out = malloc(inlen * 2 + 1);
     if (!out) return NULL;
     size_t o = 0;
-    for (size_t i = 0; i < inlen; i++) {
-        unsigned char c = in[i];
-        if (c < 0x80) {
-            out[o++] = (char)c;
-        } else {
-            out[o++] = (char)(0xc0 | (c >> 6));
-            out[o++] = (char)(0x80 | (c & 0x3f));
-        }
-    }
+    for (size_t i = 0; i < inlen; i++)
+        o += mw_utf8_put((unsigned char *)out + o, in[i]);
     out[o] = 0;
     if (outlen) *outlen = o;
     return out;
@@ -126,27 +119,21 @@ char *mw_clipboard_to_utf8(const unsigned char *in, size_t inlen, size_t *outlen
 
 char *mw_clipboard_from_utf8(const unsigned char *in, size_t inlen, size_t *outlen)
 {
-    /* Decode UTF-8, substituting '?' for anything that will not fit Latin-1.
-     * Versions of this text already in Latin-1 pass through unchanged. */
+    /* Decode valid UTF-8, substituting '?' for code points outside Latin-1.
+     * Invalid or overlong bytes are preserved verbatim as Latin-1. */
     if (inlen == SIZE_MAX) return NULL;
     char *out = malloc(inlen + 1);
     if (!out) return NULL;
-    size_t i = 0, o = 0;
-    while (i < inlen) {
-        unsigned char c = in[i];
-        unsigned long cp = c;
-        int extra = 0;
-        if (c >= 0xf0) { cp = c & 0x07; extra = 3; }
-        else if (c >= 0xe0) { cp = c & 0x0f; extra = 2; }
-        else if (c >= 0xc0) { cp = c & 0x1f; extra = 1; }
-        bool valid = true;
-        for (int k = 0; k < extra; k++) {
-            if (i + 1 + k >= inlen || (in[i + 1 + k] & 0xc0) != 0x80) { valid = false; break; }
-            cp = (cp << 6) | (in[i + 1 + k] & 0x3f);
+    const unsigned char *p = in, *end = in + inlen;
+    size_t o = 0;
+    while (p < end) {
+        size_t n = mw_utf8_seq_len(p, (size_t)(end - p));
+        if (n == 0) {
+            out[o++] = (char)*p++;
+            continue;
         }
-        if (!valid) { out[o++] = (char)c; i++; continue; }
-        out[o++] = cp < 0x100 ? (char)cp : '?';
-        i += 1 + extra;
+        uint32_t cp = mw_utf8_next(&p, end);
+        out[o++] = cp < 0x100u ? (char)cp : '?';
     }
     out[o] = 0;
     if (outlen) *outlen = o;

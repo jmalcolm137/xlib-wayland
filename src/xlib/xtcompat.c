@@ -27,12 +27,7 @@ void *XVaCreateNestedList(int dummy, ...)
     while ((name = va_arg(ap, char *)) != NULL) {
         long value = va_arg(ap, long);
         if (!list) continue;               /* drain the varargs, then fail */
-        if (n + 2 > cap) {
-            MwArg *nl = realloc(list, cap * 2 * sizeof(MwArg));
-            if (!nl) { free(list); list = NULL; continue; }
-            list = nl;
-            cap *= 2;
-        }
+        if (!MW_GROW(list, cap, n + 2)) { free(list); list = NULL; continue; }
         list[n].name = name;
         list[n].value = value;
         n++;

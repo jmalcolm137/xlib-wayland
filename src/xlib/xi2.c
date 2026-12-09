@@ -77,13 +77,8 @@ struct xibuf { unsigned char *p; size_t len, cap; };
 
 static void xb_reserve(struct xibuf *b, size_t n)
 {
-    if (b->len + n <= b->cap) return;
-    size_t nc = b->cap ? b->cap : 256;
-    while (nc < b->len + n) nc *= 2;
-    unsigned char *np = realloc(b->p, nc);
-    if (!np) return;
-    b->p = np;
-    b->cap = nc;
+    if (n > SIZE_MAX - b->len) return;
+    (void)MW_GROW(b->p, b->cap, b->len + n);
 }
 static void xb_u8(struct xibuf *b, unsigned v)
 { xb_reserve(b, 1); if (b->p) b->p[b->len++] = (unsigned char)v; }
