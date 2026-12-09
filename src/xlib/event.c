@@ -48,11 +48,11 @@ void mw_deliver_error(Display *d, int code, int request, int minor,
                       XID resource, int type)
 {
     XDisplayImpl *dp = MWD(d);
-    /* With no handler installed, libX11's default handler prints the error
-     * (and exits).  Print it the same way -- silently dropping it hid real
-     * client mistakes -- but do not exit: an error the shim raised in error
-     * must not take the application down.  Skip enqueueing so errq is not
-     * corrupted when no handler is installed. */
+    /* Advance the request sequence number so NextRequest(d) captured before a
+     * failing call (e.g. GDK's gdk_x11_display_error_trap_push) matches
+     * XErrorEvent.serial. */
+    dp->request++;
+    dp->serial = dp->request;
     if (!mw_error_handler()) {
         char text[128] = "";
         XGetErrorText(d, code, text, sizeof text);
@@ -72,26 +72,25 @@ void mw_deliver_error(Display *d, int code, int request, int minor,
     e->type = type ? type : 0;
     e->display = d;
     e->resourceid = resource;
-    e->serial = dp->serial;
+    e->serial = dp->request;
     e->error_code = (unsigned char)code;
     e->request_code = (unsigned char)request;
     e->minor_code = (unsigned char)minor;
     if (dp->errq_count < dp->errq_cap) dp->errq_count++;
     else dp->errq_head = (dp->errq_head + 1) % dp->errq_cap;
+    if (dp->syncing) mw_dispatch_errors(d);
 }
 
 void mw_bad_resource(Display *d, int code, int request, XID resource)
 {
     if (!d) return;
     mw_deliver_error(d, code, request, 0, resource, 0);
-    if (MWD(d)->syncing) mw_dispatch_errors(d);
 }
 
 void mw_bad_alloc(Display *d, int request)
 {
     if (!d) return;
     mw_deliver_error(d, BadAlloc, request, 0, 0, 0);
-    if (MWD(d)->syncing) mw_dispatch_errors(d);
 }
 
 /* -------------------------------------------------------------- event queue */
@@ -134,7 +133,11 @@ static size_t mw_event_size(int type)
     case MW_XFIXES_EVENT_BASE:                 return sizeof(XFixesSelectionNotifyEvent);
     case MW_XDAMAGE_EVENT_BASE:                return sizeof(XDamageNotifyEvent);
     case MW_XSHM_EVENT_BASE:                   return sizeof(XShmCompletionEvent);
-    default:                                   return sizeof(XAnyEvent);
+    default:
+        /* Extension events (Shape, XFixes, XDamage, XSync, XRandR, XKB) can be
+         * larger than XAnyEvent; copy the full XEvent so fields are preserved. */
+        if (type >= LASTEvent) return sizeof(XEvent);
+        return sizeof(XAnyEvent);
     }
 }
 

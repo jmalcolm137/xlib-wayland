@@ -688,10 +688,6 @@ typedef struct _XDisplayImpl {
     int                         qcount;
 
     /* error handling */
-    XErrorHandler               error_handler;
-    XIOErrorHandler             io_error_handler;
-    int                         error_handler_set;
-    int                         io_error_handler_set;
     XErrorEvent                *errq;
     int                         errq_cap, errq_head, errq_count;
 

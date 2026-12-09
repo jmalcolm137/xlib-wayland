@@ -360,8 +360,6 @@ Display *XOpenDisplay(_Xconst char *display_name)
                         (const unsigned char *)rules, (int)sizeof rules);
     }
 
-    dp->error_handler = NULL;
-    dp->io_error_handler = NULL;
     dp->ptr_x = sw / 2;
     dp->ptr_y = sh / 2;
     dp->owns_display = true;

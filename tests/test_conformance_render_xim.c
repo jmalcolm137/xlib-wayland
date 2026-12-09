@@ -340,8 +340,35 @@ static int ext_close_cb(Display *d, XExtCodes *codes)
     return 0;
 }
 
+static int g_trap_code = 0;
+static unsigned long g_trap_serial = 0;
+static int trap_err_cb(Display *d, XErrorEvent *ev)
+{
+    (void)d;
+    g_trap_code = ev->error_code;
+    g_trap_serial = ev->serial;
+    return 0;
+}
+
 static void test_xlib_internals_and_errors(Display *d)
 {
+    /* Error trap sequence number matching (NextRequest == XErrorEvent.serial)
+     * and synchronous error delivery under XSynchronize(d, True). */
+    XErrorHandler prev_eh = XSetErrorHandler(trap_err_cb);
+    XSynchronize(d, True);
+    g_trap_code = 0;
+    g_trap_serial = 0;
+    unsigned long expected_seq = XNextRequest(d);
+    XChangeProperty(d, DefaultRootWindow(d), XA_STRING, XA_STRING, 7 /* invalid fmt */,
+                    PropModeReplace, (const unsigned char *)"x", 1);
+    /* Under XSynchronize(True), error must be delivered synchronously before XSync. */
+    CHECK(g_trap_code == BadValue);
+    CHECK(g_trap_serial == expected_seq);
+    XSynchronize(d, False);
+    XSync(d, False);
+    CHECK(XLastKnownRequestProcessed(d) >= expected_seq);
+    XSetErrorHandler(prev_eh);
+
     /* XDisplayName */
     const char *dn = XDisplayName(":99");
     CHECK(dn != NULL && strcmp(dn, ":99") == 0);
