@@ -44,6 +44,9 @@ warp_xml = proto_dir / 'staging/pointer-warp/pointer-warp-v1.xml'
 # pointer position relative to a surface, even outside it. Vendored because it
 # is not in wayland-protocols yet.
 observation_xml = 'protocols/ext-input-observation-v1.xml'
+# serenity-window: SDE's session protocol; SDE requires clients to bind
+# serenity_window_manager before creating an ext_input_position_observer_v1.
+serenity_win_xml = 'protocols/serenity-window.xml'
 
 client_proto_specs = [
   ['xdg-shell', xdg_xml,
@@ -58,6 +61,13 @@ client_proto_specs = [
   # PRIMARY selection bridged in clipboard.c.
   ['primary-selection', primary_xml,
    'primary-selection-unstable-v1-client-protocol.h', 'primary-selection-protocol.c'],
+  # ext-input-observation-v1: global pointer position relative to a surface
+  # (used by XQueryPointer when the pointer is outside our windows, e.g. xeyes).
+  ['input-observation', observation_xml,
+   'ext-input-observation-v1-client-protocol.h', 'ext-input-observation-v1-protocol.c'],
+  # serenity-window: bound on SDE so ext-input-observation-v1 is permitted.
+  ['serenity-window', serenity_win_xml,
+   'serenity-window-client-protocol.h', 'serenity-window-protocol.c'],
 ]
 
 client_proto_headers = []
@@ -450,6 +460,8 @@ if get_option('tests')
   executable('test_wheel', 'tests/test_wheel.c',
     include_directories: inc, link_with: libx11, install: false)
   executable('test_repeat', 'tests/test_repeat.c',
+    include_directories: inc, link_with: libx11, install: false)
+  executable('test_global_pointer', 'tests/test_global_pointer.c',
     include_directories: inc, link_with: libx11, install: false)
   executable('test_xft', 'tests/test_xft.c',
     include_directories: inc,

@@ -62,8 +62,47 @@ static void registry_global(void *data, struct wl_registry *reg, uint32_t name,
          * selection in clipboard.c. */
         dp->primary_mgr = wl_registry_bind(reg, name,
                           &zwp_primary_selection_device_manager_v1_interface, 1);
+    } else if (strcmp(interface, ext_input_observation_manager_v1_interface.name) == 0 &&
+               dp->input_observation_mgr == NULL) {
+        dp->input_observation_mgr = wl_registry_bind(reg, name,
+                          &ext_input_observation_manager_v1_interface, 1);
+    } else if (strcmp(interface, serenity_window_manager_interface.name) == 0 &&
+               dp->serenity_wm == NULL) {
+        dp->serenity_wm = wl_registry_bind(reg, name,
+                          &serenity_window_manager_interface, 1);
     }
 }
+
+static void serenity_wm_host_settings(void *data, struct serenity_window_manager *wm,
+                                      const char *settings)
+{ (void)data; (void)wm; (void)settings; }
+
+static void serenity_wm_dismiss_menus(void *data, struct serenity_window_manager *wm)
+{ (void)data; (void)wm; }
+
+static void serenity_wm_host_config(void *data, struct serenity_window_manager *wm,
+                                    uint32_t rows, uint32_t cols,
+                                    wl_fixed_t accel_min, wl_fixed_t accel_max,
+                                    uint32_t scroll_min, int32_t dc_min, int32_t dc_max)
+{
+    (void)data; (void)wm; (void)rows; (void)cols;
+    (void)accel_min; (void)accel_max; (void)scroll_min; (void)dc_min; (void)dc_max;
+}
+
+static void serenity_wm_captured(void *data, struct serenity_window_manager *wm,
+                                 uint32_t serial, int32_t w, int32_t h,
+                                 int32_t pitch, uint32_t format, int32_t fd)
+{
+    (void)data; (void)wm; (void)serial; (void)w; (void)h; (void)pitch; (void)format;
+    if (fd >= 0) close(fd);
+}
+
+static const struct serenity_window_manager_listener serenity_wm_listener = {
+    .host_settings = serenity_wm_host_settings,
+    .dismiss_menus = serenity_wm_dismiss_menus,
+    .host_config = serenity_wm_host_config,
+    .captured = serenity_wm_captured,
+};
 
 static void registry_global_remove(void *data, struct wl_registry *reg, uint32_t name)
 {
@@ -185,6 +224,8 @@ int mw_wl_connect(XDisplayImpl *dp, const char *name)
      * size at the default (so windows were sized for the wrong display). */
     if (dp->wl_output)
         wl_output_add_listener(dp->wl_output, &output_listener, (Display *)dp);
+    if (dp->serenity_wm)
+        serenity_window_manager_add_listener(dp->serenity_wm, &serenity_wm_listener, (Display *)dp);
     wl_display_roundtrip(disp);   /* second pass for output modes etc. */
 
     if (!dp->wl_compositor || !dp->wl_shm || !dp->wm_base) {
@@ -208,6 +249,10 @@ void mw_wl_disconnect(XDisplayImpl *dp)
     mw_broker_fini((Display *)dp);
     mw_clipboard_fini((Display *)dp);
     if (dp->wl_seat) mw_input_fini((Display *)dp);
+    if (dp->input_observation_mgr)
+        ext_input_observation_manager_v1_destroy(dp->input_observation_mgr);
+    if (dp->serenity_wm)
+        wl_proxy_destroy((struct wl_proxy *)dp->serenity_wm);
     if (dp->text_input) zwp_text_input_v3_destroy(dp->text_input);
     if (dp->text_input_mgr) zwp_text_input_manager_v3_destroy(dp->text_input_mgr);
     if (dp->primary_device) zwp_primary_selection_device_v1_destroy(dp->primary_device);

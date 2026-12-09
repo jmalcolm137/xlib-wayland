@@ -908,6 +908,8 @@ static void seat_caps(void *data, struct wl_seat *seat, uint32_t caps)
     if ((caps & WL_SEAT_CAPABILITY_POINTER) && !dp->wl_pointer) {
         dp->wl_pointer = wl_seat_get_pointer(seat);
         wl_pointer_add_listener(dp->wl_pointer, &pointer_listener, d);
+        if (dp->global_ptr_observe)
+            mw_input_ensure_observers(d);
     }
     if ((caps & WL_SEAT_CAPABILITY_TOUCH) && !dp->wl_touch) {
         dp->wl_touch = wl_seat_get_touch(seat);
@@ -1132,19 +1134,104 @@ int XChangeActivePointerGrab(Display *d, unsigned int event_mask, Cursor cursor,
     return 1;
 }
 
+/* --------------------------------------------- global pointer observation */
+
+static void obs_position(void *data,
+                         struct ext_input_position_observer_v1 *observer,
+                         struct wl_surface *surface, uint32_t instance,
+                         int32_t relative_x, int32_t relative_y)
+{
+    (void)observer; (void)instance;
+    Display *d = data;
+    XDisplayImpl *dp = MWD(d);
+    MwWindow *top = mw_input_window_for_surface(d, surface);
+    if (!top || !top->tl) return;
+    int sw = top->tl->width > 0 ? top->tl->width : top->w;
+    int sh = top->tl->height > 0 ? top->tl->height : top->h;
+    if (sw <= 0 || sh <= 0) return;
+    int64_t num_x = (int64_t)relative_x * sw;
+    int64_t num_y = (int64_t)relative_y * sh;
+    int sx = (int)((num_x + (num_x >= 0 ? 32768 : -32768)) / 65536);
+    int sy = (int)((num_y + (num_y >= 0 ? 32768 : -32768)) / 65536);
+    int off = mw_toplevel_content_offset(top->tl);
+    dp->obs_toplevel = top;
+    dp->obs_x = sx;
+    dp->obs_y = sy - off;
+    dp->have_obs_pos = true;
+}
+
+static const struct ext_input_position_observer_v1_listener obs_listener = {
+    .position = obs_position,
+};
+
+void mw_input_observe_toplevel(Display *d, MwToplevel *tl)
+{
+    if (!d || !tl || tl->is_popup || !tl->surface || tl->ptr_observer) return;
+    XDisplayImpl *dp = MWD(d);
+    if (!dp->input_observation_mgr || !dp->wl_pointer) return;
+    tl->ptr_observer = ext_input_observation_manager_v1_create_pointer_observer(
+        dp->input_observation_mgr, dp->wl_pointer, tl->surface);
+    if (!tl->ptr_observer) return;
+    ext_input_position_observer_v1_add_listener(tl->ptr_observer, &obs_listener, d);
+}
+
+void mw_input_unobserve_toplevel(Display *d, MwToplevel *tl)
+{
+    if (!tl) return;
+    if (tl->ptr_observer) {
+        ext_input_position_observer_v1_destroy(tl->ptr_observer);
+        tl->ptr_observer = NULL;
+    }
+    if (d) {
+        XDisplayImpl *dp = MWD(d);
+        if (dp->obs_toplevel && dp->obs_toplevel == tl->win) {
+            dp->obs_toplevel = NULL;
+            dp->have_obs_pos = false;
+        }
+    }
+}
+
+void mw_input_ensure_observers(Display *d)
+{
+    if (!d) return;
+    XDisplayImpl *dp = MWD(d);
+    if (!dp->input_observation_mgr || !dp->wl_pointer) return;
+    for (size_t i = 0; i < dp->table_cap; i++) {
+        if (dp->table[i].id && dp->table[i].kind == MW_OBJ_WINDOW) {
+            MwWindow *w = dp->table[i].obj;
+            if (w && w->tl && !w->tl->is_popup && !w->tl->ptr_observer)
+                mw_input_observe_toplevel(d, w->tl);
+        }
+    }
+}
+
 Bool XQueryPointer(Display *d, Window w, Window *root, Window *child,
                    int *root_x, int *root_y, int *win_x, int *win_y,
                    unsigned int *mask)
 {
     XDisplayImpl *dp = MWD(d);
+    if (dp->input_observation_mgr && !dp->global_ptr_observe) {
+        dp->global_ptr_observe = true;
+        mw_input_ensure_observers(d);
+    }
+    /* Drain pending Wayland events (including ext_input_position_observer_v1)
+     * so timer-driven callers like xeyes always see the latest pointer. */
+    mw_process_events(d, false);
+
     MwWindow *win = mw_window(d, w);
-    /* dp->ptr_x/y are relative to the toplevel under the pointer; the root
-     * position adds that toplevel's origin, and `w`'s position is taken from
-     * the root position, so a window of another toplevel is right too. */
+    /* dp->ptr_x/y are relative to the toplevel under the pointer; when the
+     * pointer is outside our surfaces, fall back to the latest global position
+     * reported by ext_input_position_observer_v1 (if available). */
+    MwWindow *ref_tl = dp->ptr_toplevel;
     int px = dp->ptr_x, py = dp->ptr_y;
-    if (dp->ptr_toplevel) {
+    if (!ref_tl && dp->have_obs_pos && dp->obs_toplevel) {
+        ref_tl = dp->obs_toplevel;
+        px = dp->obs_x;
+        py = dp->obs_y;
+    }
+    if (ref_tl) {
         int tx, ty;
-        mw_window_origin(dp->ptr_toplevel, &tx, &ty);
+        mw_window_origin(ref_tl, &tx, &ty);
         px += tx; py += ty;
     }
     int ox = 0, oy = 0;

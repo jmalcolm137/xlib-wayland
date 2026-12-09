@@ -1,0 +1,297 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="serenity_window">
+  <copyright>
+    Copyright (c) 2026, libgui-wayland contributors
+
+    Permission is hereby granted, free of charge, to any person obtaining a
+    copy of this software and associated documentation files (the "Software"),
+    to deal in the Software without restriction, including without limitation
+    the rights to use, copy, modify, merge, publish, distribute, sublicense,
+    and/or sell copies of the Software, and to permit persons to whom the
+    Software is furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice (including the next
+    paragraph) shall be included in all copies or substantial portions of the
+    Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
+    THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR
+    OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
+    ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
+    OTHER DEALINGS IN THE SOFTWARE.
+  </copyright>
+
+  <!--
+    serenity-window: an optional extension through which a compositor plays the
+    role SerenityOS's own WindowServer plays for SerenityOS applications. Its
+    client side is libgui-wayland's in-process WindowServer implementation
+    (LibWM); applications run without it on any compositor.
+
+    The compositor owns some of the window chrome that LibWM draws into the
+    client's buffer; this protocol carries the compositor's decisions for that
+    chrome (menu bar visibility, position) and, the other way, the client's
+    window icon (set_icon), which the compositor shows in the titlebar and the
+    Alt+Tab switcher. It also carries the settings a desktop owns (host_config,
+    host_settings), so LibWM answers an application's WindowServer settings
+    requests without knowing where or how the desktop stores them.
+
+    This file belongs to libgui-wayland. A compositor that implements it keeps a
+    verbatim copy.
+  -->
+  <interface name="serenity_window_manager" version="6">
+    <description summary="compositor-side window chrome control">
+      Global factory for per-toplevel chrome handles.
+    </description>
+
+    <event name="host_settings">
+      <description summary="the desktop-owned settings the shim answers from">
+        Key/value settings the desktop owns, as newline-separated `key=value`
+        lines. Sent with the host configuration, and the whole set again
+        whenever any of them changes. Keys:
+
+        mouse.acceleration, mouse.scroll_step_size, mouse.double_click_speed,
+        mouse.buttons_switched, mouse.natural_scroll: the pointer settings
+        (booleans are "true"/"false").
+
+        keyboard.layouts, keyboard.variant, keyboard.model, keyboard.options:
+        the XKB keymap.
+
+
+        cursor.theme, cursor.highlight_radius, cursor.highlight_color: the
+        cursor theme name and the highlight (a radius in pixels, a #rrggbb
+        colour).
+
+        theme.name, theme.path: the system theme in effect, as a name and the
+        absolute path of its .ini file.
+
+        fonts: the system font queries, "default;fixed width;window title".
+
+        effects.show_geometry, effects.tile_window, effects.NAME: the
+        SystemEffects choices, NAME being an effect's SerenityOS name.
+
+        workspaces.rows, workspaces.columns: the workspace grid.
+
+        screenlayout: the output layout,
+        "main=I;MODE,DEVICE,LEFT,TOP,WIDTH,HEIGHT,SCALE;...".
+
+        output.default_scale: the scale for outputs without one of their own.
+
+        wallpaper.mode, wallpaper.color: how the wallpaper is placed, and the
+        background colour.
+
+        wallpaper.file: the absolute path of a file holding the wallpaper, read
+        on demand so a client that never asks pays nothing for it. It is a header
+        of five native-endian u32 values (magic 0x53445750, a Gfx::BitmapFormat
+        value, width, height, pitch) followed by height rows of pitch bytes. An
+        empty or missing file means no wallpaper.
+
+        The desktop may send keys not listed here; clients ignore them.
+      </description>
+      <arg name="settings" type="string"/>
+    </event>
+
+    <request name="set_host_setting">
+      <description summary="hand a changed setting to the desktop">
+        The application changed a setting the desktop owns; the shim forwards it
+        here, with a key from host_settings. The desktop applies and persists it
+        in its own configuration, then sends host_settings to every client.
+      </description>
+      <arg name="key" type="string"/>
+      <arg name="value" type="string"/>
+    </request>
+
+    <request name="set_wallpaper">
+      <description summary="hand a new wallpaper to the desktop">
+        The application set a wallpaper. The desktop owns it: it stores what it
+        receives and shows it. fd is -1 (with width 0) to clear the wallpaper.
+        format is a Gfx::BitmapFormat value (2 = BGRA8888, little-endian);
+        an invalid value is ignored.
+      </description>
+      <arg name="width" type="int"/>
+      <arg name="height" type="int"/>
+      <arg name="pitch" type="int"/>
+      <arg name="format" type="uint"/>
+      <arg name="fd" type="fd"/>
+    </request>
+
+    <request name="get_toplevel">
+      <description summary="create a chrome handle for an xdg_toplevel">
+        Create a serenity_toplevel object for the given xdg_toplevel so the
+        compositor can drive the window's chrome (currently the menu bar).
+      </description>
+      <arg name="id" type="new_id" interface="serenity_toplevel"/>
+      <arg name="surface" type="object" interface="wl_surface"/>
+    </request>
+
+    <event name="dismiss_menus">
+      <description summary="ask the client to close its open menus">
+        The compositor sends this when a pointer press lands outside any open
+        menu on a surface owned by another client. Menus opened from layer
+        surfaces (the Taskbar/Desktop) take no input grab, so the compositor
+        cannot dismiss them itself; the client closes them on this event.
+      </description>
+    </event>
+
+    <event name="host_config">
+      <description summary="the window-server configuration the desktop owns">
+        Sent once per bind. Carries the values an application asks the
+        WindowServer for and that the *desktop* owns: the workspace grid and the
+        input-setting bounds. The shim answers an application's
+        get_workspace_settings / get_mouse_acceleration_min / ... requests from
+        this.
+      </description>
+      <arg name="workspace_rows" type="uint"/>
+      <arg name="workspace_columns" type="uint"/>
+      <arg name="accel_min" type="fixed"/>
+      <arg name="accel_max" type="fixed"/>
+      <arg name="scroll_step_min" type="uint"/>
+      <arg name="double_click_min" type="int"/>
+      <arg name="double_click_max" type="int"/>
+    </event>
+
+    <request name="request_capture">
+      <description summary="ask for one capture of a screen region">
+        The application is magnifying part of the screen (the SerenityOS
+        Magnifier asks through get_screen_bitmap_around_cursor/_around_location).
+        Ask for that rectangle once; the compositor answers with `captured`. It is
+        a push, not a reply: the client keeps the last capture it was sent, so a
+        capture never blocks its UI thread on a round trip.
+      </description>
+      <arg name="serial" type="uint"/>
+      <arg name="x" type="int"/>
+      <arg name="y" type="int"/>
+      <arg name="width" type="int"/>
+      <arg name="height" type="int"/>
+    </request>
+
+    <event name="captured">
+      <description summary="the pixels of a requested region">
+        Raw pixels of the most recent request_capture: format is a wl_shm value
+        (0 = ARGB8888, little-endian) and fd carries height rows of pitch bytes.
+        width/height are 0 (and fd -1) when the region could not be captured.
+      </description>
+      <arg name="serial" type="uint"/>
+      <arg name="width" type="int"/>
+      <arg name="height" type="int"/>
+      <arg name="pitch" type="int"/>
+      <arg name="format" type="uint"/>
+      <arg name="fd" type="fd"/>
+    </event>
+  </interface>
+
+  <interface name="serenity_toplevel" version="6">
+    <description summary="per-toplevel chrome control">
+      Compositor-driven chrome for a single toplevel.
+    </description>
+
+    <request name="set_icon">
+      <description summary="set the window's icon">
+        The client supplies the window's icon (its application icon), as
+        memory-mappable pixels, so the compositor can show it in the window
+        chrome and the Alt+Tab switcher (SerenityOS: Window::icon()). width 0
+        clears the icon. format is a wl_shm format value (0 = ARGB8888,
+        little-endian, i.e. B,G,R,A bytes). stride is the row size in bytes. The
+        compositor copies the pixels, so the client may close fd afterwards and
+        may reuse or free the memory.
+      </description>
+      <arg name="width" type="int"/>
+      <arg name="height" type="int"/>
+      <arg name="stride" type="int"/>
+      <arg name="format" type="uint"/>
+      <arg name="fd" type="fd"/>
+    </request>
+
+    <request name="destroy" type="destructor">
+      <description summary="destroy the chrome handle"/>
+    </request>
+
+    <request name="set_window_mode">
+      <description summary="set the window's mode in the modal chain">
+        The client's window mode (SerenityOS WindowMode): 0 modeless,
+        1 passive, 2 render-above (keep above the parent) and 3 blocking (a
+        modal dialog that preempts its modal chain). The compositor uses it to
+        block input to the windows behind a modal, to keep a transient above
+        its parent, and to refuse to minimize a blocking window. Sent once, when
+        the client creates the window.
+      </description>
+      <arg name="mode" type="uint"/>
+    </request>
+
+    <request name="set_launch_origin">
+      <description summary="the rect the window was launched from">
+        The launcher hands the application the rect of the icon or menu item it
+        was launched from (SerenityOS's __libgui_launch_origin_rect, read by
+        GUI::Window), and the client passes it on here so the compositor can
+        animate the window growing out of that rect (SerenityOS
+        Window::start_launch_animation). Sent once, when the window is created;
+        a zero size means "no animation".
+      </description>
+      <arg name="x" type="int"/>
+      <arg name="y" type="int"/>
+      <arg name="width" type="int"/>
+      <arg name="height" type="int"/>
+    </request>
+
+    <request name="set_menubar_inset">
+      <description summary="reserve a menubar strip at the top of the toplevel">
+        The client reserves `inset` logical pixels at the top of the window for
+        a menubar. The compositor offsets the client surface down by that amount
+        and expects the client to present the menubar from a subsurface placed
+        at y = -inset. This lets the menubar be a small separate buffer instead
+        of composing a second full-window buffer. 0 removes the strip.
+      </description>
+      <arg name="inset" type="int"/>
+    </request>
+
+    <request name="set_always_on_top">
+      <description summary="keep this window above ordinary windows">
+        Ask the compositor to keep this toplevel above normal windows. The
+        compositor's own window menu offers the same state; 0 clears it.
+      </description>
+      <arg name="always_on_top" type="int"/>
+    </request>
+
+    <request name="set_frameless" since="5">
+      <description summary="show or hide the server-side frame">
+        Ask the compositor to drop (frameless != 0) or restore the server-side
+        frame for this toplevel, mirroring SerenityOS Window::set_frameless().
+        A frameless window's content fills the whole window.
+      </description>
+      <arg name="frameless" type="int"/>
+    </request>
+
+    <request name="set_position" since="6">
+      <description summary="move this toplevel to an absolute content position">
+        Ask the compositor to move the toplevel so its content origin is at
+        (x, y) in output coordinates. This is the arbitrary placement that
+        SerenityOS's Window::move_to() provides; xdg-shell cannot express it,
+        so Serenity applications such as CatDog that roam across the desktop
+        use this request. A compositor may constrain the position to the
+        output layout.
+      </description>
+      <arg name="x" type="int"/>
+      <arg name="y" type="int"/>
+    </request>
+
+    <event name="menubar_visibility" since="1">
+      <description summary="show or hide the window's menu bar">
+        Ask the client to show (visible != 0) or hide (visible == 0) the
+        window's menu bar. The client keeps the bar's own presence: it is only
+        drawn when the window actually has menus.
+      </description>
+      <arg name="visible" type="int"/>
+    </event>
+
+    <event name="position" since="1">
+      <description summary="the window's position on screen">
+        The compositor places the toplevel itself, so this tells the client
+        where the window actually is. The client keeps its screen-relative
+        coordinates (menus, popups, tooltips) consistent with it.
+      </description>
+      <arg name="x" type="int"/>
+      <arg name="y" type="int"/>
+    </event>
+  </interface>
+</protocol>

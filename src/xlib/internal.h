@@ -50,6 +50,8 @@
 #include "viewporter-client-protocol.h"
 #include "text-input-unstable-v3-client-protocol.h"
 #include "primary-selection-unstable-v1-client-protocol.h"
+#include "ext-input-observation-v1-client-protocol.h"
+#include "serenity-window-client-protocol.h"
 
 /* ------------------------------------------------------------------ utility */
 
@@ -451,6 +453,7 @@ struct MwToplevel {
     pixman_region32_t      buf_damage[2];
     bool                   damage_full;
     struct zxdg_toplevel_decoration_v1 *deco; /* may be NULL */
+    struct ext_input_position_observer_v1 *ptr_observer; /* global mouse tracking */
     int                    width, height;    /* configured (surface) size */
     int                    req_w, req_h;     /* requested */
     bool                   configured;
@@ -575,6 +578,17 @@ typedef struct _XDisplayImpl {
     struct zwp_text_input_v3          *text_input;
     void                              *text_input_ic;
     bool                               text_input_entered;
+
+    /* Global pointer observation (ext-input-observation-v1, used by
+     * XQueryPointer when the pointer is outside our surfaces, e.g. xeyes).
+     * On SDE, binding serenity_window_manager is required before creating
+     * an ext_input_position_observer_v1. */
+    struct ext_input_observation_manager_v1 *input_observation_mgr;
+    struct serenity_window_manager          *serenity_wm;
+    bool                                     global_ptr_observe;
+    MwWindow                                *obs_toplevel;
+    int                                      obs_x, obs_y;
+    bool                                     have_obs_pos;
 
     /* Cross-process selection broker (optional; see broker.c).  Opaque here. */
     struct MwBroker             *broker;

@@ -91,6 +91,15 @@ int parse_script(struct mw_compositor *comp, const char *path)
 			a.x = atoi(x);
 			a.y = atoi(y);
 			a.has_xy = 1;
+		} else if (!strcmp(tok, "outside")) {
+			char *x = strtok_r(NULL, " \t\r\n", &save);
+			char *y = strtok_r(NULL, " \t\r\n", &save);
+			if (!x || !y)
+				BAD_LINE("expected X Y");
+			a.kind = ACT_OUTSIDE;
+			a.x = atoi(x);
+			a.y = atoi(y);
+			a.has_xy = 1;
 		} else if (!strcmp(tok, "button")) {
 			char *st = strtok_r(NULL, " \t\r\n", &save);
 			char *btn = strtok_r(NULL, " \t\r\n", &save);
@@ -332,6 +341,22 @@ void execute_action(struct mw_compositor *comp, struct mw_action *a)
 				drag_motion(comp, a->x, a->y);
 			}
 		}
+		break;
+	}
+	case ACT_OUTSIDE: {
+		struct mw_device *dev = pointer_for_surface(comp, surface);
+		if (dev && dev->entered && dev->entered_surface &&
+		    dev->entered_surface->resource) {
+			wl_pointer_send_leave(dev->resource,
+					      wl_display_next_serial(comp->display),
+					      dev->entered_surface->resource);
+			wl_pointer_send_frame(dev->resource);
+			dev->entered = 0;
+			dev->entered_surface = NULL;
+		}
+		comp->ptr_x = a->x;
+		comp->ptr_y = a->y;
+		notify_input_observers(comp);
 		break;
 	}
 	case ACT_BUTTON: {

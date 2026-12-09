@@ -123,4 +123,32 @@ t_repeat() {
     fi
 }
 
+t_global_pointer() {
+    say "global pointer tracking via ext-input-observation-v1 (xeyes)"
+    GP_SOCK="mwgp$$"
+    printf 'sleep 400\nmotion 100 80\nsleep 300\noutside 350 250\nsleep 300\noutside -40 -20\nsleep 600\n' \
+        > "$WORK/gp.input"
+    XDG_RUNTIME_DIR="$RUNTIME" "$BUILD/headless-compositor" \
+        --socket "$GP_SOCK" --size 200x200 --timeout 8 \
+        --output "$WORK/gp.png" --input "$WORK/gp.input" \
+        >"$WORK/gp.ready" 2>"$WORK/gp.hc" &
+    GPHC=$!
+    for _ in $(seq 1 100); do
+        grep -q READY "$WORK/gp.ready" 2>/dev/null && break; sleep 0.05
+    done
+    LD_LIBRARY_PATH="$LIBPATH:${LD_LIBRARY_PATH:-}" \
+        XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY="$GP_SOCK" \
+        timeout 8 "$BUILD/test_global_pointer" >"$WORK/gp.out" 2>&1 && GPRC=0 || GPRC=$?
+    kill "$GPHC" 2>/dev/null || true
+    wait "$GPHC" 2>/dev/null || true
+    if [ "$GPRC" = 0 ] && grep -q 'GLOBAL_PTR: inside=1 outside_pos=1 outside_neg=1' \
+       "$WORK/gp.out"; then
+        echo "  ok   XQueryPointer tracked cursor inside and outside window"
+    else
+        echo "  FAIL: global pointer tracking"
+        sed 's/^/  /' "$WORK/gp.out"
+        exit 1
+    fi
+}
+
 mw_main "$@"

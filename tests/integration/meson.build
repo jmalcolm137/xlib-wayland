@@ -17,7 +17,7 @@ integration_tests = [
   ['extensions', 'integration', 30, ['xfixes', 'xext', 'composite',
    'xft-render', 'xinerama', 'render-extra', 'xft']],
   ['input', 'integration', 30, ['xi2-touch', 'xi2-events', 'xim',
-   'xim-position', 'wheel', 'repeat']],
+   'xim-position', 'wheel', 'repeat', 'global-pointer']],
   ['menus', 'integration', 30, ['popup', 'popup-remap', 'popup-dismiss', 'popup-paint']],
   ['motif', 'motif', 60, ['xm-hello', 'xm-filesel', 'xm-menubar', 'xm-resize',
    'xm-flow', 'xm-msg', 'xm-kbd', 'xm-backspace', 'xm-dnd']],

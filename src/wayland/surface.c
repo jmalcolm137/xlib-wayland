@@ -570,6 +570,8 @@ void mw_toplevel_create(MwWindow *win)
     tl->req_w = w;
     tl->req_h = h + tl->tb_h;
     buffer_create(tl, w, h + tl->tb_h);
+    if (dp->global_ptr_observe)
+        mw_input_observe_toplevel(d, tl);
     if (MW_TRACE())
         fprintf(stderr, "MW: toplevel created for 0x%lx %dx%d%s\n", win->id, w, h,
                 tl->csd ? " (csd)" : "");
@@ -579,6 +581,7 @@ void mw_toplevel_destroy(MwToplevel *tl)
 {
     if (!tl) return;
     if (tl->win && tl->win->d) {
+        mw_input_unobserve_toplevel(tl->win->d, tl);
         XDisplayImpl *dp = MWD(tl->win->d);
         MwToplevel **pp = &dp->dirty_toplevels;
         while (*pp) {

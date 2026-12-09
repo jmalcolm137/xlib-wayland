@@ -265,6 +265,7 @@ struct mw_device {
 
 enum mw_action_kind {
 	ACT_MOTION,
+	ACT_OUTSIDE,
 	ACT_BUTTON,
 	ACT_KEY,
 	ACT_FRAME,

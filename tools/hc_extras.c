@@ -185,8 +185,8 @@ static void send_input_position(struct hc_input_observer *observer)
 	if (!surface || !surface->mapped)
 		return;
 	int scale = surface->buffer_scale > 0 ? surface->buffer_scale : 1;
-	int width = surface->buf_w / scale;
-	int height = surface->buf_h / scale;
+	int width = surface->vp_dw > 0 ? surface->vp_dw : surface->buf_w / scale;
+	int height = surface->vp_dh > 0 ? surface->vp_dh : surface->buf_h / scale;
 	if (width <= 0 || height <= 0)
 		return;
 	/* Surfaces are placed at (0,0) in this compositor. */

@@ -5,6 +5,9 @@
 /* Input / seat / pointer / keyboard (input.c, keyboard.c, pointer.c) */
 void mw_input_init(Display *d, struct wl_seat *seat);
 void mw_input_fini(Display *d);
+void mw_input_observe_toplevel(Display *d, MwToplevel *tl);
+void mw_input_unobserve_toplevel(Display *d, MwToplevel *tl);
+void mw_input_ensure_observers(Display *d);
 void mw_set_pointer_cursor(Display *d, Cursor c);
 void mw_pointer_update_cursor(Display *d, MwWindow *w);
 void mw_input_settle(Display *d);
