@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdarg.h>
+#include <langinfo.h>
 #include <wchar.h>
 
 struct _XOM { Display *display; };
@@ -415,3 +416,157 @@ Bool XContextualDrawing(XFontSet font_set)       { (void)font_set; return False;
 Bool XDirectionalDependentDrawing(XFontSet font_set) { (void)font_set; return False; }
 
 const char *XDefaultString(void) { return ""; }
+
+/* ---------------------------------------- multibyte / UTF-8 text properties
+ *
+ * The Xmb pair takes and returns text in the locale's encoding (UTF-8 in a
+ * UTF-8 locale, else Latin-1 bytes); the Xutf8 pair always UTF-8.  On the
+ * property side, as in libX11: STRING is Latin-1, and XStdICCTextStyle uses
+ * it when every character fits.  Where libX11 would fall back to
+ * COMPOUND_TEXT for other characters we use UTF8_STRING (no Compound Text
+ * encoder here); COMPOUND_TEXT made only of Latin-1 -- which is just Latin-1
+ * bytes -- is produced and read.  Both directions return Success, or the
+ * number of characters that could not be converted (replaced by '?'). */
+
+static bool locale_is_utf8(void)
+{
+    const char *cs = nl_langinfo(CODESET);
+    return cs && (!strcmp(cs, "UTF-8") || !strcmp(cs, "utf8"));
+}
+
+/* Decode one character of `p` in the given input encoding. */
+static unsigned int text_next(const char **p, const char *end, bool utf8)
+{
+    if (utf8) return utf8_next(p, end);
+    return (unsigned char)*(*p)++;
+}
+
+static int text_list_to_property(Display *d, char **list, int count,
+                                 XICCEncodingStyle style, XTextProperty *tp,
+                                 bool utf8_in)
+{
+    if (!tp) return XNoMemory;
+    bool all_latin1 = true;
+    size_t total = 1;
+    for (int i = 0; i < count; i++) {
+        const char *p = list[i] ? list[i] : "";
+        const char *end = p + strlen(p);
+        total += (size_t)(end - p) * 4 + 1;
+        while (p < end)
+            if (text_next(&p, end, utf8_in) > 0xFF) all_latin1 = false;
+    }
+    bool latin1_out;
+    Atom enc;
+    switch (style) {
+    case XStringStyle:
+        latin1_out = true;  enc = XA_STRING; break;
+    case XStdICCTextStyle:
+        latin1_out = all_latin1;
+        enc = all_latin1 ? XA_STRING : XInternAtom(d, "UTF8_STRING", False);
+        break;
+    case XCompoundTextStyle:
+        latin1_out = all_latin1;
+        enc = XInternAtom(d, all_latin1 ? "COMPOUND_TEXT" : "UTF8_STRING", False);
+        break;
+    case XTextStyle:          /* the locale's own encoding */
+        latin1_out = !locale_is_utf8();
+        enc = latin1_out ? XA_STRING : XInternAtom(d, "UTF8_STRING", False);
+        break;
+    default:                  /* XUTF8StringStyle */
+        latin1_out = false; enc = XInternAtom(d, "UTF8_STRING", False); break;
+    }
+    unsigned char *buf = calloc(total, 1);
+    if (!buf) return XNoMemory;
+    int unconvertible = 0;
+    size_t o = 0;
+    for (int i = 0; i < count; i++) {
+        const char *p = list[i] ? list[i] : "";
+        const char *end = p + strlen(p);
+        while (p < end) {
+            unsigned int c = text_next(&p, end, utf8_in);
+            if (latin1_out) {
+                if (c > 0xFF) { c = '?'; unconvertible++; }
+                buf[o++] = (unsigned char)c;
+            } else {
+                o += utf8_put(buf + o, c);
+            }
+        }
+        if (i + 1 < count) buf[o++] = 0;
+    }
+    tp->value = buf;
+    tp->encoding = enc;
+    tp->format = 8;
+    tp->nitems = o;
+    return unconvertible;
+}
+
+static int text_property_to_list(Display *d, const XTextProperty *tp,
+                                 char ***list, int *count, bool utf8_out)
+{
+    if (!tp || !list || !count) return XConverterNotFound;
+    *list = NULL;
+    *count = 0;
+    if (tp->nitems && (tp->format != 8 || !tp->value)) return XConverterNotFound;
+    Atom utf8_atom = d ? XInternAtom(d, "UTF8_STRING", True) : None;
+    Atom ct_atom = d ? XInternAtom(d, "COMPOUND_TEXT", True) : None;
+    bool utf8_in;
+    if (tp->encoding == XA_STRING || (ct_atom && tp->encoding == ct_atom))
+        utf8_in = false;               /* Latin-1 (Compound Text's default set) */
+    else if (utf8_atom && tp->encoding == utf8_atom)
+        utf8_in = true;
+    else if (tp->nitems == 0)
+        utf8_in = true;
+    else
+        return XConverterNotFound;
+
+    /* NUL-separated; the last string need not end in a NUL.  A STRING
+     * property need not be NUL-terminated at all (a Motif drop's property is
+     * exactly the served bytes). */
+    int n = 1;
+    for (unsigned long i = 0; i < tp->nitems; i++) if (tp->value[i] == 0) n++;
+    char **v = calloc((size_t)n + 1, sizeof(char *));
+    if (!v) return XNoMemory;
+    int i = 0, unconvertible = 0;
+    unsigned long start = 0;
+    for (unsigned long k = 0; k <= tp->nitems; k++) {
+        if (k < tp->nitems && tp->value[k] != 0) continue;
+        if (k == tp->nitems && start == k && k != 0) break;   /* ended in NUL */
+        const char *p = (const char *)tp->value + start;
+        const char *end = (const char *)tp->value + k;
+        unsigned char *s = malloc((size_t)(k - start) * 4 + 1);
+        if (!s) { XFreeStringList(v); return XNoMemory; }
+        size_t o = 0;
+        while (p < end) {
+            unsigned int c = text_next(&p, end, utf8_in);
+            if (utf8_out) {
+                o += utf8_put(s + o, c);
+            } else {
+                if (c > 0xFF) { c = '?'; unconvertible++; }
+                s[o++] = (unsigned char)c;
+            }
+        }
+        s[o] = 0;
+        v[i++] = (char *)s;
+        start = k + 1;
+    }
+    v[i] = NULL;
+    *list = v;
+    *count = i;
+    return unconvertible;
+}
+
+int XmbTextListToTextProperty(Display *d, char **list, int count,
+                              XICCEncodingStyle style, XTextProperty *tp)
+{ return text_list_to_property(d, list, count, style, tp, locale_is_utf8()); }
+
+int Xutf8TextListToTextProperty(Display *d, char **list, int count,
+                                XICCEncodingStyle style, XTextProperty *tp)
+{ return text_list_to_property(d, list, count, style, tp, true); }
+
+int XmbTextPropertyToTextList(Display *d, const XTextProperty *tp, char ***list,
+                              int *count)
+{ return text_property_to_list(d, tp, list, count, locale_is_utf8()); }
+
+int Xutf8TextPropertyToTextList(Display *d, const XTextProperty *tp, char ***list,
+                                int *count)
+{ return text_property_to_list(d, tp, list, count, true); }

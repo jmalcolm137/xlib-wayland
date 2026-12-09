@@ -218,6 +218,22 @@ static void ic_apply(struct _XIC *ic, const char *key, long value, int context)
     /* XNFilterEvents, XNResourceName/Class: ignored. */
 }
 
+/* The top-level IC attributes XSetICValues accepts (the preedit and status
+ * ones arrive inside their nested lists). */
+static bool ic_key_known(const char *key)
+{
+    static const char *const known[] = {
+        XNInputStyle, XNClientWindow, XNFocusWindow, XNPreeditAttributes,
+        XNStatusAttributes, XNVaNestedList, XNResetState, XNFilterEvents,
+        XNResourceName, XNResourceClass, XNGeometryCallback,
+        XNDestroyCallback, XNStringConversion, XNStringConversionCallback,
+        XNHotKey, XNHotKeyState, XNPreeditState, NULL
+    };
+    for (const char *const *k = known; *k; k++)
+        if (KEYEQ(key, *k)) return true;
+    return false;
+}
+
 static void ic_apply_list(struct _XIC *ic, const MwArg *list, int context)
 {
     for (; list && list->name; list++)
@@ -833,8 +849,12 @@ char *XSetICValues(XIC xic, ...)
     va_list ap;
     va_start(ap, xic);
     const char *key;
+    char *bad = NULL;
     while ((key = va_arg(ap, const char *)) != NULL) {
         long value = va_arg(ap, long);
+        /* As libX11: stop at the first attribute that is not understood and
+         * return its name; NULL means every one was applied. */
+        if (!ic_key_known(key)) { bad = (char *)key; break; }
         ic_apply(ic, key, value, 0);
     }
     va_end(ap);
@@ -845,7 +865,7 @@ char *XSetICValues(XIC xic, ...)
         if (MWD(ic->im->display)->text_input)
             zwp_text_input_v3_commit(MWD(ic->im->display)->text_input);
     }
-    return NULL;
+    return bad;
 }
 
 void XSetICFocus(XIC xic)

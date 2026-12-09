@@ -1,0 +1,198 @@
+/* test_xutil.c — Xlib utility APIs the other tests did not reach: colours,
+ * bitmap files, text properties and input-context values.  Needs a
+ * compositor (run by `meson test` through tests/with-compositor.sh). */
+#define _GNU_SOURCE
+#include <X11/Xlib.h>
+#include <X11/Xutil.h>
+#include <X11/Xatom.h>
+#include <X11/Xlocale.h>
+
+#include <locale.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include <wchar.h>
+
+#include "harness.h"
+
+/* TrueColor: a pixel is its colour, XQueryColor reads it back, and storing
+ * into the (read-only) default colormap changes nothing. */
+static void check_colours(Display *d)
+{
+    Colormap cm = DefaultColormap(d, DefaultScreen(d));
+    XColor c = { .red = 0x1200, .green = 0x3400, .blue = 0x5600 };
+    CHECK(XAllocColor(d, cm, &c));
+    XColor q = { .pixel = c.pixel };
+    XQueryColor(d, cm, &q);
+    CHECK((q.red >> 8) == 0x12 && (q.green >> 8) == 0x34 && (q.blue >> 8) == 0x56);
+
+    XColor s = { .pixel = c.pixel, .red = 0xffff, .green = 0, .blue = 0,
+                 .flags = DoRed | DoGreen | DoBlue };
+    XStoreColor(d, cm, &s);
+    XStoreColors(d, cm, &s, 1);
+    XQueryColor(d, cm, &q);
+    CHECK((q.red >> 8) == 0x12 && (q.green >> 8) == 0x34);
+
+    XColor exact, screen;
+    CHECK(XLookupColor(d, cm, "navy", &exact, &screen));
+    CHECK(exact.red == 0 && exact.green == 0 && (exact.blue >> 8) == 0x80);
+    CHECK(XParseColor(d, cm, "#102030", &exact));
+    CHECK((exact.red >> 8) == 0x10 && (exact.blue >> 8) == 0x30);
+    CHECK(XParseColor(d, cm, "rgb:ff/80/00", &exact));
+    CHECK((exact.red >> 8) == 0xff && (exact.green >> 8) == 0x80);
+    CHECK(!XParseColor(d, cm, "not-a-colour-name", &exact));
+}
+
+/* XWriteBitmapFile and XReadBitmapFile round-trip a pattern, and
+ * XReadBitmapFileData reads the same bits without a display. */
+static void check_bitmap_files(Display *d, Window root)
+{
+    char dir[] = "/tmp/opencode-xbm-XXXXXX", path[256];
+    if (!mkdtemp(dir)) { CHECK(!"mkdtemp"); return; }
+    snprintf(path, sizeof path, "%s/pat.xbm", dir);
+
+    /* 10x3: a diagonal, with bits past the first byte. */
+    static const unsigned char bits[] = { 0x01, 0x02, 0x02, 0x00, 0x04, 0x00 };
+    Pixmap bm = XCreateBitmapFromData(d, root, (const char *)bits, 10, 3);
+    CHECK(bm != None);
+    CHECK(XWriteBitmapFile(d, path, bm, 10, 3, 4, 1) == BitmapSuccess);
+
+    unsigned int w = 0, h = 0;
+    int xh = -1, yh = -1;
+    unsigned char *data = NULL;
+    CHECK(XReadBitmapFileData(path, &w, &h, &data, &xh, &yh) == BitmapSuccess);
+    CHECK(w == 10 && h == 3 && xh == 4 && yh == 1);
+    CHECK(data && data[0] == 0x01 && data[1] == 0x02 && data[2] == 0x02 &&
+          data[4] == 0x04);
+    if (data) XFree(data);
+
+    Pixmap back = None;
+    CHECK(XReadBitmapFile(d, root, path, &w, &h, &back, &xh, &yh) == BitmapSuccess);
+    CHECK(back != None && w == 10 && h == 3);
+    if (back) {
+        XImage *im = XGetImage(d, back, 0, 0, 10, 3, 1, XYPixmap);
+        /* Row 0: bits 0 and 9; row 1: bit 1; row 2: bit 2. */
+        CHECK(im && XGetPixel(im, 0, 0) && XGetPixel(im, 9, 0) &&
+              XGetPixel(im, 1, 1) && XGetPixel(im, 2, 2) && !XGetPixel(im, 1, 0));
+        if (im) XDestroyImage(im);
+        XFreePixmap(d, back);
+    }
+    XFreePixmap(d, bm);
+
+    CHECK(XReadBitmapFileData("/nonexistent/x.xbm", &w, &h, &data, NULL, NULL)
+          == BitmapOpenFailed);
+    snprintf(path, sizeof path, "%s/bad.xbm", dir);
+    FILE *f = fopen(path, "w");
+    if (f) { fputs("this is not an xbm\n", f); fclose(f); }
+    CHECK(XReadBitmapFileData(path, &w, &h, &data, NULL, NULL) == BitmapFileInvalid);
+
+    unlink(path);
+    snprintf(path, sizeof path, "%s/pat.xbm", dir);
+    unlink(path);
+    rmdir(dir);
+}
+
+/* Text properties round-trip through every list API, Latin-1 as STRING and
+ * anything else as UTF8_STRING or COMPOUND_TEXT. */
+static void check_text_properties(Display *d)
+{
+    char *latin[] = { "caf\xc3\xa9", "two" };               /* UTF-8 input */
+    char *wide_src = "\xe4\xbd\xa0\xe5\xa5\xbd";            /* 你好 */
+    XTextProperty tp;
+    char **out = NULL;
+    int n = 0;
+
+    CHECK(Xutf8TextListToTextProperty(d, latin, 2, XStdICCTextStyle, &tp) == Success);
+    CHECK(tp.encoding == XA_STRING && tp.format == 8);
+    CHECK(tp.nitems == 8 && tp.value[3] == 0xe9);      /* Latin-1, not UTF-8 */
+    CHECK(Xutf8TextPropertyToTextList(d, &tp, &out, &n) == Success);
+    CHECK(n == 2 && out && strcmp(out[0], latin[0]) == 0 && strcmp(out[1], "two") == 0);
+    if (out) XFreeStringList(out);
+    XFree(tp.value);
+
+    char *cjk[] = { wide_src };
+    CHECK(Xutf8TextListToTextProperty(d, cjk, 1, XUTF8StringStyle, &tp) == Success);
+    CHECK(tp.encoding == XInternAtom(d, "UTF8_STRING", False));
+    CHECK(Xutf8TextPropertyToTextList(d, &tp, &out, &n) == Success);
+    CHECK(n == 1 && out && strcmp(out[0], wide_src) == 0);
+    if (out) XFreeStringList(out);
+    XFree(tp.value);
+
+    CHECK(XmbTextListToTextProperty(d, cjk, 1, XStdICCTextStyle, &tp) >= Success);
+    CHECK(tp.encoding != XA_STRING);                 /* not representable */
+    CHECK(XmbTextPropertyToTextList(d, &tp, &out, &n) >= Success);
+    CHECK(n == 1 && out && strcmp(out[0], wide_src) == 0);
+    if (out) XFreeStringList(out);
+    XFree(tp.value);
+
+    wchar_t w1[] = L"wide \u00e9";
+    wchar_t *wl[] = { w1 };
+    wchar_t **wout = NULL;
+    CHECK(XwcTextListToTextProperty(d, wl, 1, XStdICCTextStyle, &tp) >= Success);
+    CHECK(XwcTextPropertyToTextList(d, &tp, &wout, &n) >= Success);
+    CHECK(n == 1 && wout && wcscmp(wout[0], w1) == 0);
+    if (wout) XwcFreeStringList(wout);
+    XFree(tp.value);
+
+    /* The Xlib-classic pair. */
+    char *plain[] = { "alpha", "beta" };
+    CHECK(XStringListToTextProperty(plain, 2, &tp));
+    CHECK(XTextPropertyToStringList(&tp, &out, &n));
+    CHECK(n == 2 && out && strcmp(out[1], "beta") == 0);
+    if (out) XFreeStringList(out);
+    XFree(tp.value);
+}
+
+/* An input context takes and reports its values. */
+static void check_ic_values(Display *d, Window w)
+{
+    XIM im = XOpenIM(d, NULL, NULL, NULL);
+    CHECK(im != NULL);
+    if (!im) return;
+    XIC ic = XCreateIC(im, XNInputStyle, XIMPreeditNothing | XIMStatusNothing,
+                       XNClientWindow, w, NULL);
+    CHECK(ic != NULL);
+    if (!ic) { XCloseIM(im); return; }
+
+    CHECK(XSetICValues(ic, XNFocusWindow, w, NULL) == NULL);
+    Window focus = None;
+    CHECK(XGetICValues(ic, XNFocusWindow, &focus, NULL) == NULL);
+    CHECK(focus == w);
+
+    XPoint spot = { 12, 34 };
+    XVaNestedList pre = XVaCreateNestedList(0, XNSpotLocation, &spot, NULL);
+    CHECK(XSetICValues(ic, XNPreeditAttributes, pre, NULL) == NULL);
+    XFree(pre);
+
+    XIMStyle style = 0;
+    CHECK(XGetICValues(ic, XNInputStyle, &style, NULL) == NULL);
+    CHECK(style == (XIMPreeditNothing | XIMStatusNothing));
+
+    /* An unknown attribute is named back, as Xlib does. */
+    char *bad = XSetICValues(ic, "noSuchAttribute", 1, NULL);
+    CHECK(bad != NULL && strcmp(bad, "noSuchAttribute") == 0);
+
+    XSetICFocus(ic);
+    XUnsetICFocus(ic);
+    XDestroyIC(ic);
+    XCloseIM(im);
+}
+
+int main(void)
+{
+    setlocale(LC_ALL, "C.UTF-8");
+    Display *d = XOpenDisplay(NULL);
+    if (!d)
+        return mw_no_display();
+    Window root = DefaultRootWindow(d);
+    Window w = XCreateSimpleWindow(d, root, 0, 0, 50, 50, 0, 0, 0xffffff);
+
+    check_colours(d);
+    check_bitmap_files(d, root);
+    check_text_properties(d);
+    check_ic_values(d, w);
+
+    XDestroyWindow(d, w);
+    XCloseDisplay(d);
+    return mw_test_done();
+}

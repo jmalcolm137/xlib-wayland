@@ -470,11 +470,12 @@ MW_EXPORT Pixmap XCreateDataFromPixmap(Display *d, Pixmap p, int *w, int *h, int
 
 /* -------------------------------------------------------- XBM file I/O */
 
-static int parse_xbm(_Xconst char *data, int *w, int *h, char **bits_out)
+static int parse_xbm(_Xconst char *data, int *w, int *h, char **bits_out,
+                     int *xhot, int *yhot)
 {
     const char *p = data;
-    int bw = 0, bh = 0, nbytes = 0;
-    /* find _width / _height defines */
+    int bw = 0, bh = 0, nbytes = 0, xh = -1, yh = -1;
+    /* find the _width / _height (and optional _x_hot / _y_hot) defines */
     const char *l = p;
     while (l && *l) {
         const char *nl = strchr(l, '\n');
@@ -489,6 +490,10 @@ static int parse_xbm(_Xconst char *data, int *w, int *h, char **bits_out)
         else if (sscanf(line, "#define %*s _height %d", &v) == 1 ||
                  (strstr(line, "_height") && sscanf(strstr(line, "_height") + 7, "%d", &v) == 1))
             bh = v;
+        else if (strstr(line, "_x_hot") && sscanf(strstr(line, "_x_hot") + 6, "%d", &v) == 1)
+            xh = v;
+        else if (strstr(line, "_y_hot") && sscanf(strstr(line, "_y_hot") + 6, "%d", &v) == 1)
+            yh = v;
         (void)bits_out; (void)nbytes;
         if (!nl) break;
         l = nl + 1;
@@ -514,6 +519,8 @@ static int parse_xbm(_Xconst char *data, int *w, int *h, char **bits_out)
         }
     }
     *w = bw; *h = bh; *bits_out = bits;
+    if (xhot) *xhot = xh;
+    if (yhot) *yhot = yh;
     return 0;
 }
 
@@ -534,14 +541,14 @@ int XReadBitmapFileData(_Xconst char *filename, unsigned int *width,
     size_t rd = fread(buf, 1, (size_t)sz, f);
     buf[rd] = 0;
     fclose(f);
-    int w = 0, h = 0; char *bits = NULL;
-    int r = parse_xbm(buf, &w, &h, &bits);
+    int w = 0, h = 0, xh = -1, yh = -1; char *bits = NULL;
+    int r = parse_xbm(buf, &w, &h, &bits, &xh, &yh);
     free(buf);
     if (r != 0) return BitmapFileInvalid;
     *width = w; *height = h;
     *data = (unsigned char *)bits;
-    if (x_hot) *x_hot = -1;
-    if (y_hot) *y_hot = -1;
+    if (x_hot) *x_hot = xh;
+    if (y_hot) *y_hot = yh;
     return BitmapSuccess;
 }
 
@@ -564,6 +571,9 @@ int XWriteBitmapFile(Display *d, _Xconst char *filename, Pixmap bitmap,
     FILE *f = fopen(filename, "w");
     if (!f) return BitmapOpenFailed;
     fprintf(f, "#define image_width %u\n#define image_height %u\n", width, height);
+    /* As libX11: the hotspot as defines the reader (any XBM reader) parses. */
+    if (x_hot >= 0 && y_hot >= 0)
+        fprintf(f, "#define image_x_hot %d\n#define image_y_hot %d\n", x_hot, y_hot);
     fprintf(f, "static unsigned char image_bits[] = {\n");
     MwPixmap *pm = mw_pixmap(d, bitmap);
     int stride = (int)((width + 7) / 8);
@@ -586,7 +596,6 @@ int XWriteBitmapFile(Display *d, _Xconst char *filename, Pixmap bitmap,
     }
     free(row);
     fprintf(f, "};\n");
-    if (x_hot >= 0) fprintf(f, "/* hot: %d,%d */\n", x_hot, y_hot);
     fclose(f);
     return BitmapSuccess;
 }

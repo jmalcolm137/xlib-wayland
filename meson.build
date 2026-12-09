@@ -386,6 +386,14 @@ if get_option('tests')
     link_with: libx11,
     install: false)
 
+  # Colours, bitmap files, text properties, input-context values.
+  test_xutil = executable('test_xutil', 'tests/test_xutil.c',
+    include_directories: inc, link_with: libx11, install: false)
+  # The libXrandr facade.
+  test_xrandr = executable('test_xrandr', 'tests/test_xrandr.c',
+    include_directories: inc, dependencies: x_headers,
+    link_with: [libx11, libxrandr], install: false)
+
   # Format-32 property semantics (long array) and mask-based event selection.
   test_props = executable('test_props', 'tests/test_props.c',
     include_directories: inc,
@@ -594,7 +602,8 @@ if get_option('tests')
     with_compositor = find_program('tests/with-compositor.sh')
     foreach t : [['unit', test_core, 30], ['internal', test_internal, 30],
                  ['security', test_security, 60], ['render', test_render, 30],
-                 ['ext', test_ext, 30], ['props', test_props, 30]]
+                 ['ext', test_ext, 30], ['props', test_props, 30],
+                 ['xutil', test_xutil, 30], ['xrandr', test_xrandr, 30]]
       test(t[0], with_compositor, args: [headless_compositor, t[1]],
         protocol: 'tap', suite: 'unit', timeout: t[2])
     endforeach
