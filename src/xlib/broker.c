@@ -76,6 +76,7 @@ typedef struct MwBroker {
     /* A connection accepted whose request has not fully arrived yet.  Kept
      * rather than dropped, so the peer's write does not fail. */
     int      accept_fd;
+    uint64_t accept_deadline_ms;
     char     accept_buf[1700];
     size_t   accept_len;
 
@@ -638,7 +639,8 @@ static void serve_accept(Display *d)
     if (fd < 0) return;
     if (!mw_peer_is_self(fd)) { close(fd); return; }
     TR("serve_accept fd=%d\n", fd);
-    __atomic_store_n(&b->accept_fd, fd, __ATOMIC_SEQ_CST);
+    b->accept_fd = fd;
+    b->accept_deadline_ms = now_ms() + 3000;
     b->accept_len = 0;
     serve_read(d);
 }
@@ -961,6 +963,7 @@ uint64_t mw_broker_deadline(Display *d)
     if (!b) return 0;
     uint64_t t = 0;
     if (b->xfer.active) t = b->xfer.deadline_ms;
+    if (b->accept_fd >= 0 && (!t || b->accept_deadline_ms < t)) t = b->accept_deadline_ms;
     if (b->serve.active && (!t || b->serve.deadline_ms < t)) t = b->serve.deadline_ms;
     return t;
 }
@@ -981,6 +984,12 @@ void mw_broker_handle_ready(Display *d)
     if (!b) return;
     if (b->xfer.active) xfer_read(d);
     if (b->accept_fd >= 0) serve_read(d);
+    if (b->accept_fd >= 0 && now_ms() >= b->accept_deadline_ms) {
+        int afd = b->accept_fd;
+        b->accept_fd = -1;
+        b->accept_len = 0;
+        close(afd);
+    }
     if (b->serve.sending) serve_send(d);
     /* Drop a stalled serve before accepting anything new: otherwise one
      * conversion whose owner never answers blocks every later request (the

@@ -230,8 +230,7 @@ int mw_wl_connect(XDisplayImpl *dp, const char *name)
     wl_display_roundtrip(disp);   /* second pass for output modes etc. */
 
     if (!dp->wl_compositor || !dp->wl_shm || !dp->wm_base) {
-        wl_display_disconnect(disp);
-        dp->wl_display = NULL;
+        mw_wl_disconnect(dp);
         return -1;
     }
     xdg_wm_base_add_listener(dp->wm_base, &wm_base_listener, (Display *)dp);

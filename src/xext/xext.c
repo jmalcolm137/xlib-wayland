@@ -387,32 +387,88 @@ void XSyncMaxValue(XSyncValue *pv) { pv->hi = 0x7fffffff; pv->lo = 0xffffffffu; 
 void XSyncMinValue(XSyncValue *pv) { pv->hi = (int)0x80000000; pv->lo = 0; }
 
 typedef struct MwSyncCounter {
-    XSyncCounter id;
-    XSyncValue   val;
+    Display              *dpy;
+    XSyncCounter          id;
+    XSyncValue            val;
     struct MwSyncCounter *next;
 } MwSyncCounter;
 
 typedef struct MwSyncAlarm {
+    Display             *dpy;
     XSyncAlarm           id;
     XSyncAlarmAttributes attr;
     struct MwSyncAlarm  *next;
 } MwSyncAlarm;
 
 typedef struct MwSyncFence {
+    Display            *dpy;
     XSyncFence          id;
     Bool                triggered;
     struct MwSyncFence *next;
 } MwSyncFence;
 
+typedef struct MwSyncDpyHook {
+    Display              *dpy;
+    struct MwSyncDpyHook *next;
+} MwSyncDpyHook;
+
 static pthread_mutex_t sync_lock = PTHREAD_MUTEX_INITIALIZER;
 static MwSyncCounter  *sync_counters;
 static MwSyncAlarm    *sync_alarms;
 static MwSyncFence    *sync_fences;
+static MwSyncDpyHook  *sync_hooks;
+
+static int sync_close_display(Display *dpy, XExtCodes *codes)
+{
+    (void)codes;
+    pthread_mutex_lock(&sync_lock);
+    for (MwSyncCounter **pp = &sync_counters; *pp; ) {
+        if ((*pp)->dpy == dpy) {
+            MwSyncCounter *c = *pp; *pp = c->next; free(c);
+        } else pp = &(*pp)->next;
+    }
+    for (MwSyncAlarm **pp = &sync_alarms; *pp; ) {
+        if ((*pp)->dpy == dpy) {
+            MwSyncAlarm *a = *pp; *pp = a->next; free(a);
+        } else pp = &(*pp)->next;
+    }
+    for (MwSyncFence **pp = &sync_fences; *pp; ) {
+        if ((*pp)->dpy == dpy) {
+            MwSyncFence *f = *pp; *pp = f->next; free(f);
+        } else pp = &(*pp)->next;
+    }
+    for (MwSyncDpyHook **pp = &sync_hooks; *pp; ) {
+        if ((*pp)->dpy == dpy) {
+            MwSyncDpyHook *h = *pp; *pp = h->next; free(h);
+        } else pp = &(*pp)->next;
+    }
+    pthread_mutex_unlock(&sync_lock);
+    return 0;
+}
+
+static void sync_ensure_close_hook(Display *dpy)
+{
+    if (!dpy) return;
+    pthread_mutex_lock(&sync_lock);
+    for (MwSyncDpyHook *h = sync_hooks; h; h = h->next) {
+        if (h->dpy == dpy) { pthread_mutex_unlock(&sync_lock); return; }
+    }
+    MwSyncDpyHook *h = calloc(1, sizeof *h);
+    if (!h) { pthread_mutex_unlock(&sync_lock); return; }
+    h->dpy = dpy;
+    h->next = sync_hooks;
+    sync_hooks = h;
+    pthread_mutex_unlock(&sync_lock);
+    XExtCodes *ec = XAddExtension(dpy);
+    if (ec) XESetCloseDisplay(dpy, ec->extension, sync_close_display);
+}
 
 XSyncCounter XSyncCreateCounter(Display *dpy, XSyncValue value)
 {
+    sync_ensure_close_hook(dpy);
     MwSyncCounter *c = calloc(1, sizeof *c);
     if (!c) return None;
+    c->dpy = dpy;
     c->id = (XSyncCounter)mw_xsync_new_counter(dpy);
     c->val = value;
     pthread_mutex_lock(&sync_lock);
@@ -424,20 +480,18 @@ XSyncCounter XSyncCreateCounter(Display *dpy, XSyncValue value)
 
 Status XSyncSetCounter(Display *dpy, XSyncCounter counter, XSyncValue value)
 {
-    (void)dpy;
     pthread_mutex_lock(&sync_lock);
     for (MwSyncCounter *c = sync_counters; c; c = c->next)
-        if (c->id == counter) { c->val = value; break; }
+        if (c->dpy == dpy && c->id == counter) { c->val = value; break; }
     pthread_mutex_unlock(&sync_lock);
     return 1;
 }
 
 Status XSyncChangeCounter(Display *dpy, XSyncCounter counter, XSyncValue value)
 {
-    (void)dpy;
     pthread_mutex_lock(&sync_lock);
     for (MwSyncCounter *c = sync_counters; c; c = c->next) {
-        if (c->id == counter) {
+        if (c->dpy == dpy && c->id == counter) {
             Bool ov = False;
             XSyncValueAdd(&c->val, c->val, value, &ov);
             break;
@@ -449,10 +503,9 @@ Status XSyncChangeCounter(Display *dpy, XSyncCounter counter, XSyncValue value)
 
 Status XSyncDestroyCounter(Display *dpy, XSyncCounter counter)
 {
-    (void)dpy;
     pthread_mutex_lock(&sync_lock);
     for (MwSyncCounter **pp = &sync_counters; *pp; pp = &(*pp)->next) {
-        if ((*pp)->id == counter) {
+        if ((*pp)->dpy == dpy && (*pp)->id == counter) {
             MwSyncCounter *c = *pp;
             *pp = c->next;
             free(c);
@@ -465,11 +518,10 @@ Status XSyncDestroyCounter(Display *dpy, XSyncCounter counter)
 
 Status XSyncQueryCounter(Display *dpy, XSyncCounter counter, XSyncValue *value)
 {
-    (void)dpy;
     Status ok = 0;
     pthread_mutex_lock(&sync_lock);
     for (MwSyncCounter *c = sync_counters; c; c = c->next) {
-        if (c->id == counter) {
+        if (c->dpy == dpy && c->id == counter) {
             if (value) *value = c->val;
             ok = 1;
             break;
@@ -490,11 +542,25 @@ void XSyncFreeSystemCounterList(XSyncSystemCounter *list) { (void)list; }
 XSyncAlarm XSyncCreateAlarm(Display *dpy, unsigned long mask,
                             XSyncAlarmAttributes *attr)
 {
-    (void)mask;
+    sync_ensure_close_hook(dpy);
     MwSyncAlarm *a = calloc(1, sizeof *a);
     if (!a) return None;
+    a->dpy = dpy;
     a->id = (XSyncAlarm)mw_xsync_new_counter(dpy);
-    if (attr) a->attr = *attr;
+    a->attr.trigger.counter = None;
+    a->attr.trigger.value_type = XSyncAbsolute;
+    XSyncIntToValue(&a->attr.trigger.wait_value, 0);
+    a->attr.trigger.test_type = XSyncPositiveComparison;
+    XSyncIntToValue(&a->attr.delta, 1);
+    a->attr.events = True;
+    if (attr) {
+        if (mask & XSyncCACounter)   a->attr.trigger.counter = attr->trigger.counter;
+        if (mask & XSyncCAValueType) a->attr.trigger.value_type = attr->trigger.value_type;
+        if (mask & XSyncCAValue)     a->attr.trigger.wait_value = attr->trigger.wait_value;
+        if (mask & XSyncCATestType)  a->attr.trigger.test_type = attr->trigger.test_type;
+        if (mask & XSyncCADelta)     a->attr.delta = attr->delta;
+        if (mask & XSyncCAEvents)    a->attr.events = attr->events;
+    }
     a->attr.state = XSyncAlarmActive;
     pthread_mutex_lock(&sync_lock);
     a->next = sync_alarms;
@@ -505,10 +571,9 @@ XSyncAlarm XSyncCreateAlarm(Display *dpy, unsigned long mask,
 
 Status XSyncDestroyAlarm(Display *dpy, XSyncAlarm alarm)
 {
-    (void)dpy;
     pthread_mutex_lock(&sync_lock);
     for (MwSyncAlarm **pp = &sync_alarms; *pp; pp = &(*pp)->next) {
-        if ((*pp)->id == alarm) {
+        if ((*pp)->dpy == dpy && (*pp)->id == alarm) {
             MwSyncAlarm *a = *pp;
             *pp = a->next;
             free(a);
@@ -521,11 +586,10 @@ Status XSyncDestroyAlarm(Display *dpy, XSyncAlarm alarm)
 
 Status XSyncQueryAlarm(Display *dpy, XSyncAlarm alarm, XSyncAlarmAttributes *attr)
 {
-    (void)dpy;
     Status ok = 0;
     pthread_mutex_lock(&sync_lock);
     for (MwSyncAlarm *a = sync_alarms; a; a = a->next) {
-        if (a->id == alarm) {
+        if (a->dpy == dpy && a->id == alarm) {
             if (attr) *attr = a->attr;
             ok = 1;
             break;
@@ -538,11 +602,10 @@ Status XSyncQueryAlarm(Display *dpy, XSyncAlarm alarm, XSyncAlarmAttributes *att
 Status XSyncChangeAlarm(Display *dpy, XSyncAlarm alarm, unsigned long mask,
                         XSyncAlarmAttributes *attr)
 {
-    (void)dpy; (void)mask;
     if (!attr) return 1;
     pthread_mutex_lock(&sync_lock);
     for (MwSyncAlarm *a = sync_alarms; a; a = a->next) {
-        if (a->id == alarm) {
+        if (a->dpy == dpy && a->id == alarm) {
             if (mask & XSyncCACounter)   a->attr.trigger.counter = attr->trigger.counter;
             if (mask & XSyncCAValueType) a->attr.trigger.value_type = attr->trigger.value_type;
             if (mask & XSyncCAValue)     a->attr.trigger.wait_value = attr->trigger.wait_value;
@@ -677,8 +740,10 @@ Xauth *XSecurityGenerateAuthorization(Display *dpy, Xauth *auth,
 XSyncFence XSyncCreateFence(Display *dpy, Drawable d, Bool initially_triggered)
 {
     (void)d;
+    sync_ensure_close_hook(dpy);
     MwSyncFence *f = calloc(1, sizeof *f);
     if (!f) return None;
+    f->dpy = dpy;
     f->id = (XSyncFence)mw_xsync_new_counter(dpy);
     f->triggered = initially_triggered ? True : False;
     pthread_mutex_lock(&sync_lock);
@@ -690,11 +755,10 @@ XSyncFence XSyncCreateFence(Display *dpy, Drawable d, Bool initially_triggered)
 
 Status XSyncDestroyFence(Display *dpy, XSyncFence fence)
 {
-    (void)dpy;
     Status ok = 0;
     pthread_mutex_lock(&sync_lock);
     for (MwSyncFence **pp = &sync_fences; *pp; pp = &(*pp)->next) {
-        if ((*pp)->id == fence) {
+        if ((*pp)->dpy == dpy && (*pp)->id == fence) {
             MwSyncFence *f = *pp;
             *pp = f->next;
             free(f);
@@ -708,11 +772,10 @@ Status XSyncDestroyFence(Display *dpy, XSyncFence fence)
 
 Status XSyncQueryFence(Display *dpy, XSyncFence fence, Bool *triggered)
 {
-    (void)dpy;
     Status ok = 0;
     pthread_mutex_lock(&sync_lock);
     for (MwSyncFence *f = sync_fences; f; f = f->next) {
-        if (f->id == fence) {
+        if (f->dpy == dpy && f->id == fence) {
             if (triggered) *triggered = f->triggered;
             ok = 1;
             break;
@@ -728,11 +791,10 @@ Status XSyncAwaitFence(Display *dpy, const XSyncFence *f, int n)
 
 Status XSyncTriggerFence(Display *dpy, XSyncFence fence)
 {
-    (void)dpy;
     Status ok = 0;
     pthread_mutex_lock(&sync_lock);
     for (MwSyncFence *f = sync_fences; f; f = f->next) {
-        if (f->id == fence) { f->triggered = True; ok = 1; break; }
+        if (f->dpy == dpy && f->id == fence) { f->triggered = True; ok = 1; break; }
     }
     pthread_mutex_unlock(&sync_lock);
     return ok;
@@ -740,11 +802,10 @@ Status XSyncTriggerFence(Display *dpy, XSyncFence fence)
 
 Status XSyncResetFence(Display *dpy, XSyncFence fence)
 {
-    (void)dpy;
     Status ok = 0;
     pthread_mutex_lock(&sync_lock);
     for (MwSyncFence *f = sync_fences; f; f = f->next) {
-        if (f->id == fence) { f->triggered = False; ok = 1; break; }
+        if (f->dpy == dpy && f->id == fence) { f->triggered = False; ok = 1; break; }
     }
     pthread_mutex_unlock(&sync_lock);
     return ok;
