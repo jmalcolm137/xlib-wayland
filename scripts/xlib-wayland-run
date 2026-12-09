@@ -1,0 +1,57 @@
+#!/bin/sh
+# Run an X11 program against xlib-wayland without modifying the system.
+#
+# Usage: xlib-wayland-run [--prefix DIR] COMMAND [ARGS...]
+#
+# Searches for libX11.so.6 in:
+#   1. --prefix DIR/lib (or DIR/lib64, or DIR itself)
+#   2. $XLIB_WAYLAND_PREFIX/lib (or lib64)
+#   3. $HOME/.local/xlib-wayland/lib (or lib64)
+#   4. <repo>/build (when invoked from the source tree)
+set -eu
+
+prefix=""
+if [ "${1:-}" = "--prefix" ]; then
+    shift
+    prefix="${1:-}"
+    if [ -z "$prefix" ]; then
+        echo "usage: $0 [--prefix DIR] COMMAND [ARGS...]" >&2
+        exit 2
+    fi
+    shift
+fi
+
+if [ "$#" -eq 0 ]; then
+    echo "usage: $0 [--prefix DIR] COMMAND [ARGS...]" >&2
+    exit 2
+fi
+
+script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+repo_build="$script_dir/../build"
+
+find_libdir() {
+    for d in "$@"; do
+        [ -n "$d" ] || continue
+        if [ -e "$d/libX11.so.6" ]; then
+            printf '%s\n' "$d"
+            return 0
+        fi
+    done
+    return 1
+}
+
+libdir=""
+if [ -n "$prefix" ]; then
+    libdir=$(find_libdir "$prefix/lib" "$prefix/lib64" "$prefix") || true
+else
+    p="${XLIB_WAYLAND_PREFIX:-$HOME/.local/xlib-wayland}"
+    libdir=$(find_libdir "$p/lib" "$p/lib64" "$repo_build") || true
+fi
+
+if [ -z "$libdir" ]; then
+    echo "xlib-wayland-run: could not locate libX11.so.6 (set XLIB_WAYLAND_PREFIX or pass --prefix)" >&2
+    exit 1
+fi
+
+export LD_LIBRARY_PATH="$libdir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+exec "$@"

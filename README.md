@@ -14,7 +14,7 @@ NEdit builds and runs unmodified on OpenMotif.
 
 This is not the same as Xwayland. NEdit run this way is a real native Wayland app. No X11 protocol is involved.
 
-See [DESIGN.md](DESIGN.md) for the full rationale.
+See [DESIGN.md](DESIGN.md) for the full rationale and [docs/STATUS.md](docs/STATUS.md) for the feature compatibility matrix.
 
 Compatibility is good enough to run applications built with Xlib, the Athena Toolkit, the Xt Toolkit,
 CDE / OpenMotif, GIMP 2.10 over GTK2, and Firefox 157 over GTK3 (X11 back-end).
@@ -64,7 +64,10 @@ The shim installs drop-in replacements under the libraries' real names
 finds them first:
 
 ```sh
-# Either: point the dynamic linker at the prefix
+# Either: use the helper wrapper
+scripts/xlib-wayland-run xterm
+
+# Or: point the dynamic linker at the prefix directly
 LD_LIBRARY_PATH="$HOME/.local/xlib-wayland/lib" xterm
 
 # Or: link the program (or the toolkit it uses) with an rpath
@@ -140,23 +143,27 @@ scripts/run-x11-clients.sh        # or a subset: ... xterm xclock
 
 ```
 src/xlib/       the Xlib implementation (display, window, GC and drawing, image,
-                font, event, input, atoms and properties, selections, cursor,
-                Xrm, region, XIM, XKB, XInput2, Render, XShape, XSync, and
-                xlibint.c: the internal ABI libXext/libXrender/libXi rely on),
-                plus xrandr.c and x11xcb.c, built as libXrandr and libX11-xcb
-src/wayland/    Wayland connection, surfaces, clipboard bridge, wakeup thread
+                font, event, input, keyboard, keymap, atoms and properties,
+                selections, context, extension, cde, cursor, Xrm, region, XIM,
+                XKB, XInput2, Render, XShape, XSync, and xlibint.c: the internal
+                ABI libXext/libXrender/libXi rely on), plus subsystem headers
+                (mw_ext.h, wl_internal.h, input_internal.h, render_internal.h,
+                cde.h, utf8.h, xlibint_decls.h) and libX11.map
+src/wayland/    Wayland connection, surfaces, decorations (decor.c), clipboard
+                bridge, wakeup thread
 src/raster/     raster interface (raster.h) and its cairo backend
 src/xft/        libXft, drawing through the shim's own font path
-src/xext/ src/xfixes/ src/xdamage/ src/xcomposite/ src/xinerama/ src/xcursor/
-                the extension client libraries (facades over state in libX11)
+src/xrandr/ src/x11xcb/ src/xext/ src/xfixes/ src/xdamage/ src/xcomposite/
+src/xinerama/ src/xcursor/
+                the extension client libraries (facades over mw_ext.h / libX11)
 protocols/      vendored Wayland protocol XML not yet in wayland-protocols
-tools/          headless-compositor.c (the test compositor), mw-session.c
+tools/          headless-compositor.c + hc_*.c (the test compositor), mw-session.c
 tests/          C test programs and harness.h; integration/ (the scenario
-                suites), abi/ (exported-symbol lists), *.input compositor scripts
-scripts/        run-tests.sh, ci.sh (the CI jobs), run-x11-clients.sh,
+                suites), abi/ (exported-symbol & Xorg parity lists), *.input scripts
+scripts/        xlib-wayland-run, run-tests.sh, ci.sh, run-x11-clients.sh,
                 build-stack.sh (libXt + Motif), build-xv.sh, build-nedit.sh,
-                Firefox helpers
-docs/           design notes, per-feature status, reviews
+                gen-rgb-table.py, gen-keysym-table.py, Firefox helpers
+docs/           STATUS.md compatibility matrix, per-feature status notes, reviews
 data/           rgb.txt (the source of the colour-name table)
 ```
 

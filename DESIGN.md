@@ -525,42 +525,50 @@ that were never created under those names):
 
 ```
 xlib-wayland/
-├── DESIGN.md  README.md  LICENSE  meson.build  meson_options.txt
+├── DESIGN.md  README.md  CHANGELOG.md  LICENSE  meson.build  meson_options.txt
 ├── src/
-│   ├── xlib/        # libX11: internal.h (the object model and XDisplayImpl),
-│   │                # display, window, drawing (GC + core drawing), image, font,
-│   │                # event, input, keymap, atom (atoms + properties), selection,
-│   │                # cursor, resource (Xrm), region, xim, xkb, xi2, render,
-│   │                # xshape, xsync, xlibint (the _X* internal ABI), layout.c
-│   │                # (compile-time check of the Display layout), the clipboard/
-│   │                # DnD/session/broker/XSETTINGS bridges; also xrandr.c and
-│   │                # x11xcb.c, built as libXrandr and libX11-xcb
-│   ├── wayland/     # wl.c (connection, registry), surface.c (toplevels, popups,
-│   │                # shm buffers, compositing the window tree), clipboard.c,
+│   ├── xlib/        # libX11: internal.h + subsystem headers (mw_ext.h,
+│   │                # wl_internal.h, input_internal.h, render_internal.h,
+│   │                # cde.h, utf8.h, xlibint_decls.h), display, window,
+│   │                # drawing (GC + core drawing), image, font, event, input,
+│   │                # keyboard, keymap, atom (atoms + properties), selection,
+│   │                # context, extension, cde, cursor, resource (Xrm), region,
+│   │                # xim, xkb, xi2, render, xshape, xsync, xlibint (the _X*
+│   │                # internal ABI), layout.c (compile-time check of the
+│   │                # Display layout), and the DnD/session/broker/XSETTINGS
+│   │                # bridges; libX11.map controls exported symbols
+│   ├── wayland/     # wl.c (connection, registry, unified MwEventSource loop),
+│   │                # surface.c (toplevels, popups, shm buffers, compositing),
+│   │                # decor.c (Motif hints & xdg-decoration), clipboard.c,
 │   │                # wakeup.c (the fd-wakeup thread)
 │   ├── raster/      # raster.h and the cairo backend
 │   ├── xft/         # libXft over the shim's font path
-│   └── xext/ xfixes/ xdamage/ xcomposite/ xinerama/ xcursor/
-│                    # extension client libraries (thin facades over libX11)
+│   └── xrandr/ x11xcb/ xext/ xfixes/ xdamage/ xcomposite/ xinerama/ xcursor/
+│                    # extension client libraries (thin facades over mw_ext.h)
 ├── protocols/       # vendored Wayland protocol XML
-├── tools/           # headless-compositor.c (test compositor), mw-session.c
-├── tests/           # meson tests and integration test programs, *.input scripts
-├── scripts/         # run-tests.sh, run-x11-clients.sh, build-stack.sh,
-│                    # build-xv.sh, build-nedit.sh, Firefox helpers
-├── docs/            # status notes and reviews
+├── tools/           # headless-compositor.c + hc_*.c (test compositor), mw-session.c
+├── tests/           # meson tests, integration/*.sh, abi/ (symbol & Xorg parity
+│                    # checks), *.input compositor scripts
+├── scripts/         # xlib-wayland-run, run-tests.sh, ci.sh, run-x11-clients.sh,
+│                    # build-stack.sh, build-xv.sh, build-nedit.sh,
+│                    # gen-rgb-table.py, gen-keysym-table.py, Firefox helpers
+├── docs/            # STATUS.md compatibility matrix, per-feature status notes, reviews
 └── data/            # rgb.txt
 ```
 
 ### 5.2 Build system
 
-* `meson` for the shim (Wl, Cairo, FreeType, fontconfig, xkbcommon, pixman, wayland-protocols
-  dependencies; `wayland-scanner` for `xdg-shell`, `viewporter`, `cursorshape`).
+* `meson` for the shim (Wayland, Cairo, FreeType, fontconfig, xkbcommon, pixman,
+  `wayland-protocols >= 1.49`; `wayland-scanner` generates client/server glue for
+  `xdg-shell`, `xdg-decoration`, `viewporter`, `text-input-unstable-v3`,
+  `primary-selection-unstable-v1`, plus server-only `pointer-warp-v1`,
+  `xdg-activation-v1`, and vendored `ext-input-observation-v1`).
 * Upstream **libXt** and **Motif** build with their own Autotools, configured against our
   prefix (`PKG_CONFIG_PATH`, `--x-includes`, `--x-libraries`, `CPPFLAGS`, `LDFLAGS`). A wrapper
   `scripts/build-stack.sh` performs the whole chain reproducibly.
-* **XV** uses CMake. `find_package(X11)` honours `CMAKE_PREFIX_PATH`, and our prefix ships
-  `libX11.so`, `libXt.so`, the headers and `.pc` files, so `cmake -DCMAKE_PREFIX_PATH=$PREFIX`
-  builds it unchanged.
+* **XV** uses CMake. `find_package(X11)` honours `CMAKE_PREFIX_PATH`, and our prefix installs
+  `libX11.so`, `libXt.so`, and `.pc` files (compiling against the system's X11 headers; the shim
+  installs no headers of its own), so `cmake -DCMAKE_PREFIX_PATH=$PREFIX` builds it unchanged.
 * **NEdit** uses a plain Makefile (`makefiles/Makefile.linux`); we inject
   `-I$PREFIX/include -L$PREFIX/lib` and `LD_LIBRARY_PATH` at link/run time.
 
