@@ -10,8 +10,7 @@
 
 #include <stdlib.h>
 
-extern int  mw_xinerama_count(Display *);
-extern void mw_xinerama_screen(Display *, int, int *, int *, int *, int *);
+#include "mw_ext.h"
 
 Bool XineramaQueryExtension(Display *dpy, int *event_base, int *error_base)
 {

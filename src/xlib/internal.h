@@ -51,6 +51,8 @@
 
 #include "trace.h"
 #include "utf8.h"
+#include "cde.h"
+#include "mw_ext.h"
 
 uint64_t mw_now_ms(void);
 void     mw_hex_encode(const unsigned char *in, size_t n, char *out);
@@ -1053,40 +1055,8 @@ void mw_send_client_message(Display *d, MwWindow *win, Atom type,
                             long d0, long d1, long d2, long d3, long d4);
 
 /* ------------------------------------------------------------------ input */
-
-void mw_input_init(Display *d, struct wl_seat *seat);
-void mw_input_fini(Display *d);
-void mw_set_pointer_cursor(Display *d, Cursor c);
-/* Create the synthetic WM window + workspace properties CDE's DtSvc reads. */
-void mw_init_wm_window(Display *d);
-/* Refresh a synthetic WM window's workspace properties from the live WSM
- * state (called as DtSvc queries them, so long-running clients see changes). */
-void mw_refresh_workspace_props(Display *d, MwWindow *win);
-/* Apply the cursor of the window (or nearest ancestor) under the pointer.
- * Called as the pointer moves, like the server's cursor inheritance. */
-void mw_pointer_update_cursor(Display *d, MwWindow *w);
-/* Coalesce a burst of wl_pointer leave/enter events into a single focus
- * change, so the spurious ancestor enters of a nested popup chain do not
- * re-select in the parent menu.  Called after each Wayland dispatch. */
-void mw_input_settle(Display *d);
-/* The compositor dismissed a popup (popup_done): stop routing input to a
- * modeled pointer grab on the now-dead popup (input.c). */
-void mw_pointer_drop_grab(Display *d, MwWindow *win);
-/* Deliver a synthetic ButtonRelease to the current grab window.  A Wayland
- * drag makes the compositor swallow the real release, so Motif's own drag
- * would otherwise never end. */
-void mw_pointer_synthetic_release(Display *d, unsigned int xbutton);
-
-/* keymap (keymap.c) */
-void     mw_keymap_init(Display *d, const char *keymap_str);
-void     mw_keymap_init_fd(Display *d, int fd, uint32_t size, uint32_t format);
-void     mw_keymap_fini(Display *d);
-KeySym   mw_keycode_to_keysym(Display *d, KeyCode kc, int index);
-KeySym   mw_keysym_for_state(Display *d, KeyCode kc, unsigned int state);
-unsigned int mw_core_state(Display *d, struct xkb_state *st);
-KeyCode  mw_keysym_to_keycode(Display *d, KeySym ks);
-unsigned int mw_keysym_to_modmask(Display *d, KeySym ks);
-void     mw_update_modmap(Display *d);
+/* Declarations moved to input_internal.h, cde.h, wl_internal.h, mw_ext.h,
+ * and render_internal.h (all included below). */
 
 /* properties (atom.c) */
 MwProp   *mw_get_prop(Display *d, MwWindow *win, Atom a);
@@ -1102,30 +1072,6 @@ int       mw_del_prop(Display *d, MwWindow *win, Atom a);
 /* selection (selection.c) */
 void      mw_init_selection(Display *d);
 void      mw_fini_selection(Display *d);
-
-/* clipboard bridge between X selections and the Wayland data device
- * (wayland/clipboard.c). */
-void      mw_clipboard_init(Display *d);
-void      mw_clipboard_fini(Display *d);
-/* Hidden window used to own selections and receive transfer properties.
- * Created on first use (see the comment on it for why it is lazy). */
-Window    mw_clip_window(Display *d);
-/* fd that needs watching for an in-flight fetch, or -1. */
-int       mw_clipboard_poll_fd(Display *d);
-/* Service the in-flight fetch/serve state (call after the fd is ready). */
-void      mw_clipboard_handle_ready(Display *d);
-/* Serve a selection request from the Wayland clipboard.  Returns true when it
- * accepted the request (the SelectionNotify is posted later, asynchronously). */
-bool      mw_clipboard_xconvert(Display *d, Atom selection, Atom target,
-                                Atom property, Window requestor, Time time);
-/* Complete a pending X->Wayland transfer when its SelectionNotify arrives.
- * Returns true when the event was ours and should not be queued. */
-bool      mw_clipboard_serve_notify(Display *d, XSelectionEvent *se);
-/* Track X selection ownership so it can be republished to Wayland. */
-void      mw_clipboard_owner_changed(Display *d, Atom selection, Window owner);
-/* Convert between UTF-8 and Latin-1 where a peer needs a particular encoding. */
-char     *mw_clipboard_to_utf8(const unsigned char *in, size_t inlen, size_t *outlen);
-char     *mw_clipboard_from_utf8(const unsigned char *in, size_t inlen, size_t *outlen);
 
 /* Cross-process selection broker (xlib/broker.c).
  *
@@ -1223,63 +1169,20 @@ bool      mw_dnd_source_send(Display *d, const char *mime, int fd);
 /* cursor (cursor.c) */
 void      mw_cursor_init(Display *d);
 void      mw_cursor_fini(Display *d);
-/* Xcursor support (used by the libXcursor facade): load a themed cursor by
- * freedesktop name, and (re)load the theme.  Returns None if unavailable. */
-MW_EXPORT Cursor    mw_cursor_load_named(Display *d, const char *name);
-MW_EXPORT Cursor    mw_cursor_load_shape(Display *d, unsigned int shape);
-MW_EXPORT Cursor    mw_cursor_from_image(Display *d, int w, int h, int xhot, int yhot,
-                                         const uint32_t *pixels);
 char     *mw_cursor_theme_get(Display *d);
-MW_EXPORT const char *mw_cursor_theme_peek(Display *d);
-MW_EXPORT int       mw_cursor_size_get(Display *d);
-MW_EXPORT void      mw_cursor_theme_set(Display *d, const char *theme);
-MW_EXPORT void      mw_cursor_size_set(Display *d, int size);
 
-/* XFIXES (xfixes.c): the subset GDK uses for clipboard owner-change
- * notifications, regions and cursor changes.  The public entry points live in
- * the libXfixes facade (src/xfixes/xfixes.c), which calls these. */
-/* Extension event numbers must be unique and below 128 (bit 7 of an event
- * type is the send_event flag): SHAPE 64, XInput 70-86, RANDR 90-91,
- * XFIXES 92-93, DAMAGE 94, MIT-SHM 95, SYNC 96-97.  Error numbers likewise:
- * XFIXES 128, XInput 137-141, DAMAGE 155, SYNC 156-158. */
-#define MW_XFIXES_EVENT_BASE 92
-#define MW_XFIXES_ERROR_BASE 128
-MW_EXPORT Bool      mw_xfixes_query(int *event_base, int *error_base);
+/* XFIXES / DAMAGE internal lifecycle (bridge exports in mw_ext.h) */
 void      mw_xfixes_init(Display *d);
 void      mw_xfixes_fini(Display *d);
-MW_EXPORT void      mw_xfixes_select_input(Display *d, Window w, Atom selection,
-                                           unsigned long mask);
 void      mw_xfixes_selection_notify(Display *d, Atom selection, Window owner,
                                      Time time);
 void      mw_xfixes_selection_event(Display *d, Atom selection, Window owner,
                                     Time time, int subtype);
-MW_EXPORT unsigned long mw_xfixes_new_region(Display *d, XRectangle *rects, int n);
-MW_EXPORT void      mw_xfixes_free_region(Display *d, unsigned long region);
-MW_EXPORT Region    mw_xfixes_region(Display *d, unsigned long region);
 void      mw_xfixes_window_gone(Display *d, Window w);
-MW_EXPORT void      mw_xfixes_change_cursor(Display *d, Cursor image, Cursor target);
-MW_EXPORT unsigned long mw_xsync_new_counter(Display *d);
-
-/* DAMAGE (xdamage.c): GDK's composited-window path.  The shim owns
- * _NET_WM_CM_S0 (so gdk_screen_is_composited() is true) and reports DAMAGE;
- * damage objects are local and XDamageNotify is emitted from the shim's own
- * damage so GDK repaints. */
-#define MW_XDAMAGE_EVENT_BASE 94
-#define MW_XDAMAGE_ERROR_BASE 155
-#define MW_XSHM_EVENT_BASE    95
-#define MW_XSYNC_EVENT_BASE   96
-#define MW_XSYNC_ERROR_BASE   156
-MW_EXPORT int       mw_xdamage_eventbase(void);
-MW_EXPORT int       mw_xdamage_errorbase(void);
 void      mw_xdamage_init(Display *d);
 void      mw_xdamage_fini(Display *d);
-MW_EXPORT unsigned long mw_xdamage_new(Display *d, Drawable drawable, int level);
-MW_EXPORT void      mw_xdamage_free(Display *d, unsigned long id);
 void      mw_xdamage_notify(Display *d, Drawable drawable, int x, int y,
                             int w, int h);
-MW_EXPORT void      mw_xdamage_subtract(Display *d, unsigned long damage,
-                                        unsigned long repair, unsigned long parts);
-MW_EXPORT void      mw_xdamage_add(Display *d, Drawable drawable, unsigned long region);
 void      mw_xdamage_drawable_gone(Display *d, Drawable drawable);
 
 /* XDND (xdnd.c): bridge the XDND drag-and-drop protocol to the Wayland data
@@ -1318,83 +1221,19 @@ bool      mw_xdnd_notify(Display *d, XSelectionEvent *se);
 void      mw_xdnd_source_done(Display *d);
 Atom      mw_xdnd_selection(Display *d);
 
-/* Create a Wayland data source bound to `selection` (with the clipboard's send
- * listener) and add it to the display's source list (clipboard.c). */
-struct wl_data_source *mw_clipboard_make_source(Display *d, Atom selection);
-void mw_clipboard_free_source(Display *d, struct wl_data_source *src);
 void mw_io_update_wake(Display *d);
-void mw_clipboard_incr_notify(Display *d, Atom property);
 uint64_t mw_broker_deadline(Display *d);
 
-/* XSETTINGS (xsettings.c): the shim is the _XSETTINGS_S<n> manager, publishing
- * theme/font/Xft settings from a config file so GDK clients see them. */
+/* XSETTINGS (xsettings.c) */
 void      mw_xsettings_init(Display *d);
 void      mw_xsettings_fini(Display *d);
-/* Re-read the config when it changes (called from the event pump). */
 void      mw_xsettings_pump(Display *d);
 
-/* XIM (xim.c) */
-void      mw_xim_init(Display *d);
-/* Draw an active over-the-spot (XIMPreeditPosition) preedit into a toplevel
- * frame, after the window tree has been composited (wayland/surface.c). */
-void      mw_xim_overlay(Display *d, MwToplevel *tl);
-
-/* xrandr (xrandr.c) / shape (xshape.c) */
-
+/* shape (xshape.c) */
 void      mw_shape_init(Display *d);
-
-/* Unified extension table (compat.c): drives XQueryExtension, XListExtensions,
- * buffered request dispatch, _XReply and _XRead. */
-typedef struct {
-    const char *name;
-    int         opcode;
-    int         event_base;
-    int         error_base;
-    bool      (*enabled)(void);
-    void      (*request)(Display *d, const unsigned char *req, size_t len,
-                         unsigned long seq);
-    int       (*reply)(Display *d, void *rep);
-    int       (*read)(Display *d, char *data, size_t size);
-    void      (*dispatch_async)(Display *d);
-} MwExtOps;
-
-bool mw_ext_dispatch_request(Display *d, const unsigned char *req, size_t len,
-                             unsigned long seq);
-int  mw_ext_reply(Display *d, void *rep);
-int  mw_ext_read(Display *d, char *data, size_t size);
-
-/* Render extension (render.c): intercepts libXrender's wire requests under the
- * major opcode XQueryExtension("RENDER") returns. */
-int  mw_render_opcode(void);
-void mw_render_request(Display *d, const unsigned char *req, size_t len,
-                       unsigned long seq);
-MW_EXPORT void mw_render_finish(Display *d);
-void mw_render_fini(Display *d);
-int  mw_render_reply(Display *d, void *rep);
-int  mw_render_read(Display *d, char *data, size_t size);
-void mw_render_drain(Display *d);
-/* Deliver replies for Render queries the caller is not waiting for to the
- * display's async handlers (see render.c). */
-void mw_render_dispatch_async(Display *d);
-/* For the Xft Render-level entry points: the drawable behind a Picture, and
- * whether it is a solid fill (with its colour).  Return non-zero on success. */
-MW_EXPORT int  mw_render_picture_drawable(Display *d, XID picture, unsigned long *drawable);
-MW_EXPORT int  mw_render_picture_solid(Display *d, XID picture, unsigned short rgba[4]);
-
-/* Xinerama (xinerama.c): the monitor list, from the Wayland output(s).  The
- * shim is single-output today, so this reports one screen covering the root;
- * the libXinerama facade turns it into XineramaScreenInfo. */
-MW_EXPORT int  mw_xinerama_count(Display *d);
-MW_EXPORT void mw_xinerama_screen(Display *d, int i, int *x, int *y, int *w, int *h);
 
 /* window property change notification used by WM_* handling */
 void      mw_window_props_changed(Display *d, MwWindow *win, Atom a);
-unsigned int mw_wl_button_to_x(uint32_t code);
-bool mw_grab_mods_match(unsigned int grab_mods, unsigned int state);
-bool mw_motion_selected(long mask, unsigned int state);
-MwWindow *mw_propagate(MwWindow *from, long mask, unsigned int state,
-                       Window *subwindow);
-void mw_pointer_move_to(Display *d, MwWindow *w);
 
 /* fatal IO error path */
 int       mw_io_error(Display *d, const char *reason);
@@ -1409,5 +1248,10 @@ void          mw_deliver_error(Display *d, int code, int request, int minor,
 void          mw_bad_resource(Display *d, int code, int request, XID resource);
 void          mw_bad_alloc(Display *d, int request);
 void          mw_dispatch_errors(Display *d);
+
+/* Per-subsystem internal headers (split out of internal.h). */
+#include "wl_internal.h"
+#include "input_internal.h"
+#include "render_internal.h"
 
 #endif /* MW_XLIB_INTERNAL_H */

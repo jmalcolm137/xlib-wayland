@@ -12,9 +12,8 @@
 
 /* ------------------------------------------------------------- utilities */
 
-static bool is_ancestor(MwWindow *a, MwWindow *w);
 
-static MwWindow *window_for_surface(Display *d, struct wl_surface *s)
+MwWindow *mw_input_window_for_surface(Display *d, struct wl_surface *s)
 {
     if (!s) return NULL;
     MwWindow *w = wl_surface_get_user_data(s);
@@ -25,7 +24,7 @@ static MwWindow *window_for_surface(Display *d, struct wl_surface *s)
 
 /* The core state of the keyboard: all eight modifiers (Lock, Num Lock and
  * AltGr included, which X clients see in event state) and the group. */
-static unsigned int current_mods(Display *d)
+unsigned int mw_input_current_mods(Display *d)
 {
     XDisplayImpl *dp = MWD(d);
     return dp->xkb_state ? mw_core_state(d, dp->xkb_state) : 0;
@@ -62,7 +61,7 @@ MwWindow *mw_propagate(MwWindow *from, long mask, unsigned int state,
  * Wayland gives pointer coordinates relative to the surface, so event
  * coordinates must be computed against this, not the fake X root position
  * (which for a menu or a geometrically placed window is non-zero). */
-static void origin_rel(MwWindow *w, int *ox, int *oy)
+void mw_input_origin_rel(MwWindow *w, int *ox, int *oy)
 {
     int x = 0, y = 0;
     for (MwWindow *n = w; n && !n->tl; n = n->parent) { x += n->x; y += n->y; }
@@ -76,7 +75,7 @@ static void pt_event(Display *d, MwWindow *w, XEvent *ev, int type,
                      int mode, int kind)
 {
     int wx, wy;
-    origin_rel(w, &wx, &wy);
+    mw_input_origin_rel(w, &wx, &wy);
     memset(ev, 0, sizeof *ev);
     ev->xany.type = type;
     ev->xany.display = d;
@@ -146,463 +145,6 @@ static void pt_event(Display *d, MwWindow *w, XEvent *ev, int type,
 }
 
 static MwToplevel *win_toplevel(MwWindow *w);
-static bool same_toplevel(MwWindow *a, MwWindow *b);
-static bool is_transient_popup(MwWindow *w);
-static bool focus_moving_into_popup(Display *d, MwWindow *w);
-
-/* ---------------------------------------------------------- keyboard */
-
-static void kbd_keymap(void *data, struct wl_keyboard *kbd, uint32_t format,
-                       int32_t fd, uint32_t size)
-{
-    (void)kbd;
-    Display *d = data;
-    mw_keymap_init_fd(d, fd, size, format);
-    close(fd);
-}
-
-static void kbd_enter(void *data, struct wl_keyboard *kbd, uint32_t serial,
-                      struct wl_surface *surface, struct wl_array *keys)
-{
-    (void)kbd; (void)serial; (void)keys;
-    Display *d = data;
-    XDisplayImpl *dp = MWD(d);
-    MwWindow *w = window_for_surface(d, surface);
-    if (MW_TRACE())
-        fprintf(stderr, "MW: kbd_enter surface->win=%lx explicit=%d\n",
-                w ? w->id : 0UL, dp->focus_explicit);
-    /* The compositor focuses the popup surface for the duration of its
-     * xdg_popup grab (KWin does).  X keeps the input focus on the application
-     * toplevel and never puts it on an override-redirect menu, so ignore the
-     * enter: following it made Firefox's app menu see a focus change and hide
-     * itself the instant it opened. */
-    if (is_transient_popup(w) &&
-        (!dp->kbd_focus || !same_toplevel(dp->kbd_focus, w))) {
-        if (MW_TRACE())
-            fprintf(stderr, "MW: kbd_enter popup 0x%lx ignored (focus stays 0x%lx)\n",
-                    w->id, dp->kbd_focus ? dp->kbd_focus->id : 0UL);
-        return;
-    }
-    if (w) {
-        /* Work out which window inside the surface that just took the
-         * keyboard should hold the X focus.  The existing kbd_focus is only
-         * kept when it is still inside that surface -- usually the same
-         * window.  If it belongs to a different toplevel (the main editor
-         * while a dialog has just been focused) it must NOT be reused:
-         * Motif updates its internal focus from the FocusIn we deliver, so
-         * sending FocusIn to the old window left typing going to the main
-         * window and dialog text fields could never be focused.
-         *
-         * The focus is the surface's own window, never the deepest window
-         * under the pointer: the pointer may be resting on a child that takes
-         * no keyboard input at all (xterm's scrollbar), and X never moves the
-         * input focus just because the pointer is somewhere. */
-        MwWindow *deep;
-        if (dp->kbd_focus && same_toplevel(dp->kbd_focus, w)) {
-            deep = dp->kbd_focus;
-        } else {
-            dp->focus_explicit = false;   /* that explicit focus was elsewhere */
-            deep = w;
-        }
-        if (!dp->focus_explicit)
-            dp->kbd_focus = deep;
-        /* XI2 focus event (9 = FocusIn), driven by the XI selection rather than
-         * the core FocusChangeMask. */
-        mw_xi2_crossing(d, deep->id, 9, NotifyNormal, NotifyNonlinear, 3, 3, 1,
-                        dp->ptr_x, dp->ptr_y, mw_now());
-        if (deep->event_mask & FocusChangeMask) {
-            XFocusChangeEvent fe;
-            memset(&fe, 0, sizeof fe);
-            fe.type = FocusIn; fe.display = d; fe.window = deep->id;
-            fe.mode = NotifyNormal; fe.detail = NotifyNonlinear;
-            mw_put_event(d, (XEvent *)&fe);
-        }
-        /* X follows a FocusIn with a KeymapNotify for windows that selected
-         * KeymapStateMask; xev prints one and clients use it to resynchronise
-         * modifier state that was missed while unfocused. */
-        if (deep->event_mask & KeymapStateMask) {
-            XKeymapEvent ke;
-            memset(&ke, 0, sizeof ke);
-            ke.type = KeymapNotify;
-            ke.display = d;
-            ke.window = deep->id;
-            mw_put_event(d, (XEvent *)&ke);
-        }
-    }
-}
-
-static void repeat_notify(Display *d);
-
-static void kbd_leave(void *data, struct wl_keyboard *kbd, uint32_t serial,
-                      struct wl_surface *surface)
-{
-    (void)kbd; (void)serial;
-    Display *d = data;
-    XDisplayImpl *dp = MWD(d);
-    MwWindow *w = window_for_surface(d, surface);
-    /* No release follows a leave, so a key held while focus moves (Alt-Tab,
-     * Enter opening a dialog) would otherwise repeat forever. */
-    if (dp->repeat_key) {
-        dp->repeat_key = 0;
-        repeat_notify(d);
-    }
-    if (MW_TRACE())
-        fprintf(stderr, "MW: kbd_leave surface->win=%lx kbd_focus=%lx\n",
-                w ? w->id : 0UL, dp->kbd_focus ? dp->kbd_focus->id : 0UL);
-    /* Only focus out the window this surface actually owns.  When focus moves
-     * from one toplevel to another the compositor may deliver leave(A) after
-     * the FocusIn we already emitted synchronously for B; acting on it aimed a
-     * FocusOut at B and deactivated the window that had just taken focus (the
-     * gtester keys-events subtest failed exactly this way when it ran after
-     * another subtest). */
-    if (!w || (dp->kbd_focus && !same_toplevel(dp->kbd_focus, w)))
-        return;
-    /* Focus is moving into an open menu popup of this toplevel, not leaving
-     * the application: X keeps the toplevel focused, so report nothing. */
-    if (focus_moving_into_popup(d, w)) {
-        if (MW_TRACE())
-            fprintf(stderr, "MW: kbd_leave 0x%lx suppressed (menu open)\n", w->id);
-        return;
-    }
-    if (dp->kbd_focus && (dp->kbd_focus->event_mask & FocusChangeMask)) {
-        XFocusChangeEvent fe;
-        memset(&fe, 0, sizeof fe);
-        fe.type = FocusOut; fe.display = d; fe.window = dp->kbd_focus->id;
-        fe.mode = NotifyNormal; fe.detail = NotifyNonlinear;
-        mw_put_event(d, (XEvent *)&fe);
-    }
-    /* XI2 focus event (10 = FocusOut). */
-    if (dp->kbd_focus)
-        mw_xi2_crossing(d, dp->kbd_focus->id, 10, NotifyNormal, NotifyNonlinear,
-                        3, 3, 0, dp->ptr_x, dp->ptr_y, mw_now());
-}
-
-/* Build one key event for `kc` and deliver it to the focused window (or to a
- * passive grab that matches).  Shared by real key events and auto-repeat. */
-static void deliver_key(Display *d, KeyCode kc, int type)
-{
-    XDisplayImpl *dp = MWD(d);
-    XKeyEvent ke;
-    memset(&ke, 0, sizeof ke);
-    ke.display = d;
-    ke.serial = dp->serial++;
-    ke.send_event = False;
-    ke.root = MWSCR(d)->root;
-    ke.subwindow = None;
-    ke.time = mw_now();
-    ke.x = dp->ptr_x; ke.y = dp->ptr_y;
-    /* Root coordinates add the origin of the toplevel under the pointer
-     * (ptr_x/y are relative to it), as XQueryPointer does. */
-    {
-        int tx = 0, ty = 0;
-        if (dp->ptr_toplevel) mw_window_origin(dp->ptr_toplevel, &tx, &ty);
-        ke.x_root = dp->ptr_x + tx; ke.y_root = dp->ptr_y + ty;
-    }
-    ke.same_screen = True;
-    ke.keycode = kc;
-    ke.state = current_mods(d);
-    ke.type = type;
-
-    MwWindow *focus = dp->kbd_focus ? dp->kbd_focus : dp->ptr_focus;
-    MwWindow *target = dp->kbd_grab_window;   /* XGrabKeyboard in effect */
-
-    /* Passive keyboard grabs (XGrabKey / XtGrabKey).  Motif installs menu
-     * accelerators this way: XtGrabKey on the top manager, where its
-     * _XmRC_KeyboardInputHandler listens.  A matching key event must therefore
-     * go to the grab window rather than to the focused widget.  Without this,
-     * Ctrl+Z, Ctrl+A and the rest fell through to the text widget's
-     * "<KeyPress>: self_insert()" translation -- undo did nothing and
-     * select-all inserted an "a".  Mnemonics are registered with
-     * needGrab=False, so ordinary typing is unaffected. */
-    if (!target) {
-        unsigned int mods = current_mods(d) & ~LockMask;
-        for (MwKeyGrab *g = dp->key_grabs; g; g = g->next) {
-            if (g->keycode != AnyKey && g->keycode != kc) continue;
-            if (!mw_grab_mods_match(g->modifiers, mods)) continue;
-            MwWindow *gw = mw_window(d, g->window);
-            if (!gw || !focus) continue;
-            /* X activates a passive key grab when its window is the focus
-             * window or an ancestor of it -- or a descendant of the focus
-             * window that contains the pointer.  Motif's accelerators need
-             * the second rule: they are grabbed on the XmMainWindow while
-             * the focus is on the application shell around it, so without
-             * it Ctrl+Z fell through to the text widget as a control
-             * character. */
-            if (is_ancestor(gw, focus) ||
-                (is_ancestor(focus, gw) && dp->ptr_focus &&
-                 is_ancestor(gw, dp->ptr_focus))) {
-                target = gw;
-                break;
-            }
-        }
-    }
-    /* Otherwise the X rule: the event starts at the window under the pointer
-     * if that is inside the focus window, else at the focus window, and
-     * propagates up to the first window that selected it. */
-    MwWindow *source = target;
-    if (!target) {
-        source = focus;
-        if (focus && dp->ptr_focus && is_ancestor(focus, dp->ptr_focus))
-            source = dp->ptr_focus;
-        Window sub = None;
-        target = mw_propagate(source, type == KeyPress ? KeyPressMask
-                                                       : KeyReleaseMask,
-                              ke.state, &sub);
-        ke.subwindow = sub;
-    }
-    if (MW_TRACE())
-        fprintf(stderr, "MW: kbd_key kc=%u %s state=0x%x focus=%lx target=%lx mask=%lx\n", kc,
-                type == KeyPress ? "press" : "rel", ke.state,
-                focus ? focus->id : 0UL,
-                target ? target->id : 0UL,
-                target ? (unsigned long)target->event_mask : 0UL);
-    if (target) {
-        int wx, wy;
-        origin_rel(target, &wx, &wy);
-        ke.x = dp->ptr_x - wx;
-        ke.y = dp->ptr_y - wy;
-        ke.window = target->id;
-        mw_put_event(d, (XEvent *)&ke);
-    }
-    /* XI2 keyboard event (2/3 = KeyPress/Release; device 3 is the master
-     * keyboard); XI2 does its own propagation from the source window. */
-    if (source) {
-        int wx, wy;
-        origin_rel(source, &wx, &wy);
-        mw_xi2_event(d, source->id, type == KeyPress ? 2 : 3, kc, 3, 3,
-                     dp->ptr_x - wx, dp->ptr_y - wy, ke.time);
-    }
-}
-
-/* Public wrapper: synthesise a key press/release to the focused window.  The
- * XIM bridge uses it to realise text-input delete_surrounding_text, which XIM
- * itself has no message for. */
-void mw_key_send(Display *d, KeyCode kc, Bool press)
-{
-    if (!kc) return;
-    deliver_key(d, kc, press ? KeyPress : KeyRelease);
-}
-
-/* Mirror the repeat deadline to the wakeup helper so it can wake the client's
- * select() exactly when a repeat is due, rather than waiting for unrelated
- * traffic on the Wayland connection (see src/wayland/wakeup.c). */
-static void repeat_notify(Display *d)
-{
-    XDisplayImpl *dp = MWD(d);
-    mw_wakeup_set(dp, dp->repeat_key && dp->repeat_rate > 0, dp->repeat_next_ms);
-}
-
-/* ---- shared auto-repeat state ---------------------------------------- */
-
-/* CDE's Style Manager (dtstyle, Keyboard module) turns auto-repeat on and off
- * with XAutoRepeatOn/Off and XChangeKeyboardControl(KBAutoRepeatMode).  In CDE
- * that is a property of the whole X server, so every client has to see it, but
- * the shim gives each client its own server.  Share the setting through a file
- * in the runtime directory, like the atom table, and read it live so a change
- * made in the Style Manager reaches already-running clients.  A missing file
- * (or no runtime directory) means the default, repeat on. */
-static const char *kbd_state_path(void)
-{
-    static char path[1024];
-    const char *p = mw_secure_getenv("XLIB_WAYLAND_KEYBOARD");
-    if (p && *p) return p;
-    const char *rt = mw_secure_getenv("XDG_RUNTIME_DIR");
-    if (!rt || rt[0] != '/') return NULL;      /* must be absolute (XDG spec) */
-    snprintf(path, sizeof path, "%s/xlib-wayland-keyboard", rt);
-    return path;
-}
-
-int mw_keyboard_autorepeat_mode(Display *d)
-{
-    XDisplayImpl *dp = MWD(d);
-    uint64_t now = mw_now_ms();
-    if (dp->auto_repeat_check_ms && now - dp->auto_repeat_check_ms < 500)
-        return dp->auto_repeat;
-    dp->auto_repeat_check_ms = now ? now : 1;
-    const char *path = kbd_state_path();
-    int mode = AutoRepeatModeOn;   /* default when there is no shared state */
-    if (path) {
-        int fd = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
-        if (fd >= 0 && !mw_fd_owned_regular(fd)) { close(fd); fd = -1; }
-        if (fd >= 0) {
-            flock(fd, LOCK_SH);
-            char buf[16];
-            ssize_t n = read(fd, buf, sizeof buf - 1);
-            if (n > 0) {
-                buf[n] = 0;
-                mode = strncmp(buf, "off", 3) == 0
-                    ? AutoRepeatModeOff : AutoRepeatModeOn;
-            }
-            flock(fd, LOCK_UN);
-            close(fd);
-        }
-    }
-    dp->auto_repeat = mode;
-    return mode;
-}
-
-void mw_keyboard_set_autorepeat(Display *d, int mode)
-{
-    XDisplayImpl *dp = MWD(d);
-    if (mode == AutoRepeatModeDefault)
-        mode = AutoRepeatModeOn;   /* there is no separate "server default" */
-    dp->auto_repeat = mode;
-    dp->auto_repeat_check_ms = mw_now_ms();
-
-    const char *path = kbd_state_path();
-    if (!path) return;
-    int fd = open(path, O_WRONLY | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0600);
-    if (fd < 0) return;
-    if (!mw_fd_owned_regular(fd)) { close(fd); return; }
-    flock(fd, LOCK_EX);
-    if (ftruncate(fd, 0) != 0) { /* best effort */ }
-    lseek(fd, 0, SEEK_SET);
-    const char *s = (mode == AutoRepeatModeOff) ? "off\n" : "on\n";
-    if (write(fd, s, strlen(s)) < 0) { /* best effort */ }
-    flock(fd, LOCK_UN);
-    close(fd);
-}
-
-bool mw_autorepeat_enabled(Display *d)
-{
-    return mw_keyboard_autorepeat_mode(d) != AutoRepeatModeOff;
-}
-
-/* Wayland leaves key repeat to the client: wl_keyboard.repeat_info supplies the
- * rate and delay, and the repeat events while a key is held have to be generated
- * here, from the event pump. */
-void mw_kbd_repeat_pump(Display *d)
-{
-    XDisplayImpl *dp = MWD(d);
-    if (!dp->repeat_key || dp->repeat_rate <= 0) return;
-    /* The Style Manager's auto-repeat toggle covers every client. */
-    if (!mw_autorepeat_enabled(d)) {
-        dp->repeat_key = 0;
-        repeat_notify(d);
-        return;
-    }
-    int period = 1000 / dp->repeat_rate;
-    if (period < 1) period = 1;
-    uint64_t now = mw_now();
-    if (now < dp->repeat_next_ms) return;
-    /* Deliver every repeat that has come due since the last visit.  libXt blocks
-     * on the connection fd itself, so the pump only runs when something else
-     * arrives on the Wayland connection and wakeups are irregular; the deadline
-     * is absolute, so catching up here keeps the *average* rate right instead of
-     * slipping a little on every wakeup.  Cap the burst so a long stall
-     * (debugger, suspend) does not fling a page of characters.  The
-     * release+press pair matches an X server with detectable autorepeat off,
-     * which is what Motif's text widgets and xterm handle. */
-    int burst = 0;
-    while (now >= dp->repeat_next_ms && burst < 8) {
-        deliver_key(d, dp->repeat_key, KeyRelease);
-        deliver_key(d, dp->repeat_key, KeyPress);
-        dp->repeat_next_ms += (uint64_t)period;
-        burst++;
-    }
-    if (now >= dp->repeat_next_ms)          /* long stall: resynchronise */
-        dp->repeat_next_ms = now + (uint64_t)period;
-    repeat_notify(d);
-}
-
-/* Milliseconds until the next repeat is due, or -1 when none is pending.  The
- * event wait uses this as its timeout so a held key repeats while the client
- * sits idle in XNextEvent. */
-int mw_kbd_repeat_timeout(Display *d)
-{
-    XDisplayImpl *dp = MWD(d);
-    if (!dp->repeat_key || dp->repeat_rate <= 0) return -1;
-    if (!mw_autorepeat_enabled(d)) return -1;
-    uint64_t now = mw_now();
-    if (dp->repeat_next_ms <= now) return 0;
-    uint64_t t = dp->repeat_next_ms - now;
-    return t > 1000 ? 1000 : (int)t;
-}
-
-static void kbd_key(void *data, struct wl_keyboard *kbd, uint32_t serial,
-                    uint32_t time, uint32_t key, uint32_t state)
-{
-    (void)kbd; (void)serial; (void)time;
-    Display *d = data;
-    XDisplayImpl *dp = MWD(d);
-    KeyCode kc = (KeyCode)(key + 8);
-    /* Protocol v10 adds a "repeated" state so a compositor may drive repeat
-     * itself; that is still a press as far as X clients are concerned. */
-    bool pressed = state != WL_KEYBOARD_KEY_STATE_RELEASED;
-    bool ar = mw_autorepeat_enabled(d);
-
-    /* Drop repeats the compositor generated while the session has auto-repeat
-     * off (the Style Manager's Keyboard toggle). */
-    if (state == WL_KEYBOARD_KEY_STATE_REPEATED && !ar) {
-        dp->repeat_key = 0;
-        repeat_notify(d);
-        return;
-    }
-
-    deliver_key(d, kc, pressed ? KeyPress : KeyRelease);
-
-    if (dp->xkb_state)
-        xkb_state_update_key(dp->xkb_state, (xkb_keycode_t)kc,
-                             pressed ? XKB_KEY_DOWN : XKB_KEY_UP);
-
-    /* Track the held key so the pump can repeat it.  Modifiers never repeat,
-     * if the session disabled auto-repeat we must not start one, and if the
-     * compositor already sent a repeat we must not add our own. */
-    if (state == WL_KEYBOARD_KEY_STATE_PRESSED) {
-        if (ar && !mw_keysym_to_modmask(d, mw_keycode_to_keysym(d, kc, 0))) {
-            dp->repeat_key = kc;
-            dp->repeat_next_ms = mw_now() + (uint64_t)dp->repeat_delay;
-        } else {
-            dp->repeat_key = 0;
-        }
-    } else if (state == WL_KEYBOARD_KEY_STATE_REPEATED) {
-        dp->repeat_key = 0;   /* compositor is repeating this key for us */
-    } else if (dp->repeat_key == kc) {
-        dp->repeat_key = 0;
-    }
-    repeat_notify(d);
-}
-
-static void kbd_modifiers(void *data, struct wl_keyboard *kbd, uint32_t serial,
-                          uint32_t dep, uint32_t lat, uint32_t lock, uint32_t group)
-{
-    (void)kbd; (void)serial;
-    Display *d = data;
-    XDisplayImpl *dp = MWD(d);
-    if (dp->xkb_state)
-        xkb_state_update_mask(dp->xkb_state, dep, lat, lock, 0, 0, group);
-}
-
-static void kbd_repeat(void *data, struct wl_keyboard *kbd, int32_t rate, int32_t delay)
-{
-    (void)kbd;
-    XDisplayImpl *dp = MWD((Display *)data);
-    int r  = rate  > 0 ? rate  : 0;
-    int dl = delay > 0 ? delay : 0;
-    /* Compositors tend to pick a longish initial delay (400-660ms), tuned for
-     * their own repeat implementation.  The repeat is synthesised here, so cap
-     * the delay to keep the first repeat prompt while still honouring shorter
-     * compositor values.  MW_REPEAT_DELAY / MW_REPEAT_RATE override both. */
-    if (dl > 200) dl = 200;
-    const char *e = getenv("MW_REPEAT_DELAY");
-    if (e) { int v = atoi(e); if (v >= 0) dl = v; }
-    e = getenv("MW_REPEAT_RATE");
-    if (e) { int v = atoi(e); if (v >  0) r  = v; }
-    dp->repeat_rate  = r;
-    dp->repeat_delay = dl;
-    if (MW_TRACE())
-        fprintf(stderr, "MW: repeat_info rate=%d delay=%d -> rate=%d delay=%d\n",
-                rate, delay, dp->repeat_rate, dp->repeat_delay);
-}
-
-static const struct wl_keyboard_listener keyboard_listener = {
-    .keymap = kbd_keymap,
-    .enter = kbd_enter,
-    .leave = kbd_leave,
-    .key = kbd_key,
-    .modifiers = kbd_modifiers,
-    .repeat_info = kbd_repeat,
-};
 
 /* ----------------------------------------------------------- pointer */
 
@@ -630,7 +172,7 @@ static void ptr_in_win_space(Display *d, MwWindow *w, int *x, int *y)
     }
     int wx, wy, rx, ry;
     mw_window_origin(w, &wx, &wy);
-    origin_rel(w, &rx, &ry);
+    mw_input_origin_rel(w, &rx, &ry);
     *x = sx - wx + rx;
     *y = sy - wy + ry;
 }
@@ -661,7 +203,7 @@ static void cross_one(Display *d, MwWindow *w, int type, int mode, int detail,
     /* XI2 sees one Enter/Leave for the window itself, not the virtual ones
      * for the windows in between. */
     bool virt = detail == NotifyVirtual || detail == NotifyNonlinearVirtual;
-    pt_event(d, w, &ev, type, rx, ry, current_mods(d) | MWD(d)->ptr_state,
+    pt_event(d, w, &ev, type, rx, ry, mw_input_current_mods(d) | MWD(d)->ptr_state,
              detail, mode, virt ? MW_NO_XI2 : 0);
     ev.xcrossing.mode = mode;
     ev.xcrossing.detail = detail;
@@ -805,7 +347,7 @@ static void ptr_enter(void *data, struct wl_pointer *p, uint32_t serial,
     Display *d = data;
     XDisplayImpl *dp = MWD(d);
     dp->ptr_enter_serial = serial;
-    MwWindow *top = window_for_surface(d, surface);
+    MwWindow *top = mw_input_window_for_surface(d, surface);
     if (MW_TRACE())
         fprintf(stderr, "MW: ptr_enter surface=%p -> win=0x%lx%s\n", (void*)surface,
                 top ? top->id : 0UL,
@@ -873,7 +415,7 @@ static void ptr_leave(void *data, struct wl_pointer *p, uint32_t serial,
 
 /* ---- faithful pointer-grab layer ---- */
 
-static bool is_ancestor(MwWindow *a, MwWindow *w)
+bool mw_input_is_ancestor(MwWindow *a, MwWindow *w)
 {
     for (; w; w = w->parent) if (w == a) return true;
     return false;
@@ -887,7 +429,7 @@ static MwToplevel *win_toplevel(MwWindow *w)
     return NULL;
 }
 
-static bool same_toplevel(MwWindow *a, MwWindow *b)
+bool mw_input_same_toplevel(MwWindow *a, MwWindow *b)
 {
     return win_toplevel(a) == win_toplevel(b);
 }
@@ -896,18 +438,18 @@ static bool same_toplevel(MwWindow *a, MwWindow *b)
  * one: such a window is the compositor's xdg_popup, whose grab makes the
  * compositor focus the popup surface -- but that focus is not the X input
  * focus, which stays on the application's own toplevel. */
-static bool is_transient_popup(MwWindow *w)
+bool mw_input_is_transient_popup(MwWindow *w)
 {
     return w && (w->override_redirect || (w->tl && w->tl->is_popup));
 }
 
 /* True when the pointer/keyboard focus is moving into the open menu popup that
  * `w`'s toplevel owns (rather than leaving the application). */
-static bool focus_moving_into_popup(Display *d, MwWindow *w)
+bool mw_input_focus_moving_into_popup(Display *d, MwWindow *w)
 {
     XDisplayImpl *dp = MWD(d);
     return w && dp->open_menu && dp->open_menu->popup_parent &&
-           same_toplevel(dp->open_menu->popup_parent, w);
+           mw_input_same_toplevel(dp->open_menu->popup_parent, w);
 }
 
 /* Deepest window under the pointer, plus position relative to the toplevel. */
@@ -964,7 +506,7 @@ static MwWindow *pointer_deliver(Display *d, MwWindow *deep, int type,
                  : dp->implicit_grab ? dp->implicit_grab : deep;
     if (xi) {
         int xx = rx, xy = ry;
-        if (!deep || !same_toplevel(xi, deep)) ptr_in_win_space(d, xi, &xx, &xy);
+        if (!deep || !mw_input_same_toplevel(xi, deep)) ptr_in_win_space(d, xi, &xx, &xy);
         XEvent xev;
         pt_event(d, xi, &xev, type, xx, xy, state, detail, NotifyNormal, 0);
     }
@@ -972,7 +514,7 @@ static MwWindow *pointer_deliver(Display *d, MwWindow *deep, int type,
     /* (rx,ry) is in the pointer's toplevel; a grab window elsewhere (a menu
      * bar while the pointer is over its popup) gets its own coordinates. */
     int ex = rx, ey = ry;
-    if (!deep || !same_toplevel(t, deep)) ptr_in_win_space(d, t, &ex, &ey);
+    if (!deep || !mw_input_same_toplevel(t, deep)) ptr_in_win_space(d, t, &ex, &ey);
     XEvent ev;
     pt_event(d, t, &ev, type, ex, ey, state, detail, NotifyNormal, MW_NO_XI2);
     ev.xbutton.subwindow = sub;
@@ -1015,7 +557,7 @@ static void ptr_motion(void *data, struct wl_pointer *p, uint32_t time,
     }
 
     pointer_deliver(d, deep, MotionNotify, rx, ry,
-                    current_mods(d) | dp->ptr_state, 0, MW_MOTION_MASKS);
+                    mw_input_current_mods(d) | dp->ptr_state, 0, MW_MOTION_MASKS);
 }
 
 /* Does a passive grab registered for `grab_mods` fire for an event whose
@@ -1086,7 +628,7 @@ static void ptr_button(void *data, struct wl_pointer *p, uint32_t serial,
     /* Only buttons 1-5 have a state bit. */
     unsigned int btn_mask = (xbutton >= 1 && xbutton <= 5)
                             ? (1u << (8 + xbutton - 1)) : 0;
-    unsigned int ev_state = current_mods(d) | dp->ptr_state;
+    unsigned int ev_state = mw_input_current_mods(d) | dp->ptr_state;
     if (pressed) dp->ptr_state |= btn_mask;
     else dp->ptr_state &= ~btn_mask;
 
@@ -1127,9 +669,9 @@ static void ptr_button(void *data, struct wl_pointer *p, uint32_t serial,
     if (pressed && deep && !dp->ptr_grab_active && !dp->implicit_grab) {
         for (MwBtnGrab *g = dp->btn_grabs; g; g = g->next) {
             if (g->button != xbutton && g->button != AnyButton) continue;
-            if (!mw_grab_mods_match(g->modifiers, current_mods(d))) continue;
+            if (!mw_grab_mods_match(g->modifiers, mw_input_current_mods(d))) continue;
             MwWindow *gw = mw_window(d, g->window);
-            if (gw && (deep == gw || is_ancestor(gw, deep))) {
+            if (gw && (deep == gw || mw_input_is_ancestor(gw, deep))) {
                 dp->ptr_grab_window = gw;
                 dp->ptr_grab_owner = g->owner_events;
                 dp->ptr_grab_mask = g->event_mask;
@@ -1182,7 +724,7 @@ void mw_pointer_synthetic_release(Display *d, unsigned int xbutton)
 
     XEvent ev;
     pt_event(d, target, &ev, ButtonRelease, dp->ptr_x, dp->ptr_y,
-             current_mods(d) | dp->ptr_state, (int)xbutton, NotifyNormal, 0);
+             mw_input_current_mods(d) | dp->ptr_state, (int)xbutton, NotifyNormal, 0);
     if (want) { ev.xbutton.window = target->id; mw_put_event(d, &ev); }
     if (MW_TRACE())
         fprintf(stderr, "MW: synthetic ButtonRelease -> 0x%lx\n", target->id);
@@ -1203,7 +745,7 @@ static void wheel_click(Display *d, int axis, int dir){
     else                                         b = dir > 0 ? 7 : 6;
     /* Like any button: through grabs and propagation, with the held
      * buttons in the state. */
-    unsigned int st = current_mods(d) | dp->ptr_state;
+    unsigned int st = mw_input_current_mods(d) | dp->ptr_state;
     MwWindow *deep = dp->ptr_focus;
     pointer_deliver(d, deep, ButtonPress, dp->ptr_x, dp->ptr_y, st, (int)b,
                     ButtonPressMask);
@@ -1293,7 +835,7 @@ static void touch_send(Display *d, struct wl_surface *surface, int evtype,
                        int32_t id, wl_fixed_t sx, wl_fixed_t sy, uint32_t time)
 {
     if (!surface) return;
-    MwWindow *top = window_for_surface(d, surface);
+    MwWindow *top = mw_input_window_for_surface(d, surface);
     if (!top) return;
     int dev = mw_xi2_touch_device(d);
     if (!dev) dev = 6;
@@ -1361,7 +903,7 @@ static void seat_caps(void *data, struct wl_seat *seat, uint32_t caps)
     dp->seat_caps = caps;
     if ((caps & WL_SEAT_CAPABILITY_KEYBOARD) && !dp->wl_keyboard) {
         dp->wl_keyboard = wl_seat_get_keyboard(seat);
-        wl_keyboard_add_listener(dp->wl_keyboard, &keyboard_listener, d);
+        wl_keyboard_add_listener(dp->wl_keyboard, &mw_keyboard_listener, d);
     }
     if ((caps & WL_SEAT_CAPABILITY_POINTER) && !dp->wl_pointer) {
         dp->wl_pointer = wl_seat_get_pointer(seat);
@@ -1614,7 +1156,7 @@ Bool XQueryPointer(Display *d, Window w, Window *root, Window *child,
     if (root_y) *root_y = py;
     if (win_x) *win_x = rx;
     if (win_y) *win_y = ry;
-    if (mask) *mask = dp->ptr_state | current_mods(d);
+    if (mask) *mask = dp->ptr_state | mw_input_current_mods(d);
     /* The child of `w` under the pointer, or None when the pointer is on `w`
      * itself.  GDK uses this after an implicit grab ends to decide whether the
      * pointer left the grab window; always reporting None made it synthesize a
@@ -1662,7 +1204,7 @@ static void ptr_warp(Display *d, int root_x, int root_y)
     dp->ptr_x = rx; dp->ptr_y = ry;
     if (deep) {
         XEvent ev;
-        pt_event(d, deep, &ev, MotionNotify, rx, ry, current_mods(d),
+        pt_event(d, deep, &ev, MotionNotify, rx, ry, mw_input_current_mods(d),
                  0, NotifyNormal, 0);
         ev.xmotion.window = deep->id;
         mw_put_event(d, &ev);

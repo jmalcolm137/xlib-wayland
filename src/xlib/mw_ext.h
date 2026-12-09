@@ -1,0 +1,72 @@
+/* mw_ext.h — private bridge interface between libX11.so.6 and the sibling
+ * extension facades (libXfixes, libXdamage, libXcursor, libXext, libXinerama).
+ *
+ * Every function declared here is exported through src/xlib/libX11.map and
+ * checked against the implementation in libX11, eliminating ad-hoc local
+ * `extern` declarations in the facade libraries.
+ */
+#ifndef MW_EXT_H
+#define MW_EXT_H
+
+#include <stdint.h>
+#include <X11/Xlib.h>
+#include <X11/Xutil.h>
+
+#ifndef MW_EXPORT
+#define MW_EXPORT __attribute__((visibility("default")))
+#endif
+
+/* Extension event and error base numbers (shared by extension.c and facades). */
+#define MW_XFIXES_EVENT_BASE  92
+#define MW_XFIXES_ERROR_BASE  128
+#define MW_XDAMAGE_EVENT_BASE 94
+#define MW_XDAMAGE_ERROR_BASE 155
+#define MW_XSHM_EVENT_BASE    95
+#define MW_XSYNC_EVENT_BASE   96
+#define MW_XSYNC_ERROR_BASE   156
+
+/* Time / event queue / region bridge */
+MW_EXPORT Time mw_now(void);
+MW_EXPORT void mw_queue_event(Display *d, XEvent *ev);
+MW_EXPORT int  mw_region_rectangles(Region r, XRectangle **out);
+
+/* Xcursor bridge */
+MW_EXPORT Cursor      mw_cursor_load_named(Display *d, const char *name);
+MW_EXPORT Cursor      mw_cursor_load_shape(Display *d, unsigned int shape);
+MW_EXPORT Cursor      mw_cursor_from_image(Display *d, int w, int h,
+                                           int xhot, int yhot,
+                                           const uint32_t *pixels);
+MW_EXPORT const char *mw_cursor_theme_peek(Display *d);
+MW_EXPORT int         mw_cursor_size_get(Display *d);
+MW_EXPORT void        mw_cursor_theme_set(Display *d, const char *theme);
+MW_EXPORT void        mw_cursor_size_set(Display *d, int size);
+
+/* XFIXES / SYNC bridge */
+MW_EXPORT Bool          mw_xfixes_query(int *event_base, int *error_base);
+MW_EXPORT void          mw_xfixes_select_input(Display *d, Window w,
+                                               Atom selection,
+                                               unsigned long mask);
+MW_EXPORT unsigned long mw_xfixes_new_region(Display *d, XRectangle *rects, int n);
+MW_EXPORT void          mw_xfixes_free_region(Display *d, unsigned long region);
+MW_EXPORT Region        mw_xfixes_region(Display *d, unsigned long region);
+MW_EXPORT void          mw_xfixes_change_cursor(Display *d, Cursor image,
+                                                Cursor target);
+MW_EXPORT unsigned long mw_xsync_new_counter(Display *d);
+
+/* DAMAGE bridge */
+MW_EXPORT int           mw_xdamage_eventbase(void);
+MW_EXPORT int           mw_xdamage_errorbase(void);
+MW_EXPORT unsigned long mw_xdamage_new(Display *d, Drawable drawable, int level);
+MW_EXPORT void          mw_xdamage_free(Display *d, unsigned long id);
+MW_EXPORT void          mw_xdamage_subtract(Display *d, unsigned long damage,
+                                            unsigned long repair,
+                                            unsigned long parts);
+MW_EXPORT void          mw_xdamage_add(Display *d, Drawable drawable,
+                                       unsigned long region);
+
+/* Xinerama bridge */
+MW_EXPORT int  mw_xinerama_count(Display *d);
+MW_EXPORT void mw_xinerama_screen(Display *d, int i,
+                                  int *x, int *y, int *w, int *h);
+
+#endif /* MW_EXT_H */

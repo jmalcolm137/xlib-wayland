@@ -12,14 +12,7 @@
 #include <string.h>
 #include <X11/Xutil.h>
 
-/* Shim entry points (src/xlib/xfixes.c), exported from libX11.so.6. */
-extern Bool   mw_xfixes_query(int *event_base, int *error_base);
-extern void   mw_xfixes_select_input(Display *, Window, Atom, unsigned long);
-extern unsigned long mw_xfixes_new_region(Display *, XRectangle *, int);
-extern void   mw_xfixes_free_region(Display *, unsigned long);
-extern Region mw_xfixes_region(Display *, unsigned long);
-extern int    mw_region_rectangles(Region, XRectangle **);
-extern void   mw_xfixes_change_cursor(Display *, Cursor, Cursor);
+#include "mw_ext.h"
 
 Bool XFixesQueryExtension(Display *dpy, int *event_base_return,
                           int *error_base_return)

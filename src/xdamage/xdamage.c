@@ -7,13 +7,7 @@
 #include <X11/Xlib.h>
 #include <X11/extensions/Xdamage.h>
 
-extern unsigned long mw_xdamage_new(Display *, Drawable, int);
-extern void          mw_xdamage_free(Display *, unsigned long);
-extern int           mw_xdamage_eventbase(void);
-extern int           mw_xdamage_errorbase(void);
-extern void          mw_xdamage_subtract(Display *, unsigned long, unsigned long,
-                                         unsigned long);
-extern void          mw_xdamage_add(Display *, Drawable, unsigned long);
+#include "mw_ext.h"
 
 Bool XDamageQueryExtension(Display *dpy, int *event_base_return,
                            int *error_base_return)

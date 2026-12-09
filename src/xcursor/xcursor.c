@@ -13,15 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Shim entry points (src/xlib/cursor.c), exported from libX11.so.6. */
-extern Cursor mw_cursor_load_named(Display *, const char *);
-extern Cursor mw_cursor_load_shape(Display *, unsigned int);
-extern Cursor mw_cursor_from_image(Display *, int, int, int, int, const uint32_t *);
-extern char  *mw_cursor_theme_get(Display *);
-extern const char *mw_cursor_theme_peek(Display *);
-extern int    mw_cursor_size_get(Display *);
-extern void   mw_cursor_theme_set(Display *, const char *);
-extern void   mw_cursor_size_set(Display *, int);
+#include "mw_ext.h"
 
 XcursorImage *XcursorImageCreate(int width, int height)
 {

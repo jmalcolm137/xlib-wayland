@@ -89,19 +89,23 @@ inc = include_directories('src/xlib', 'src/raster', 'src/wayland', 'src/xft')
 
 raster_sources = files('src/raster/raster_cairo.c')
 wayland_sources = files('src/wayland/wl.c', 'src/wayland/surface.c',
-                        'src/wayland/clipboard.c', 'src/wayland/wakeup.c')
+                        'src/wayland/decor.c', 'src/wayland/clipboard.c',
+                        'src/wayland/wakeup.c')
 xlib_sources = files(
-  'src/xlib/aliases.c', 'src/xlib/atom.c', 'src/xlib/color.c', 'src/xlib/compat.c',
-  'src/xlib/cursor.c', 'src/xlib/display.c', 'src/xlib/drawing.c', 'src/xlib/event.c',
-  'src/xlib/font.c', 'src/xlib/geometry.c', 'src/xlib/image.c',
-  'src/xlib/input.c', 'src/xlib/keymap.c', 'src/xlib/region.c',
-  'src/xlib/resource.c', 'src/xlib/selection.c', 'src/xlib/window.c',
-  'src/xlib/xim.c', 'src/xlib/xi2.c', 'src/xlib/xkb.c', 'src/xlib/xmb.c', 'src/xlib/xtcompat.c', 'src/xlib/xlibint.c',
+  'src/xlib/aliases.c', 'src/xlib/atom.c', 'src/xlib/cde.c', 'src/xlib/color.c',
+  'src/xlib/compat.c', 'src/xlib/context.c', 'src/xlib/cursor.c',
+  'src/xlib/display.c', 'src/xlib/drawing.c', 'src/xlib/event.c',
+  'src/xlib/extension.c', 'src/xlib/font.c', 'src/xlib/geometry.c',
+  'src/xlib/image.c', 'src/xlib/input.c', 'src/xlib/keyboard.c', 'src/xlib/keymap.c',
+  'src/xlib/region.c', 'src/xlib/resource.c', 'src/xlib/selection.c',
+  'src/xlib/window.c', 'src/xlib/xim.c', 'src/xlib/xi2.c', 'src/xlib/xkb.c',
+  'src/xlib/xmb.c', 'src/xlib/xtcompat.c', 'src/xlib/xlibint.c',
   'src/xlib/xresources.c', 'src/xlib/xftbridge.c', 'src/xlib/render.c',
-  'src/xlib/xshape.c', 'src/xlib/broker.c', 'src/xlib/smprops.c', 'src/xlib/dnd.c',
-  'src/xlib/xsettings.c', 'src/xlib/fdio.c', 'src/xlib/xdnd.c', 'src/xlib/xfixes.c', 'src/xlib/xsync.c',
-  'src/xlib/xdamage.c', 'src/xlib/session.c', 'src/xlib/xinerama.c', 'src/xlib/util.c',
-  'src/xlib/layout.c')
+  'src/xlib/xshape.c', 'src/xlib/broker.c', 'src/xlib/smprops.c',
+  'src/xlib/dnd.c', 'src/xlib/xsettings.c', 'src/xlib/fdio.c',
+  'src/xlib/xdnd.c', 'src/xlib/xfixes.c', 'src/xlib/xsync.c',
+  'src/xlib/xdamage.c', 'src/xlib/session.c', 'src/xlib/xinerama.c',
+  'src/xlib/util.c', 'src/xlib/layout.c')
 
 libx11_deps = [x_headers, wl_dep, wcursor_dep, xkb_dep, cairo_dep, ft_dep, fc_dep,
                pixman_dep, threads_dep, m_dep]
@@ -579,7 +583,8 @@ if get_option('tools')
   ]
   wl_server_dep = dependency('wayland-server')
   headless_compositor = executable('headless-compositor',
-    'tools/headless-compositor.c', server_protos,
+    ['tools/headless-compositor.c', 'tools/hc_capture.c', 'tools/hc_extras.c',
+     'tools/hc_data_device.c', 'tools/hc_script.c'], server_protos,
     include_directories: inc,
     dependencies: [wl_server_dep, xkb_dep, dependency('libpng')],
     install: false)

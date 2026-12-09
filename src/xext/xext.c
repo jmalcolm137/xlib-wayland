@@ -25,14 +25,13 @@ typedef struct _MwXextError xError;
 #include <X11/extensions/MITMisc.h>
 #include <X11/extensions/security.h>
 
-extern void mw_queue_event(Display *d, XEvent *ev);   /* libX11 (shim) */
+#include "mw_ext.h"
 #include <X11/Xauth.h>
 
 #include <stdlib.h>
 #include <string.h>
 
 /* Shim helper (src/xlib/xsync.c): allocate a counter id. */
-extern unsigned long mw_xsync_new_counter(Display *);
 extern int (*XESetCloseDisplay(Display *, int, int (*)(Display *, XExtCodes *)))(Display *, XExtCodes *);
 
 /* --------------------------------------------------------------- extutil */
