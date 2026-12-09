@@ -36,7 +36,7 @@ static bool session_enabled(Display *d)
 void mw_session_init(Display *d)
 {
     XDisplayImpl *dp = MWD(d);
-    dp->session_fd = -1;
+    __atomic_store_n(&dp->session_fd, -1, __ATOMIC_SEQ_CST);
     dp->session_path[0] = 0;
     if (!session_enabled(d)) return;
 
@@ -91,7 +91,7 @@ void mw_session_fini(Display *d)
 
 int mw_session_poll_fd(Display *d)
 {
-    return MWD(d)->session_fd;
+    return __atomic_load_n(&MWD(d)->session_fd, __ATOMIC_SEQ_CST);
 }
 
 /* Deliver `msg` (a WM_PROTOCOLS atom) to every mapped toplevel that listed it
@@ -137,8 +137,9 @@ static void session_deliver(Display *d, Atom msg)
 void mw_session_handle_ready(Display *d)
 {
     XDisplayImpl *dp = MWD(d);
-    if (dp->session_fd < 0) return;
-    int fd = accept4(dp->session_fd, NULL, NULL, SOCK_CLOEXEC | SOCK_NONBLOCK);
+    int sfd = __atomic_load_n(&dp->session_fd, __ATOMIC_SEQ_CST);
+    if (sfd < 0) return;
+    int fd = accept4(sfd, NULL, NULL, SOCK_CLOEXEC | SOCK_NONBLOCK);
     if (fd < 0) return;
     if (!mw_peer_is_self(fd)) { close(fd); return; }
     /* The connection is accepted as soon as it is made, possibly before

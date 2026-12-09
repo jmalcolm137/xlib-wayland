@@ -582,8 +582,7 @@ xlib-wayland/
    It sizes toplevels, exposes their `wl_shm` buffers, and can (a) dump a frame to PNG and
    (b) replay a scripted input sequence (pointer motion/button, key presses). This makes the
    full render+input path testable in CI with no display server.
-3. **Golden-image tests** (`tests/test_draw.c` + `run-headless.sh`) — draw known primitives and
-   text, capture the compositor's output, compare against a reference PNG.
+3. **Golden-image / pixel checks** (`tests/test_draw.c` + `tests/integration/xlib.sh` + `tests/pixcheck.py`) — draw known primitives and text, capture the compositor's composited output, and assert pixel colours.
 4. **End-to-end** — build and launch XV and NEdit under the headless compositor; script a few
    interactions; assert exit status and frame hashes.
 
@@ -823,15 +822,7 @@ children + `XGrabPointer(owner_events=True)`) driven by `tests/popup.input`.
    lines below, so deriving crossing events the same way also made the two
    self-consistent.)
 
-Both are covered by `scripts/run-tests.sh`, which asserts the menu posts,
-item 1 arms, the press reaches the item window with item-relative
-coordinates, and the selection fires.
-
-Still not covered by the harness: the test compositor's `popup_grab` is a
-no-op (no implicit grab, no dismiss-on-outside-click) and its PNG capture
-writes the toplevel buffer only, so an open menu is not visible in a golden
-image.  Real Motif menus are covered by the `motif` suite (`xm-menubar`,
-`xm-flow`).
+Both are covered by `tests/integration/menus.sh` (registered in `meson test --suite integration`), which asserts the menu posts, item 1 arms, the press reaches the item window with item-relative coordinates, and the selection fires — including composited popup PNG capture and outside-click dismissal (`popup-paint`, `popup-dismiss`, `popup-remap`). Real Motif menus are covered by the `motif` suite (`xm-menubar`, `xm-flow`).
 
 ### 9.5 Remaining work (M5+)
 

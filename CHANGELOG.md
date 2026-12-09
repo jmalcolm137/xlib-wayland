@@ -31,7 +31,15 @@ All notable changes to `xlib-wayland` are documented in this file.
 - Collapsed `wayland-scanner` targets in `meson.build` into `foreach` loops and
   fixed `.pc` generation (removed invalid `subdirs: 'X11'`).
 - Achieved zero warnings across all 10 libraries under
-  `-Wall -Wextra -Wmissing-prototypes -Wshadow -Werror`.
+  `-Wall -Wextra -Wmissing-prototypes -Wshadow -Werror` (enforced in `meson.build`).
+- Fixed shutdown-order race between `broker_thread` and `wake_thread`, atomic fd
+  handling in `broker.c`/`wakeup.c`/`session.c`, XI2 OOM wire-builder guard and
+  touch class count, Render glyph OOM loop, Xft OOM handling, and error-queue
+  copy-by-value delivery.
+- Implemented real 1-bit bitmap shaping in `XShapeCombineMask`, deduplicated the
+  Xcursor reader into `src/xlib/xcursor_io.h`, closed all remaining public `libXft`
+  and `libXcursor` Xorg ABI gaps, added `-Dcde` and `-Dfuzz` build options, and
+  added TSan + lint CI jobs.
 
 ## [0.1.0] - 2026-12
 

@@ -16,4 +16,9 @@ Summary of implemented X11/Wayland subsystems and links to the detailed per-feat
 | **XFixes** | Working (selection notify, regions, cursor hide) | `src/xfixes/`, `src/xlib/xfixes.c` | [XFIXES-STATUS.md](XFIXES-STATUS.md) |
 | **XInput2 (`libXi`)** | Working (pointer, keyboard, touch cookies) | `src/xlib/xi2.c` | [XI2-STATUS.md](XI2-STATUS.md) |
 | **XSETTINGS** | Working (live config file reload) | `src/xlib/xsettings.c` | [XSETTINGS-STATUS.md](XSETTINGS-STATUS.md) |
+| **Xft (`libXft`)** | Full Xorg ABI parity (0 gaps) | `src/xft/xft.c`, `src/xlib/xftbridge.c` | [tests/abi/xorg/libXft.gaps](../tests/abi/xorg/libXft.gaps) |
+| **XRandR (`libXrandr`)** | Full Xorg ABI parity (0 gaps, RandR 1.4) | `src/xrandr/xrandr.c`, `src/xlib/xinerama.c` | [tests/abi/xorg/libXrandr.gaps](../tests/abi/xorg/libXrandr.gaps) |
+| **Xinerama (`libXinerama`)** | Full Xorg ABI parity (0 gaps) | `src/xinerama/xinerama.c`, `src/xlib/xinerama.c` | [tests/abi/xorg/libXinerama.gaps](../tests/abi/xorg/libXinerama.gaps) |
+| **Xcursor (`libXcursor`)** | Working (file/theme I/O, ARGB, MD5 hash) | `src/xcursor/xcursor.c`, `src/xlib/xcursor_io.h` | [tests/abi/xorg/libXcursor.gaps](../tests/abi/xorg/libXcursor.gaps) |
+| **Xlib-XCB (`libX11-xcb`)** | Full Xorg ABI parity (0 gaps) | `src/x11xcb/x11xcb.c` | [tests/abi/xorg/libX11-xcb.gaps](../tests/abi/xorg/libX11-xcb.gaps) |
 | **Firefox (GTK3 X11)** | Running (software / Skia path) | Full stack + `libX11-xcb` | [FIREFOX-STATUS.md](FIREFOX-STATUS.md) |
