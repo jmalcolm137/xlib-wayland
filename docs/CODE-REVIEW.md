@@ -335,7 +335,23 @@ And in the code the first pass covered least:
     NULL offer guard; `xdnd.c` `TARGETS` refusal lockup; `XOpenDisplay`/
     `XCloseDisplay` lock race; `XPeekEvent` error wakeup loop.
 
+### Thin line endpoints
+
+- Zero-width lines draw both endpoints whichever way they run (cairo's
+  half-open coverage dropped the final one, or for right-to-left lines the
+  first); CapNotLast omits only the final one, per segment for
+  `XDrawSegments`; a zero-length line is a point.  A closed polyline is
+  closed rather than capped, so under GXxor its closing point stays drawn;
+  dash patterns keep their phase.
+- `XNewModifiermap` allocates the map as one block, like
+  `XGetModifierMapping`, so `XFreeModifiermap` no longer leaks the key
+  array of a map built with `XInsertModifiermapEntry`.
+
 ## Still open
 
-- Zero-width lines do not draw their final endpoint (X draws it for
-  CapButt; only CapNotLast omits it).
+- Under the ASan build, nine `meson test` cases fail for reasons outside
+  the library: LeakSanitizer reports the test programs' own unfreed images
+  (`composite`, `render-extra`, `xi2-touch`) and fontconfig's caches
+  (`xft`, `xft-render`), and the system clients (`xdpyinfo`, `xinput`,
+  `setxkbmap`, `x11-clients`) need libasan preloaded.  The normal build
+  passes.
