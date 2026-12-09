@@ -1,6 +1,7 @@
 /* cursor.c — X cursors mapped onto the Wayland cursor API. */
 #define _GNU_SOURCE
 #include "internal.h"
+#include "xcursor_io.h"
 
 #include <wayland-cursor.h>
 #include <stdio.h>
@@ -384,103 +385,18 @@ void mw_cursor_size_set(Display *d, int size)
 /* ------------------------------------------- cursor pixels (XFixes images) */
 
 /* libwayland-cursor keeps a theme cursor's pixels in a private shm pool, so
- * XFixesGetCursorImage reads the Xcursor file it loaded: the first image of
- * the nominal size nearest the theme size. */
-#define XCUR_MAGIC 0x72756358u           /* "Xcur" */
-#define XCUR_IMAGE 0xfffd0002u
-
-static uint32_t rd32(const unsigned char *p)
-{
-    return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 |
-           (uint32_t)p[3] << 24;
-}
-
-static uint32_t *xcursor_file_image(const char *path, int size, int *w, int *h,
-                                    int *xhot, int *yhot)
-{
-    FILE *f = fopen(path, "rb");
-    if (!f) return NULL;
-    unsigned char *buf = NULL;
-    size_t len = 0;
-    if (fseek(f, 0, SEEK_END) == 0) {
-        long n = ftell(f);
-        if (n > 16 && n < (16l << 20) && fseek(f, 0, SEEK_SET) == 0 &&
-            (buf = malloc((size_t)n)) && fread(buf, 1, (size_t)n, f) == (size_t)n)
-            len = (size_t)n;
-    }
-    fclose(f);
-    uint32_t *out = NULL;
-    if (!len || rd32(buf) != XCUR_MAGIC) goto done;
-    uint32_t hdr = rd32(buf + 4), ntoc = rd32(buf + 12);
-    if (hdr < 16 || hdr > len || ntoc > (len - hdr) / 12) goto done;
-    uint32_t best = 0, pos = 0;
-    for (uint32_t i = 0; i < ntoc; i++) {
-        const unsigned char *t = buf + hdr + i * 12;
-        if (rd32(t) != XCUR_IMAGE) continue;
-        uint32_t sub = rd32(t + 4);
-        if (!pos || abs((int)sub - size) < abs((int)best - size)) {
-            best = sub;
-            pos = rd32(t + 8);
-        }
-    }
-    if (!pos || pos > len || len - pos < 36) goto done;
-    const unsigned char *c = buf + pos;
-    uint32_t cw = rd32(c + 16), ch = rd32(c + 20);
-    if (rd32(c + 4) != XCUR_IMAGE || cw == 0 || ch == 0 || cw > 0x7fff ||
-        ch > 0x7fff || (len - pos - 36) / 4 / cw < ch)
-        goto done;
-    out = malloc((size_t)cw * ch * 4);
-    if (!out) goto done;
-    for (size_t i = 0; i < (size_t)cw * ch; i++) out[i] = rd32(c + 36 + i * 4);
-    *w = (int)cw; *h = (int)ch;
-    *xhot = (int)rd32(c + 24); *yhot = (int)rd32(c + 28);
-done:
-    free(buf);
-    return out;
-}
-
+ * XFixesGetCursorImage reads the Xcursor file it loaded via the shared
+ * xcursor_io.h reader (the first image of the nominal size nearest the theme
+ * size). */
 static uint32_t *theme_image(const char *theme, const char *name, int size,
                              int *w, int *h, int *xhot, int *yhot, int depth)
 {
-    if (depth > 8 || !theme || !*theme || strchr(theme, '/')) return NULL;
-    const char *env = getenv("XCURSOR_PATH");
-    const char *path = env && *env ? env :
-        "~/.local/share/icons:~/.icons:/usr/share/icons:/usr/share/pixmaps";
-    const char *home = getenv("HOME");
-    char dir[1024], file[1400];
-    char inherits[512] = "";
-    for (const char *p = path; *p; ) {
-        size_t n = strcspn(p, ":");
-        if (n && n < sizeof dir) {
-            if (p[0] == '~' && home)
-                snprintf(dir, sizeof dir, "%s%.*s", home, (int)n - 1, p + 1);
-            else
-                snprintf(dir, sizeof dir, "%.*s", (int)n, p);
-            snprintf(file, sizeof file, "%s/%s/cursors/%s", dir, theme, name);
-            uint32_t *px = xcursor_file_image(file, size, w, h, xhot, yhot);
-            if (px) return px;
-            snprintf(file, sizeof file, "%s/%s/index.theme", dir, theme);
-            FILE *f = !*inherits ? fopen(file, "r") : NULL;
-            if (f) {
-                char line[512];
-                while (fgets(line, sizeof line, f))
-                    if (!strncmp(line, "Inherits", 8)) {
-                        char *v = strchr(line, '=');
-                        if (v) snprintf(inherits, sizeof inherits, "%s", v + 1);
-                        break;
-                    }
-                fclose(f);
-            }
-        }
-        p += n;
-        if (*p == ':') p++;
-    }
-    for (char *save = NULL, *t = strtok_r(inherits, ",; \t\r\n", &save); t;
-         t = strtok_r(NULL, ",; \t\r\n", &save)) {
-        uint32_t *px = theme_image(t, name, size, w, h, xhot, yhot, depth + 1);
-        if (px) return px;
-    }
-    return NULL;
+    (void)depth;
+    FILE *f = mw_xcur_scan_theme(theme, name, mw_xcur_default_path(), 0);
+    if (!f) return NULL;
+    uint32_t *px = mw_xcur_read_best_image(f, size, w, h, xhot, yhot);
+    fclose(f);
+    return px;
 }
 
 /* The ARGB pixels of a cursor (malloc'd), or NULL when they are unknown. */

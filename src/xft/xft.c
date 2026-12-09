@@ -1150,3 +1150,52 @@ void XftTextRenderUtf16(Display *dpy, int op, Picture src, XftFont *pub,
     text_render(dpy, op, src, pub, dst, srcx, srcy, x, y, u, n, get32);
     free(u);
 }
+
+/* ----------------------------------------------------------- XftFontInfo */
+
+struct _XftFontInfo {
+    FcPattern *pattern;
+    FcChar32   hash;
+};
+
+XftFontInfo *XftFontInfoCreate(Display *dpy, _Xconst FcPattern *pattern)
+{
+    (void)dpy;
+    if (!pattern) return NULL;
+    XftFontInfo *fi = calloc(1, sizeof *fi);
+    if (!fi) return NULL;
+    fi->pattern = FcPatternDuplicate(pattern);
+    if (!fi->pattern) { free(fi); return NULL; }
+    fi->hash = FcPatternHash(fi->pattern);
+    return fi;
+}
+
+void XftFontInfoDestroy(Display *dpy, XftFontInfo *fi)
+{
+    (void)dpy;
+    if (!fi) return;
+    if (fi->pattern) FcPatternDestroy(fi->pattern);
+    free(fi);
+}
+
+FcChar32 XftFontInfoHash(_Xconst XftFontInfo *fi)
+{
+    return fi ? fi->hash : 0;
+}
+
+FcBool XftFontInfoEqual(_Xconst XftFontInfo *a, _Xconst XftFontInfo *b)
+{
+    if (a == b) return FcTrue;
+    if (!a || !b) return FcFalse;
+    return FcPatternEqual(a->pattern, b->pattern);
+}
+
+XftFont *XftFontOpenInfo(Display *dpy, FcPattern *pattern, XftFontInfo *fi)
+{
+    if (pattern)
+        return XftFontOpenPattern(dpy, pattern);
+    if (!fi || !fi->pattern) return NULL;
+    FcPattern *dup = FcPatternDuplicate(fi->pattern);
+    if (!dup) return NULL;
+    return XftFontOpenPattern(dpy, dup);
+}

@@ -51,13 +51,52 @@ void mw_shape_combine_rectangles(Display *d, Window dest, int kind, int x_off,
 void mw_shape_combine_mask(Display *d, Window dest, int kind, int x_off, int y_off,
                        Pixmap src, int op)
 {
-    (void)x_off; (void)y_off; (void)src; (void)op;
     MwWindow *w = mw_window(d, dest);
-    if (w && kind == ShapeBounding) {
-        if (w->has_shape) pixman_region32_fini(&w->shape);
-        w->has_shape = false;
-        mw_window_damage(w);
+    if (!w) return;
+    if (kind != ShapeBounding && kind != ShapeClip) return;
+    if (src == None) {
+        if (kind == ShapeBounding) {
+            if (w->has_shape) pixman_region32_fini(&w->shape);
+            w->has_shape = false;
+            mw_window_damage(w);
+        }
+        return;
     }
+    mw_render_drain(d);
+    MwPixmap *pm = mw_pixmap(d, src);
+    if (!pm || !pm->surface) return;
+    int pw = mw_surface_width(pm->surface);
+    int ph = mw_surface_height(pm->surface);
+    const uint32_t *px = (const uint32_t *)mw_surface_data(pm->surface);
+    int stride = mw_surface_stride(pm->surface) / 4;
+    if (!px || pw <= 0 || ph <= 0 || stride <= 0) return;
+
+    XRectangle *rects = NULL;
+    size_t nrects = 0, cap = 0;
+    for (int y = 0; y < ph; y++) {
+        const uint32_t *row = px + (size_t)y * (size_t)stride;
+        int x = 0;
+        while (x < pw) {
+            if (row[x] & 1u) {
+                int x0 = x;
+                while (x < pw && (row[x] & 1u)) x++;
+                if (!MW_GROW(rects, cap, nrects + 1)) {
+                    free(rects);
+                    return;
+                }
+                rects[nrects].x = (short)x0;
+                rects[nrects].y = (short)y;
+                rects[nrects].width = (unsigned short)(x - x0);
+                rects[nrects].height = 1;
+                nrects++;
+            } else {
+                x++;
+            }
+        }
+    }
+    mw_shape_combine_rectangles(d, dest, kind, x_off, y_off,
+                                rects, (int)nrects, op, YXBanded);
+    free(rects);
 }
 
 void mw_shape_combine_shape(Display *d, Window dest, int kind, int x_off, int y_off,

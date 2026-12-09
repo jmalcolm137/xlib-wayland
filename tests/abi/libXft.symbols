@@ -36,9 +36,14 @@ XftDrawVisual
 XftFontCheckGlyph
 XftFontClose
 XftFontCopy
+XftFontInfoCreate
+XftFontInfoDestroy
+XftFontInfoEqual
+XftFontInfoHash
 XftFontLoadGlyphs
 XftFontMatch
 XftFontOpen
+XftFontOpenInfo
 XftFontOpenName
 XftFontOpenPattern
 XftFontOpenXlfd

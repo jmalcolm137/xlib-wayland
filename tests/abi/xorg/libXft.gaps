@@ -1,5 +1,0 @@
-XftFontInfoCreate
-XftFontInfoDestroy
-XftFontInfoEqual
-XftFontInfoHash
-XftFontOpenInfo

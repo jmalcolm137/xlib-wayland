@@ -19,6 +19,7 @@
 #include <string.h>
 
 #include "mw_ext.h"
+#include "xcursor_io.h"
 
 /* ------------------------------------------------------- object helpers */
 
@@ -181,8 +182,7 @@ static XcursorBool read_uint(XcursorFile *file, XcursorUInt *v)
 {
     unsigned char b[4];
     if ((*file->read)(file, b, 4) != 4) return XcursorFalse;
-    *v = (XcursorUInt)b[0] | (XcursorUInt)b[1] << 8 |
-         (XcursorUInt)b[2] << 16 | (XcursorUInt)b[3] << 24;
+    *v = (XcursorUInt)mw_xcur_rd32(b);
     return XcursorTrue;
 }
 
@@ -284,11 +284,8 @@ static XcursorImage *image_read(XcursorFile *file, const XcHeader *h,
             free(row);
             return NULL;
         }
-        for (XcursorUInt x = 0; x < w; x++, p++) {
-            const unsigned char *b = row + x * 4;
-            *p = (XcursorPixel)b[0] | (XcursorPixel)b[1] << 8 |
-                 (XcursorPixel)b[2] << 16 | (XcursorPixel)b[3] << 24;
-        }
+        for (XcursorUInt x = 0; x < w; x++, p++)
+            *p = (XcursorPixel)mw_xcur_rd32(row + x * 4);
     }
     free(row);
     return image;
@@ -764,70 +761,12 @@ int XcursorLibraryShape(const char *library)
     return -1;
 }
 
-/* dir (len bytes, "~" expanded) + "/" + a + b + c, or NULL. */
-static char *path_join(const char *dir, size_t len, const char *a,
-                       const char *b, const char *c)
-{
-    const char *home = "";
-    if (len && dir[0] == '~' && (len == 1 || dir[1] == '/')) {
-        home = getenv("HOME");
-        if (!home) return NULL;
-        dir++;
-        len--;
-    }
-    size_t n = strlen(home) + len + strlen(a) + strlen(b) + strlen(c) + 2;
-    char *s = malloc(n);
-    if (s) snprintf(s, n, "%s%.*s/%s%s%s", home, (int)len, dir, a, b, c);
-    return s;
-}
-
-/* The Inherits= value of dir/theme/index.theme, or NULL. */
-static char *theme_inherits(const char *dir, size_t len, const char *theme)
-{
-    char *path = path_join(dir, len, theme, "/index.theme", "");
-    FILE *f = path ? fopen(path, "r") : NULL;
-    free(path);
-    if (!f) return NULL;
-    char line[1024], *result = NULL;
-    while (!result && fgets(line, sizeof line, f)) {
-        if (strncmp(line, "Inherits", 8)) continue;
-        char *p = line + 8;
-        while (*p == ' ' || *p == '\t') p++;
-        if (*p++ != '=') continue;
-        p[strcspn(p, "\r\n")] = 0;
-        result = strdup(p);
-    }
-    fclose(f);
-    return result;
-}
-
-static FILE *scan_theme(const char *theme, const char *name, int depth)
-{
-    if (!theme || !*theme || depth > 16) return NULL;
-    FILE *f = NULL;
-    char *inherits = NULL;
-    const char *p = XcursorLibraryPath();
-    while (!f && p) {
-        const char *colon = strchr(p, ':');
-        size_t len = colon ? (size_t)(colon - p) : strlen(p);
-        if (len) {
-            char *full = path_join(p, len, theme, "/cursors/", name);
-            if (full) { f = fopen(full, "rb"); free(full); }
-            if (!f && !inherits) inherits = theme_inherits(p, len, theme);
-        }
-        p = colon ? colon + 1 : NULL;
-    }
-    for (char *s = inherits, *tok; !f && s && (tok = strtok_r(s, ",; \t", &s));)
-        if (strcmp(tok, theme)) f = scan_theme(tok, name, depth + 1);
-    free(inherits);
-    return f;
-}
-
 static FILE *library_open(const char *file, const char *theme)
 {
     if (!file || !*file || strchr(file, '/')) return NULL;
-    FILE *f = theme ? scan_theme(theme, file, 0) : NULL;
-    if (!f) f = scan_theme("default", file, 0);
+    const char *path = XcursorLibraryPath();
+    FILE *f = theme ? mw_xcur_scan_theme(theme, file, path, 0) : NULL;
+    if (!f) f = mw_xcur_scan_theme("default", file, path, 0);
     return f;
 }
 
@@ -932,4 +871,58 @@ XcursorBool XcursorGetThemeCore(Display *dpy)
 {
     (void)dpy;
     return theme_core;
+}
+
+/* ------------------------------------------- Xlib cursor hook entry points */
+
+void XcursorImageHash(XImage *image,
+                      unsigned char hash[XCURSOR_BITMAP_HASH_SIZE])
+{
+    memset(hash, 0, XCURSOR_BITMAP_HASH_SIZE);
+    if (!image || image->width <= 0 || image->height <= 0) return;
+    /* Deterministic 128-bit FNV-1a-style fingerprint of the bitmap pixels. */
+    uint64_t h1 = 14695981039346656037ULL;
+    uint64_t h2 = 0x9e3779b97f4a7c15ULL;
+    h1 = (h1 ^ (uint64_t)image->width) * 1099511628211ULL;
+    h2 = (h2 ^ (uint64_t)image->height) * 1099511628211ULL;
+    for (int y = 0; y < image->height; y++) {
+        for (int x = 0; x < image->width; x++) {
+            unsigned long p = XGetPixel(image, x, y) & 1UL;
+            h1 = (h1 ^ (p + (uint64_t)x)) * 1099511628211ULL;
+            h2 = (h2 ^ (p + (uint64_t)y)) * 1099511628211ULL;
+        }
+    }
+    memcpy(hash, &h1, 8);
+    memcpy(hash + 8, &h2, 8);
+}
+
+void XcursorNoticeCreateBitmap(Display *dpy, Pixmap pid,
+                               unsigned int width, unsigned int height)
+{
+    (void)dpy; (void)pid; (void)width; (void)height;
+}
+
+void XcursorNoticePutBitmap(Display *dpy, Drawable draw, XImage *image)
+{
+    (void)dpy; (void)draw; (void)image;
+}
+
+Cursor XcursorTryShapeBitmapCursor(Display *dpy, Pixmap source, Pixmap mask,
+                                   XColor *foreground, XColor *background,
+                                   unsigned int x, unsigned int y)
+{
+    (void)dpy; (void)source; (void)mask; (void)foreground; (void)background;
+    (void)x; (void)y;
+    return None;
+}
+
+Cursor XcursorTryShapeCursor(Display *dpy, Font source_font, Font mask_font,
+                             unsigned int source_char, unsigned int mask_char,
+                             XColor _Xconst *foreground,
+                             XColor _Xconst *background)
+{
+    (void)source_font; (void)mask_font; (void)mask_char;
+    (void)foreground; (void)background;
+    if ((source_char >> 1) >= (unsigned int)NUM_STANDARD_NAMES) return None;
+    return XcursorShapeLoadCursor(dpy, source_char);
 }

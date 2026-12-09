@@ -297,6 +297,35 @@ int main(void)
     CHECK(fs && fs->nfont == 0);
     if (fs) FcFontSetDestroy(fs);
 
+    /* XftFontInfo* + XftFontOpenInfo */
+    FcPattern *pat = FcNameParse((const FcChar8 *)"monospace:size=12");
+    XftFontInfo *fi1 = XftFontInfoCreate(d, pat);
+    XftFontInfo *fi2 = XftFontInfoCreate(d, pat);
+    CHECK(fi1 && fi2 && XftFontInfoEqual(fi1, fi2) &&
+          XftFontInfoHash(fi1) == XftFontInfoHash(fi2));
+    XftFont *fi_font = XftFontOpenInfo(d, NULL, fi1);
+    CHECK(fi_font != NULL);
+    if (fi_font) XftFontClose(d, fi_font);
+    XftFontInfoDestroy(d, fi1);
+    XftFontInfoDestroy(d, fi2);
+    FcPatternDestroy(pat);
+
+    /* XcursorTryShapeCursor + XcursorImageHash */
+    Cursor tc = XcursorTryShapeCursor(d, None, None, 68 /* XC_left_ptr */, 69,
+                                      NULL, NULL);
+    CHECK(tc != None);
+    if (tc) XFreeCursor(d, tc);
+    unsigned char h1[XCURSOR_BITMAP_HASH_SIZE], h2[XCURSOR_BITMAP_HASH_SIZE];
+    XImage *img = XCreateImage(d, DefaultVisual(d, s), 1, XYBitmap, 0,
+                               calloc(1, 4), 4, 4, 8, 1);
+    if (img) {
+        XPutPixel(img, 1, 1, 1);
+        XcursorImageHash(img, h1);
+        XcursorImageHash(img, h2);
+        CHECK(memcmp(h1, h2, sizeof h1) == 0);
+        XDestroyImage(img);
+    }
+
     Window w = XCreateSimpleWindow(d, RootWindow(d, s), 0, 0, 120, 60, 0,
                                    BlackPixel(d, s), WhitePixel(d, s));
     Pixmap pm = XCreatePixmap(d, w, 120, 60, (unsigned)DefaultDepth(d, s));

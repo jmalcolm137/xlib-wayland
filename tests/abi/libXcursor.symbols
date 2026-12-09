@@ -27,6 +27,7 @@ XcursorGetTheme
 XcursorGetThemeCore
 XcursorImageCreate
 XcursorImageDestroy
+XcursorImageHash
 XcursorImageLoadCursor
 XcursorImagesCreate
 XcursorImagesDestroy
@@ -39,6 +40,8 @@ XcursorLibraryLoadImage
 XcursorLibraryLoadImages
 XcursorLibraryPath
 XcursorLibraryShape
+XcursorNoticeCreateBitmap
+XcursorNoticePutBitmap
 XcursorSetDefaultSize
 XcursorSetResizable
 XcursorSetTheme
@@ -49,6 +52,8 @@ XcursorShapeLoadImage
 XcursorShapeLoadImages
 XcursorSupportsARGB
 XcursorSupportsAnim
+XcursorTryShapeBitmapCursor
+XcursorTryShapeCursor
 XcursorXcFileLoad
 XcursorXcFileLoadAllImages
 XcursorXcFileLoadImage

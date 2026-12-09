@@ -62,6 +62,25 @@ static void check_shape(Display *d, Window w)
     CHECK(got && n == 1 && got[0].x == 1 && got[0].width == 4);
     XFree(got);
 
+    /* Shaping with a real 1-bit bitmap applies its set pixels with offset. */
+    static const char bits[4] = {
+        0x0f, /* row 0: bits 0..3 (x=0..3) */
+        0x0f, /* row 1: bits 0..3 (x=0..3) */
+        0x30, /* row 2: bits 4..5 (x=4..5) */
+        0x30, /* row 3: bits 4..5 (x=4..5) */
+    };
+    Pixmap mask = XCreateBitmapFromData(d, w, bits, 8, 4);
+    CHECK(mask != None);
+    XShapeCombineMask(d, w, ShapeBounding, 10, 20, mask, ShapeSet);
+    CHECK(XShapeQueryExtents(d, w, &bs, &xb, &yb, &wb, &hb, &cs, &xc, &yc, &wc, &hc));
+    CHECK(bs && xb == 10 && yb == 20 && wb == 6 && hb == 4);
+    got = XShapeGetRectangles(d, w, ShapeBounding, &n, &ord);
+    CHECK(got && n == 2 &&
+          got[0].x == 10 && got[0].y == 20 && got[0].width == 4 && got[0].height == 2 &&
+          got[1].x == 14 && got[1].y == 22 && got[1].width == 2 && got[1].height == 2);
+    XFree(got);
+    XFreePixmap(d, mask);
+
     /* Unsetting the bounding shape (a None mask) restores the full window. */
     XShapeCombineMask(d, w, ShapeBounding, 0, 0, None, ShapeSet);
     CHECK(XShapeQueryExtents(d, w, &bs, &xb, &yb, &wb, &hb, &cs, &xc, &yc, &wc, &hc));
