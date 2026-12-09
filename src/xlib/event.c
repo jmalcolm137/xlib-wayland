@@ -211,13 +211,16 @@ void mw_put_event(Display *d, XEvent *ev)
     static long evtotal;
     static long evcount[64];
     if (MW_TRACE()) {
-        if ((unsigned)ev->xany.type < 64) evcount[ev->xany.type]++;
-        if (++evtotal % 20000 == 0) {
-            fprintf(stderr, "MW: events total=%ld:", evtotal);
-            for (int i = 0; i < 64; i++) if (evcount[i])
-                fprintf(stderr, " t%d=%ld", i, evcount[i]);
+        if ((unsigned)ev->xany.type < 64)
+            __atomic_fetch_add(&evcount[ev->xany.type], 1, __ATOMIC_RELAXED);
+        long tot = __atomic_add_fetch(&evtotal, 1, __ATOMIC_RELAXED);
+        if (tot % 20000 == 0) {
+            fprintf(stderr, "MW: events total=%ld:", tot);
+            for (int i = 0; i < 64; i++) {
+                long c = __atomic_exchange_n(&evcount[i], 0, __ATOMIC_RELAXED);
+                if (c) fprintf(stderr, " t%d=%ld", i, c);
+            }
             fprintf(stderr, "\n");
-            for (int i = 0; i < 64; i++) evcount[i] = 0;
         }
     }
     XEvent tmp;

@@ -470,18 +470,28 @@ int XRefreshKeyboardMapping(XMappingEvent *e) { (void)e; return 1; }
  * current modifiers (owned here). */
 char *XSetLocaleModifiers(_Xconst char *mods)
 {
+    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
     static char *cur;
-    if (!mods) return cur ? cur : (char *)"";
+    pthread_mutex_lock(&lock);
+    if (!mods) {
+        char *ret = cur ? cur : (char *)"";
+        pthread_mutex_unlock(&lock);
+        return ret;
+    }
     const char *want = mods;
     if (!*mods) {
         want = getenv("XMODIFIERS");
         if (!want) want = "";
     }
     char *n = strdup(want);
-    if (!n) return NULL;
+    if (!n) {
+        pthread_mutex_unlock(&lock);
+        return NULL;
+    }
     free(cur);
     cur = n;
-    return cur;
+    pthread_mutex_unlock(&lock);
+    return n;
 }
 Bool XSupportsLocale(void) { return True; }
 

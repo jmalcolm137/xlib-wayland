@@ -291,7 +291,11 @@ static void path_coverage_bands(MwCanvas *c, bool stroke, rop_band_fn fn, void *
     if (cairo_surface_status(m) != CAIRO_STATUS_SUCCESS) goto out;
     {
         size_t bytes = (size_t)cairo_image_surface_get_stride(m) * (size_t)bh_max;
-        if (bytes > mw_rop_mask_peak) mw_rop_mask_peak = bytes;
+        size_t cur = __atomic_load_n(&mw_rop_mask_peak, __ATOMIC_RELAXED);
+        while (bytes > cur &&
+               !__atomic_compare_exchange_n(&mw_rop_mask_peak, &cur, bytes,
+                                            true, __ATOMIC_RELAXED, __ATOMIC_RELAXED))
+            ;
     }
     cairo_surface_set_device_scale(m, sc, sc);
     for (int by = py0; by < py1; by += bh_max) {
@@ -1065,9 +1069,10 @@ struct MwFont {
     int                 wcache[256];   /* lazily computed advance widths */
 };
 
-static FT_Library     g_ft;
-static int            g_ft_ok;
-static pthread_once_t g_ft_once = PTHREAD_ONCE_INIT;
+static FT_Library      g_ft;
+static int             g_ft_ok;
+static pthread_once_t  g_ft_once = PTHREAD_ONCE_INIT;
+static pthread_mutex_t g_ft_lock = PTHREAD_MUTEX_INITIALIZER;
 
 static void mw_raster_init_once(void)
 {
@@ -1131,7 +1136,9 @@ static FcPattern *font_match(FcPattern *pat)
  * (Casting FT_Done_Face itself calls it through the wrong type.) */
 static void ft_face_destroy(void *face)
 {
+    pthread_mutex_lock(&g_ft_lock);
     FT_Done_Face(face);
+    pthread_mutex_unlock(&g_ft_lock);
 }
 
 static MwFont *font_from_match(FcPattern *match, int px_hint, int antialias)
@@ -1150,12 +1157,14 @@ static MwFont *font_from_match(FcPattern *match, int px_hint, int antialias)
     if (!f) { FcPatternDestroy(match); return NULL; }
     for (int i = 0; i < 256; i++) f->wcache[i] = -1;
     f->pixel_size = (int)(mpx + 0.5);
+    pthread_mutex_lock(&g_ft_lock);
     if (!file || FT_New_Face(g_ft, (const char *)file, index, &f->ft) != 0) {
         /* fallback: default sans */
         if (FT_New_Face(g_ft, "/usr/share/fonts/TTF/DejaVuSans.ttf", 0, &f->ft) != 0) {
             /* last resort: whatever fontconfig has, else give up */
         }
     }
+    pthread_mutex_unlock(&g_ft_lock);
     if (f->ft) {
         FT_Set_Pixel_Sizes(f->ft, 0, f->pixel_size);
         f->face = cairo_ft_font_face_create_for_ft_face(f->ft, 0);
@@ -1174,8 +1183,10 @@ static MwFont *font_from_match(FcPattern *match, int px_hint, int antialias)
     /* A private face at exactly pixel_size, never handed to cairo, so wl_ and
      * XTextWidth metrics are stable and correct. */
     if (file) {
+        pthread_mutex_lock(&g_ft_lock);
         if (FT_New_Face(g_ft, (const char *)file, index, &f->ft_m) != 0)
             f->ft_m = NULL;
+        pthread_mutex_unlock(&g_ft_lock);
     }
     if (!f->ft_m) f->ft_m = f->ft;   /* fallback: shared face */
     if (f->ft_m) FT_Set_Pixel_Sizes(f->ft_m, 0, f->pixel_size);
@@ -1264,8 +1275,10 @@ void mw_font_destroy(MwFont *f)
     if (!f) return;
     if (f->scaled) cairo_scaled_font_destroy(f->scaled);
     if (f->face)   cairo_font_face_destroy(f->face);
+    pthread_mutex_lock(&g_ft_lock);
     if (f->ft_m && f->ft_m != f->ft) FT_Done_Face(f->ft_m);
     if (f->ft && !f->ft_owned_by_cairo) FT_Done_Face(f->ft);
+    pthread_mutex_unlock(&g_ft_lock);
     free(f);
 }
 

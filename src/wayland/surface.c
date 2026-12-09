@@ -1189,7 +1189,8 @@ void mw_toplevel_render(MwToplevel *tl)
             dir = mw_runtime_dir(rdir, sizeof rdir) ? rdir : NULL;
         if (dir && *dir) {
             char p[256];
-            int wlen = snprintf(p, sizeof p, "%s/mwroll-%02d.png", dir, (dump_n++) % 16);
+            int seq = __atomic_fetch_add(&dump_n, 1, __ATOMIC_RELAXED);
+            int wlen = snprintf(p, sizeof p, "%s/mwroll-%02d.png", dir, seq % 16);
             if (wlen > 0 && (size_t)wlen < sizeof p)
                 mw_surface_write_png(tl->frame, p);
         }

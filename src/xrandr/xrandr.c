@@ -604,7 +604,7 @@ Status XRRSetScreenConfig(Display *dpy, XRRScreenConfiguration *config,
 
 /* The per-screen shortcuts.  Xorg caches the configuration in the display and
  * returns pointers into it; the one-output configuration is kept here. */
-static XRRScreenConfiguration screen_cache;
+static _Thread_local XRRScreenConfiguration screen_cache;
 
 XRRScreenSize *XRRSizes(Display *dpy, int screen, int *nsizes)
 {

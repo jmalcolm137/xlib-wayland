@@ -127,15 +127,15 @@ static XextErrorHandler extension_error = default_extension_error;
 
 XextErrorHandler XSetExtensionErrorHandler(XextErrorHandler handler)
 {
-    XextErrorHandler old = extension_error;
-    extension_error = handler ? handler : default_extension_error;
-    return old;
+    XextErrorHandler next = handler ? handler : default_extension_error;
+    return __atomic_exchange_n(&extension_error, next, __ATOMIC_ACQ_REL);
 }
 
 int XMissingExtension(Display *dpy, _Xconst char *ext_name)
 {
-    return extension_error(dpy, ext_name ? ext_name : X_EXTENSION_UNKNOWN,
-                           X_EXTENSION_MISSING);
+    XextErrorHandler fn = __atomic_load_n(&extension_error, __ATOMIC_ACQUIRE);
+    return fn(dpy, ext_name ? ext_name : X_EXTENSION_UNKNOWN,
+              X_EXTENSION_MISSING);
 }
 
 /* ---------------------------------------------------------------- SHAPE */
