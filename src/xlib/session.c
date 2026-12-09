@@ -73,15 +73,15 @@ void mw_session_init(Display *d)
         dp->session_path[0] = 0;
         return;
     }
-    dp->session_fd = fd;
+    __atomic_store_n(&dp->session_fd, fd, __ATOMIC_SEQ_CST);
 }
 
 void mw_session_fini(Display *d)
 {
     XDisplayImpl *dp = MWD(d);
-    if (dp->session_fd >= 0) {
-        close(dp->session_fd);
-        dp->session_fd = -1;
+    int fd = __atomic_exchange_n(&dp->session_fd, -1, __ATOMIC_SEQ_CST);
+    if (fd >= 0) {
+        close(fd);
     }
     if (dp->session_path[0]) {
         unlink(dp->session_path);

@@ -48,6 +48,20 @@ void mw_deliver_error(Display *d, int code, int request, int minor,
                       XID resource, int type)
 {
     XDisplayImpl *dp = MWD(d);
+    /* With no handler installed, libX11's default handler prints the error
+     * (and exits).  Print it the same way -- silently dropping it hid real
+     * client mistakes -- but do not exit: an error the shim raised in error
+     * must not take the application down.  Skip enqueueing so errq is not
+     * corrupted when no handler is installed. */
+    if (!mw_error_handler()) {
+        char text[128] = "";
+        XGetErrorText(d, code, text, sizeof text);
+        fprintf(stderr, "X Error of failed request:  %s\n"
+                        "  Major opcode of failed request:  %d\n"
+                        "  Resource id in failed request:  %d\n",
+                text, request, (int)resource);
+        return;
+    }
     if (!dp->errq) {
         dp->errq = calloc(16, sizeof *dp->errq);
         if (!dp->errq) return;
@@ -64,19 +78,6 @@ void mw_deliver_error(Display *d, int code, int request, int minor,
     e->minor_code = (unsigned char)minor;
     if (dp->errq_count < dp->errq_cap) dp->errq_count++;
     else dp->errq_head = (dp->errq_head + 1) % dp->errq_cap;
-    /* With no handler installed, libX11's default handler prints the error
-     * (and exits).  Print it the same way -- silently dropping it hid real
-     * client mistakes -- but do not exit: an error the shim raised in error
-     * must not take the application down. */
-    if (!mw_error_handler()) {
-        char text[128] = "";
-        XGetErrorText(d, code, text, sizeof text);
-        fprintf(stderr, "X Error of failed request:  %s\n"
-                        "  Major opcode of failed request:  %d\n"
-                        "  Resource id in failed request:  %d\n",
-                text, request, (int)resource);
-        if (dp->errq_count) dp->errq_count--;
-    }
 }
 
 void mw_bad_resource(Display *d, int code, int request, XID resource)
@@ -326,8 +327,10 @@ void mw_dispatch_errors(Display *d)
     XErrorHandler h = mw_error_handler();
     if (!h) return;
     XErrorEvent *ee;
-    while ((ee = pop_error(d)))
-        h(d, ee);
+    while ((ee = pop_error(d))) {
+        XErrorEvent copy = *ee;
+        h(d, &copy);
+    }
 }
 
 static bool pop_event(Display *d, XEvent *out)
@@ -352,8 +355,9 @@ int XNextEvent(Display *d, XEvent *event)
         ensure_event(d);
         XErrorEvent *ee = pop_error(d);
         if (ee) {
+            XErrorEvent copy = *ee;
             XErrorHandler h = mw_error_handler();
-            if (h) { h(d, ee); continue; }
+            if (h) h(d, &copy);
             continue;
         }
         if (pop_event(d, event)) {
@@ -376,8 +380,9 @@ int XPeekEvent(Display *d, XEvent *event)
         ensure_event(d);
         XErrorEvent *ee = pop_error(d);
         if (ee) {
+            XErrorEvent copy = *ee;
             XErrorHandler h = mw_error_handler();
-            if (h) h(d, ee);
+            if (h) h(d, &copy);
             continue;
         }
         if (dp->qcount > 0) { *event = dp->queue[dp->qhead]; return 1; }
@@ -484,7 +489,12 @@ int XMaskEvent(Display *d, long mask, XEvent *event)
             }
         }
         XErrorEvent *ee = pop_error(d);
-        if (ee) { XErrorHandler h = mw_error_handler(); if (h) h(d, ee); }
+        if (ee) {
+            XErrorEvent copy = *ee;
+            XErrorHandler h = mw_error_handler();
+            if (h) h(d, &copy);
+            continue;
+        }
         if (dp->closed) { memset(event, 0, sizeof *event); return 0; }
         mw_block_for_events(d);
     }
@@ -557,7 +567,12 @@ int XWindowEvent(Display *d, Window w, long mask, XEvent *event)
         ensure_event(d);
         if (take_first(d, w, mask, 0, event)) return 1;
         XErrorEvent *ee = pop_error(d);
-        if (ee) { XErrorHandler h = mw_error_handler(); if (h) h(d, ee); continue; }
+        if (ee) {
+            XErrorEvent copy = *ee;
+            XErrorHandler h = mw_error_handler();
+            if (h) h(d, &copy);
+            continue;
+        }
         if (MWD(d)->closed) { memset(event, 0, sizeof *event); return 0; }
         /* Nothing queued matches, but the queue may hold events for other
          * windows or masks.  ensure_event() only blocks on an empty queue, so
@@ -597,7 +612,12 @@ Bool XIfEvent(Display *d, XEvent *event, Bool (*pred)(Display *, XEvent *, XPoin
             }
         }
         XErrorEvent *ee = pop_error(d);
-        if (ee) { XErrorHandler h = mw_error_handler(); if (h) h(d, ee); }
+        if (ee) {
+            XErrorEvent copy = *ee;
+            XErrorHandler h = mw_error_handler();
+            if (h) h(d, &copy);
+            continue;
+        }
         if (MWD(d)->closed) return False;
         mw_block_for_events(d);
     }
@@ -694,11 +714,9 @@ int XSendEvent(Display *d, Window w, Bool propagate, long event_mask, XEvent *ev
     }
     event->xany.send_event = True;
     event->xany.display = d;
-    if (win->event_mask & event_mask || event_mask == 0 ||
-        (propagate && (win->event_mask & 0)))
-        mw_put_event(d, event);
-    else
-        mw_put_event(d, event);   /* deliver anyway: this is an in-process server */
+    (void)propagate; (void)event_mask;
+    /* Deliver unconditionally: this is an in-process server. */
+    mw_put_event(d, event);
     return 1;
 }
 

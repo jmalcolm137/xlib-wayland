@@ -943,9 +943,6 @@ void      mw_flush_damage(Display *d);
 void      mw_flush_damage_deferred(Display *d);
 
 /* xi2.c — minimal XInput2 reply surface for libXi clients. */
-bool        mw_xi2_query_extension(_Xconst char *name, int *major,
-                                   int *first_event, int *first_error);
-const char *mw_xi2_extension_name(void);
 int         mw_xi2_reply(Display *d, void *repbuf);
 int        mw_xi2_read(Display *d, char *data, size_t size);
 void       mw_xi2_forget_request(Display *d);

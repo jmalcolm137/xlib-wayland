@@ -51,25 +51,26 @@ static void *wake_thread(void *arg)
         uint64_t now = mw_now();
 
         if (active && dl != signalled) {
-            int t = dl > now ? (int)(dl - now) : 0;
-            timeout = t;
+            uint64_t diff = dl > now ? dl - now : 0;
+            timeout = diff > 1000 ? 1000 : (int)diff;
         }
         if (timer && timer != timer_signalled) {
-            int t = timer > now ? (int)(timer - now) : 0;
+            uint64_t diff = timer > now ? timer - now : 0;
+            int t = diff > 1000 ? 1000 : (int)diff;
             if (timeout < 0 || t < timeout) timeout = t;
         }
-        if (timeout > 1000) timeout = 1000;
 
         /* The source fds are level-triggered: once one has been signalled, it
          * stays readable until the main thread reads it, so it is not watched
          * again until the main thread has drained the wake pipe (re-arming
          * it).  Watching it regardless made this thread spin whenever the
          * client was busy. */
+        int sfd = armed ? __atomic_load_n(&dp->session_fd, __ATOMIC_SEQ_CST) : -1;
         struct pollfd pfd[6] = {
             { armed ? dp->wl_fd : -1,      POLLIN, 0 },
             { dp->wake.stop,               POLLIN, 0 },
             { dp->wake.cmd,                POLLIN, 0 },
-            { armed ? dp->session_fd : -1, POLLIN, 0 },
+            { sfd,                         POLLIN, 0 },
             { armed ? extra : -1,          POLLIN, 0 },
             { armed ? outfd : -1,          POLLOUT, 0 },
         };

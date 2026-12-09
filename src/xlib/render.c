@@ -1166,10 +1166,10 @@ static void free_picture(Display *d, MwRenderPicture *p)
 
 /* --------------------------------------------------------------- glyphsets */
 
-static void glyph_rehash(MwGlyphSet *gs, int ncap)
+static bool glyph_rehash(MwGlyphSet *gs, int ncap)
 {
     MwGlyph *nt = calloc((size_t)ncap, sizeof *nt);
-    if (!nt) return;
+    if (!nt) return false;
     MwGlyph *old = gs->tab;
     int oldcap = gs->cap;
     gs->tab = nt;
@@ -1182,17 +1182,19 @@ static void glyph_rehash(MwGlyphSet *gs, int ncap)
         gs->tab[j] = old[i];
     }
     free(old);
+    return true;
 }
 
 static MwGlyph *glyph_slot(MwGlyphSet *gs, CARD32 gid, int create)
 {
     if (gs->cap == 0) {
         if (!create) return NULL;
-        glyph_rehash(gs, 256);
-        if (!gs->tab) return NULL;
+        if (!glyph_rehash(gs, 256)) return NULL;
     }
-    if (create && (gs->used + 1) * 4 >= gs->cap * 3)
-        glyph_rehash(gs, gs->cap * 2);
+    if (create && (gs->used + 1) * 4 >= gs->cap * 3) {
+        if (!glyph_rehash(gs, gs->cap * 2) && gs->used + 1 >= gs->cap)
+            return NULL;
+    }
     if (!gs->tab) return NULL;
     int mask = gs->cap - 1;
     int i = (int)((gid * 2654435761u) & (unsigned)mask);
@@ -1699,7 +1701,7 @@ static void req_composite_glyphs(Display *d, const unsigned char *b, size_t len,
         int count = elt.len;
         size_t need = (size_t)count * glyph_bytes;
         size_t padded = (need + 3) & ~(size_t)3;
-        if (p + need > end) break;
+        if ((size_t)(end - p) < padded) break;
         int px = pen_x + elt.deltax;
         int py = pen_y + elt.deltay;
         if (first) { xdst = px; ydst = py; first = false; }
@@ -2300,6 +2302,9 @@ static void mw_render_build(Display *d, int minor, void *rep)
     }
     case X_RenderQueryPictFormats: {
         xRenderQueryPictFormatsReply v;
+        free(dp->render_reply_data);
+        dp->render_reply_data = NULL;
+        dp->render_reply_len = 0;
         build_pict_formats(d, &v, &dp->render_reply_data, &dp->render_reply_len);
         memcpy(rep, &v, sizeof v);
         dp->render_reply_off = 0;

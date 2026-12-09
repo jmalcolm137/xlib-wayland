@@ -461,8 +461,12 @@ int XCloseDisplay(Display *d)
     memset(dp->table, 0, dp->table_cap * sizeof *dp->table);
     dp->table_used = 0;
 
+    /* Stop the broker before stopping the wake thread: broker_thread writes
+     * to dp->wake.pipe[1] when a peer connects, so it must exit first. */
+    mw_broker_fini(d);
     /* The wake thread polls the session socket and other fds closed below;
-     * stop it first so it never polls a closed (or reused) descriptor. */
+     * stop it before tearing down subsystems so it never polls a closed or
+     * reused descriptor. */
     mw_wakeup_stop(dp);
     mw_contexts_fini(d);
     mw_xim_fini(d);

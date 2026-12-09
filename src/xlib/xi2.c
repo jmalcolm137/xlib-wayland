@@ -54,18 +54,6 @@ static void put16(unsigned char *p, int off, unsigned v)
 static void put32(unsigned char *p, int off, unsigned v)
 { unsigned int x = v; memcpy(p + off, &x, 4); }
 
-bool mw_xi2_query_extension(_Xconst char *name, int *major,
-                            int *first_event, int *first_error)
-{
-    if (!name || strcmp(name, MW_XI_NAME) != 0) return false;
-    if (major)       *major = MW_XI_OPCODE;
-    if (first_event) *first_event = MW_XI_FIRST_EVENT;
-    if (first_error) *first_error = MW_XI_FIRST_ERROR;
-    return true;
-}
-
-const char *mw_xi2_extension_name(void) { return MW_XI_NAME; }
-
 /* A device in the synthetic set.  kind: 1 pointer, 2 keyboard, 3 touch. */
 struct xi_dev {
     int id, use, attach, kind;
@@ -73,30 +61,31 @@ struct xi_dev {
 };
 
 /* A growable wire buffer for one XIQueryDevice reply. */
-struct xibuf { unsigned char *p; size_t len, cap; };
+struct xibuf { unsigned char *p; size_t len, cap; bool oom; };
 
 static void xb_reserve(struct xibuf *b, size_t n)
 {
-    if (n > SIZE_MAX - b->len) return;
-    (void)MW_GROW(b->p, b->cap, b->len + n);
+    if (b->oom) return;
+    if (n > SIZE_MAX - b->len || !MW_GROW(b->p, b->cap, b->len + n))
+        b->oom = true;
 }
 static void xb_u8(struct xibuf *b, unsigned v)
-{ xb_reserve(b, 1); if (b->p) b->p[b->len++] = (unsigned char)v; }
+{ xb_reserve(b, 1); if (!b->oom && b->p) b->p[b->len++] = (unsigned char)v; }
 static void xb_u16(struct xibuf *b, unsigned v)
 {
     xb_reserve(b, 2);
-    if (!b->p) return;
+    if (b->oom || !b->p) return;
     b->p[b->len++] = (unsigned char)v;
     b->p[b->len++] = (unsigned char)(v >> 8);
 }
 static void xb_u32(struct xibuf *b, unsigned v)
 {
     xb_reserve(b, 4);
-    if (!b->p) return;
+    if (b->oom || !b->p) return;
     for (int i = 0; i < 4; i++) b->p[b->len++] = (unsigned char)(v >> (8 * i));
 }
 static void xb_bytes(struct xibuf *b, const void *d, size_t n)
-{ xb_reserve(b, n); if (!b->p) return; memcpy(b->p + b->len, d, n); b->len += n; }
+{ xb_reserve(b, n); if (b->oom || !b->p) return; memcpy(b->p + b->len, d, n); b->len += n; }
 /* FP3232: a 32.32 fixed-point value (integral int32, fractional uint32). */
 static void xb_fp3232(struct xibuf *b, double v)
 {
@@ -174,7 +163,7 @@ static void build_device_info(Display *d, int filter, int *count, size_t *len)
     int n = 0;
     for (int i = 0; i < nd; i++) {
         if (filter && devs[i].id != filter) continue;
-        int nclasses = devs[i].kind == 1 ? 5 : devs[i].kind == 2 ? 1 : 2;
+        int nclasses = devs[i].kind == 1 ? 5 : devs[i].kind == 2 ? 1 : 3;
         add_device(&b, devs[i].id, devs[i].use, devs[i].attach, devs[i].name, nclasses);
         switch (devs[i].kind) {
         case 1:  /* pointer: two absolute axes, two scroll axes, three buttons */
@@ -194,6 +183,12 @@ static void build_device_info(Display *d, int filter, int *count, size_t *len)
             break;
         }
         n++;
+    }
+    if (b.oom) {
+        free(b.p);
+        b.p = NULL;
+        b.len = 0;
+        n = 0;
     }
     *count = n;
     *len = b.len;

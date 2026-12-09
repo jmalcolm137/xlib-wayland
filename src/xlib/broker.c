@@ -60,7 +60,7 @@ typedef struct MwXferReq {
 
 typedef struct MwBroker {
     int      listen_fd;
-    volatile int xfer_fd;    /* outbound connection we are waiting on, or -1 */
+    int      xfer_fd;        /* __atomic: outbound connection we are waiting on, or -1 */
     int      stop_fd;        /* eventfd: stop the thread */
     int      cmd_fd;         /* eventfd: an fd in the set changed */
     pthread_t thread;
@@ -276,7 +276,7 @@ static void *broker_thread(void *arg)
          * them regardless spun at full CPU. */
         int armed = __atomic_load_n(&b->armed, __ATOMIC_SEQ_CST);
         int armed_listen = __atomic_load_n(&b->armed_listen, __ATOMIC_SEQ_CST);
-        int conn = armed ? b->xfer_fd : -1;
+        int conn = armed ? __atomic_load_n(&b->xfer_fd, __ATOMIC_SEQ_CST) : -1;
         /* A connection accepted but not yet fully read is watched too, or a
          * request arriving after the first read never woke the client. */
         int acc = armed ? __atomic_load_n(&b->accept_fd, __ATOMIC_SEQ_CST) : -1;
@@ -376,13 +376,15 @@ void mw_broker_init(Display *d)
     TR("init pid=%d sock=%s sets=%d\n", b->mypid, b->sock_path, b->nsets);
     dp->broker = b;
 
-    struct { XDisplayImpl *dp; MwBroker *b; } *arg = malloc(sizeof *arg);
-    if (arg) {
-        arg->dp = dp; arg->b = b;
-        if (pthread_create(&b->thread, NULL, broker_thread, arg) == 0)
-            b->running = true;
-        else
-            free(arg);
+    if (b->stop_fd >= 0 && b->cmd_fd >= 0) {
+        struct { XDisplayImpl *dp; MwBroker *b; } *arg = malloc(sizeof *arg);
+        if (arg) {
+            arg->dp = dp; arg->b = b;
+            if (pthread_create(&b->thread, NULL, broker_thread, arg) == 0)
+                b->running = true;
+            else
+                free(arg);
+        }
     }
 }
 
@@ -494,7 +496,7 @@ static bool xfer_start(Display *d, Atom selection, Atom target, Atom property,
 
     b->xfer.active = true;
     b->xfer.fd = fd;
-    b->xfer_fd = fd;
+    __atomic_store_n(&b->xfer_fd, fd, __ATOMIC_SEQ_CST);
     b->xfer.retries = 0;
     b->xfer.id = id;
     b->xfer.selection = selection;
@@ -720,7 +722,7 @@ static void serve_accept(Display *d)
     if (fd < 0) return;
     if (!mw_peer_is_self(fd)) { close(fd); return; }
     TR("serve_accept fd=%d\n", fd);
-    b->accept_fd = fd;
+    __atomic_store_n(&b->accept_fd, fd, __ATOMIC_SEQ_CST);
     b->accept_len = 0;
     serve_read(d);
 }
@@ -752,15 +754,20 @@ static void serve_read(Display *d)
         break;   /* EOF or error */
     }
 
-    if (!complete) { close(fd); b->accept_fd = -1; b->accept_len = 0; return; }
+    if (!complete) {
+        __atomic_store_n(&b->accept_fd, -1, __ATOMIC_SEQ_CST);
+        b->accept_len = 0;
+        close(fd);
+        return;
+    }
 
     char hs[512] = "", ht[512] = "", hp[512] = "";
     unsigned id = 0;
     if (b->accept_buf[0] != 'C' || b->accept_buf[1] != ' ' ||
         sscanf(b->accept_buf + 2, "%u %511s %511s %511s", &id, hs, ht, hp) != 4) {
-        close(fd);
-        b->accept_fd = -1;
+        __atomic_store_n(&b->accept_fd, -1, __ATOMIC_SEQ_CST);
         b->accept_len = 0;
+        close(fd);
         return;
     }
 
@@ -785,9 +792,9 @@ static void serve_read(Display *d)
         char msg[1600];
         int l = snprintf(msg, sizeof msg, "R %u %s %s %s\n", id, hs, ht, hp);
         if (l > 0 && (size_t)l < sizeof msg) mw_write_all(fd, msg, (size_t)l, 1000);
-        close(fd);
-        b->accept_fd = -1;
+        __atomic_store_n(&b->accept_fd, -1, __ATOMIC_SEQ_CST);
         b->accept_len = 0;
+        close(fd);
         return;
     }
 
@@ -809,7 +816,7 @@ static void serve_read(Display *d)
     b->serve.active = true;
     b->serve.fd = fd;
     b->serve.id = id;
-    b->accept_fd = -1;          /* ownership moved to serve */
+    __atomic_store_n(&b->accept_fd, -1, __ATOMIC_SEQ_CST); /* ownership moved to serve */
     b->accept_len = 0;
     b->serve.selection = sel;
     b->serve.target = tgt;
@@ -923,7 +930,7 @@ static void xfer_read(Display *d)
             /* Clear xfer_fd before closing so broker_thread cannot poll a
              * reused descriptor. */
             int dead_fd = b->xfer.fd;
-            b->xfer_fd = -1; b->xfer.fd = -1; b->xfer.active = false;
+            __atomic_store_n(&b->xfer_fd, -1, __ATOMIC_SEQ_CST); b->xfer.fd = -1; b->xfer.active = false;
             if (dead_fd >= 0) close(dead_fd);
             mw_send_selection_notify(d, b->xfer.requestor, b->xfer.selection,
                                      b->xfer.target, None, b->xfer.time);
@@ -1016,7 +1023,7 @@ static void xfer_read(Display *d)
     TR("xfer reply %c ok=%d sel=%lu target=%lu\n", buf[0], ok,
        (unsigned long)sel, (unsigned long)tgt);
     int dead_fd = b->xfer.fd;
-    b->xfer_fd = -1;
+    __atomic_store_n(&b->xfer_fd, -1, __ATOMIC_SEQ_CST);
     b->xfer.fd = -1;
     b->xfer.active = false;
     if (dead_fd >= 0) close(dead_fd);

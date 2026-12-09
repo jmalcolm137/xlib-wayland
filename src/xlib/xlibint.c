@@ -298,6 +298,7 @@ void _XGetAsyncData(Display *d, char *data, char *buf, int len, int skip,
 {
     (void)d; (void)discardtotal;
     if (!data) return;
+    if (!buf) len = 0;
     if (skip < 0) skip = 0;
     if (len < skip) len = skip;
     if (buf) buf += skip;

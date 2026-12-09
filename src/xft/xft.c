@@ -81,6 +81,7 @@ static char *to_utf8(const void *s, int len, int bits, int *out_len)
     if (len < 0 || len > INT_MAX / 4 - 1) return NULL;
     if (bits == 8) {
         char *o = malloc((size_t)len * 2 + 1);
+        if (!o) return NULL;
         int n = 0;
         for (int i = 0; i < len; i++)
             n += utf8_put(((const unsigned char *)s)[i], o + n);
@@ -88,6 +89,7 @@ static char *to_utf8(const void *s, int len, int bits, int *out_len)
         return o;
     }
     char *o = malloc((size_t)len * 4 + 1);
+    if (!o) return NULL;
     int n = 0;
     for (int i = 0; i < len; i++) {
         unsigned int c = (bits == 16) ? ((const unsigned short *)s)[i]
@@ -215,7 +217,9 @@ Bool XftDrawSetClip(XftDraw *draw, Region r)
     XRectangle box;
     XClipBox(r, &box);
     draw->clip = malloc(sizeof box);
-    if (draw->clip) { draw->clip[0] = box; draw->nclip = 1; }
+    if (!draw->clip) return False;
+    draw->clip[0] = box;
+    draw->nclip = 1;
     return True;
 }
 
@@ -1197,5 +1201,7 @@ XftFont *XftFontOpenInfo(Display *dpy, FcPattern *pattern, XftFontInfo *fi)
     if (!fi || !fi->pattern) return NULL;
     FcPattern *dup = FcPatternDuplicate(fi->pattern);
     if (!dup) return NULL;
-    return XftFontOpenPattern(dpy, dup);
+    XftFont *f = XftFontOpenPattern(dpy, dup);
+    if (!f) FcPatternDestroy(dup);
+    return f;
 }
