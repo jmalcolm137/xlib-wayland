@@ -295,6 +295,9 @@ if get_option('tests')
   test_conformance_core = executable('test_conformance_core',
     'tests/test_conformance_core.c',
     include_directories: inc, link_with: libx11, install: false)
+  test_conformance_input_draw = executable('test_conformance_input_draw',
+    'tests/test_conformance_input_draw.c',
+    include_directories: inc, link_with: libx11, install: false)
 
   # Colours, bitmap files, text properties, input-context values.
   test_xutil = executable('test_xutil', 'tests/test_xutil.c',
@@ -494,7 +497,8 @@ if get_option('tests')
                  ['xext-compat', test_xext_compat, 30],
                  ['xfixes-api', test_xfixes, 30],
                  ['xcursor-xft', test_xcursor_xft, 30],
-                 ['conformance-core', test_conformance_core, 30]]
+                 ['conformance-core', test_conformance_core, 30],
+                 ['conformance-input-draw', test_conformance_input_draw, 30]]
       test(t[0], with_compositor, args: [headless_compositor, t[1]],
         protocol: 'tap', suite: 'unit', timeout: t[2])
     endforeach
