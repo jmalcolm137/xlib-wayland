@@ -64,7 +64,6 @@ struct zwp_primary_selection_device_manager_v1;
 struct zwp_primary_selection_device_v1;
 struct ext_input_observation_manager_v1;
 struct ext_input_position_observer_v1;
-struct serenity_window_manager;
 
 /* ------------------------------------------------------------------ utility */
 
@@ -593,14 +592,10 @@ typedef struct _XDisplayImpl {
     bool                               text_input_entered;
 
     /* Global pointer observation (ext-input-observation-v1, used by
-     * XQueryPointer when the pointer is outside our surfaces, e.g. xeyes).
-     * On SDE, binding serenity_window_manager is required before creating
-     * an ext_input_position_observer_v1. */
+     * XQueryPointer when the pointer is outside our surfaces, e.g. xeyes). */
     struct ext_input_observation_manager_v1 *input_observation_mgr;
-    struct serenity_window_manager          *serenity_wm;
     uint32_t                                 wl_output_name;
     uint32_t                                 input_obs_name;
-    uint32_t                                 serenity_wm_name;
     bool                                     global_ptr_observe;
     MwWindow                                *obs_toplevel;
     int                                      obs_x, obs_y;

@@ -562,7 +562,7 @@ xlib-wayland/
   `wayland-protocols >= 1.24` (`>= 1.49` when `-Dtools=true`); `wayland-scanner`
   generates client glue for `xdg-shell`, `xdg-decoration`, `viewporter`,
   `text-input-unstable-v3`, `primary-selection-unstable-v1`, and vendored
-  `ext-input-observation-v1` / `serenity-window`, plus server glue for
+  `ext-input-observation-v1`, plus server glue for
   `pointer-warp-v1`, `xdg-activation-v1`, and `ext-input-observation-v1`).
 * Upstream **libXt** and **Motif** build with their own Autotools, configured against our
   prefix (`PKG_CONFIG_PATH`, `--x-includes`, `--x-libraries`, `CPPFLAGS`, `LDFLAGS`). A wrapper

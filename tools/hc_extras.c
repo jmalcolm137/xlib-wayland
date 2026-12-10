@@ -173,10 +173,10 @@ void bind_activation(struct wl_client *client, void *data,
 /* ------------------------------------------------------------------ */
 /* ext-input-observation-v1 — pointer position relative to a surface    */
 /*                                                                      */
-/* The shim uses this for Serenity's set_global_mouse_tracking: it must */
-/* know where the pointer is even when it is outside its window (the    */
-/* Eyes/CatDog demos), which wl_pointer never reports. Positions are    */
-/* signed 16:16 fixpoint, as the draft specifies.                       */
+/* Clients use this for global pointer tracking (e.g. XQueryPointer in  */
+/* xeyes): knowing where the pointer is even when it is outside the     */
+/* window, which wl_pointer never reports. Positions are signed 16:16   */
+/* fixpoint, as the draft specifies.                                    */
 /* ------------------------------------------------------------------ */
 
 static void send_input_position(struct hc_input_observer *observer)
@@ -305,11 +305,10 @@ void bind_viewporter(struct wl_client *client, void *data,
 /* ------------------------------------------------------------------ */
 /* wp_pointer_warp_v1 — move the pointer on one of the client's surfaces */
 /*                                                                      */
-/* The shim uses this for Serenity's set_global_cursor_position (the     */
-/* Taskbar puts the cursor back on itself after a workspace switch). The */
-/* request is only honoured within a surface of the requesting client,  */
-/* and only with the serial of that pointer's latest enter there, which  */
-/* is what a compositor must validate.                                   */
+/* Clients use this to warp the pointer within one of their surfaces    */
+/* (e.g. XWarpPointer). The request is only honoured within a surface   */
+/* of the requesting client, and only with the serial of that pointer's */
+/* latest enter there, which is what a compositor must validate.        */
 /* ------------------------------------------------------------------ */
 
 static void pointer_warp_destroy(struct wl_client *client,

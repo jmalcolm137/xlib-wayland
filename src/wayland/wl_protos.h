@@ -10,6 +10,5 @@
 #include "text-input-unstable-v3-client-protocol.h"
 #include "primary-selection-unstable-v1-client-protocol.h"
 #include "ext-input-observation-v1-client-protocol.h"
-#include "serenity-window-client-protocol.h"
 
 #endif /* MW_WL_PROTOS_H */

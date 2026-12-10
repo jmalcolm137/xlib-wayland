@@ -45,9 +45,6 @@ warp_xml = proto_dir / 'staging/pointer-warp/pointer-warp-v1.xml'
 # pointer position relative to a surface, even outside it. Vendored because it
 # is not in wayland-protocols yet.
 observation_xml = 'protocols/ext-input-observation-v1.xml'
-# serenity-window: SDE's session protocol; SDE requires clients to bind
-# serenity_window_manager before creating an ext_input_position_observer_v1.
-serenity_win_xml = 'protocols/serenity-window.xml'
 
 client_proto_specs = [
   ['xdg-shell', xdg_xml,
@@ -66,9 +63,6 @@ client_proto_specs = [
   # (used by XQueryPointer when the pointer is outside our windows, e.g. xeyes).
   ['input-observation', observation_xml,
    'ext-input-observation-v1-client-protocol.h', 'ext-input-observation-v1-protocol.c'],
-  # serenity-window: bound on SDE so ext-input-observation-v1 is permitted.
-  ['serenity-window', serenity_win_xml,
-   'serenity-window-client-protocol.h', 'serenity-window-protocol.c'],
 ]
 
 client_proto_headers = []
