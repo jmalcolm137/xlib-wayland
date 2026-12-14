@@ -19,6 +19,8 @@ See [DESIGN.md](DESIGN.md) for the full rationale and [docs/STATUS.md](docs/STAT
 Compatibility is good enough to run applications built with Xlib, the Athena Toolkit, the Xt Toolkit,
 CDE / OpenMotif, GIMP 2.10 over GTK2, and Firefox 157 over GTK3 (X11 back-end).
 
+See [CDE on Wayland](https://github.com/jmalcolm137/cde-wayland) as an example.
+
 ## Building
 
 ### Dependencies
