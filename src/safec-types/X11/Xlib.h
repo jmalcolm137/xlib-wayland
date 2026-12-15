@@ -53,4 +53,9 @@ int XPutImage(Display *dpy, Drawable d, GC gc, XImage *image,
               int src_x, int src_y, int dest_x, int dest_y,
               unsigned int width, unsigned int height);
 char *_Nullable XDisplayString(Display *dpy);
+Window XCreateSimpleWindow(Display *dpy, Window parent, int x, int y,
+                            unsigned int width, unsigned int height,
+                            unsigned int border_width, unsigned long border,
+                            unsigned long background);
+Window XDefaultRootWindow(Display *dpy);
 #endif

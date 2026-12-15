@@ -1081,7 +1081,7 @@ void mw_wl_disconnect(XDisplayImpl *dp);
 /* ------------------------------------------------------------------- atoms */
 
 Atom  mw_intern_atom(Display *d, const char *name, bool only_if_exists);
-char *mw_atom_name(Display *d, Atom a);
+char *__null_terminated _Nullable mw_atom_name(Display *d, Atom a);
 void  mw_init_atoms(Display *d);
 
 /* -------------------------------------------------------------- object table */
@@ -1114,14 +1114,15 @@ void      mw_unmap_window(Display *d, MwWindow *win);
 void      mw_set_focus(Display *d, MwWindow *win);
 int       mw_write_all(int fd, const void *buf, size_t len, int timeout_ms);
 ssize_t   mw_write_some(int fd, const void *buf, size_t len);
-bool      mw_runtime_dir(char *buf, size_t n);
+bool      mw_runtime_dir(char *__counted_by(n) buf, size_t n);
 /* True when fd is a regular file owned by this user (shared state files). */
 bool      mw_fd_owned_regular(int fd);
 /* Open a shared state file safely (O_NOFOLLOW | O_CLOEXEC, owner/regular
  * check, optional flock: 0, LOCK_SH or LOCK_EX).  Returns fd or -1. */
-int       mw_state_open(const char *path, int flags, int lock_op);
+int       mw_state_open(const char *__null_terminated path _Noescape, int flags, int lock_op);
 /* Read at most `max_bytes` from `fd` into a NUL-terminated heap buffer. */
-char     *mw_state_read(int fd, size_t max_bytes, size_t *out_len);
+char     *__null_terminated _Nullable mw_state_read(int fd, size_t max_bytes,
+                                                     size_t *_Nullable out_len);
 /* True when the peer of a connected Unix socket runs as this user. */
 bool      mw_peer_is_self(int fd);
 /* getenv for variables that name files or programs: NULL in a setuid or

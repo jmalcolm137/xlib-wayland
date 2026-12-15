@@ -243,7 +243,7 @@ static char *atom_file_lookup_id(int id)
     return result;
  }}
 
-char *mw_atom_name(Display *d, Atom a)
+char *__null_terminated _Nullable mw_atom_name(Display *d, Atom a)
 {__unsafe { 
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if ((int)a <= 0) return NULL;

@@ -30,54 +30,63 @@
 #define SMP_FILE_MAX  (8u << 20)         /* largest store file read */
 
 /* The store's path in the validated runtime directory; false if none. */
-static bool smp_path(char *buf, size_t n)
-{__unsafe { 
+static bool smp_path(char *__counted_by(n) buf, size_t n)
+{
     char dir[200];
     if (!mw_runtime_dir(dir, sizeof dir)) return false;
     int w = snprintf(buf, n, "%s/smprops", dir);
     return w > 0 && (size_t)w < n;
- }}
+}
+
 
 /* The whole store, NUL-terminated, read under a shared lock (a writer
  * truncates and rewrites it under an exclusive one).  NULL if absent. */
-static char *smp_read_all(void)
-{__unsafe { 
+static char *__null_terminated _Nullable smp_read_all(void)
+{
     char path[256];
     if (!smp_path(path, sizeof path)) return NULL;
     int fd = mw_state_open(path, O_RDONLY, LOCK_SH);
     if (fd < 0) return NULL;
-    char *__single text = mw_cstr(mw_state_read(fd, SMP_FILE_MAX, NULL));
+    char *__null_terminated _Nullable text = mw_state_read(fd, SMP_FILE_MAX, NULL);
     flock(fd, LOCK_UN);
     close(fd);
     return text;
- }}
+}
 
-static bool smp_interest(const char *name)
-{__unsafe { 
-    const char *__single env = mw_cstr(mw_getenv("XLIB_WAYLAND_SHARE_PROPERTIES"));
+
+static bool smp_interest(const char *__null_terminated name)
+{
+    const char *env = getenv("XLIB_WAYLAND_SHARE_PROPERTIES");
     if (!env || !*env || !name) return false;
+    const char *__bidi_indexable nm = __null_terminated_to_indexable(name);
+    const char *__bidi_indexable ep = __null_terminated_to_indexable(env);
     size_t len = strlen(name);
-    const char *__single p = mw_cstr(env);
-    while (*p) {
-        while (*p == ' ' || *p == ',') ({ const char * __mw_old = (p); (p) = ((const char *)mw_forge((( (const char *__unsafe_indexable)(p)) + (1)))); __mw_old; });
-        if (!*p) break;
-        const char *__single q = mw_cstr(p);
-        while (*q && *q != ',') ({ const char * __mw_old = (q); (q) = ((const char *)mw_forge((( (const char *__unsafe_indexable)(q)) + (1)))); __mw_old; });
-        size_t l = (size_t)(q - p);
-        while (l > 0 && ((const char *__unsafe_indexable)(p))[l - 1] == ' ') l--;
-        if (l > 0 && len >= l && strncmp(name, p, l) == 0) return true;
-        p = *q ? ((const char *)mw_forge((( (const char *__unsafe_indexable)(q)) + (1)))) : q;
+    size_t i = 0;
+    while (ep[i]) {
+        while (ep[i] == ' ' || ep[i] == ',') i++;
+        if (!ep[i]) break;
+        size_t start = i;
+        while (ep[i] && ep[i] != ',') i++;
+        size_t end = i;
+        while (end > start && ep[end - 1] == ' ') end--;
+        size_t l = end - start;
+        if (l > 0 && len >= l) {
+            size_t j = 0;
+            while (j < l && nm[j] == ep[start + j]) j++;
+            if (j == l) return true;
+        }
     }
     return false;
- }}
+}
+
 
 bool mw_smprop_is_shared(Display *d, Atom prop)
-{__unsafe { 
-    const char *__single env = mw_cstr(mw_getenv("XLIB_WAYLAND_SHARE_PROPERTIES"));
+{
+    const char *env = getenv("XLIB_WAYLAND_SHARE_PROPERTIES");
     if (!env || !*env) return false;
-    const char *__single name = mw_cstr(mw_atom_name(d, prop));
+    const char *__null_terminated _Nullable name = mw_atom_name(d, prop);
     return name ? smp_interest(name) : false;
- }}
+}
 
 
 void mw_smprop_publish(Display *d, Atom prop, Atom type, int format,
@@ -166,17 +175,27 @@ void mw_smprop_publish(Display *d, Atom prop, Atom type, int format,
  }}
 
 /* Does the store text hold a value for this property name? */
-static bool smp_has(const char *text, const char *name)
-{__unsafe { 
+static bool smp_has(const char *__null_terminated text,
+                    const char *__null_terminated name)
+{
+    const char *__bidi_indexable tp = __null_terminated_to_indexable(text);
+    const char *__bidi_indexable nm = __null_terminated_to_indexable(name);
     size_t nl = strlen(name);
-    for (const char *__single p = mw_cstr(text); p && *p; ) {
-        const char *__single e = mw_cstr(strchr(p, '\n'));
-        size_t sl = e ? (size_t)(e - p) : strlen(p);
-        if (sl > nl && ((const char *__unsafe_indexable)(p))[nl] == '\t' && strncmp(p, name, nl) == 0) return true;
-        p = e ? ((const char *)mw_forge((( (const char *__unsafe_indexable)(e)) + (1)))) : ((const char *)mw_forge((( (const char *__unsafe_indexable)(p)) + (sl))));
+    size_t pos = 0;
+    while (tp[pos]) {
+        size_t start = pos;
+        while (tp[pos] && tp[pos] != '\n') pos++;
+        size_t end = pos;
+        if (end - start > nl && tp[start + nl] == '\t') {
+            size_t j = 0;
+            while (j < nl && nm[j] == tp[start + j]) j++;
+            if (j == nl) return true;
+        }
+        if (tp[pos] == '\n') pos++;
     }
     return false;
- }}
+}
+
 
 /* Look up a shared property.  On success the caller owns *data (XFree it). */
 bool mw_smprop_lookup(Display *d, Atom prop, Atom *type, int *format,
@@ -234,10 +253,11 @@ bool mw_smprop_lookup(Display *d, Atom prop, Atom *type, int *format,
 
 /* A hidden local window to stand in for the session manager's window. */
 Window mw_smprop_proxy_window(Display *d)
-{__unsafe { 
-    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
+{
+    XDisplayImpl *dp = MWD(d);
     if (dp->sm_window == None)
         dp->sm_window = XCreateSimpleWindow(d, XDefaultRootWindow(d),
                                             0, 0, 1, 1, 0, 0, 0);
     return dp->sm_window;
- }}
+}
+

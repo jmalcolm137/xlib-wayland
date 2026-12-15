@@ -110,7 +110,7 @@ ssize_t mw_write_some(int fd, const void *buf, size_t len)
  * this user and closed to others -- a shared /tmp/xlib-wayland could be
  * created first by another user, who would then own (or symlink) the files
  * in it.  False when there is no safe directory. */
-bool mw_runtime_dir(char *buf, size_t n)
+bool mw_runtime_dir(char *__counted_by(n) buf, size_t n)
 {__unsafe { 
     const char *__single rt = mw_cstr(mw_secure_getenv("XDG_RUNTIME_DIR"));
     int w;
@@ -135,7 +135,7 @@ bool mw_fd_owned_regular(int fd)
            st.st_uid == getuid();
  }}
 
-int mw_state_open(const char *path, int flags, int lock_op)
+int mw_state_open(const char *__null_terminated path _Noescape, int flags, int lock_op)
 {__unsafe { 
     if (!path || !*path) return -1;
     int fd = open(path, flags | O_NOFOLLOW | O_CLOEXEC, 0600);
@@ -154,7 +154,7 @@ int mw_state_open(const char *path, int flags, int lock_op)
     return fd;
  }}
 
-char *mw_state_read(int fd, size_t max_bytes, size_t *out_len)
+char *__null_terminated _Nullable mw_state_read(int fd, size_t max_bytes, size_t *_Nullable out_len)
 {__unsafe { 
     if (out_len) *out_len = 0;
     if (fd < 0) return NULL;
