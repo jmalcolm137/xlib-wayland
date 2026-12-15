@@ -282,11 +282,12 @@ Status XGetAtomNames(Display *d, Atom *atoms, int count, char **names_return)
 {
     for (int i = 0; i < count; i++) {
         char *n = mw_atom_name(d, atoms[i]);
-        if (!n) {
+        char *copy = n ? strdup(n) : NULL;
+        if (!copy) {
             for (int j = 0; j < i; j++) { free(names_return[j]); names_return[j] = NULL; }
             return 0;
         }
-        names_return[i] = strdup(n);
+        names_return[i] = copy;
     }
     return 1;
 }
@@ -595,6 +596,7 @@ int XGetWindowProperty(Display *d, Window w, Atom property, long long_offset,
             /* Real libX11 allocates at least 1 NUL byte for an existing
              * property even when 0 items are returned. */
             out = calloc(1, 1);
+            if (!out) { rc = BadAlloc; goto done; }
         }
     }
     if (actual_type_return) *actual_type_return = p->type;
@@ -632,6 +634,11 @@ Atom *XListProperties(Display *d, Window w, int *num_prop_return)
     int n = 0;
     for (MwProp *p = win->props; p; p = p->next) n++;
     Atom *arr = n ? malloc(sizeof(Atom) * n) : NULL;
+    if (n && !arr) {
+        mw_bad_alloc(d, X_ListProperties);
+        if (num_prop_return) *num_prop_return = 0;
+        return NULL;
+    }
     int i = 0;
     for (MwProp *p = win->props; p; p = p->next) arr[i++] = p->atom;
     if (num_prop_return) *num_prop_return = n;
@@ -775,11 +782,18 @@ Status XGetClassHint(Display *d, Window w, XClassHint *ch)
     unsigned char *data = mw_prop_get(d, w, XA_WM_CLASS, XA_STRING, 8, &ni);
     if (!data) return 0;
     size_t rl = strnlen((char *)data, ni);
-    ch->res_name = strndup((char *)data, rl);
+    char *res_name = strndup((char *)data, rl);
     /* Only one string present: libX11 reports an empty class. */
-    ch->res_class = rl + 1 < ni ? strndup((char *)data + rl + 1, ni - rl - 1)
-                                : strdup("");
+    char *res_class = rl + 1 < ni ? strndup((char *)data + rl + 1, ni - rl - 1)
+                                  : strdup("");
     free(data);
+    if (!res_name || !res_class) {
+        free(res_name);
+        free(res_class);
+        return 0;
+    }
+    ch->res_name = res_name;
+    ch->res_class = res_class;
     return 1;
 }
 

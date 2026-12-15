@@ -1123,6 +1123,11 @@ XrmQGetResource(XrmDatabase db, XrmNameList quark_name,
     m = quark_list_len(quark_name);
     if (classes == NULL && m > 0) {
         zero_classes = (XrmQuark *)calloc((size_t)m, sizeof(XrmQuark));
+        if (!zero_classes) {
+            if (quark_type_return) *quark_type_return = NULLQUARK;
+            if (value_return) { value_return->addr = (XPointer)NULL; value_return->size = 0; }
+            return False;
+        }
         classes = zero_classes;
     }
 

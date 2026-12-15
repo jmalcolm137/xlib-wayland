@@ -321,10 +321,14 @@ static void call_preedit_draw(struct _XIC *ic, const char *text,
     memset(&xt, 0, sizeof xt);
     if (chars > 0) {
         fb = calloc((size_t)chars, sizeof *fb);
-        xt.length = (unsigned short)chars;
-        xt.feedback = fb;
-        xt.encoding_is_wchar = False;
-        xt.string.multi_byte = (char *)text;
+        if (fb) {
+            xt.length = (unsigned short)chars;
+            xt.feedback = fb;
+            xt.encoding_is_wchar = False;
+            xt.string.multi_byte = (char *)text;
+        } else {
+            chars = 0;
+        }
     }
     XIMPreeditDrawCallbackStruct d;
     memset(&d, 0, sizeof d);

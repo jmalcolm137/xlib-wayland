@@ -207,8 +207,19 @@ void mw_xdnd_wl_enter(Display *d, struct wl_surface *s, double sx, double sy)
     for (int i = 0; i < x->nmimes; i++) free(x->mimes[i]);
     free(x->mimes);
     x->mimes = calloc(o->nmimes ? o->nmimes : 1, sizeof(char *));
-    x->nmimes = o->nmimes;
-    for (int i = 0; i < o->nmimes; i++) x->mimes[i] = strdup(o->mimes[i]);
+    x->nmimes = 0;
+    if (x->mimes) {
+        for (int i = 0; i < o->nmimes; i++) {
+            x->mimes[i] = strdup(o->mimes[i]);
+            if (!x->mimes[i]) {
+                for (int j = 0; j < i; j++) free(x->mimes[j]);
+                free(x->mimes);
+                x->mimes = NULL;
+                break;
+            }
+            x->nmimes = i + 1;
+        }
+    }
     free(x->drop_data);
     x->drop_data = NULL;
     x->drop_len = 0;

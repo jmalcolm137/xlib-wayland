@@ -509,6 +509,7 @@ static Status xkb_build_map(Display *dpy, XkbDescPtr xkb, unsigned int deviceSpe
     if (!xkb->server) xkb->server = calloc(1, sizeof(XkbServerMapRec));
     if (!xkb->server) return BadAlloc;
     xkb->server->vmodmap = calloc((size_t)nkeys, sizeof(unsigned short));
+    if (!xkb->server->vmodmap) return BadAlloc;
 
     if (!xkb->names) xkb->names = calloc(1, sizeof(XkbNamesRec));
     if (!xkb->names) return BadAlloc;

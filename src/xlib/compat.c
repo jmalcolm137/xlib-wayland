@@ -287,9 +287,15 @@ XIconSize *XAllocIconSize(void) { return calloc(1, sizeof(XIconSize)); }
 
 int XSetIconSizes(Display *d, Window w, XIconSize *size_list, int count)
 {
+    if (count < 0 || (size_t)count > SIZE_MAX / (6 * sizeof(long)))
+        return 0;
     /* XIconSize holds ints, but format-32 property data must be a long array,
      * so convert rather than passing the struct. */
-    long *prop = malloc((size_t)count * 6 * sizeof(long));
+    long *prop = count ? malloc((size_t)count * 6 * sizeof(long)) : NULL;
+    if (count && !prop) {
+        mw_bad_alloc(d, 0);
+        return 0;
+    }
     for (int i = 0; i < count; i++) {
         prop[i * 6 + 0] = size_list[i].min_width;
         prop[i * 6 + 1] = size_list[i].min_height;
