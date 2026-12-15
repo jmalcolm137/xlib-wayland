@@ -82,8 +82,11 @@ struct ext_input_position_observer_v1;
 #include "mw_ext.h"
 
 uint64_t mw_now_ms(void);
-void     mw_hex_encode(const unsigned char *in, size_t n, char *out);
-size_t   mw_hex_decode(const char *hex, unsigned char *out, size_t max_bytes);
+void     mw_hex_encode(const unsigned char *__counted_by(n) in, size_t n,
+                       char *__counted_by(n * 2 + 1) out);
+size_t   mw_hex_decode(const char *__null_terminated hex,
+                       unsigned char *__counted_by(max_bytes) out,
+                       size_t max_bytes);
 bool     mw_grow(void *_Unchecked *ptr, size_t *cap, size_t need, size_t elem_size);
 #define  MW_GROW(ptr, cap, need) \
     mw_grow((void **)&(ptr), &(cap), (need), sizeof(*(ptr)))
@@ -1127,7 +1130,8 @@ const char *mw_secure_getenv(const char *name);
 /* Copy a client-supplied title or app_id into valid UTF-8 (Latin-1 when
  * `latin1`, else invalid bytes become '?') of at most `n`-1 bytes.  A string
  * longer than libwayland's message buffer would abort the connection. */
-void      mw_wl_string(char *out, size_t n, const char *in, bool latin1);
+void      mw_wl_string(char *__counted_by(n) out, size_t n,
+                       const char *_Nullable in, bool latin1);
 #define   MW_WL_STRING_MAX 1024
 XImage   *mw_create_image_alloc(Display *d, Visual *visual, unsigned int depth,
                                 int format, unsigned int width,
