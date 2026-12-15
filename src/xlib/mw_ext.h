@@ -116,7 +116,7 @@ MW_EXPORT void mw_xinerama_screen(Display *d, int i,
 MW_EXPORT void mw_output_metrics(Display *d, int *_Nullable w, int *_Nullable h,
                                  int *_Nullable mm_w, int *_Nullable mm_h,
                                  int *_Nullable refresh_mhz,
-                                 char **_Nullable mode_name_buf,
+                                 char *__single _Nullable *_Nullable mode_name_buf,
                                  size_t *_Nullable mode_name_sz);
 MW_EXPORT void mw_output_set_size(Display *d, int w, int h);
 

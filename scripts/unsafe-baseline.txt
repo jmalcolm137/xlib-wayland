@@ -51,7 +51,7 @@
   19 src/xlib/xsettings.c
    3 src/xlib/xshape.c
    1 src/xlib/xtcompat.c
-  73 src/xrandr/xrandr.c
+   4 src/xrandr/xrandr.c
   24 tests/clip_wl.c
    8 tests/clip_x.c
   24 tests/dnd_target_wl.c
