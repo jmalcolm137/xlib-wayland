@@ -5,7 +5,7 @@
 /* Unified extension table (extension.c): drives XQueryExtension,
  * XListExtensions, buffered request dispatch, _XReply and _XRead. */
 typedef struct {
-    const char *_Unchecked _Nullable name;
+    const char *__null_terminated name;
     int         opcode;
     int         event_base;
     int         error_base;
@@ -17,10 +17,11 @@ typedef struct {
     void      (*dispatch_async)(Display *d);
 } MwExtOps;
 
-bool mw_ext_dispatch_request(Display *d, const unsigned char *req, size_t len,
-                             unsigned long seq);
-int  mw_ext_reply(Display *d, void *rep);
-int  mw_ext_read(Display *d, char *data, size_t size);
+bool mw_ext_dispatch_request(Display *d,
+                             const unsigned char *__counted_by_or_null(len) req,
+                             size_t len, unsigned long seq);
+int  mw_ext_reply(Display *d, void *_Nullable rep);
+int  mw_ext_read(Display *d, char *__sized_by_or_null(size) data, size_t size);
 
 /* Render extension (render.c) */
 int  mw_render_opcode(void);

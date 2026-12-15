@@ -197,7 +197,7 @@ typedef struct MwXfixesRegion {
 typedef struct MwExtension {
     XExtCodes               codes;      /* handed out; owned here */
     int                   (*close_display)(Display *, XExtCodes *);
-    struct MwExtension     *_Unchecked _Nullable next;
+    struct MwExtension     *_Nullable next;
 } MwExtension;
 
 typedef struct MwDamage {
@@ -885,7 +885,7 @@ typedef struct _XDisplay {
 
     /* Extensions initialised on this display (XInitExtension, XAddExtension)
      * and their XESetCloseDisplay hooks, run by XCloseDisplay. */
-    struct MwExtension         *_Unchecked _Nullable extensions;
+    struct MwExtension         *_Nullable extensions;
 
     /* XInput2 event selection: per-window masks set by XISelectEvents. */
     MwXiSelect                 *_Unchecked _Nullable xi_selects;
