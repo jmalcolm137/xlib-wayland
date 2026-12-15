@@ -3,6 +3,7 @@
  * Lists WM_SAVE_YOURSELF and WM_DELETE_WINDOW in WM_PROTOCOLS and reports the
  * ClientMessages the shim relays from a session manager in another process.
  */
+#include "mw_safe.h"
 #include <X11/Xlib.h>
 
 #include <stdio.h>
@@ -10,12 +11,12 @@
 #include <unistd.h>
 
 int main(void)
-{
+{__unsafe { 
     setbuf(stdout, NULL);
-    Display *d = XOpenDisplay(NULL);
+    Display *__single d = ((Display *__single)(XOpenDisplay(NULL)));
     if (!d) { fprintf(stderr, "test_session: no display\n"); return 77;  /* skipped: no display */ }
 
-    Window root = DefaultRootWindow(d);
+    Window root = XDefaultRootWindow(d);
     Window w = XCreateSimpleWindow(d, root, 0, 0, 64, 64, 0, 0, 0);
     Atom wmproto = XInternAtom(d, "WM_PROTOCOLS", False);
     Atom del = XInternAtom(d, "WM_DELETE_WINDOW", False);
@@ -33,10 +34,10 @@ int main(void)
             XNextEvent(d, &e);
             if (e.type != ClientMessage || e.xclient.message_type != wmproto)
                 continue;
-            if (e.xclient.data.l[0] == (long)save) {
+            if (((long *__unsafe_indexable)(e.xclient.data.l))[0] == (long)save) {
                 save_got = 1;
                 printf("SESSION:SAVE\n");
-            } else if (e.xclient.data.l[0] == (long)del) {
+            } else if (((long *__unsafe_indexable)(e.xclient.data.l))[0] == (long)del) {
                 del_got = 1;
                 printf("SESSION:CLOSE\n");
             }
@@ -45,4 +46,4 @@ int main(void)
     }
     printf("SESSION:RESULT save=%d close=%d\n", save_got, del_got);
     return (save_got && del_got) ? 0 : 1;
-}
+ }}

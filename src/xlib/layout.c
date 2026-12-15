@@ -4,6 +4,7 @@
  * fields at libX11's offsets, so a mismatch is silent memory corruption.
  * This file contains no code; it only fails the build if the layout drifts
  * from the installed headers. */
+#include "mw_safe.h"
 #include "internal.h"
 
 #include <stddef.h>

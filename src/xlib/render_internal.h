@@ -5,7 +5,7 @@
 /* Unified extension table (extension.c): drives XQueryExtension,
  * XListExtensions, buffered request dispatch, _XReply and _XRead. */
 typedef struct {
-    const char *name;
+    const char *_Unchecked _Nullable name;
     int         opcode;
     int         event_base;
     int         error_base;

@@ -20,6 +20,108 @@
 #endif
 #endif
 
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+#include <stdint.h>
+#include <stddef.h>
+
 #include "safec.h"
+
+/* Convert an __unsafe_indexable pointer back to an ordinary single pointer.
+ * The cast is checked to be inside __unsafe code by safecc; callers use only
+ * after they have established their own bounds. */
+__unsafe static inline void *mw_forge(void *__unsafe_indexable p)
+{
+    return __unsafe_forge_single(void *, p);
+}
+
+/* String-returning libc calls whose results are plain char pointers (the
+ * Safe C string qualifiers stay at this boundary). */
+__unsafe static inline char *mw_v(void *p)
+{
+    return __unsafe_forge_single(char *, p);
+}
+__unsafe static inline char *mw_cstr(const char *s)
+{
+    return __unsafe_forge_single(char *, s);
+}
+__unsafe static inline char *mw_strdup(const char *s)
+{
+    char *r = strdup(s);
+    return __unsafe_forge_single(char *, r);
+}
+__unsafe static inline char *mw_strndup(const char *s, size_t n)
+{
+    const char *__unsafe_indexable q = (const char *__unsafe_indexable)s;
+    size_t k = 0;
+    while (k < n && q[k] != 0) k++;
+    char *__unsafe_indexable r = (char *__unsafe_indexable)malloc(k + 1);
+    if (!r) return NULL;
+    for (size_t i = 0; i < k; i++) r[i] = q[i];
+    r[k] = 0;
+    return __unsafe_forge_single(char *, r);
+}
+__unsafe static inline char *_Nullable mw_getenv(const char *s)
+{
+    return __unsafe_forge_single(char *, getenv(s));
+}
+
+__unsafe static inline void mw_memcpy_impl(void *dst, const void *src, size_t n)
+{
+    __builtin_memcpy(dst, src, n);
+}
+/* Take pointers through __unsafe_forge_single so string literals and
+ * __null_terminated arguments are accepted at the call boundary. */
+#define mw_memcpy(dst, src, n) \
+    mw_memcpy_impl((void *)__unsafe_forge_single(void *, (dst)), \
+                   (const void *)__unsafe_forge_single(const void *, (src)), (n))
+
+__unsafe static inline void mw_memset_impl(void *dst, int c, size_t n)
+{
+    __builtin_memset(dst, c, n);
+}
+#define mw_memset(dst, c, n) \
+    mw_memset_impl((void *)__unsafe_forge_single(void *, (dst)), (c), (n))
+
+__unsafe static inline int mw_memcmp_impl(const void *a, const void *b, size_t n)
+{
+    return __builtin_memcmp(a, b, n);
+}
+#define mw_memcmp(a, b, n) \
+    mw_memcmp_impl((const void *)__unsafe_forge_single(const void *, (a)), \
+                   (const void *)__unsafe_forge_single(const void *, (b)), (n))
+
+
+/* Wayland's list/array iteration macros do pointer arithmetic on plain
+ * single pointers, which Safe C rejects at the expansion site.  These
+ * equivalents do the offset arithmetic in uintptr_t and forge the result. */
+#define MW_WL_CONTAINER_OF(ptr, sample, member) \
+    ((__typeof__(*(sample)) *)__unsafe_forge_single(void *, \
+        (void *)((uintptr_t)__unsafe_forge_single(void *, (ptr)) - \
+                 offsetof(__typeof__(*(sample)), member))))
+#define MW_WL_LIST_FOR_EACH(pos, head, member) \
+    for (pos = MW_WL_CONTAINER_OF((head)->next, pos, member); \
+         &(pos)->member != (head); \
+         pos = MW_WL_CONTAINER_OF((pos)->member.next, pos, member))
+#define MW_WL_LIST_FOR_EACH_SAFE(pos, tmp, head, member) \
+    for (pos = MW_WL_CONTAINER_OF((head)->next, pos, member), \
+         tmp = MW_WL_CONTAINER_OF((pos)->member.next, tmp, member); \
+         &(pos)->member != (head); \
+         pos = tmp, tmp = MW_WL_CONTAINER_OF((pos)->member.next, tmp, member))
+#define MW_WL_ARRAY_FOR_EACH(pos, array) \
+    for (pos = (__typeof__(*(pos)) *)__unsafe_forge_single(void *, (array)->data); \
+         (uintptr_t)(void *)pos < (uintptr_t)(void *)((array)->data) + (array)->size; \
+         pos = (__typeof__(*(pos)) *)__unsafe_forge_single(void *, \
+             (void *)((uintptr_t)(void *)pos + sizeof(*(pos)))))
+
+typedef size_t (*MwFreadFn)(void *, size_t, size_t, FILE *);
+__unsafe static inline size_t mw_fread_impl(void *p, size_t sz, size_t n, FILE *f)
+{
+    MwFreadFn fn = (MwFreadFn)fread;
+    return fn(p, sz, n, f);
+}
+#define mw_fread(p, sz, n, f) \
+    mw_fread_impl((void *)__unsafe_forge_single(void *, (p)), (sz), (n), (f))
 
 #endif /* MW_SAFE_H */

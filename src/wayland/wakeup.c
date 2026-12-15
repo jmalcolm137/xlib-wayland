@@ -11,6 +11,7 @@
  * MW_NO_WAKEUP=1 disables the multiplexer and falls back to returning wl_fd.
  */
 #define _GNU_SOURCE
+#include "mw_safe.h"
 #include "internal.h"
 
 #include <errno.h>
@@ -21,7 +22,7 @@
 #include <sys/timerfd.h>
 
 static void ep_sync_fd(int epfd, int *slot, int new_fd, uint32_t events)
-{
+{__unsafe { 
     if (*slot == new_fd) return;
     if (*slot >= 0) {
         /* If the fd was already closed, the kernel auto-removed it. */
@@ -30,7 +31,7 @@ static void ep_sync_fd(int epfd, int *slot, int new_fd, uint32_t events)
     }
     if (new_fd >= 0) {
         struct epoll_event ev;
-        memset(&ev, 0, sizeof ev);
+        mw_memset(&ev, 0, sizeof ev);
         ev.events = events;
         ev.data.fd = new_fd;
         if (epoll_ctl(epfd, EPOLL_CTL_ADD, new_fd, &ev) == 0 ||
@@ -38,10 +39,10 @@ static void ep_sync_fd(int epfd, int *slot, int new_fd, uint32_t events)
             *slot = new_fd;
         }
     }
-}
+ }}
 
 static void timer_rearm(XDisplayImpl *dp)
-{
+{__unsafe { 
     if (!dp->wake.running || dp->wake.timerfd < 0) return;
     uint64_t dl = 0;
     if (dp->wake.active && dp->wake.deadline > 0)
@@ -50,7 +51,7 @@ static void timer_rearm(XDisplayImpl *dp)
         dl = dp->wake.timer;
 
     struct itimerspec its;
-    memset(&its, 0, sizeof its);
+    mw_memset(&its, 0, sizeof its);
     if (dl > 0) {
         uint64_t now = mw_now();
         if (dl <= now) {
@@ -62,10 +63,10 @@ static void timer_rearm(XDisplayImpl *dp)
         }
     }
     timerfd_settime(dp->wake.timerfd, 0, &its, NULL);
-}
+ }}
 
 int mw_wakeup_start(XDisplayImpl *dp)
-{
+{__unsafe { 
     dp->wake.epfd = -1;
     dp->wake.timerfd = -1;
     dp->wake.extra_fd = -1;
@@ -80,7 +81,7 @@ int mw_wakeup_start(XDisplayImpl *dp)
     dp->wake.timer = 0;
     dp->wake.running = false;
 
-    if (getenv("MW_NO_WAKEUP"))
+    if (mw_getenv("MW_NO_WAKEUP"))
         return -1;
 
     int ep = epoll_create1(EPOLL_CLOEXEC);
@@ -89,7 +90,7 @@ int mw_wakeup_start(XDisplayImpl *dp)
     if (tfd < 0) { close(ep); return -1; }
 
     struct epoll_event ev;
-    memset(&ev, 0, sizeof ev);
+    mw_memset(&ev, 0, sizeof ev);
     ev.events = EPOLLIN;
     ev.data.fd = dp->wl_fd;
     if (epoll_ctl(ep, EPOLL_CTL_ADD, dp->wl_fd, &ev) < 0) {
@@ -108,10 +109,10 @@ int mw_wakeup_start(XDisplayImpl *dp)
     dp->fd = ep;
     dp->wake.running = true;
     return 0;
-}
+ }}
 
 void mw_wakeup_stop(XDisplayImpl *dp)
-{
+{__unsafe { 
     if (!dp->wake.running)
         return;
     dp->wake.running = false;
@@ -120,18 +121,18 @@ void mw_wakeup_stop(XDisplayImpl *dp)
     if (dp->wake.epfd >= 0) { close(dp->wake.epfd); dp->wake.epfd = -1; }
     dp->wake.extra_fd = dp->wake.out_fd = dp->wake.session_fd = -1;
     dp->wake.b_listen = dp->wake.b_xfer = dp->wake.b_accept = dp->wake.b_send = -1;
-}
+ }}
 
 void mw_wakeup_set(XDisplayImpl *dp, int active, uint64_t deadline_ms)
-{
+{__unsafe { 
     if (!dp->wake.running) return;
     dp->wake.active = active;
     dp->wake.deadline = deadline_ms;
     timer_rearm(dp);
-}
+ }}
 
 void mw_wakeup_drain(XDisplayImpl *dp)
-{
+{__unsafe { 
     if (!dp->wake.running) return;
     if (dp->wake.timerfd >= 0) {
         uint64_t exp;
@@ -140,20 +141,20 @@ void mw_wakeup_drain(XDisplayImpl *dp)
     }
     ep_sync_fd(dp->wake.epfd, &dp->wake.session_fd, dp->session_fd, EPOLLIN);
     timer_rearm(dp);
-}
+ }}
 
 void mw_wakeup_watch(XDisplayImpl *dp, int fd, int out_fd, uint64_t timer_ms)
-{
+{__unsafe { 
     if (!dp->wake.running) return;
     ep_sync_fd(dp->wake.epfd, &dp->wake.extra_fd, fd, EPOLLIN);
     ep_sync_fd(dp->wake.epfd, &dp->wake.out_fd, out_fd, EPOLLOUT);
     dp->wake.timer = timer_ms;
     timer_rearm(dp);
-}
+ }}
 
 void mw_wakeup_watch_broker(XDisplayImpl *dp, int listen_fd, int xfer_fd,
                             int accept_fd, int send_fd)
-{
+{__unsafe { 
     if (!dp->wake.running) return;
     ep_sync_fd(dp->wake.epfd, &dp->wake.b_listen, listen_fd, EPOLLIN);
     ep_sync_fd(dp->wake.epfd, &dp->wake.b_xfer, xfer_fd, EPOLLIN);
@@ -164,4 +165,4 @@ void mw_wakeup_watch_broker(XDisplayImpl *dp, int listen_fd, int xfer_fd,
         ep_sync_fd(dp->wake.epfd, &dp->wake.b_accept, accept_fd, EPOLLIN);
         ep_sync_fd(dp->wake.epfd, &dp->wake.b_send, send_fd, EPOLLOUT);
     }
-}
+ }}

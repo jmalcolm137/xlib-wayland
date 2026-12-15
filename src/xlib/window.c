@@ -1,4 +1,5 @@
 /* window.c — the in-process X window tree and window-management API. */
+#include "mw_safe.h"
 #include "internal.h"
 #include "wl_protos.h"
 #include <X11/Xproto.h>
@@ -13,9 +14,9 @@
 /* --------------------------------------------------------------- helpers */
 
 static bool is_root(Display *d, MwWindow *w)
-{
+{__unsafe { 
     return w && w->id == MWSCR(d)->root;
-}
+ }}
 
 /* Resolve a window's background to either a tiling pixmap (returned in
  * *pm_out) or a solid pixel (*pix_out).  A window has one background: a
@@ -23,14 +24,14 @@ static bool is_root(Display *d, MwWindow *w)
  * background) walks up the tree, matching X's CopyFromParent inheritance. */
 static void effective_background(MwWindow *win, MwPixmap **pm_out,
                                  uint32_t *pix_out)
-{
+{__unsafe { 
     uint32_t pix = MWSCR(win->d)->black_pixel;
 
     *pm_out = NULL;
-    for (MwWindow *w = win; w; w = w->parent) {
+    for (MwWindow *__single w = ((MwWindow *__single)(win)); w; w = w->parent) {
         if (w->background_pixmap != None &&
             w->background_pixmap != ParentRelative) {
-            MwPixmap *pm = mw_pixmap(w->d, w->background_pixmap);
+            MwPixmap *__single pm = ((MwPixmap *__single)(mw_pixmap(w->d, w->background_pixmap)));
             /* Only tile a real (multi-plane) pixmap.  A 1-bit Bitmap
              * background is a stipple whose bits are drawn with the window's
              * foreground/background by Motif, not tiled as-is; tiling it here
@@ -50,7 +51,7 @@ static void effective_background(MwWindow *win, MwPixmap **pm_out,
             break;
     }
     *pix_out = pix;
-}
+ }}
 
 /* Fill (x,y,w,h) of a window's own surface with its background, honouring a
  * tiling background pixmap (XSetWindowBackgroundPixmap / CWBackPixmap).  X
@@ -59,15 +60,15 @@ static void effective_background(MwWindow *win, MwPixmap **pm_out,
  * pixmap (e.g. CDE's Front-Panel handles) was filled with the default black
  * pixel instead of the pixmap. */
 static void paint_background(MwWindow *win, int x, int y, int w, int h)
-{
+{__unsafe { 
     if (!win || !win->surface || w <= 0 || h <= 0) return;
 
-    MwPixmap *pm = NULL;
+    MwPixmap *__single pm = ((MwPixmap *__single)(NULL));
     uint32_t pix = 0;
     effective_background(win, &pm, &pix);
 
     XRectangle r = { (short)x, (short)y, (unsigned short)w, (unsigned short)h };
-    MwCanvas *c = mw_canvas_begin(win->surface, NULL, 0, 0, 0);
+    MwCanvas *__single c = ((MwCanvas *__single)(mw_canvas_begin(win->surface, NULL, 0, 0, 0)));
     if (!c) return;
     mw_clip_rects(c, &r, 1, 0, 0);
     mw_set_operator(c, GXcopy);
@@ -82,10 +83,10 @@ static void paint_background(MwWindow *win, int x, int y, int w, int h)
         mw_paint(c);
     }
     mw_canvas_end(c);
-}
+ }}
 
 void mw_window_ensure_surface(MwWindow *w)
-{
+{__unsafe { 
     if (w->w <= 0 || w->h <= 0) return;
     /* Render at the output's device scale so the client's drawing (core fonts,
      * Xft text, lines and fills) is rasterised at physical resolution; the
@@ -111,95 +112,95 @@ void mw_window_ensure_surface(MwWindow *w)
     w->surface = mw_surface_create_scaled(w->w, w->h, sc);
     w->surface_valid = true;
     paint_background(w, 0, 0, w->w, w->h);
-}
+ }}
 
 void mw_window_origin(MwWindow *win, int *x, int *y)
-{
+{__unsafe { 
     int ax = 0, ay = 0;
-    for (MwWindow *w = win; w; w = w->parent) { ax += w->x; ay += w->y; }
+    for (MwWindow *__single w = ((MwWindow *__single)(win)); w; w = w->parent) { ax += w->x; ay += w->y; }
     *x = ax; *y = ay;
-}
+ }}
 
 /* Mapped, and so is every ancestor below the root.  The root itself is
  * always viewable (it is never mapped through mw_map_window). */
 bool mw_window_is_viewable(MwWindow *win)
-{
+{__unsafe { 
     if (!win) return false;
-    for (MwWindow *w = win; w && w->parent; w = w->parent)
+    for (MwWindow *__single w = ((MwWindow *__single)(win)); w && w->parent; w = w->parent)
         if (!w->mapped) return false;
     return true;
-}
+ }}
 
 static void unlink_child(MwWindow *win)
-{
+{__unsafe { 
     if (win->prev_sib) win->prev_sib->next_sib = win->next_sib;
     else if (win->parent) win->parent->children = win->next_sib;
     if (win->next_sib) win->next_sib->prev_sib = win->prev_sib;
     else if (win->parent) win->parent->last_child = win->prev_sib;
     win->parent = NULL; win->next_sib = win->prev_sib = NULL;
-}
+ }}
 
 static void link_top(MwWindow *parent, MwWindow *win)
-{
+{__unsafe { 
     win->parent = parent;
     win->prev_sib = parent->last_child;
     win->next_sib = NULL;
     if (parent->last_child) parent->last_child->next_sib = win;
     else parent->children = win;
     parent->last_child = win;
-}
+ }}
 
 static void link_bottom(MwWindow *parent, MwWindow *win)
-{
+{__unsafe { 
     win->parent = parent;
     win->next_sib = parent->children;
     win->prev_sib = NULL;
     if (parent->children) parent->children->prev_sib = win;
     else parent->last_child = win;
     parent->children = win;
-}
+ }}
 
 static void link_above(MwWindow *parent, MwWindow *win, MwWindow *sib)
-{
+{__unsafe { 
     win->parent = parent;
     win->prev_sib = sib;
     win->next_sib = sib->next_sib;
     if (sib->next_sib) sib->next_sib->prev_sib = win;
     else parent->last_child = win;
     sib->next_sib = win;
-}
+ }}
 
 static void link_below(MwWindow *parent, MwWindow *win, MwWindow *sib)
-{
+{__unsafe { 
     win->parent = parent;
     win->next_sib = sib;
     win->prev_sib = sib->prev_sib;
     if (sib->prev_sib) sib->prev_sib->next_sib = win;
     else parent->children = win;
     sib->prev_sib = win;
-}
+ }}
 
 static bool windows_overlap(const MwWindow *a, const MwWindow *b)
-{
+{__unsafe { 
     int ax2 = a->x + a->w + 2 * a->border_width;
     int ay2 = a->y + a->h + 2 * a->border_width;
     int bx2 = b->x + b->w + 2 * b->border_width;
     int by2 = b->y + b->h + 2 * b->border_width;
     return a->x < bx2 && ax2 > b->x && a->y < by2 && ay2 > b->y;
-}
+ }}
 
 static bool window_is_above(const MwWindow *a, const MwWindow *b)
-{
-    for (const MwWindow *c = b->next_sib; c; c = c->next_sib)
+{__unsafe { 
+    for (const MwWindow *__single c = ((const MwWindow *__single)(b->next_sib)); c; c = c->next_sib)
         if (c == a) return true;
     return false;
-}
+ }}
 
 void mw_window_damage_rect(MwWindow *win, int x, int y, int w, int h)
-{
+{__unsafe { 
     if (!win || w <= 0 || h <= 0) return;
     int ox = x, oy = y;
-    MwWindow *top = win;
+    MwWindow *__single top = ((MwWindow *__single)(win));
     while (top && !top->tl) {
         ox += top->x;
         oy += top->y;
@@ -210,19 +211,19 @@ void mw_window_damage_rect(MwWindow *win, int x, int y, int w, int h)
 
     if (win->d && MWD(win->d)->damages) {
         int dx = x, dy = y;
-        for (MwWindow *n = win; n; n = n->parent) {
+        for (MwWindow *__single n = ((MwWindow *__single)(win)); n; n = n->parent) {
             mw_xdamage_notify(win->d, n->id, dx, dy, w, h);
             dx += n->x;
             dy += n->y;
         }
     }
-}
+ }}
 
 void mw_window_damage(MwWindow *win)
-{
+{__unsafe { 
     if (!win) return;
     mw_window_damage_rect(win, 0, 0, win->w, win->h);
-}
+ }}
 
 /* ------------------------------------------------------------ creation */
 
@@ -230,9 +231,9 @@ MwWindow *mw_create_window(Display *d, Window parent, int x, int y, int w, int h
                            int border_width, int depth, unsigned int c_class,
                            Visual *visual, unsigned long valuemask,
                            XSetWindowAttributes *attr)
-{
+{__unsafe { 
     (void)visual;          /* one TrueColor visual */
-    MwWindow *win = calloc(1, sizeof *win);
+    MwWindow *__single win = ((MwWindow *__single)(calloc(1, sizeof *win)));
     if (!win) return NULL;
     win->id = mw_alloc_id(d);
     win->d = d;
@@ -250,7 +251,7 @@ MwWindow *mw_create_window(Display *d, Window parent, int x, int y, int w, int h
         win->depth = 0;
     } else {
         if (depth == 0) {
-            MwWindow *par = mw_window(d, parent);
+            MwWindow *__single par = ((MwWindow *__single)(mw_window(d, parent)));
             depth = par ? par->depth
                         : (MWSCR(d)->root_depth ? MWSCR(d)->root_depth : 24);
         }
@@ -296,7 +297,7 @@ MwWindow *mw_create_window(Display *d, Window parent, int x, int y, int w, int h
                 win->id, w, h, x, y, parent, c_class, win->override_redirect);
 
     if (parent != None) {
-        MwWindow *par = mw_window(d, parent);
+        MwWindow *__single par = ((MwWindow *__single)(mw_window(d, parent)));
         if (par) link_top(par, win);
         /* X inherits the background from the parent when the caller asks for
          * CopyFromParent (the usual case, and what all of Xt's widget windows
@@ -310,7 +311,7 @@ MwWindow *mw_create_window(Display *d, Window parent, int x, int y, int w, int h
         }
         if (par && (par->event_mask & SubstructureNotifyMask)) {
             XCreateWindowEvent ce;
-            memset(&ce, 0, sizeof ce);
+            mw_memset(&ce, 0, sizeof ce);
             ce.type = CreateNotify; ce.display = d; ce.parent = par->id;
             ce.window = win->id; ce.x = x; ce.y = y;
             ce.width = w; ce.height = h; ce.border_width = border_width;
@@ -319,32 +320,32 @@ MwWindow *mw_create_window(Display *d, Window parent, int x, int y, int w, int h
         }
     }
     return win;
-}
+ }}
 
 /* When a menu closes, the open menu becomes the parent menu it nested under --
  * but a top-level menu's popup_parent is the ordinary toplevel it was anchored
  * to, which is not a menu.  Only keep a parent that is itself a live menu, or
  * the focus-deferral for "a menu is open" would outlive the menu. */
 static MwWindow *open_menu_after(MwWindow *win)
-{
-    MwWindow *par = win->popup_parent;
+{__unsafe { 
+    MwWindow *__single par = ((MwWindow *__single)(win->popup_parent));
     if (par && par->override_redirect && par->mapped &&
         par->tl && par->tl->is_popup)
         return par;
     return NULL;
-}
+ }}
 
 static void destroy_tree(Display *d, MwWindow *win, bool top);
 
 /* Dismiss every popup whose xdg_popup hangs off win's toplevel, for when that
  * toplevel is about to go away. */
 static void dismiss_anchored_popups(Display *d, MwWindow *win)
-{
-    XDisplayImpl *dp = MWD(d);
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     for (size_t i = 0; i < dp->table_cap; i++) {
-        if (!dp->table[i].id || dp->table[i].kind != MW_OBJ_WINDOW)
+        if (!((MwEntry *__unsafe_indexable)(dp->table))[i].id || ((MwEntry *__unsafe_indexable)(dp->table))[i].kind != MW_OBJ_WINDOW)
             continue;
-        MwWindow *o = dp->table[i].obj;
+        MwWindow *__single o = ((MwEntry *__unsafe_indexable)(dp->table))[i].obj;
         if (!o || o == win) continue;
         bool anchored = o->popup_parent == win ||
                         (o->tl && o->tl->parent_tl == win);
@@ -354,16 +355,16 @@ static void dismiss_anchored_popups(Display *d, MwWindow *win)
         if (o->tl) { mw_toplevel_destroy(o->tl); o->tl = NULL; }
         o->popup_parent = NULL;
     }
-}
+ }}
 
 void mw_destroy_window(Display *d, MwWindow *win)
-{
+{__unsafe { 
     destroy_tree(d, win, true);
-}
+ }}
 
 /* `top` is the window XDestroyWindow named; the rest are its inferiors. */
 static void destroy_tree(Display *d, MwWindow *win, bool top)
-{
+{__unsafe { 
     if (!win) return;
     if (MW_TRACE())
         fprintf(stderr, "MW: destroy 0x%lx override=%d toplevel=%d\n",
@@ -401,7 +402,7 @@ static void destroy_tree(Display *d, MwWindow *win, bool top)
      * every later event -- menu bar clicks included -- is dispatched through
      * it instead of the live window. */
     {
-        XDisplayImpl *dp = MWD(d);
+        XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
         /* Hand the anchor over to another live toplevel rather than
          * clearing it: a popup posted before the pointer or focus state has
          * caught up still needs somewhere to anchor. */
@@ -420,7 +421,7 @@ static void destroy_tree(Display *d, MwWindow *win, bool top)
              * window's FocusIn. */
             if (win->event_mask & FocusChangeMask) {
                 XFocusChangeEvent fe;
-                memset(&fe, 0, sizeof fe);
+                mw_memset(&fe, 0, sizeof fe);
                 fe.type = FocusOut; fe.display = d; fe.window = win->id;
                 fe.mode = NotifyNormal; fe.detail = NotifyNonlinear;
                 mw_put_event(d, (XEvent *)&fe);
@@ -446,17 +447,17 @@ static void destroy_tree(Display *d, MwWindow *win, bool top)
         if (dp->ptr_defer_deep == win) dp->ptr_defer_deep = NULL;
     }
 
-    MwWindow *par = win->parent;
+    MwWindow *__single par = ((MwWindow *__single)(win->parent));
     if (par && (par->event_mask & SubstructureNotifyMask)) {
         XDestroyWindowEvent de;
-        memset(&de, 0, sizeof de);
+        mw_memset(&de, 0, sizeof de);
         de.type = DestroyNotify; de.display = d; de.event = par->id;
         de.window = win->id;
         mw_put_event(d, (XEvent *)&de);
     }
     if (win->event_mask & StructureNotifyMask) {
         XDestroyWindowEvent de;
-        memset(&de, 0, sizeof de);
+        mw_memset(&de, 0, sizeof de);
         de.type = DestroyNotify; de.display = d; de.event = win->id;
         de.window = win->id;
         mw_put_event(d, (XEvent *)&de);
@@ -466,29 +467,29 @@ static void destroy_tree(Display *d, MwWindow *win, bool top)
     mw_xfixes_window_gone(d, win->id);
     if (MWD(d)->damages) mw_xdamage_drawable_gone(d, win->id);
     if (MWD(d)->xi_selects) mw_xi2_window_gone(d, win->id);
-    while (win->props) { MwProp *p = win->props; win->props = p->next;
+    while (win->props) { MwProp *__single p = ((MwProp *__single)(win->props)); win->props = p->next;
                          free(p->data); free(p); }
     if (win->surface) mw_surface_destroy(win->surface);
     if (win->has_shape) pixman_region32_fini(&win->shape);
     mw_unregister(d, win->id);
     free(win);
-}
+ }}
 
 /* Move the keyboard focus, reporting it with FocusOut / FocusIn as the X
  * server does. */
 static void focus_event(Display *d, MwWindow *w, int type)
-{
+{__unsafe { 
     if (!w || !(w->event_mask & FocusChangeMask)) return;
     XFocusChangeEvent fe;
-    memset(&fe, 0, sizeof fe);
+    mw_memset(&fe, 0, sizeof fe);
     fe.type = type; fe.display = d; fe.window = w->id;
     fe.mode = NotifyNormal; fe.detail = NotifyNonlinear;
     mw_put_event(d, (XEvent *)&fe);
-}
+ }}
 
 void mw_set_focus(Display *d, MwWindow *win)
-{
-    MwWindow *old = MWD(d)->kbd_focus;
+{__unsafe { 
+    MwWindow *__single old = ((MwWindow *__single)(MWD(d)->kbd_focus));
     if (old == win) return;
     focus_event(d, old, FocusOut);
     MWD(d)->kbd_focus = win;
@@ -497,12 +498,12 @@ void mw_set_focus(Display *d, MwWindow *win)
                 (unsigned long)win->id, win->event_mask,
                 (win->event_mask & FocusChangeMask) != 0);
     focus_event(d, win, FocusIn);
-}
+ }}
 
 static void expose_area_tree(MwWindow *win, int x, int y, int w, int h);
 
 void mw_map_window(Display *d, MwWindow *win, bool raised)
-{
+{__unsafe { 
     if (!win || win->mapped) return;
     win->mapped = true;
     win->map_state = IsViewable;
@@ -551,7 +552,7 @@ void mw_map_window(Display *d, MwWindow *win, bool raised)
          * dtwm maps its per-workspace backdrop this way, and promoting it as a
          * popup paints the desktop (and the panel) over. */
         bool fullscreen = (win->w >= MWSCR(d)->width && win->h >= MWSCR(d)->height);
-        MwWindow *anchor = fullscreen ? NULL : mw_popup_anchor(win);
+        MwWindow *__single anchor = ((MwWindow *__single)(fullscreen ? NULL : mw_popup_anchor(win)));
         /* With no toplevel to anchor to, an override-redirect *root child* is
          * not a helper but the application's own visible window: on X such a
          * window bypasses the window manager, is mapped, and is shown at the
@@ -579,7 +580,7 @@ void mw_map_window(Display *d, MwWindow *win, bool raised)
          * handler) means the X window always has a valid toplevel between
          * events, and Motif's re-post is what triggers the rebuild. */
         if (win->tl && win->tl->popup_dismissed) {
-            MwToplevel *old = win->tl;
+            MwToplevel *__single old = ((MwToplevel *__single)(win->tl));
             win->tl = NULL;
             mw_toplevel_destroy(old);
         }
@@ -615,14 +616,14 @@ void mw_map_window(Display *d, MwWindow *win, bool raised)
     if (win->parent && (win->parent->event_mask & SubstructureNotifyMask)) {
         /* The parent's SubstructureNotify view of a newly mapped child. */
         XMapEvent me;
-        memset(&me, 0, sizeof me);
+        mw_memset(&me, 0, sizeof me);
         me.type = MapNotify; me.display = d; me.event = win->parent->id;
         me.window = win->id; me.override_redirect = win->override_redirect;
         mw_put_event(d, (XEvent *)&me);
     }
     if (win->event_mask & StructureNotifyMask) {
         XMapEvent me;
-        memset(&me, 0, sizeof me);
+        mw_memset(&me, 0, sizeof me);
         me.type = MapNotify; me.display = d; me.event = win->id; me.window = win->id;
         me.override_redirect = win->override_redirect;
         mw_put_event(d, (XEvent *)&me);
@@ -633,29 +634,29 @@ void mw_map_window(Display *d, MwWindow *win, bool raised)
      * the compositor's later wl_keyboard.enter lands after the client has
      * already checked gtk_widget_has_focus(). */
     if (raised && win->parent) {
-        MwWindow *par = win->parent;
+        MwWindow *__single par = ((MwWindow *__single)(win->parent));
         unlink_child(win);
         link_top(par, win);
         mw_window_damage(par);
     }
     if (focus_toplevel) mw_set_focus(d, win);
-}
+ }}
 
 /* Pick a mapped ordinary toplevel to stand in when the active one goes away,
  * so a popup posted afterwards is not anchored to a window that is no longer
  * on screen (a dialog that has just been closed, for example). */
 MwWindow *mw_any_mapped_toplevel(Display *d, MwWindow *avoid)
-{
-    MwWindow *root = mw_window(d, MWSCR(d)->root);
+{__unsafe { 
+    MwWindow *__single root = mw_window(d, MWSCR(d)->root);
     if (!root) return NULL;
-    for (MwWindow *c = root->children; c; c = c->next_sib)
+    for (MwWindow *__single c = ((MwWindow *__single)(root->children)); c; c = c->next_sib)
         if (c != avoid && c->mapped && c->tl && !c->override_redirect)
             return c;
     return NULL;
-}
+ }}
 
 void mw_unmap_window(Display *d, MwWindow *win)
-{
+{__unsafe { 
     if (!win || !win->mapped) return;
     if (MW_TRACE())
         fprintf(stderr, "MW: unmap 0x%lx override=%d toplevel=%d\n",
@@ -672,10 +673,10 @@ void mw_unmap_window(Display *d, MwWindow *win)
     /* A grab whose window (or an ancestor of it) is unmapped becomes
      * unviewable, and X releases it. */
     {
-        XDisplayImpl *dp = MWD(d);
-        for (MwWindow *g = dp->ptr_grab_window; g; g = g->parent)
+        XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
+        for (MwWindow *__single g = ((MwWindow *__single)(dp->ptr_grab_window)); g; g = g->parent)
             if (g == win) { mw_pointer_drop_grab(d, dp->ptr_grab_window); break; }
-        for (MwWindow *g = dp->kbd_grab_window; g; g = g->parent)
+        for (MwWindow *__single g = ((MwWindow *__single)(dp->kbd_grab_window)); g; g = g->parent)
             if (g == win) { dp->kbd_grab_window = NULL; break; }
     }
     if (MWD(d)->active_toplevel == win)
@@ -692,7 +693,7 @@ void mw_unmap_window(Display *d, MwWindow *win)
          * for menu shells) believing a dismissed menu was still posted. */
         if (win->parent->event_mask & SubstructureNotifyMask) {
             XUnmapEvent ue;
-            memset(&ue, 0, sizeof ue);
+            mw_memset(&ue, 0, sizeof ue);
             ue.type = UnmapNotify; ue.display = d; ue.event = win->parent->id;
             ue.window = win->id; ue.from_configure = False;
             mw_put_event(d, (XEvent *)&ue);
@@ -704,7 +705,7 @@ void mw_unmap_window(Display *d, MwWindow *win)
         /* Only mapped siblings stacked below win whose bounds intersect it
          * become exposed. */
         int wx0 = win->x, wy0 = win->y, wx1 = win->x + win->w, wy1 = win->y + win->h;
-        for (MwWindow *c = win->parent->children; c && c != win; c = c->next_sib) {
+        for (MwWindow *__single c = ((MwWindow *__single)(win->parent->children)); c && c != win; c = c->next_sib) {
             if (!c->mapped) continue;
             int ix0 = MW_MAX(wx0, c->x), iy0 = MW_MAX(wy0, c->y);
             int ix1 = MW_MIN(wx1, c->x + c->w), iy1 = MW_MIN(wy1, c->y + c->h);
@@ -714,26 +715,26 @@ void mw_unmap_window(Display *d, MwWindow *win)
     }
     if (win->event_mask & StructureNotifyMask) {
         XUnmapEvent ue;
-        memset(&ue, 0, sizeof ue);
+        mw_memset(&ue, 0, sizeof ue);
         ue.type = UnmapNotify; ue.display = d; ue.event = win->id; ue.window = win->id;
         mw_put_event(d, (XEvent *)&ue);
     }
-}
+ }}
 
 void mw_window_expose(MwWindow *win, int x, int y, int w, int h)
-{
-    Display *d = win->d;
+{__unsafe { 
+    Display *__single d = win->d;
     if (!d) return;
     if (MW_TRACE())
         fprintf(stderr, "MW: expose win=0x%lx %d,%d %dx%d\n", win->id, x, y, w, h);
     if (win->event_mask & ExposureMask) {
         XExposeEvent ee;
-        memset(&ee, 0, sizeof ee);
+        mw_memset(&ee, 0, sizeof ee);
         ee.type = Expose; ee.display = d; ee.window = win->id;
         ee.x = x; ee.y = y; ee.width = w; ee.height = h; ee.count = 0;
         mw_put_event(d, (XEvent *)&ee);
     }
-}
+ }}
 
 /* Send Expose to a window and every mapped descendant, which is what the X
  * server does for the regions that become visible when a window grows.  The
@@ -756,10 +757,10 @@ void mw_window_expose(MwWindow *win, int x, int y, int w, int h)
  * grows -- has to tell the compositor, or the two disagree for the rest of an
  * interactive resize and the window visibly overshoots and springs back. */
 static void expose_area_tree(MwWindow *win, int x, int y, int w, int h)
-{
+{__unsafe { 
     if (w <= 0 || h <= 0) return;
     mw_window_expose(win, x, y, w, h);
-    for (MwWindow *c = win->children; c; c = c->next_sib) {
+    for (MwWindow *__single c = ((MwWindow *__single)(win->children)); c; c = c->next_sib) {
         if (!c->mapped) continue;
         int x0 = c->x > x ? c->x : x;
         int y0 = c->y > y ? c->y : y;
@@ -768,10 +769,10 @@ static void expose_area_tree(MwWindow *win, int x, int y, int w, int h)
         if (x1 > x0 && y1 > y0)
             expose_area_tree(c, x0 - c->x, y0 - c->y, x1 - x0, y1 - y0);
     }
-}
+ }}
 
 static void window_resize(MwWindow *win, int x, int y, int w, int h)
-{
+{__unsafe { 
     win->x = x; win->y = y;
     bool resized = (w != win->w || h != win->h);
     win->w = w; win->h = h;
@@ -793,39 +794,39 @@ static void window_resize(MwWindow *win, int x, int y, int w, int h)
 
     if (resized && win->mapped)
         expose_area_tree(win, 0, 0, w, h);
-}
+ }}
 
 void mw_window_wm_resize(MwWindow *win, int w, int h)
-{
+{__unsafe { 
     if (!win || w < 1 || h < 1) return;
     if (w == win->w && h == win->h) return;
     window_resize(win, win->x, win->y, w, h);
     if (win->tl) mw_send_configure_notify(win->d, win);
-}
+ }}
 
 void mw_window_move_resize(MwWindow *win, int x, int y, int w, int h)
-{
+{__unsafe { 
     window_resize(win, x, y, w, h);
-}
+ }}
 
 /* --------------------------------------------------------- hit testing */
 
 MwWindow *mw_child_at(MwWindow *parent, int x, int y)
-{
-    for (MwWindow *c = parent->last_child; c; c = c->prev_sib) {
+{__unsafe { 
+    for (MwWindow *__single c = ((MwWindow *__single)(parent->last_child)); c; c = c->prev_sib) {
         if (!c->mapped) continue;
         if (x >= c->x && y >= c->y && x < c->x + c->w && y < c->y + c->h)
             return c;
     }
     return NULL;
-}
+ }}
 
 MwWindow *mw_deepest_at(MwWindow *top, int x, int y, int *cx, int *cy)
-{
+{__unsafe { 
     int rx = x, ry = y;
-    MwWindow *w = top;
+    MwWindow *__single w = ((MwWindow *__single)(top));
     for (;;) {
-        MwWindow *c = mw_child_at(w, rx, ry);
+        MwWindow *__single c = ((MwWindow *__single)(mw_child_at(w, rx, ry)));
         if (!c) break;
         rx -= c->x; ry -= c->y;
         w = c;
@@ -833,13 +834,13 @@ MwWindow *mw_deepest_at(MwWindow *top, int x, int y, int *cx, int *cy)
     if (cx) *cx = rx;
     if (cy) *cy = ry;
     return w;
-}
+ }}
 
 /* ------------------------------------------------------ drawable helpers */
 
 MwSurface *mw_drawable_surface(Display *d, Drawable dr, int *w, int *h, int *depth)
-{
-    MwWindow *win = mw_window(d, dr);
+{__unsafe { 
+    MwWindow *__single win = ((MwWindow *__single)(mw_window(d, dr)));
     if (win) {
         mw_window_ensure_surface(win);
         if (w) *w = win->w;
@@ -847,7 +848,7 @@ MwSurface *mw_drawable_surface(Display *d, Drawable dr, int *w, int *h, int *dep
         if (depth) *depth = win->depth;
         return win->surface;
     }
-    MwPixmap *pm = mw_pixmap(d, dr);
+    MwPixmap *__single pm = ((MwPixmap *__single)(mw_pixmap(d, dr)));
     if (pm) {
         if (w) *w = pm->w;
         if (h) *h = pm->h;
@@ -855,7 +856,7 @@ MwSurface *mw_drawable_surface(Display *d, Drawable dr, int *w, int *h, int *dep
         return pm->surface;
     }
     return NULL;
-}
+ }}
 
 /* ------------------------------------------------ Xlib window functions */
 
@@ -864,21 +865,21 @@ Window XCreateWindow(Display *d, Window parent, int x, int y,
                      unsigned int border_width, int depth, unsigned int c_class,
                      Visual *visual, unsigned long valuemask,
                      XSetWindowAttributes *attributes)
-{
-    MwWindow *w = mw_create_window(d, parent, x, y, (int)width, (int)height,
+{__unsafe { 
+    MwWindow *__single w = ((MwWindow *__single)(mw_create_window(d, parent, x, y, (int)width, (int)height,
                                    (int)border_width, depth, c_class, visual,
-                                   valuemask, attributes);
+                                   valuemask, attributes)));
     if (!w) { mw_bad_alloc(d, X_CreateWindow); return None; }
     return w->id;
-}
+ }}
 
 Window XCreateSimpleWindow(Display *d, Window parent, int x, int y,
                            unsigned int width, unsigned int height,
                            unsigned int border_width, unsigned long border,
                            unsigned long background)
-{
+{__unsafe { 
     XSetWindowAttributes a;
-    memset(&a, 0, sizeof a);
+    mw_memset(&a, 0, sizeof a);
     a.background_pixel = background;
     a.border_pixel = border;
     a.event_mask = 0;
@@ -886,65 +887,65 @@ Window XCreateSimpleWindow(Display *d, Window parent, int x, int y,
     return XCreateWindow(d, parent, x, y, width, height, border_width,
                          CopyFromParent, InputOutput, CopyFromParent,
                          CWBackPixel | CWBorderPixel | CWColormap, &a);
-}
+ }}
 
 int XDestroyWindow(Display *d, Window w)
-{
+{__unsafe { 
     mw_render_drain(d);
-    MwWindow *win = mw_window(d, w);
+    MwWindow *__single win = ((MwWindow *__single)(mw_window(d, w)));
     if (win && !is_root(d, win)) mw_destroy_window(d, win);   /* root: no-op */
     return 1;
-}
+ }}
 
 int XDestroySubwindows(Display *d, Window w)
-{
-    MwWindow *win = mw_window(d, w);
+{__unsafe { 
+    MwWindow *__single win = ((MwWindow *__single)(mw_window(d, w)));
     if (!win) return 0;
     while (win->last_child) mw_destroy_window(d, win->last_child);
     return 1;
-}
+ }}
 
 int XMapWindow(Display *d, Window w)
-{
-    MwWindow *win = mw_window(d, w);
+{__unsafe { 
+    MwWindow *__single win = ((MwWindow *__single)(mw_window(d, w)));
     if (!win) { mw_bad_resource(d, BadWindow, X_MapWindow, w); return 0; }
     mw_map_window(d, win, false);
     return 1;
-}
+ }}
 
 int XMapRaised(Display *d, Window w)
-{
-    MwWindow *win = mw_window(d, w);
+{__unsafe { 
+    MwWindow *__single win = ((MwWindow *__single)(mw_window(d, w)));
     if (!win) { mw_bad_resource(d, BadWindow, X_MapWindow, w); return 0; }
     mw_map_window(d, win, true);
     return 1;
-}
+ }}
 
 int XMapSubwindows(Display *d, Window w)
-{
-    MwWindow *win = mw_window(d, w);
+{__unsafe { 
+    MwWindow *__single win = ((MwWindow *__single)(mw_window(d, w)));
     if (!win) { mw_bad_resource(d, BadWindow, X_MapSubwindows, w); return 0; }
-    for (MwWindow *c = win->children; c; c = c->next_sib)
+    for (MwWindow *__single c = ((MwWindow *__single)(win->children)); c; c = c->next_sib)
         mw_map_window(d, c, false);
     return 1;
-}
+ }}
 
 int XUnmapWindow(Display *d, Window w)
-{
-    MwWindow *win = mw_window(d, w);
+{__unsafe { 
+    MwWindow *__single win = ((MwWindow *__single)(mw_window(d, w)));
     if (!win) { mw_bad_resource(d, BadWindow, X_UnmapWindow, w); return 0; }
     mw_unmap_window(d, win);
     return 1;
-}
+ }}
 
 int XUnmapSubwindows(Display *d, Window w)
-{
-    MwWindow *win = mw_window(d, w);
+{__unsafe { 
+    MwWindow *__single win = ((MwWindow *__single)(mw_window(d, w)));
     if (!win) { mw_bad_resource(d, BadWindow, X_UnmapSubwindows, w); return 0; }
-    for (MwWindow *c = win->children; c; c = c->next_sib)
+    for (MwWindow *__single c = ((MwWindow *__single)(win->children)); c; c = c->next_sib)
         mw_unmap_window(d, c);
     return 1;
-}
+ }}
 
 /* A real server sends a ConfigureNotify to a window that has selected
  * StructureNotifyMask whenever it is moved or resized, and to the parent when
@@ -956,34 +957,34 @@ int XUnmapSubwindows(Display *d, Window w)
  * FileSelectionBox children -- the Cancel button included -- were laid out
  * outside the window and could never be hit. */
 static void dispatch_configure_notify(Display *d, MwWindow *win)
-{
+{__unsafe { 
     if (win->tl || (win->event_mask & StructureNotifyMask))
         mw_send_configure_notify(d, win);
     if (win->parent && (win->parent->event_mask & SubstructureNotifyMask))
         mw_send_configure_notify_to(d, win, win->parent->id);
-}
+ }}
 
 int XReconfigureWMWindow(Display *d, Window w, int screen, unsigned int value_mask,
                          XWindowChanges *changes)
-{
+{__unsafe { 
     /* A client would normally ask the window manager to do this with a
      * _NET_MOVERESIZE_WINDOW message.  Our windows are their own toplevels and
      * the compositor positions them, so applying the change to the window
      * directly is both correct and simpler. */
     (void)screen;
     return XConfigureWindow(d, w, value_mask, changes);
-}
+ }}
 
 int XConfigureWindow(Display *d, Window w, unsigned int value_mask,
                      XWindowChanges *values)
-{
-    MwWindow *win = mw_window(d, w);
+{__unsafe { 
+    MwWindow *__single win = ((MwWindow *__single)(mw_window(d, w)));
     if (!win) { mw_bad_resource(d, BadWindow, X_ConfigureWindow, w); return 0; }
     if (value_mask && !values) {
         mw_deliver_error(d, BadValue, X_ConfigureWindow, 0, w, 0);
         return 0;
     }
-    MwWindow *sib = NULL;
+    MwWindow *__single sib = ((MwWindow *__single)(NULL));
     if (value_mask & CWSibling) {
         if (!(value_mask & CWStackMode)) {
             mw_deliver_error(d, BadMatch, X_ConfigureWindow, 0, w, 0);
@@ -1009,7 +1010,7 @@ int XConfigureWindow(Display *d, Window w, unsigned int value_mask,
     if (value_mask & (CWX | CWY | CWWidth | CWHeight))
         mw_window_move_resize(win, x, y, width, height);
     if ((value_mask & CWStackMode) && win->parent) {
-        MwWindow *par = win->parent;
+        MwWindow *__single par = ((MwWindow *__single)(win->parent));
         int mode = values->stack_mode;
         if (sib && sib != win) {
             if (mode == Above) {
@@ -1046,9 +1047,9 @@ int XConfigureWindow(Display *d, Window w, unsigned int value_mask,
                 link_bottom(par, win);
             } else if (mode == TopIf || mode == BottomIf || mode == Opposite) {
                 bool occluded = false, occludes = false;
-                for (MwWindow *c = win->next_sib; c; c = c->next_sib)
+                for (MwWindow *__single c = ((MwWindow *__single)(win->next_sib)); c; c = c->next_sib)
                     if (c->mapped && windows_overlap(c, win)) { occluded = true; break; }
-                for (MwWindow *c = win->prev_sib; c; c = c->prev_sib)
+                for (MwWindow *__single c = ((MwWindow *__single)(win->prev_sib)); c; c = c->prev_sib)
                     if (c->mapped && windows_overlap(win, c)) { occludes = true; break; }
                 if ((mode == TopIf || mode == Opposite) && occluded) {
                     unlink_child(win);
@@ -1064,30 +1065,30 @@ int XConfigureWindow(Display *d, Window w, unsigned int value_mask,
     dispatch_configure_notify(d, win);
     mw_window_damage(win);
     return 1;
-}
+ }}
 
 int XMoveWindow(Display *d, Window w, int x, int y)
-{
-    MwWindow *win = mw_window(d, w);
+{__unsafe { 
+    MwWindow *__single win = ((MwWindow *__single)(mw_window(d, w)));
     if (!win) { mw_bad_resource(d, BadWindow, X_ConfigureWindow, w); return 0; }
     mw_window_move_resize(win, x, y, win->w, win->h);
     dispatch_configure_notify(d, win);
     return 1;
-}
+ }}
 
 int XResizeWindow(Display *d, Window w, unsigned int width, unsigned int height)
-{
-    MwWindow *win = mw_window(d, w);
+{__unsafe { 
+    MwWindow *__single win = ((MwWindow *__single)(mw_window(d, w)));
     if (!win) { mw_bad_resource(d, BadWindow, X_ConfigureWindow, w); return 0; }
     mw_window_move_resize(win, win->x, win->y, (int)width, (int)height);
     dispatch_configure_notify(d, win);
     return 1;
-}
+ }}
 
 int XMoveResizeWindow(Display *d, Window w, int x, int y,
                       unsigned int width, unsigned int height)
-{
-    MwWindow *win = mw_window(d, w);
+{__unsafe { 
+    MwWindow *__single win = ((MwWindow *__single)(mw_window(d, w)));
     if (!win) { mw_bad_resource(d, BadWindow, X_ConfigureWindow, w); return 0; }
     mw_window_move_resize(win, x, y, (int)width, (int)height);
     /* window_resize() has already exposed the window; exposing
@@ -1095,49 +1096,49 @@ int XMoveResizeWindow(Display *d, Window w, int x, int y,
      * each step of an interactive resize. */
     dispatch_configure_notify(d, win);
     return 1;
-}
+ }}
 
 int XRaiseWindow(Display *d, Window w)
-{
-    MwWindow *win = mw_window(d, w);
+{__unsafe { 
+    MwWindow *__single win = ((MwWindow *__single)(mw_window(d, w)));
     if (!win) { mw_bad_resource(d, BadWindow, X_ConfigureWindow, w); return 0; }
     if (!win->parent) return 0;
     /* unlink_child() clears win->parent, so it has to be read first --
      * dereferencing it afterwards crashed on the NULL.  NEdit calls this to
      * raise a document window as soon as a file has been loaded, so the whole
      * application died the moment an Open succeeded. */
-    MwWindow *par = win->parent;
+    MwWindow *__single par = ((MwWindow *__single)(win->parent));
     unlink_child(win);
     link_top(par, win);
     mw_window_damage(par);
     return 1;
-}
+ }}
 
 int XLowerWindow(Display *d, Window w)
-{
-    MwWindow *win = mw_window(d, w);
+{__unsafe { 
+    MwWindow *__single win = ((MwWindow *__single)(mw_window(d, w)));
     if (!win) { mw_bad_resource(d, BadWindow, X_ConfigureWindow, w); return 0; }
     if (!win->parent) return 0;
-    MwWindow *par = win->parent;
+    MwWindow *__single par = ((MwWindow *__single)(win->parent));
     unlink_child(win);
     link_bottom(par, win);
     mw_window_damage(par);
     return 1;
-}
+ }}
 
 int XReparentWindow(Display *d, Window w, Window parent, int x, int y)
-{
-    MwWindow *win = mw_window(d, w);
-    MwWindow *par = mw_window(d, parent);
+{__unsafe { 
+    MwWindow *__single win = ((MwWindow *__single)(mw_window(d, w)));
+    MwWindow *__single par = ((MwWindow *__single)(mw_window(d, parent)));
     if (!win || !par || win == par) return 0;
     /* Into one of its own inferiors is BadMatch: it would make a cycle (and
      * every walk up the tree would loop forever). */
-    for (MwWindow *a = par; a; a = a->parent)
+    for (MwWindow *__single a = ((MwWindow *__single)(par)); a; a = a->parent)
         if (a == win) {
             mw_deliver_error(d, BadMatch, X_ReparentWindow, 0, w, 0);
             return 0;
         }
-    MwWindow *old = win->parent;
+    MwWindow *__single old = ((MwWindow *__single)(win->parent));
 
     unlink_child(win);
     link_top(par, win);
@@ -1159,7 +1160,7 @@ int XReparentWindow(Display *d, Window w, Window parent, int x, int y)
             /* Popups anchored here would otherwise keep pointing at a window
              * whose later destruction skips them (it no longer has a tl). */
             dismiss_anchored_popups(d, win);
-            MwToplevel *tl = win->tl;
+            MwToplevel *__single tl = win->tl;
             win->tl = NULL;
             mw_toplevel_destroy(tl);
         }
@@ -1176,21 +1177,21 @@ int XReparentWindow(Display *d, Window w, Window parent, int x, int y)
      * parents when they selected SubstructureNotify. */
     XReparentEvent re;
     if (win->event_mask & StructureNotifyMask) {
-        memset(&re, 0, sizeof re);
+        mw_memset(&re, 0, sizeof re);
         re.type = ReparentNotify; re.display = d; re.event = win->id;
         re.window = win->id; re.parent = par->id; re.x = x; re.y = y;
         re.override_redirect = win->override_redirect;
         mw_put_event(d, (XEvent *)&re);
     }
     if (old && old != par && (old->event_mask & SubstructureNotifyMask)) {
-        memset(&re, 0, sizeof re);
+        mw_memset(&re, 0, sizeof re);
         re.type = ReparentNotify; re.display = d; re.event = old->id;
         re.window = win->id; re.parent = par->id; re.x = x; re.y = y;
         re.override_redirect = win->override_redirect;
         mw_put_event(d, (XEvent *)&re);
     }
     if (par->event_mask & SubstructureNotifyMask) {
-        memset(&re, 0, sizeof re);
+        mw_memset(&re, 0, sizeof re);
         re.type = ReparentNotify; re.display = d; re.event = par->id;
         re.window = win->id; re.parent = par->id; re.x = x; re.y = y;
         re.override_redirect = win->override_redirect;
@@ -1200,16 +1201,16 @@ int XReparentWindow(Display *d, Window w, Window parent, int x, int y)
     dispatch_configure_notify(d, win);
     mw_window_damage(win);
     return 1;
-}
+ }}
 
 static void clear_win_rect(MwWindow *win, int x, int y, int w, int h)
-{
+{__unsafe { 
     paint_background(win, x, y, w, h);
-}
+ }}
 
 int XClearWindow(Display *d, Window w)
-{
-    MwWindow *win = mw_window(d, w);
+{__unsafe { 
+    MwWindow *__single win = ((MwWindow *__single)(mw_window(d, w)));
     if (!win || win->input_only) return 0;
     if (win->surface || win->background_pixmap != None) {
         mw_window_ensure_surface(win);
@@ -1217,12 +1218,12 @@ int XClearWindow(Display *d, Window w)
     }
     mw_window_damage(win);
     return 1;
-}
+ }}
 
 int XClearArea(Display *d, Window w, int x, int y,
                unsigned int width, unsigned int height, Bool exposures)
-{
-    MwWindow *win = mw_window(d, w);
+{__unsafe { 
+    MwWindow *__single win = ((MwWindow *__single)(mw_window(d, w)));
     if (!win || win->input_only) return 0;
     /* In long long: a huge width or offset must not wrap past the clamps. */
     long long lx = x, ly = y;
@@ -1245,14 +1246,14 @@ int XClearArea(Display *d, Window w, int x, int y,
     mw_window_damage_rect(win, x, y, iw, ih);
     if (exposures) mw_window_expose(win, x, y, iw, ih);
     return 1;
-}
+ }}
 
 Status XGetGeometry(Display *d, Drawable dr, Window *root_return,
                     int *x_return, int *y_return,
                     unsigned int *width_return, unsigned int *height_return,
                     unsigned int *border_width_return, unsigned int *depth_return)
-{
-    MwWindow *win = mw_window(d, dr);
+{__unsafe { 
+    MwWindow *__single win = ((MwWindow *__single)(mw_window(d, dr)));
     if (win) {
         if (root_return) *root_return = MWSCR(d)->root;
         if (x_return) *x_return = win->x;
@@ -1263,7 +1264,7 @@ Status XGetGeometry(Display *d, Drawable dr, Window *root_return,
         if (depth_return) *depth_return = win->depth;
         return 1;
     }
-    MwPixmap *pm = mw_pixmap(d, dr);
+    MwPixmap *__single pm = ((MwPixmap *__single)(mw_pixmap(d, dr)));
     if (pm) {
         if (root_return) *root_return = MWSCR(d)->root;
         if (x_return) *x_return = 0;
@@ -1276,16 +1277,16 @@ Status XGetGeometry(Display *d, Drawable dr, Window *root_return,
     }
     mw_bad_resource(d, BadDrawable, X_GetGeometry, dr);
     return 0;
-}
+ }}
 
 Status XGetWindowAttributes(Display *d, Window w, XWindowAttributes *attr)
-{
-    MwWindow *win = mw_window(d, w);
+{__unsafe { 
+    MwWindow *__single win = ((MwWindow *__single)(mw_window(d, w)));
     if (!win) {
         mw_bad_resource(d, BadWindow, X_GetWindowAttributes, w);
         return 0;
     }
-    memset(attr, 0, sizeof *attr);
+    mw_memset(attr, 0, sizeof *attr);
     attr->x = win->x; attr->y = win->y;
     attr->width = win->w; attr->height = win->h;
     attr->border_width = win->border_width;
@@ -1310,12 +1311,12 @@ Status XGetWindowAttributes(Display *d, Window w, XWindowAttributes *attr)
     attr->override_redirect = win->override_redirect;
     attr->screen = MWSCR(d);
     return 1;
-}
+ }}
 
 int XChangeWindowAttributes(Display *d, Window w, unsigned long mask,
                             XSetWindowAttributes *attr)
-{
-    MwWindow *win = mw_window(d, w);
+{__unsafe { 
+    MwWindow *__single win = ((MwWindow *__single)(mw_window(d, w)));
     if (!win) {
         mw_bad_resource(d, BadWindow, X_ChangeWindowAttributes, w);
         return 0;
@@ -1337,12 +1338,12 @@ int XChangeWindowAttributes(Display *d, Window w, unsigned long mask,
     if (mask & CWColormap)     win->colormap = attr->colormap;
     if (mask & CWCursor)       { win->cursor = attr->cursor; }
     return 1;
-}
+ }}
 
 Status XQueryTree(Display *d, Window w, Window *root_return, Window *parent_return,
                   Window **children_return, unsigned int *nchildren_return)
-{
-    MwWindow *win = mw_window(d, w);
+{__unsafe { 
+    MwWindow *__single win = ((MwWindow *__single)(mw_window(d, w)));
     if (!win) {
         mw_bad_resource(d, BadWindow, X_QueryTree, w);
         return 0;
@@ -1350,22 +1351,22 @@ Status XQueryTree(Display *d, Window w, Window *root_return, Window *parent_retu
     if (root_return) *root_return = MWSCR(d)->root;
     if (parent_return) *parent_return = win->parent ? win->parent->id : None;
     int n = 0;
-    for (MwWindow *c = win->children; c; c = c->next_sib) n++;
-    Window *arr = n ? malloc(sizeof(Window) * n) : NULL;
+    for (MwWindow *__single c = ((MwWindow *__single)(win->children)); c; c = c->next_sib) n++;
+    Window *__single arr = ((Window *__single)(n ? malloc(sizeof(Window) * n) : NULL));
     if (n && !arr) return 0;
     int i = 0;
-    for (MwWindow *c = win->children; c; c = c->next_sib) arr[i++] = c->id;
+    for (MwWindow *__single c = ((MwWindow *__single)(win->children)); c; c = c->next_sib) ((Window *__unsafe_indexable)(arr))[i++] = c->id;
     if (children_return) *children_return = arr; else free(arr);
     if (nchildren_return) *nchildren_return = n;
     return 1;
-}
+ }}
 
 Bool XTranslateCoordinates(Display *d, Window src, Window dest,
                            int src_x, int src_y, int *dest_x, int *dest_y,
                            Window *child_return)
-{
-    MwWindow *s = mw_window(d, src);
-    MwWindow *t = mw_window(d, dest);
+{__unsafe { 
+    MwWindow *__single s = ((MwWindow *__single)(mw_window(d, src)));
+    MwWindow *__single t = ((MwWindow *__single)(mw_window(d, dest)));
     if (!s || !t) return False;
     int sx, sy, tx, ty;
     mw_window_origin(s, &sx, &sy);
@@ -1376,15 +1377,15 @@ Bool XTranslateCoordinates(Display *d, Window src, Window dest,
     if (child_return) {
         /* The mapped child of dest containing the point (how clients find
          * the window under the pointer). */
-        MwWindow *c = mw_child_at(t, rx - tx, ry - ty);
+        MwWindow *__single c = ((MwWindow *__single)(mw_child_at(t, rx - tx, ry - ty)));
         *child_return = c ? c->id : None;
     }
     return True;
-}
+ }}
 
 int XSetWindowBackground(Display *d, Window w, unsigned long pixel)
-{
-    MwWindow *win = mw_window(d, w);
+{__unsafe { 
+    MwWindow *__single win = ((MwWindow *__single)(mw_window(d, w)));
     if (win) {
         /* Setting the background only records the attribute.  X does not
          * change the window's current contents here; the new background is
@@ -1398,39 +1399,39 @@ int XSetWindowBackground(Display *d, Window w, unsigned long pixel)
         win->have_background = true;
     }
     return 1;
-}
+ }}
 
 int XSetWindowBackgroundPixmap(Display *d, Window w, Pixmap pixmap)
-{
-    MwWindow *win = mw_window(d, w);
+{__unsafe { 
+    MwWindow *__single win = ((MwWindow *__single)(mw_window(d, w)));
     if (win) {
         win->background_pixmap = pixmap;
         win->have_background = (pixmap != None);
     }
     return 1;
-}
+ }}
 
 int XSetWindowBorder(Display *d, Window w, unsigned long pixel)
-{
-    MwWindow *win = mw_window(d, w);
+{__unsafe { 
+    MwWindow *__single win = ((MwWindow *__single)(mw_window(d, w)));
     if (win) win->border_pixel = pixel;
     return 1;
-}
+ }}
 
 int XSetWindowBorderPixmap(Display *d, Window w, Pixmap p)
-{ MwWindow *win = mw_window(d, w); if (win) win->border_pixmap = p; return 1; }
+{__unsafe {  MwWindow *__single win = ((MwWindow *__single)(mw_window(d, w))); if (win) win->border_pixmap = p; return 1;  }}
 int XSetWindowBorderWidth(Display *d, Window w, unsigned int bw)
-{ MwWindow *win = mw_window(d, w); if (win) win->border_width = bw; return 1; }
+{__unsafe {  MwWindow *__single win = ((MwWindow *__single)(mw_window(d, w))); if (win) win->border_width = bw; return 1;  }}
 int XSetWindowColormap(Display *d, Window w, Colormap cmap)
-{ MwWindow *win = mw_window(d, w); if (win) win->colormap = cmap; return 1; }
+{__unsafe {  MwWindow *__single win = ((MwWindow *__single)(mw_window(d, w))); if (win) win->colormap = cmap; return 1;  }}
 
 int XSetInputFocus(Display *d, Window w, int revert_to, Time time)
-{
+{__unsafe { 
     (void)revert_to; (void)time;
     if (MW_TRACE())
         fprintf(stderr, "MW: XSetInputFocus -> 0x%lx\n", w);
     /* None and PointerRoot (0 and 1) are not windows. */
-    MwWindow *win = NULL;
+    MwWindow *__single win = ((MwWindow *__single)(NULL));
     if (w > PointerRoot) {
         win = mw_window(d, w);
         if (!win) { mw_bad_resource(d, BadWindow, X_SetInputFocus, w); return 0; }
@@ -1438,50 +1439,50 @@ int XSetInputFocus(Display *d, Window w, int revert_to, Time time)
     mw_set_focus(d, win);
     MWD(d)->focus_explicit = true;
     return 1;
-}
+ }}
 
 int XGetInputFocus(Display *d, Window *focus, int *revert_to)
-{
+{__unsafe { 
     if (focus) *focus = MWD(d)->kbd_focus ? MWD(d)->kbd_focus->id : None;
     if (revert_to) *revert_to = RevertToParent;
     return 1;
-}
+ }}
 
 Status XIconifyWindow(Display *d, Window w, int screen)
-{
+{__unsafe { 
     (void)screen;
-    MwWindow *win = mw_window(d, w);
+    MwWindow *__single win = ((MwWindow *__single)(mw_window(d, w)));
     if (win && win->tl && win->tl->xdg_toplevel)
         xdg_toplevel_set_minimized(win->tl->xdg_toplevel);
     return 1;
-}
+ }}
 
 Status XWithdrawWindow(Display *d, Window w, int screen)
-{
+{__unsafe { 
     (void)screen;
-    MwWindow *win = mw_window(d, w);
+    MwWindow *__single win = ((MwWindow *__single)(mw_window(d, w)));
     if (win) mw_unmap_window(d, win);
     return 1;
-}
+ }}
 
 void mw_window_props_changed(Display *d, MwWindow *win, Atom a)
-{
-    MwToplevel *tl = win->tl;
+{__unsafe { 
+    MwToplevel *__single tl = win->tl;
     if (!tl) return;
-    char *name = NULL;
+    char *__single name = mw_cstr(NULL);
     Atom wmname = mw_intern_atom(d, "WM_NAME", True);
     Atom netname = mw_intern_atom(d, "_NET_WM_NAME", True);
     Atom motif = mw_intern_atom(d, "_MOTIF_WM_HINTS", True);
     if (a == wmname || a == netname) {
-        MwProp *p = (a == wmname) ? mw_get_prop(d, win, wmname)
-                                  : mw_get_prop(d, win, netname);
+        MwProp *__single p = ((MwProp *__single)((a == wmname) ? mw_get_prop(d, win, wmname)
+                                  : mw_get_prop(d, win, netname)));
         if (p && p->data) name = (char *)p->data;
         if (name && tl->xdg_toplevel) {
             char title[MW_WL_STRING_MAX];
             mw_wl_string(title, sizeof title, name, p->type == XA_STRING);
             xdg_toplevel_set_title(tl->xdg_toplevel, title);
             free(tl->title);
-            tl->title = strdup(title);
+            tl->title = mw_strdup(title);
             /* Re-address the window in case the title is what we match on. */
             mw_apply_motif_functions(d, win);
         }
@@ -1489,4 +1490,4 @@ void mw_window_props_changed(Display *d, MwWindow *win, Atom a)
         /* The client changed the functions it allows; update the buttons. */
         mw_apply_motif_functions(d, win);
     }
-}
+ }}

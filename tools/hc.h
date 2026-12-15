@@ -53,7 +53,7 @@
 #include <unistd.h>
 
 #include <png.h>
-#include <wayland-server.h>
+#include "wl_server_legacy.h"
 #include <xkbcommon/xkbcommon.h>
 
 #include "xdg-shell-server.h"
@@ -148,8 +148,8 @@ struct mw_xdg_toplevel;
 /* ------------------------------------------------------------------ */
 
 struct mw_buffer {
-	struct wl_resource *resource;
-	struct mw_compositor *comp;
+	struct wl_resource *_Unchecked _Nullable resource;
+	struct mw_compositor *_Unchecked _Nullable comp;
 	int fd;              /* dup() of the pool fd (the client's fd is closed) */
 	int32_t offset;
 	int32_t width;
@@ -159,32 +159,32 @@ struct mw_buffer {
 };
 
 struct mw_pool {
-	struct wl_resource *resource;
-	struct mw_compositor *comp;
+	struct wl_resource *_Unchecked _Nullable resource;
+	struct mw_compositor *_Unchecked _Nullable comp;
 	int fd;              /* dup() of the received fd */
 	int32_t size;
 };
 
 struct mw_frame_cb {
-	struct wl_resource *resource;
+	struct wl_resource *_Unchecked _Nullable resource;
 	struct wl_list link;
 };
 
 struct mw_surface {
-	struct wl_resource *resource;
-	struct mw_compositor *comp;
+	struct wl_resource *_Unchecked _Nullable resource;
+	struct mw_compositor *_Unchecked _Nullable comp;
 	struct wl_list link;              /* comp->surfaces */
 
-	struct wl_resource *pending_buffer;
+	struct wl_resource *_Unchecked _Nullable pending_buffer;
 	int pending_attach;
-	struct wl_resource *buffer;       /* committed buffer */
+	struct wl_resource *_Unchecked _Nullable buffer;       /* committed buffer */
 	int32_t buf_w, buf_h;
 	int32_t buffer_scale;             /* wl_surface.set_buffer_scale, >= 1 */
 
 	int32_t geom_x, geom_y, geom_w, geom_h;
 
 	/* wp_viewport: the client may attach a larger buffer and crop it. */
-	struct wl_resource *viewport;
+	struct wl_resource *_Unchecked _Nullable viewport;
 	int32_t vp_sx, vp_sy, vp_sw, vp_sh;   /* source rect, buffer coords */
 	int32_t vp_dw, vp_dh;                 /* destination size */
 	int has_vp_source;
@@ -195,24 +195,24 @@ struct mw_surface {
 	int enter_sent;
 	uint64_t map_seq;
 
-	struct mw_xdg_surface *xdg_surface;
+	struct mw_xdg_surface *_Unchecked _Nullable xdg_surface;
 	struct wl_list frame_callbacks;   /* mw_frame_cb */
 };
 
 /* A client observing the pointer position relative to one of its surfaces. */
 struct hc_input_observer {
-	struct wl_resource *resource;
-	struct mw_compositor *comp;
-	struct mw_surface *surface;
+	struct wl_resource *_Unchecked _Nullable resource;
+	struct mw_compositor *_Unchecked _Nullable comp;
+	struct mw_surface *_Unchecked _Nullable surface;
 	struct wl_list link;              /* comp->input_observers */
 };
 
 struct mw_xdg_surface {
-	struct wl_resource *resource;
-	struct mw_compositor *comp;
-	struct mw_surface *surface;
-	struct mw_xdg_toplevel *toplevel;
-	struct mw_popup *popup;
+	struct wl_resource *_Unchecked _Nullable resource;
+	struct mw_compositor *_Unchecked _Nullable comp;
+	struct mw_surface *_Unchecked _Nullable surface;
+	struct mw_xdg_toplevel *_Unchecked _Nullable toplevel;
+	struct mw_popup *_Unchecked _Nullable popup;
 	/* xdg-shell configure bookkeeping.  A client may only attach a buffer
 	 * after it has acked a configure, and committing a NULL buffer puts the
 	 * surface back into the "newly unmapped" state, which requires a fresh
@@ -225,25 +225,25 @@ struct mw_xdg_surface {
 };
 
 struct mw_xdg_toplevel {
-	struct wl_resource *resource;
-	struct mw_compositor *comp;
-	struct mw_xdg_surface *xdg_surface;
-	char *title;
-	char *app_id;
+	struct wl_resource *_Unchecked _Nullable resource;
+	struct mw_compositor *_Unchecked _Nullable comp;
+	struct mw_xdg_surface *_Unchecked _Nullable xdg_surface;
+	char *_Unchecked _Nullable title;
+	char *_Unchecked _Nullable app_id;
 	int configured;
-	struct wl_resource *deco;
+	struct wl_resource *_Unchecked _Nullable deco;
 };
 
 struct mw_popup {
-	struct wl_resource *resource;
-	struct mw_compositor *comp;
-	struct mw_xdg_surface *xdg_surface;
+	struct wl_resource *_Unchecked _Nullable resource;
+	struct mw_compositor *_Unchecked _Nullable comp;
+	struct mw_xdg_surface *_Unchecked _Nullable xdg_surface;
 	int32_t w, h;            /* size taken from the positioner */
 	int32_t x, y;            /* placement, relative to the parent's window
 				  * geometry (xdg_popup.configure) */
 	/* The parent, only ever compared against live surfaces' xdg_surface
 	 * (never dereferenced): it may have been destroyed since. */
-	const struct mw_xdg_surface *parent;
+	const struct mw_xdg_surface *_Unchecked _Nullable parent;
 };
 
 struct mw_positioner {
@@ -256,10 +256,10 @@ struct mw_positioner {
 
 /* Generic wrapper for the objects we keep in per-type lists. */
 struct mw_device {
-	struct wl_resource *resource;
+	struct wl_resource *_Unchecked _Nullable resource;
 	struct wl_list link;
 	int entered;
-	struct mw_surface *entered_surface;
+	struct mw_surface *_Unchecked _Nullable entered_surface;
 	uint32_t enter_serial;   /* serial of the latest wl_pointer.enter */
 };
 
@@ -312,25 +312,25 @@ struct mw_action {
 };
 
 struct mw_compositor {
-	struct wl_display *display;
-	struct wl_event_loop *loop;
+	struct wl_display *_Unchecked _Nullable display;
+	struct wl_event_loop *_Unchecked _Nullable loop;
 
-	char *socket_name;
+	char *_Unchecked _Nullable socket_name;
 	int width;
 	int height;
 	int scale;                 /* wl_output scale advertised to clients */
 	int timeout;
-	const char *output_path;
-	const char *input_path;
+	const char *_Unchecked _Nullable output_path;
+	const char *_Unchecked _Nullable input_path;
 
 	/* Optional periodic capture: with --capture-prefix P --capture-every MS,
 	 * write P0001.png, P0002.png, ... every MS while the run continues, so a
 	 * long-lived session can be turned into a frame sequence / animation
 	 * instead of a single screenshot. */
-	const char *capture_prefix;
+	const char *_Unchecked _Nullable capture_prefix;
 	int capture_every_ms;
 	int capture_count;
-	struct wl_event_source *capture_timer;
+	struct wl_event_source *_Unchecked _Nullable capture_timer;
 
 	struct wl_list surfaces;          /* mw_surface */
 	struct wl_list pointers;          /* mw_device */
@@ -338,43 +338,43 @@ struct mw_compositor {
 	struct wl_list touches;           /* mw_device */
 	struct wl_list outputs;           /* mw_device */
 	struct wl_list data_devices;      /* hc_data_device */
-	struct hc_data_source *data_selection; /* compositor clipboard owner */
+	struct hc_data_source *_Unchecked _Nullable data_selection; /* compositor clipboard owner */
 	struct wl_list primary_devices;   /* hc_data_device (primary) */
 	struct wl_list input_observers;   /* hc_input_observer */
-	struct hc_data_source *primary_selection; /* primary selection owner */
+	struct hc_data_source *_Unchecked _Nullable primary_selection; /* primary selection owner */
 
 	/* Minimal drag-and-drop: the source sets a data source, the pointer
 	 * entering a surface gets a drag offer, and a button release drops. */
-	struct hc_data_source *drag_source;
-	struct mw_surface     *drag_surface;
-	struct wl_resource    *drag_device;
-	struct wl_resource    *drag_offer;
+	struct hc_data_source *_Unchecked _Nullable drag_source;
+	struct mw_surface     *_Unchecked _Nullable drag_surface;
+	struct wl_resource    *_Unchecked _Nullable drag_device;
+	struct wl_resource    *_Unchecked _Nullable drag_offer;
 	int                    drag_active;
 
-	struct mw_surface *last_toplevel; /* last mapped toplevel */
-	struct mw_surface *input_surface; /* input focus target */
-	struct mw_surface *popup_surface; /* currently mapped xdg_popup, if any */
+	struct mw_surface *_Unchecked _Nullable last_toplevel; /* last mapped toplevel */
+	struct mw_surface *_Unchecked _Nullable input_surface; /* input focus target */
+	struct mw_surface *_Unchecked _Nullable popup_surface; /* currently mapped xdg_popup, if any */
 	int ptr_x, ptr_y;                 /* last motion, for coordinate-less buttons */
 	uint64_t map_seq;
 
-	struct xkb_context *xkb_context;
-	struct xkb_keymap *xkb_keymap;
-	char *xkb_keymap_string;
+	struct xkb_context *_Unchecked _Nullable xkb_context;
+	struct xkb_keymap *_Unchecked _Nullable xkb_keymap;
+	char *_Unchecked _Nullable xkb_keymap_string;
 	size_t xkb_keymap_size;
 
 	struct wl_list pending_frame_cbs; /* mw_frame_cb awaiting done */
-	struct wl_event_source *frame_timer;
+	struct wl_event_source *_Unchecked _Nullable frame_timer;
 
-	struct wl_event_source *timeout_timer;
+	struct wl_event_source *_Unchecked _Nullable timeout_timer;
 	int captured;
 
-	struct wl_event_source *stdin_source;
+	struct wl_event_source *_Unchecked _Nullable stdin_source;
 
-	struct mw_action *actions;
+	struct mw_action *_Unchecked _Nullable actions;
 	int action_count;
 	int action_index;
-	struct wl_event_source *script_timer;   /* drives the actions */
-	struct wl_event_source *script_gate;    /* waits for a surface to exist */
+	struct wl_event_source *_Unchecked _Nullable script_timer;   /* drives the actions */
+	struct wl_event_source *_Unchecked _Nullable script_gate;    /* waits for a surface to exist */
 	int script_started;
 	uint64_t script_gate_start_ms;
 
@@ -389,8 +389,8 @@ struct mw_compositor {
 	int opt_capture_smallest;    /* screenshot the smallest toplevel */
 	int opt_hold_buffers;        /* never release a replaced buffer (KWin-like) */
 	int opt_kwin_remap;          /* no fresh configure for a re-mapped popup */
-	const char *ime_preedit;     /* text-input: the canned preedit */
-	const char *ime_commit;      /* text-input: the canned commit ("" = none) */
+	const char *_Unchecked _Nullable ime_preedit;     /* text-input: the canned preedit */
+	const char *_Unchecked _Nullable ime_commit;      /* text-input: the canned commit ("" = none) */
 };
 
 

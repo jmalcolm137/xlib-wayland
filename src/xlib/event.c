@@ -1,4 +1,5 @@
 /* event.c — XEvent queue, event retrieval, error delivery, synthetic events. */
+#include "mw_safe.h"
 #include "internal.h"
 #include <stdatomic.h>
 #include <X11/extensions/XShm.h>
@@ -18,25 +19,25 @@ static _Atomic(XErrorHandler)   g_error_handler;
 static _Atomic(XIOErrorHandler) g_io_handler;
 
 void mw_set_error_handler(XErrorHandler h)
-{
+{__unsafe { 
     atomic_store_explicit(&g_error_handler, h, memory_order_release);
-}
+ }}
 XErrorHandler mw_error_handler(void)
-{
+{__unsafe { 
     return atomic_load_explicit(&g_error_handler, memory_order_acquire);
-}
+ }}
 void mw_set_io_error_handler(XIOErrorHandler h)
-{
+{__unsafe { 
     atomic_store_explicit(&g_io_handler, h, memory_order_release);
-}
+ }}
 XIOErrorHandler mw_io_error_handler_get(void)
-{
+{__unsafe { 
     return atomic_load_explicit(&g_io_handler, memory_order_acquire);
-}
+ }}
 
 int mw_io_error(Display *d, const char *reason)
-{
-    XDisplayImpl *dp = MWD(d);
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     dp->closed = true;
     XIOErrorHandler h = mw_io_error_handler_get();
     if (h) return h(d);
@@ -45,12 +46,12 @@ int mw_io_error(Display *d, const char *reason)
     fprintf(stderr, "XIO: fatal IO error: %s (Motif/Wayland)\n",
             reason ? reason : "connection closed");
     exit(1);
-}
+ }}
 
 void mw_deliver_error(Display *d, int code, int request, int minor,
                       XID resource, int type)
-{
-    XDisplayImpl *dp = MWD(d);
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     /* Advance the request sequence number so NextRequest(d) captured before a
      * failing call (e.g. GDK's gdk_x11_display_error_trap_push) matches
      * XErrorEvent.serial. */
@@ -70,8 +71,8 @@ void mw_deliver_error(Display *d, int code, int request, int minor,
         if (!dp->errq) return;
         dp->errq_cap = 16;
     }
-    XErrorEvent *e = &dp->errq[(dp->errq_head + dp->errq_count) % dp->errq_cap];
-    memset(e, 0, sizeof *e);
+    XErrorEvent *e = ((XErrorEvent *)mw_forge(&((XErrorEvent *__unsafe_indexable)(dp->errq))[(dp->errq_head + dp->errq_count) % dp->errq_cap]));
+    mw_memset(e, 0, sizeof *e);
     e->type = type ? type : 0;
     e->display = d;
     e->resourceid = resource;
@@ -82,25 +83,25 @@ void mw_deliver_error(Display *d, int code, int request, int minor,
     if (dp->errq_count < dp->errq_cap) dp->errq_count++;
     else dp->errq_head = (dp->errq_head + 1) % dp->errq_cap;
     if (dp->syncing) mw_dispatch_errors(d);
-}
+ }}
 
 void mw_bad_resource(Display *d, int code, int request, XID resource)
-{
+{__unsafe { 
     if (!d) return;
     mw_deliver_error(d, code, request, 0, resource, 0);
-}
+ }}
 
 void mw_bad_alloc(Display *d, int request)
-{
+{__unsafe { 
     if (!d) return;
     mw_deliver_error(d, BadAlloc, request, 0, 0, 0);
-}
+ }}
 
 /* Update the epoll+timerfd wakeup multiplexer with the active clipboard fetch/
  * serve fds and the earliest clipboard or broker deadline. */
 void mw_io_update_wake(Display *d)
-{
-    XDisplayImpl *dp = MWD(d);
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     uint64_t t = 0;
     if (dp->clip_fetch.active) t = dp->clip_fetch.deadline_ms;
     if (dp->clip_serve.active && (!t || dp->clip_serve.deadline_ms < t))
@@ -111,12 +112,12 @@ void mw_io_update_wake(Display *d)
                dp->clip_serve.pend_off < dp->clip_serve.pend_len)
               ? dp->clip_serve.fd : -1;
     mw_wakeup_watch(dp, mw_clipboard_poll_fd(d), out, t);
-}
+ }}
 
 /* -------------------------------------------------------------- event queue */
 
 static size_t mw_event_size(int type)
-{
+{__unsafe { 
     switch (type) {
     case KeyPress: case KeyRelease:            return sizeof(XKeyEvent);
     case ButtonPress: case ButtonRelease:      return sizeof(XButtonEvent);
@@ -160,11 +161,11 @@ static size_t mw_event_size(int type)
     case 64 + ShapeNotify:                     return sizeof(XShapeEvent);
     default:                                   return sizeof(XAnyEvent);
     }
-}
+ }}
 
 /* Make room for one more event.  False only when memory runs out. */
 static bool queue_reserve(XDisplayImpl *dp)
-{
+{__unsafe { 
     if (!dp->queue) {
         dp->queue = calloc(256, sizeof(XEvent));
         if (!dp->queue) return false;
@@ -172,26 +173,26 @@ static bool queue_reserve(XDisplayImpl *dp)
     }
     if (dp->qcount < dp->qcap) return true;
     int ncap = dp->qcap * 2;
-    XEvent *nq = calloc((size_t)ncap, sizeof(XEvent));
+    XEvent *__single nq = ((XEvent *__single)(calloc((size_t)ncap, sizeof(XEvent))));
     if (!nq) return false;
     for (int i = 0; i < dp->qcount; i++)
-        nq[i] = dp->queue[(dp->qhead + i) % dp->qcap];
+        ((XEvent *__unsafe_indexable)(nq))[i] = ((XEvent *__unsafe_indexable)(dp->queue))[(dp->qhead + i) % dp->qcap];
     free(dp->queue);
     dp->queue = nq;
     dp->qcap = ncap;
     dp->qhead = 0;
     return true;
-}
+ }}
 
 static XEvent *queue_at(XDisplayImpl *dp, int i)
-{
-    return &dp->queue[(dp->qhead + i) % dp->qcap];
-}
+{__unsafe { 
+    return ((XEvent *)mw_forge(&((XEvent *__unsafe_indexable)(dp->queue))[(dp->qhead + i) % dp->qcap]));
+ }}
 
 /* Copy out and remove the i-th queued event, keeping the rest in order and
  * QLength() (dp->qlen, read directly by the macro) in step. */
 static void queue_take(XDisplayImpl *dp, int i, XEvent *out)
-{
+{__unsafe { 
     /* As in libX11, a cookie's data is the client's only once claimed with
      * XGetEventData; data left unclaimed is freed when the next event is
      * taken (otherwise every XI2 event a client ignored leaked). */
@@ -207,11 +208,11 @@ static void queue_take(XDisplayImpl *dp, int i, XEvent *out)
     dp->qhead = (dp->qhead + 1) % dp->qcap;
     dp->qcount--;
     dp->qlen = dp->qcount;
-}
+ }}
 
 void mw_put_event(Display *d, XEvent *ev)
-{
-    XDisplayImpl *dp = MWD(d);
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     /* A SelectionNotify for our hidden clipboard window belongs to an
      * in-flight X->Wayland transfer; completing it consumes the event. */
     if (ev->type == SelectionNotify && mw_xdnd_notify(d, &ev->xselection))
@@ -245,8 +246,8 @@ void mw_put_event(Display *d, XEvent *ev)
         }
     }
     XEvent tmp;
-    memset(&tmp, 0, sizeof tmp);
-    memcpy(&tmp, ev, mw_event_size(ev->xany.type));
+    mw_memset(&tmp, 0, sizeof tmp);
+    mw_memcpy(&tmp, ev, mw_event_size(ev->xany.type));
     tmp.xany.display = d;
     /* Serials must increase monotonically: clients compare them.  In
      * particular libXt only believes a SelectionClear (and so stops treating
@@ -265,7 +266,7 @@ void mw_put_event(Display *d, XEvent *ev)
     if ((tmp.type == ConfigureNotify || tmp.type == Expose) &&
         !tmp.xany.send_event) {
         for (int i = 0; i < dp->qcount; i++) {
-            XEvent *q = &dp->queue[(dp->qhead + i) % dp->qcap];
+            XEvent *q = ((XEvent *)mw_forge(&((XEvent *__unsafe_indexable)(dp->queue))[(dp->qhead + i) % dp->qcap]));
             if (q->type != tmp.type || q->xany.send_event)
                 continue;
             if (tmp.type == ConfigureNotify) {
@@ -300,87 +301,87 @@ void mw_put_event(Display *d, XEvent *ev)
         }
     }
     if (!queue_reserve(dp)) return;
-    dp->queue[(dp->qhead + dp->qcount) % dp->qcap] = tmp;
+    ((XEvent *__unsafe_indexable)(dp->queue))[(dp->qhead + dp->qcount) % dp->qcap] = tmp;
     dp->qcount++;
     dp->qlen = dp->qcount;
-}
+ }}
 
 /* For the extension libraries (libXext's ShmCompletion): queue an event. */
 void mw_queue_event(Display *d, XEvent *ev)
-{
+{__unsafe { 
     mw_put_event(d, ev);
-}
+ }}
 
 Time mw_now(void)
-{
+{__unsafe { 
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (Time)(ts.tv_sec * 1000ULL + ts.tv_nsec / 1000000ULL);
-}
+ }}
 
 int mw_events_queued(Display *d, int mode)
-{
-    XDisplayImpl *dp = MWD(d);
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (mode == QueuedAfterFlush) XFlush(d);
     if (mode != QueuedAlready) mw_process_events(d, false);
     (void)dp;
     return dp->qcount;
-}
+ }}
 
 int XPending(Display *d)
-{
-    XDisplayImpl *dp = MWD(d);
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     XFlush(d);
     mw_process_events(d, false);
     return dp->qcount;
-}
+ }}
 
-int XEventsQueued(Display *d, int mode) { return mw_events_queued(d, mode); }
+int XEventsQueued(Display *d, int mode) {__unsafe {  return mw_events_queued(d, mode);  }}
 
 static XErrorEvent *pop_error(Display *d)
-{
-    XDisplayImpl *dp = MWD(d);
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (dp->errq_count <= 0) return NULL;
-    XErrorEvent *e = &dp->errq[dp->errq_head];
+    XErrorEvent *e = ((XErrorEvent *)mw_forge(&((XErrorEvent *__unsafe_indexable)(dp->errq))[dp->errq_head]));
     dp->errq_head = (dp->errq_head + 1) % dp->errq_cap;
     dp->errq_count--;
     return e;
-}
+ }}
 
 /* Deliver any queued X errors to the error handler, as a synchronous Xlib call
  * (XSync) does. */
 void mw_dispatch_errors(Display *d)
-{
+{__unsafe { 
     XErrorHandler h = mw_error_handler();
     if (!h) return;
-    XErrorEvent *ee;
+    XErrorEvent *__single ee;
     while ((ee = pop_error(d))) {
         XErrorEvent copy = *ee;
         h(d, &copy);
     }
-}
+ }}
 
 static bool pop_event(Display *d, XEvent *out)
-{
-    XDisplayImpl *dp = MWD(d);
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (dp->qcount <= 0) return false;
     queue_take(dp, 0, out);
     return true;
-}
+ }}
 
 static void ensure_event(Display *d)
-{
-    XDisplayImpl *dp = MWD(d);
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     while (dp->qcount == 0 && dp->errq_count == 0 && !dp->closed)
         mw_process_events(d, true);
-}
+ }}
 
 int XNextEvent(Display *d, XEvent *event)
-{
-    XDisplayImpl *dp = MWD(d);
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     for (;;) {
         ensure_event(d);
-        XErrorEvent *ee = pop_error(d);
+        XErrorEvent *__single ee = ((XErrorEvent *__single)(pop_error(d)));
         if (ee) {
             XErrorEvent copy = *ee;
             XErrorHandler h = mw_error_handler();
@@ -396,35 +397,35 @@ int XNextEvent(Display *d, XEvent *event)
              * `while (XNextEvent(dpy, &ev) == 0)` (rendercheck does). */
             return 0;
         }
-        if (dp->closed) { memset(event, 0, sizeof *event); return 0; }
+        if (dp->closed) { mw_memset(event, 0, sizeof *event); return 0; }
     }
-}
+ }}
 
 int XPeekEvent(Display *d, XEvent *event)
-{
-    XDisplayImpl *dp = MWD(d);
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     for (;;) {
         ensure_event(d);
-        XErrorEvent *ee = pop_error(d);
+        XErrorEvent *__single ee = ((XErrorEvent *__single)(pop_error(d)));
         if (ee) {
             XErrorEvent copy = *ee;
             XErrorHandler h = mw_error_handler();
             if (h) h(d, &copy);
             continue;
         }
-        if (dp->qcount > 0) { *event = dp->queue[dp->qhead]; return 1; }
-        if (dp->closed) { memset(event, 0, sizeof *event); return 0; }
+        if (dp->qcount > 0) { *event = ((XEvent *__unsafe_indexable)(dp->queue))[dp->qhead]; return 1; }
+        if (dp->closed) { mw_memset(event, 0, sizeof *event); return 0; }
     }
-}
+ }}
 
 int XPutBackEvent(Display *d, XEvent *event)
-{
+{__unsafe { 
     /* Straight to the head: unlike mw_put_event, no coalescing or transfer
      * hooks -- the client already received this event once. */
-    XDisplayImpl *dp = MWD(d);
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (!queue_reserve(dp)) return 0;
     int idx = (dp->qhead - 1 + dp->qcap) % dp->qcap;
-    dp->queue[idx] = *event;
+    ((XEvent *__unsafe_indexable)(dp->queue))[idx] = *event;
     /* Cookie data the client never claimed goes back to the queue (taking
      * the event again re-arms it); claimed data is the client's to free, so
      * the queued copy must not carry the pointer or it is freed twice. */
@@ -432,18 +433,18 @@ int XPutBackEvent(Display *d, XEvent *event)
         if (event->xcookie.data == dp->cookie_unclaimed)
             dp->cookie_unclaimed = NULL;
         else
-            dp->queue[idx].xcookie.data = NULL;
+            ((XEvent *__unsafe_indexable)(dp->queue))[idx].xcookie.data = NULL;
     }
     dp->qhead = idx;
     dp->qcount++;
     dp->qlen = dp->qcount;
     return 1;
-}
+ }}
 
 /* ---------------------------------------------------------- event matching */
 
 static bool matches_mask(XEvent *e, long mask)
-{
+{__unsafe { 
     if (mask == 0) return false;          /* libX11: an empty mask matches nothing */
     /* Xlib answers mask-based requests through a type-to-mask table, because
      * the event type number is not the mask bit: a PropertyNotify is type 28
@@ -487,7 +488,7 @@ static bool matches_mask(XEvent *e, long mask)
         [ColormapNotify]    = ColormapChangeMask,
     };
     long m = (e->xany.type > 0 && e->xany.type < LASTEvent)
-                 ? tbl[e->xany.type] : 0;
+                 ? ((const long *__unsafe_indexable)(tbl))[e->xany.type] : 0;
     if (!(m & mask)) return false;
     /* A MotionNotify is also answered by a ButtonNMotionMask, but only when the
      * event's state reports that button held (libX11 masks it the same way). */
@@ -501,66 +502,66 @@ static bool matches_mask(XEvent *e, long mask)
             return false;
     }
     return true;
-}
+ }}
 
 int XMaskEvent(Display *d, long mask, XEvent *event)
-{
-    XDisplayImpl *dp = MWD(d);
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     for (;;) {
         ensure_event(d);
         for (int i = 0; i < dp->qcount; i++) {
-            XEvent *e = &dp->queue[(dp->qhead + i) % dp->qcap];
+            XEvent *e = ((XEvent *)mw_forge(&((XEvent *__unsafe_indexable)(dp->queue))[(dp->qhead + i) % dp->qcap]));
             if (matches_mask(e, mask)) {
                 queue_take(MWD(d), i, event);
                 return 1;
             }
         }
-        XErrorEvent *ee = pop_error(d);
+        XErrorEvent *__single ee = ((XErrorEvent *__single)(pop_error(d)));
         if (ee) {
             XErrorEvent copy = *ee;
             XErrorHandler h = mw_error_handler();
             if (h) h(d, &copy);
             continue;
         }
-        if (dp->closed) { memset(event, 0, sizeof *event); return 0; }
+        if (dp->closed) { mw_memset(event, 0, sizeof *event); return 0; }
         mw_block_for_events(d);
     }
-}
+ }}
 
 int XCheckMaskEvent(Display *d, long mask, XEvent *event)
-{
-    XDisplayImpl *dp = MWD(d);
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     mw_process_events(d, false);
     for (int i = 0; i < dp->qcount; i++) {
-        XEvent *e = &dp->queue[(dp->qhead + i) % dp->qcap];
+        XEvent *e = ((XEvent *)mw_forge(&((XEvent *__unsafe_indexable)(dp->queue))[(dp->qhead + i) % dp->qcap]));
         if (matches_mask(e, mask)) {
             queue_take(MWD(d), i, event);
             return 1;
         }
     }
     return 0;
-}
+ }}
 
 static bool ev_is(XEvent *e, Window w, long mask, int type)
-{
+{__unsafe { 
     if (type != 0 && e->xany.type != type) return false;
     if (w != None && e->xany.window != w) return false;
     if (mask && !matches_mask(e, mask)) return false;
     return true;
-}
+ }}
 
 static int take_first(Display *d, Window w, long mask, int type, XEvent *out)
-{
-    XDisplayImpl *dp = MWD(d);
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     for (int i = 0; i < dp->qcount; i++) {
-        XEvent *e = &dp->queue[(dp->qhead + i) % dp->qcap];
+        XEvent *e = ((XEvent *)mw_forge(&((XEvent *__unsafe_indexable)(dp->queue))[(dp->qhead + i) % dp->qcap]));
         if (ev_is(e, w, mask, type)) {
             queue_take(dp, i, out);
             return 1;
         }
     }
     return 0;
-}
+ }}
 
 /* XInput2 delivers its events as "cookies": the event carries a small header
  * and XGetEventData() fetches the detail, XFreeEventData() releases it.  The
@@ -568,77 +569,77 @@ static int take_first(Display *d, Window w, long mask, int type, XEvent *out)
  * libXi resolves both symbols at load time and every client calls them for the
  * generic events it receives. */
 Bool XGetEventData(Display *d, XGenericEventCookie *cookie)
-{
+{__unsafe { 
     if (!cookie || cookie->type != GenericEvent || !cookie->data) return False;
     /* Claimed: the client frees it with XFreeEventData.  Only the most
      * recently taken event's data can be claimed, as in libX11. */
-    XDisplayImpl *dp = MWD(d);
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (dp->cookie_unclaimed != cookie->data) return False;
     dp->cookie_unclaimed = NULL;
     return True;
-}
+ }}
 
 void XFreeEventData(Display *d, XGenericEventCookie *cookie)
-{
+{__unsafe { 
     (void)d;
     /* Only a cookie carries data; for any other event that word is some
      * other field. */
     if (!cookie || cookie->type != GenericEvent) return;
     free(cookie->data);
     cookie->data = NULL;
-}
+ }}
 
 int XWindowEvent(Display *d, Window w, long mask, XEvent *event)
-{
+{__unsafe { 
     for (;;) {
         ensure_event(d);
         if (take_first(d, w, mask, 0, event)) return 1;
-        XErrorEvent *ee = pop_error(d);
+        XErrorEvent *__single ee = ((XErrorEvent *__single)(pop_error(d)));
         if (ee) {
             XErrorEvent copy = *ee;
             XErrorHandler h = mw_error_handler();
             if (h) h(d, &copy);
             continue;
         }
-        if (MWD(d)->closed) { memset(event, 0, sizeof *event); return 0; }
+        if (MWD(d)->closed) { mw_memset(event, 0, sizeof *event); return 0; }
         /* Nothing queued matches, but the queue may hold events for other
          * windows or masks.  ensure_event() only blocks on an empty queue, so
          * without this the loop spun at 100% CPU instead of waiting for the
          * event being asked for (Xlib leaves the other events queued). */
         mw_block_for_events(d);
     }
-}
+ }}
 
 int XCheckWindowEvent(Display *d, Window w, long mask, XEvent *event)
-{
+{__unsafe { 
     mw_process_events(d, false);
     return take_first(d, w, mask, 0, event);
-}
+ }}
 
 int XCheckTypedWindowEvent(Display *d, Window w, int type, XEvent *event)
-{
+{__unsafe { 
     mw_process_events(d, false);
     return take_first(d, w, 0, type, event);
-}
+ }}
 
 int XCheckTypedEvent(Display *d, int type, XEvent *event)
-{
+{__unsafe { 
     mw_process_events(d, false);
     return take_first(d, None, 0, type, event);
-}
+ }}
 
 Bool XIfEvent(Display *d, XEvent *event, Bool (*pred)(Display *, XEvent *, XPointer), XPointer arg)
-{
+{__unsafe { 
     for (;;) {
         ensure_event(d);
         for (int i = 0; i < MWD(d)->qcount; i++) {
-            XEvent *e = &MWD(d)->queue[(MWD(d)->qhead + i) % MWD(d)->qcap];
+            XEvent *e = ((XEvent *)mw_forge(&((XEvent *__unsafe_indexable)(MWD(d)->queue))[(MWD(d)->qhead + i) % MWD(d)->qcap]));
             if (pred(d, e, arg)) {
                 queue_take(MWD(d), i, event);
                 return True;
             }
         }
-        XErrorEvent *ee = pop_error(d);
+        XErrorEvent *__single ee = ((XErrorEvent *__single)(pop_error(d)));
         if (ee) {
             XErrorEvent copy = *ee;
             XErrorHandler h = mw_error_handler();
@@ -648,59 +649,59 @@ Bool XIfEvent(Display *d, XEvent *event, Bool (*pred)(Display *, XEvent *, XPoin
         if (MWD(d)->closed) return False;
         mw_block_for_events(d);
     }
-}
+ }}
 
 Bool XCheckIfEvent(Display *d, XEvent *event, Bool (*pred)(Display *, XEvent *, XPointer), XPointer arg)
-{    mw_process_events(d, false);
+{__unsafe {     mw_process_events(d, false);
     for (int i = 0; i < MWD(d)->qcount; i++) {
-        XEvent *e = &MWD(d)->queue[(MWD(d)->qhead + i) % MWD(d)->qcap];
+        XEvent *e = ((XEvent *)mw_forge(&((XEvent *__unsafe_indexable)(MWD(d)->queue))[(MWD(d)->qhead + i) % MWD(d)->qcap]));
         if (pred(d, e, arg)) {
             queue_take(MWD(d), i, event);
             return True;
         }
     }
     return False;
-}
+ }}
 
 Bool XPeekIfEvent(Display *d, XEvent *event, Bool (*pred)(Display *, XEvent *, XPointer), XPointer arg)
-{
+{__unsafe { 
     for (;;) {
         for (int i = 0; i < MWD(d)->qcount; i++) {
-            XEvent *e = &MWD(d)->queue[(MWD(d)->qhead + i) % MWD(d)->qcap];
+            XEvent *e = ((XEvent *)mw_forge(&((XEvent *__unsafe_indexable)(MWD(d)->queue))[(MWD(d)->qhead + i) % MWD(d)->qcap]));
             if (pred(d, e, arg)) { *event = *e; return True; }
         }
         if (MWD(d)->closed) return False;
         mw_block_for_events(d);
         if (MWD(d)->closed && MWD(d)->qcount == 0) return False;
     }
-}
+ }}
 
 int XSendEvent(Display *d, Window w, Bool propagate, long event_mask, XEvent *event_in)
-{
+{__unsafe { 
     /* The caller's event is not ours to modify (send_event is set on the
      * copy that is delivered). */
     XEvent copy;
-    memset(&copy, 0, sizeof copy);
+    mw_memset(&copy, 0, sizeof copy);
     /* Callers pass the specific struct (an XClientMessageEvent on the stack,
      * say), not a whole XEvent: copy only that type's size. */
-    memcpy(&copy, event_in, mw_event_size(event_in->type & 0x7f));
+    mw_memcpy(&copy, event_in, mw_event_size(event_in->type & 0x7f));
     /* A cookie's data pointer is the sender's memory; the queue would free
      * it once the event is taken. */
     if ((copy.type & 0x7f) == GenericEvent) copy.xcookie.data = NULL;
-    XEvent *event = &copy;
-    XDisplayImpl *dp = MWD(d);
+    XEvent *__single event = ((XEvent *__single)(&copy));
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     /* PointerWindow and InputFocus name the window under the pointer and
      * the focus window -- or the pointer's window when it is inside the
      * focus window, as X defines InputFocus. */
     if (w == PointerWindow) {
         w = dp->ptr_focus ? dp->ptr_focus->id : None;
     } else if (w == InputFocus) {
-        MwWindow *f = dp->kbd_focus, *p = dp->ptr_focus;
-        MwWindow *t = f;
-        for (MwWindow *a = p; f && a; a = a->parent) if (a == f) { t = p; break; }
+        MwWindow *__single f = ((MwWindow *__single)(dp->kbd_focus)), *p = dp->ptr_focus;
+        MwWindow *__single t = ((MwWindow *__single)(f));
+        for (MwWindow *__single a = ((MwWindow *__single)(p)); f && a; a = a->parent) if (a == f) { t = p; break; }
         w = t ? t->id : None;
     }
-    MwWindow *win = mw_window(d, w);
+    MwWindow *__single win = ((MwWindow *__single)(mw_window(d, w)));
     if (MW_TRACE())
         fprintf(stderr, "MW: XSendEvent win=0x%lx prop=%d mask=0x%lx type=%d win_valid=%d\n",
                 (unsigned long)w, propagate, event_mask, event->xany.type, win != NULL);
@@ -745,19 +746,19 @@ int XSendEvent(Display *d, Window w, Bool propagate, long event_mask, XEvent *ev
     /* Deliver unconditionally: this is an in-process server. */
     mw_put_event(d, event);
     return 1;
-}
+ }}
 
 int XAllowEvents(Display *d, int mode, Time time)
-{ (void)d; (void)mode; (void)time; return 1; }
+{__unsafe {  (void)d; (void)mode; (void)time; return 1;  }}
 
 /* ------------------------------------------------------- synthetic events */
 
 /* `event` is the window the notification is reported to: the window itself
  * (StructureNotify) or its parent (SubstructureNotify). */
 void mw_send_configure_notify_to(Display *d, MwWindow *win, Window event)
-{
+{__unsafe { 
     XConfigureEvent ce;
-    memset(&ce, 0, sizeof ce);
+    mw_memset(&ce, 0, sizeof ce);
     ce.type = ConfigureNotify;
     ce.display = d;
     ce.event = event;
@@ -771,25 +772,25 @@ void mw_send_configure_notify_to(Display *d, MwWindow *win, Window event)
     ce.override_redirect = win->override_redirect;
     ce.serial = MWD(d)->serial++;
     mw_put_event(d, (XEvent *)&ce);
-}
+ }}
 
 void mw_send_configure_notify(Display *d, MwWindow *win)
-{
+{__unsafe { 
     mw_send_configure_notify_to(d, win, win->id);
-}
+ }}
 
 void mw_send_client_message(Display *d, MwWindow *win, Atom type,
                             long d0, long d1, long d2, long d3, long d4)
-{
+{__unsafe { 
     XClientMessageEvent cm;
-    memset(&cm, 0, sizeof cm);
+    mw_memset(&cm, 0, sizeof cm);
     cm.type = ClientMessage;
     cm.display = d;
     cm.window = win->id;
     cm.message_type = type;
     cm.format = 32;
-    cm.data.l[0] = d0; cm.data.l[1] = d1; cm.data.l[2] = d2;
-    cm.data.l[3] = d3; cm.data.l[4] = d4;
+    ((long *__unsafe_indexable)(cm.data.l))[0] = d0; ((long *__unsafe_indexable)(cm.data.l))[1] = d1; ((long *__unsafe_indexable)(cm.data.l))[2] = d2;
+    ((long *__unsafe_indexable)(cm.data.l))[3] = d3; ((long *__unsafe_indexable)(cm.data.l))[4] = d4;
     cm.serial = MWD(d)->serial++;
     mw_put_event(d, (XEvent *)&cm);
-}
+ }}

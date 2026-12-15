@@ -1,5 +1,6 @@
 /* test_conformance_ext.c — X11 behavioral conformance tests for Xft, XRender,
  * XComposite, XFixes, and Xext (Shape/Sync/SHM). */
+#include "mw_safe.h"
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <X11/Xft/Xft.h>
@@ -19,14 +20,14 @@
 /* --------------------------------------------------------------------- Xft */
 
 static void check_xft(Display *d, Window w)
-{
-    int s = DefaultScreen(d);
+{__unsafe { 
+    int s = XDefaultScreen(d);
     CHECK(XftGetVersion() >= 20000);
     CHECK(XftInit(NULL));
     CHECK(XftInitFtLibrary());
     CHECK(XftDefaultHasRender(d));
 
-    FcPattern *parsed = XftNameParse("monospace-12:bold");
+    FcPattern *__single parsed = ((FcPattern *__single)(XftNameParse("monospace-12:bold")));
     CHECK(parsed != NULL);
     if (parsed) {
         char buf[256];
@@ -35,16 +36,16 @@ static void check_xft(Display *d, Window w)
         FcPatternDestroy(parsed);
     }
 
-    FcPattern *xlfd = XftXlfdParse("-misc-fixed-medium-r-normal--14-130-75-75-c-70-iso8859-1",
-                                   False, False);
+    FcPattern *__single xlfd = ((FcPattern *__single)(XftXlfdParse("-misc-fixed-medium-r-normal--14-130-75-75-c-70-iso8859-1",
+                                   False, False)));
     CHECK(xlfd != NULL);
     if (xlfd) FcPatternDestroy(xlfd);
 
-    XftFont *font = XftFontOpenName(d, s, "monospace-14");
+    XftFont *__single font = ((XftFont *__single)(XftFontOpenName(d, s, "monospace-14")));
     CHECK(font != NULL);
     if (!font) return;
 
-    XftFont *copy = XftFontCopy(d, font);
+    XftFont *__single copy = ((XftFont *__single)(XftFontCopy(d, font)));
     CHECK(copy == font);
 
     FT_Face face = XftLockFace(font);
@@ -70,13 +71,13 @@ static void check_xft(Display *d, Window w)
           extu8.xOff == ext8.xOff && extu16.xOff > 0 && extg.xOff > 0);
 
     Pixmap pm = XCreatePixmap(d, w, 128, 128, 24);
-    XftDraw *draw = XftDrawCreate(d, pm, DefaultVisual(d, s), DefaultColormap(d, s));
+    XftDraw *__single draw = ((XftDraw *__single)(XftDrawCreate(d, pm, XDefaultVisual(d, s), XDefaultColormap(d, s))));
     CHECK(draw != NULL);
 
     XftColor fg, bg;
     XRenderColor rc_fg = { 0xffff, 0x0000, 0x0000, 0xffff };
-    CHECK(XftColorAllocValue(d, DefaultVisual(d, s), DefaultColormap(d, s), &rc_fg, &fg));
-    CHECK(XftColorAllocName(d, DefaultVisual(d, s), DefaultColormap(d, s), "white", &bg));
+    CHECK(XftColorAllocValue(d, XDefaultVisual(d, s), XDefaultColormap(d, s), &rc_fg, &fg));
+    CHECK(XftColorAllocName(d, XDefaultVisual(d, s), XDefaultColormap(d, s), "white", &bg));
 
     XftDrawRect(draw, &bg, 0, 0, 128, 128);
     XRectangle clipr = { 0, 0, 120, 120 };
@@ -119,24 +120,24 @@ static void check_xft(Display *d, Window w)
     CHECK(XftDrawSetClip(draw, NULL));
     XDestroyRegion(creg);
 
-    XftColorFree(d, DefaultVisual(d, s), DefaultColormap(d, s), &fg);
-    XftColorFree(d, DefaultVisual(d, s), DefaultColormap(d, s), &bg);
+    XftColorFree(d, XDefaultVisual(d, s), XDefaultColormap(d, s), &fg);
+    XftColorFree(d, XDefaultVisual(d, s), XDefaultColormap(d, s), &bg);
     XftDrawDestroy(draw);
     XFreePixmap(d, pm);
     XftFontClose(d, copy);
     XftFontClose(d, font);
-}
+ }}
 
 /* ----------------------------------------------------------------- XRender */
 
 static void check_xrender(Display *d, Window w)
-{
+{__unsafe { 
     XRenderColor rc;
     CHECK(XRenderParseColor(d, "rgb:ff/80/00", &rc) != 0);
     CHECK((rc.red >> 8) == 0xff && (rc.green >> 8) == 0x80 && (rc.blue >> 8) == 0x00);
 
-    XRenderPictFormat *fmt24 = XRenderFindStandardFormat(d, PictStandardRGB24);
-    XRenderPictFormat *fmtA8 = XRenderFindStandardFormat(d, PictStandardA8);
+    XRenderPictFormat *__single fmt24 = ((XRenderPictFormat *__single)(XRenderFindStandardFormat(d, PictStandardRGB24)));
+    XRenderPictFormat *__single fmtA8 = ((XRenderPictFormat *__single)(XRenderFindStandardFormat(d, PictStandardA8)));
     CHECK(fmt24 != NULL && fmtA8 != NULL);
     if (!fmt24 || !fmtA8) return;
 
@@ -149,7 +150,7 @@ static void check_xrender(Display *d, Window w)
     XRenderColor green = { 0, 0xffff, 0, 0xffff };
     XRectangle rfill[2] = { { 0, 0, 64, 64 }, { 2, 2, 10, 10 } };
     XRenderFillRectangle(d, PictOpSrc, dst, &black, 0, 0, 64, 64);
-    XRenderFillRectangles(d, PictOpSrc, dst, &green, &rfill[1], 1);
+    XRenderFillRectangles(d, PictOpSrc, dst, &green, ((XRectangle *)mw_forge(&((XRectangle *__unsafe_indexable)(rfill))[1])), 1);
 
     /* Linear, Radial, and Conical gradients */
     XFixed stops[2] = { XDoubleToFixed(0.0), XDoubleToFixed(1.0) };
@@ -175,7 +176,7 @@ static void check_xrender(Display *d, Window w)
     XRenderComposite(d, PictOpOver, p_con, None, dst, 0, 0, 0, 0, 48, 16, 16, 16);
 
     /* Trapezoids & Triangles with solid fill */
-    Picture solid = XRenderCreateSolidFill(d, &cols[0]);
+    Picture solid = XRenderCreateSolidFill(d, ((XRenderColor *)mw_forge(&((XRenderColor *__unsafe_indexable)(cols))[0])));
     CHECK(solid != None);
     XTrapezoid trap = {
         XDoubleToFixed(36), XDoubleToFixed(52),
@@ -204,7 +205,7 @@ static void check_xrender(Display *d, Window w)
     Glyph gid = 65;
     XGlyphInfo gi = { 4, 4, 0, 4, 5, 0 };
     unsigned char gbits[16];
-    memset(gbits, 0xff, sizeof gbits);
+    mw_memset(gbits, 0xff, sizeof gbits);
     XRenderAddGlyphs(d, gs, &gid, &gi, 1, (char *)gbits, sizeof gbits);
     const char str[] = { 65 };
     XRenderCompositeString8(d, PictOpOver, solid, dst, fmtA8, gs, 0, 0, 2, 60, str, 1);
@@ -213,7 +214,7 @@ static void check_xrender(Display *d, Window w)
 
     /* Verify rendered pixels */
     XSync(d, False);
-    XImage *img = XGetImage(d, pm, 0, 0, 64, 64, AllPlanes, ZPixmap);
+    XImage *__single img = ((XImage *__single)(XGetImage(d, pm, 0, 0, 64, 64, AllPlanes, ZPixmap)));
     CHECK(img != NULL);
     if (img) {
         CHECK((XGetPixel(img, 5, 5) & 0xffffffUL) == 0x00ff00UL); /* green fill */
@@ -231,12 +232,12 @@ static void check_xrender(Display *d, Window w)
     XRenderFreePicture(d, p_lin);
     XRenderFreePicture(d, dst);
     XFreePixmap(d, pm);
-}
+ }}
 
 /* ----------------------------------------------------- XComposite & XFixes */
 
 static void check_xcomposite_and_xfixes(Display *d, Window w)
-{
+{__unsafe { 
     int ev = 0, err = 0, maj = 0, min = 0;
     CHECK(XCompositeQueryExtension(d, &ev, &err));
     CHECK(XCompositeQueryVersion(d, &maj, &min) && maj == 0 && min >= 4);
@@ -267,7 +268,7 @@ static void check_xcomposite_and_xfixes(Display *d, Window w)
     XFixesUnionRegion(d, out, a, b);
     XRectangle bounds;
     int n = 0;
-    XRectangle *rects = XFixesFetchRegionAndBounds(d, out, &n, &bounds);
+    XRectangle *__single rects = ((XRectangle *__single)(XFixesFetchRegionAndBounds(d, out, &n, &bounds)));
     CHECK(rects && n >= 1 && bounds.x == 0 && bounds.width == 30 && bounds.height == 20);
     XFree(rects);
 
@@ -286,7 +287,7 @@ static void check_xcomposite_and_xfixes(Display *d, Window w)
     CHECK(rects && bounds.x == 5 && bounds.y == 7);
     XFree(rects);
 
-    XFixesInvertRegion(d, out, &r1[0], out);
+    XFixesInvertRegion(d, out, ((XRectangle *)mw_forge(&((XRectangle *__unsafe_indexable)(r1))[0])), out);
     XFixesRegionExtents(d, out, a);
     XFixesExpandRegion(d, out, a, 2, 2, 2, 2);
     XFixesSetRegion(d, out, r1, 1);
@@ -314,14 +315,14 @@ static void check_xcomposite_and_xfixes(Display *d, Window w)
     XFixesDestroyRegion(d, out);
     XFixesDestroyRegion(d, b);
     XFixesDestroyRegion(d, a);
-}
+ }}
 
 /* ----------------------------------------------------- Xext (Shape/Sync) */
 
 static void check_xext(Display *d, Window w)
-{
+{__unsafe { 
     /* Shape all 5 ops + CombineShape from shaped window */
-    Window w2 = XCreateSimpleWindow(d, DefaultRootWindow(d), 0, 0, 50, 50, 0, 0, 0);
+    Window w2 = XCreateSimpleWindow(d, XDefaultRootWindow(d), 0, 0, 50, 50, 0, 0, 0);
     XRectangle r1 = { 0, 0, 20, 20 };
     XRectangle r2 = { 10, 0, 20, 20 };
     XShapeCombineRectangles(d, w, ShapeBounding, 0, 0, &r1, 1, ShapeSet, Unsorted);
@@ -342,7 +343,7 @@ static void check_xext(Display *d, Window w)
 
     /* XSync counters, alarms, fences, system counters */
     int nsc = -1;
-    XSyncSystemCounter *sc = XSyncListSystemCounters(d, &nsc);
+    XSyncSystemCounter *__single sc = ((XSyncSystemCounter *__single)(XSyncListSystemCounters(d, &nsc)));
     CHECK(nsc >= 0);
     if (sc) XSyncFreeSystemCounterList(sc);
 
@@ -359,7 +360,7 @@ static void check_xext(Display *d, Window w)
     CHECK(XSyncQueryCounter(d, ctr, &got) && XSyncValueLow32(got) == 42);
 
     XSyncAlarmAttributes aa;
-    memset(&aa, 0, sizeof aa);
+    mw_memset(&aa, 0, sizeof aa);
     aa.trigger.counter = ctr;
     aa.trigger.value_type = XSyncAbsolute;
     XSyncIntToValue(&aa.trigger.wait_value, 100);
@@ -387,10 +388,10 @@ static void check_xext(Display *d, Window w)
     CHECK(XShmQueryVersion(d, &smaj, &smin, &pix) && smaj == 1);
     CHECK(XShmPixmapFormat(d) == ZPixmap);
     /* XShmGetImage rejects NULL, empty, or negative bytes_per_line safely */
-    Window shm_root = DefaultRootWindow(d);
+    Window shm_root = XDefaultRootWindow(d);
     CHECK(XShmGetImage(d, shm_root, NULL, 0, 0, AllPlanes) == False);
     XImage bad_shm;
-    memset(&bad_shm, 0, sizeof bad_shm);
+    mw_memset(&bad_shm, 0, sizeof bad_shm);
     bad_shm.width = 4; bad_shm.height = 4; bad_shm.bytes_per_line = -16;
     char dummy_buf[64];
     bad_shm.data = dummy_buf;
@@ -398,13 +399,13 @@ static void check_xext(Display *d, Window w)
     bad_shm.bytes_per_line = 16; bad_shm.width = 0;
     CHECK(XShmGetImage(d, shm_root, &bad_shm, 0, 0, AllPlanes) == False);
     CHECK(XShmGetEventBase(d) > 0);
-}
+ }}
 
 int main(void)
-{
-    Display *d = XOpenDisplay(NULL);
+{__unsafe { 
+    Display *__single d = ((Display *__single)(XOpenDisplay(NULL)));
     if (!d) return mw_no_display();
-    Window w = XCreateSimpleWindow(d, DefaultRootWindow(d), 0, 0, 128, 128, 0, 0, 0);
+    Window w = XCreateSimpleWindow(d, XDefaultRootWindow(d), 0, 0, 128, 128, 0, 0, 0);
 
     check_xft(d, w);
     check_xrender(d, w);
@@ -414,4 +415,4 @@ int main(void)
     XDestroyWindow(d, w);
     XCloseDisplay(d);
     return mw_test_done();
-}
+ }}

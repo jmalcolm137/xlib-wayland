@@ -13,6 +13,7 @@
  * widget geometry up front so an input script can aim.  Exits 0 if both
  * received input.
  */
+#include "mw_safe.h"
 #include <Xm/Xm.h>
 #include <Xm/MainW.h>
 #include <Xm/DrawingA.h>

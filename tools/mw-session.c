@@ -7,6 +7,7 @@
  * top-level windows.  It speaks only Unix sockets; no X or Wayland needed.
  */
 #define _GNU_SOURCE
+#include "mw_safe.h"
 #include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -17,14 +18,14 @@
 #include <unistd.h>
 
 int main(int argc, char **argv)
-{
-    if (argc < 2 || (strcmp(argv[1], "save") && strcmp(argv[1], "close"))) {
+{__unsafe { 
+    if (argc < 2 || (strcmp(((char * *__unsafe_indexable)(argv))[1], "save") && strcmp(((char * *__unsafe_indexable)(argv))[1], "close"))) {
         fprintf(stderr, "usage: mw-session save|close\n");
         return 2;
     }
-    const char *cmd = argv[1];
+    const char *__single cmd = (const char *)mw_forge((void *__unsafe_indexable)((char * *__unsafe_indexable)(argv))[1]);
     /* The same directory the shim uses (see mw_runtime_dir). */
-    const char *rt = getenv("XDG_RUNTIME_DIR");
+    const char *rt = mw_getenv("XDG_RUNTIME_DIR");
     char base[220], dir[256];
     if (rt && *rt) snprintf(base, sizeof base, "%s/xlib-wayland", rt);
     else snprintf(base, sizeof base, "/tmp/xlib-wayland-%u", (unsigned)getuid());
@@ -50,9 +51,9 @@ int main(int argc, char **argv)
     int sent = 0;
     struct dirent *e;
     while ((e = readdir(dd))) {
-        if (e->d_name[0] == '.') continue;
+        if (((char *__unsafe_indexable)(e->d_name))[0] == '.') continue;
         struct sockaddr_un sa;
-        memset(&sa, 0, sizeof sa);
+        mw_memset(&sa, 0, sizeof sa);
         sa.sun_family = AF_UNIX;
         int w = snprintf(sa.sun_path, sizeof sa.sun_path, "%s/%s", dir, e->d_name);
         if (w < 0 || (size_t)w >= sizeof sa.sun_path) continue;
@@ -71,4 +72,4 @@ int main(int argc, char **argv)
     closedir(dd);
     printf("MW-SESSION:%s sent=%d\n", cmd, sent);
     return sent > 0 ? 0 : 1;
-}
+ }}

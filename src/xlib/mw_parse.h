@@ -12,16 +12,16 @@
 #include <stdlib.h>
 
 static inline long mw_parse_long(const char *s)
-{
+{__unsafe { 
     return s ? strtol(s, NULL, 10) : 0;
-}
+ }}
 
 static inline int mw_parse_int(const char *s)
-{
+{__unsafe { 
     long v = mw_parse_long(s);
     if (v > INT_MAX) return INT_MAX;
     if (v < INT_MIN) return INT_MIN;
     return (int)v;
-}
+ }}
 
 #endif /* MW_PARSE_H */

@@ -1,5 +1,6 @@
 /* keymap.c — X keycode/keysym mapping backed by xkbcommon. */
 #define _GNU_SOURCE
+#include "mw_safe.h"
 #include "internal.h"
 #include "xlibint_decls.h"
 
@@ -17,16 +18,16 @@
  * sequences (dead_acute then e -> é, Multi_key then ... ) resolve to their
  * composed character.  Honours $XCOMPOSEFILE via xkbcommon. */
 static void mw_compose_init(Display *d)
-{
-    XDisplayImpl *dp = MWD(d);
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (dp->xkb_compose_state || !dp->xkb_ctx) return;
 
-    const char *loc = setlocale(LC_CTYPE, NULL);
+    const char *__single loc = mw_cstr(setlocale(LC_CTYPE, NULL));
     /* An application that never called setlocale() reports "C", which has no
      * compose sequences; fall back to the environment's locale. */
     if (!loc || !*loc || strcmp(loc, "C") == 0 || strcmp(loc, "POSIX") == 0) {
-        const char *e = getenv("LC_CTYPE");
-        if (!e || !*e) e = getenv("LANG");
+        const char *__single e = mw_cstr(mw_getenv("LC_CTYPE"));
+        if (!e || !*e) e = mw_getenv("LANG");
         if (e && *e) loc = e;
     }
     if (!loc || !*loc) loc = "C";
@@ -39,15 +40,15 @@ static void mw_compose_init(Display *d)
     if (MW_TRACE())
         fprintf(stderr, "MW: compose table %s (locale %s)\n",
                 dp->xkb_compose_state ? "loaded" : "absent", loc);
-}
+ }}
 
-static const struct { const char *name; KeySym ks; } ks_table[] = {
+static const struct { const char *_Unchecked _Nullable name; KeySym ks; } ks_table[] = {
 #include "keysym_table.h"
 };
 
 /* Vendor keysyms (X11/XKeysymDB).  The file is absent on modern systems, but
  * Motif's translation tables reference the osf* names, so we provide them. */
-static const struct { const char *name; KeySym ks; } vendor_table[] = {
+static const struct { const char *_Unchecked _Nullable name; KeySym ks; } vendor_table[] = {
     { "osfCopy",         0x1004FF02 }, { "osfCut",          0x1004FF03 },
     { "osfPaste",        0x1004FF04 }, { "osfBackTab",      0x1004FF07 },
     { "osfBackSpace",    0x1004FF08 }, { "osfClear",        0x1004FF0B },
@@ -71,41 +72,41 @@ static const struct { const char *name; KeySym ks; } vendor_table[] = {
 };
 
 KeySym XStringToKeysym(_Xconst char *s)
-{
+{__unsafe { 
     if (!s) return NoSymbol;
-    if (strncmp(s, "XK_", 3) == 0) s += 3;
+    if (strncmp(s, "XK_", 3) == 0) (s = ((const char *)mw_forge((( (const char *__unsafe_indexable)(s)) + (3)))));
     for (size_t i = 0; i < sizeof(ks_table) / sizeof(ks_table[0]); i++)
         if (strcmp(ks_table[i].name, s) == 0) return ks_table[i].ks;
     for (size_t i = 0; i < sizeof(vendor_table) / sizeof(vendor_table[0]); i++)
         if (strcmp(vendor_table[i].name, s) == 0) return vendor_table[i].ks;
-    if (s[0] && s[1] == 0) return (KeySym)(unsigned char)s[0];  /* single char */
+    if (((const char *__unsafe_indexable)(s))[0] && ((const char *__unsafe_indexable)(s))[1] == 0) return (KeySym)(unsigned char)((const char *__unsafe_indexable)(s))[0];  /* single char */
     /* libX11's numeric forms: "U20AC" is the Unicode keysym 0x10020AC (a
      * Latin-1 code point is its own keysym), "0x1008ff13" a raw value. */
-    if (s[0] == 'U' && s[1]) {
-        char *end;
-        unsigned long cp = strtoul(s + 1, &end, 16);
+    if (((const char *__unsafe_indexable)(s))[0] == 'U' && ((const char *__unsafe_indexable)(s))[1]) {
+        char *__single end;
+        unsigned long cp = strtoul(((const char *)mw_forge((( (const char *__unsafe_indexable)(s)) + (1)))), &end, 16);
         /* As in libX11, control characters have no Unicode keysym. */
-        if (*end == 0 && cp <= 0x10ffff && isxdigit((unsigned char)s[1]) &&
+        if (*end == 0 && cp <= 0x10ffff && isxdigit((unsigned char)((const char *__unsafe_indexable)(s))[1]) &&
             !(cp < 0x20 || (cp >= 0x7f && cp < 0xa0))) {
             if (cp >= 0x20 && cp <= 0x7e) return cp;
             if (cp >= 0xa0 && cp <= 0xff) return cp;
             return 0x01000000 | cp;
         }
     }
-    if (s[0] == '0' && (s[1] == 'x' || s[1] == 'X') && s[2]) {
-        char *end;
-        unsigned long v = strtoul(s + 2, &end, 16);
+    if (((const char *__unsafe_indexable)(s))[0] == '0' && (((const char *__unsafe_indexable)(s))[1] == 'x' || ((const char *__unsafe_indexable)(s))[1] == 'X') && ((const char *__unsafe_indexable)(s))[2]) {
+        char *__single end;
+        unsigned long v = strtoul(((const char *)mw_forge((( (const char *__unsafe_indexable)(s)) + (2)))), &end, 16);
         if (*end == 0 && v <= 0x1fffffff) return v;
     }
     return NoSymbol;
-}
+ }}
 
 char *XKeysymToString(KeySym ks)
-{
+{__unsafe { 
     for (size_t i = 0; i < sizeof(ks_table) / sizeof(ks_table[0]); i++)
-        if (ks_table[i].ks == ks) return (char *)ks_table[i].name;
+        if (ks_table[i].ks == ks) return mw_cstr(ks_table[i].name);
     for (size_t i = 0; i < sizeof(vendor_table) / sizeof(vendor_table[0]); i++)
-        if (vendor_table[i].ks == ks) return (char *)vendor_table[i].name;
+        if (vendor_table[i].ks == ks) return mw_cstr(vendor_table[i].name);
     /* An unnamed Unicode keysym prints as "U20AC", as in libX11.  Each name
      * is made once and kept for the life of the process, so the string stays
      * valid (libX11 instead leaks a fresh copy per call). */
@@ -113,21 +114,21 @@ char *XKeysymToString(KeySym ks)
         static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
         /* One allocation per name, so a returned pointer never moves. */
         struct ksname { KeySym ks; char name[12]; };
-        static struct ksname **names;
+        static struct ksname **__single names;
         static size_t nnames, cap;
-        char *out = NULL;
+        char *__single out = mw_cstr(NULL);
         pthread_mutex_lock(&lock);
         for (size_t i = 0; i < nnames && !out; i++)
-            if (names[i]->ks == ks) out = names[i]->name;
+            if (((struct ksname * *__unsafe_indexable)(names))[i]->ks == ks) out = ((struct ksname * *__unsafe_indexable)(names))[i]->name;
         if (!out) {
             (void)MW_GROW(names, cap, nnames + 1);
-            struct ksname *e = nnames < cap ? malloc(sizeof *e) : NULL;
+            struct ksname *__single e = ((struct ksname *__single)(nnames < cap ? malloc(sizeof *e) : NULL));
             if (e) {
                 unsigned long cp = ks & 0xffffff;
                 e->ks = ks;
                 snprintf(e->name, sizeof e->name,
                          cp > 0xffff ? "U%06lX" : "U%04lX", cp);
-                names[nnames++] = e;
+                ((struct ksname * *__unsafe_indexable)(names))[nnames++] = e;
                 out = e->name;
             }
         }
@@ -135,11 +136,11 @@ char *XKeysymToString(KeySym ks)
         return out;
     }
     return NULL;
-}
+ }}
 
 void mw_keymap_init(Display *d, const char *keymap_str)
-{
-    XDisplayImpl *dp = MWD(d);
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (dp->keymap_inited) return;
     dp->xkb_ctx = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
     if (!dp->xkb_ctx) return;
@@ -157,27 +158,27 @@ void mw_keymap_init(Display *d, const char *keymap_str)
     mw_compose_init(d);
     dp->keymap_inited = 1;
     mw_update_modmap(d);
-}
+ }}
 
 void mw_keymap_init_fd(Display *d, int fd, uint32_t size, uint32_t format)
-{
-    XDisplayImpl *dp = MWD(d);
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (format != WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1 || fd < 0) return;
     /* The keymap comes from the compositor; bound its size, and never hand
      * xkbcommon a mapping as a C string -- a page-aligned keymap without a
      * terminating NUL would be read past the end of the mapping. */
     if (size == 0 || size > (16u << 20)) return;
-    char *map = mmap(NULL, size, PROT_READ, MAP_PRIVATE, fd, 0);
+    char *__single map = mw_cstr(mmap(NULL, size, PROT_READ, MAP_PRIVATE, fd, 0));
     if (map == MAP_FAILED) return;
     if (!dp->xkb_ctx) dp->xkb_ctx = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
     if (!dp->xkb_ctx) { munmap(map, size); return; }
     /* Compile before replacing: on failure keep the working keymap rather
      * than leave xkb_state pointing at a freed one. */
-    struct xkb_keymap *km = xkb_keymap_new_from_buffer(dp->xkb_ctx, map,
+    struct xkb_keymap *__single km = ((struct xkb_keymap *__single)(xkb_keymap_new_from_buffer(dp->xkb_ctx, map,
                         strnlen(map, size),
-                        XKB_KEYMAP_FORMAT_TEXT_V1, XKB_KEYMAP_COMPILE_NO_FLAGS);
+                        XKB_KEYMAP_FORMAT_TEXT_V1, XKB_KEYMAP_COMPILE_NO_FLAGS)));
     munmap(map, size);
-    struct xkb_state *st = km ? xkb_state_new(km) : NULL;
+    struct xkb_state *__single st = ((struct xkb_state *__single)(km ? xkb_state_new(km) : NULL));
     if (!st) {
         if (km) xkb_keymap_unref(km);
         return;
@@ -193,11 +194,11 @@ void mw_keymap_init_fd(Display *d, int fd, uint32_t size, uint32_t format)
     free(dp->modmap);
     dp->modmap = NULL;
     mw_update_modmap(d);
-}
+ }}
 
 void mw_keymap_fini(Display *d)
-{
-    XDisplayImpl *dp = MWD(d);
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (dp->xkb_state) xkb_state_unref(dp->xkb_state);
     if (dp->xkb_lookup_state) xkb_state_unref(dp->xkb_lookup_state);
     dp->xkb_lookup_state = NULL;
@@ -209,7 +210,7 @@ void mw_keymap_fini(Display *d)
     if (dp->modmap) { free(dp->modmap); dp->modmap = NULL; }
     dp->xkb_state = NULL; dp->xkb_keymap = NULL; dp->xkb_ctx = NULL;
     dp->modmap = NULL; dp->keymap_inited = 0;
-}
+ }}
 
 /* ------------------------------------------------- modifier state <-> xkb
  *
@@ -223,35 +224,35 @@ static const char *const core_mod_names[8] = {
 };
 
 static void ensure_mod_indices(XDisplayImpl *dp)
-{
+{__unsafe { 
     if (dp->xkb_mod_keymap == dp->xkb_keymap) return;
     for (int i = 0; i < 8; i++)
-        dp->xkb_mod_idx[i] = dp->xkb_keymap
-            ? xkb_keymap_mod_get_index(dp->xkb_keymap, core_mod_names[i])
+        ((xkb_mod_index_t *__unsafe_indexable)(dp->xkb_mod_idx))[i] = dp->xkb_keymap
+            ? xkb_keymap_mod_get_index(dp->xkb_keymap, ((const char *const *__unsafe_indexable)(core_mod_names))[i])
             : XKB_MOD_INVALID;
     dp->xkb_mod_keymap = dp->xkb_keymap;
-}
+ }}
 
 /* The core state (modifiers and group) of an xkb state. */
 unsigned int mw_core_state(Display *d, struct xkb_state *st)
-{
-    XDisplayImpl *dp = MWD(d);
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (!st || !dp->xkb_keymap) return 0;
     ensure_mod_indices(dp);
     xkb_mod_mask_t eff = xkb_state_serialize_mods(st, XKB_STATE_MODS_EFFECTIVE);
     unsigned int m = 0;
     for (int i = 0; i < 8; i++) {
-        xkb_mod_index_t idx = dp->xkb_mod_idx[i];
+        xkb_mod_index_t idx = ((xkb_mod_index_t *__unsafe_indexable)(dp->xkb_mod_idx))[i];
         if (idx != XKB_MOD_INVALID && (eff & (1u << idx))) m |= 1u << i;
     }
     xkb_layout_index_t g = xkb_state_serialize_layout(st, XKB_STATE_LAYOUT_EFFECTIVE);
     return m | ((g & 3u) << 13);
-}
+ }}
 
 /* A private xkb state set from a core state: what a key means under it. */
 static struct xkb_state *lookup_state(Display *d, unsigned int state)
-{
-    XDisplayImpl *dp = MWD(d);
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (!dp->xkb_keymap) return NULL;
     ensure_mod_indices(dp);
     if (dp->xkb_lookup_state && dp->xkb_lookup_keymap != dp->xkb_keymap) {
@@ -266,121 +267,121 @@ static struct xkb_state *lookup_state(Display *d, unsigned int state)
     xkb_mod_mask_t mods = 0;
     for (int i = 0; i < 8; i++) {
         if (!(state & (1u << i))) continue;
-        xkb_mod_index_t idx = dp->xkb_mod_idx[i];
+        xkb_mod_index_t idx = ((xkb_mod_index_t *__unsafe_indexable)(dp->xkb_mod_idx))[i];
         if (idx != XKB_MOD_INVALID) mods |= 1u << idx;
     }
     xkb_state_update_mask(dp->xkb_lookup_state, mods, 0, 0, 0, 0,
                           (state >> 13) & 3u);
     return dp->xkb_lookup_state;
-}
+ }}
 
 /* The keysym a key produces under a core state, through the keymap's key
  * types (Caps Lock on letters, Num Lock on the keypad, AltGr levels). */
 KeySym mw_keysym_for_state(Display *d, KeyCode kc, unsigned int state)
-{
-    struct xkb_state *st = lookup_state(d, state);
+{__unsafe { 
+    struct xkb_state *__single st = ((struct xkb_state *__single)(lookup_state(d, state)));
     if (!st) return NoSymbol;
     return (KeySym)xkb_state_key_get_one_sym(st, (xkb_keycode_t)kc);
-}
+ }}
 
 /* The core modifiers a key's translation used under `state`. */
 static unsigned int consumed_core(Display *d, KeyCode kc, unsigned int state)
-{
-    XDisplayImpl *dp = MWD(d);
-    struct xkb_state *st = lookup_state(d, state);
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
+    struct xkb_state *__single st = ((struct xkb_state *__single)(lookup_state(d, state)));
     if (!st) return 0;
     unsigned int m = 0;
     for (int i = 0; i < 8; i++) {
-        xkb_mod_index_t idx = dp->xkb_mod_idx[i];
+        xkb_mod_index_t idx = ((xkb_mod_index_t *__unsafe_indexable)(dp->xkb_mod_idx))[i];
         if (idx != XKB_MOD_INVALID &&
             xkb_state_mod_index_is_consumed(st, (xkb_keycode_t)kc, idx) == 1)
             m |= 1u << i;
     }
     return m;
-}
+ }}
 
 /* One entry of the core keysym table, laid out as Xorg's X server does:
  * G1L1 G1L2 G2L1 G2L2 G1L3 G1L4 G2L3 G2L4.  A key with one group repeats it
  * for group 2. */
 #define MW_CORE_SYMS_PER_KEY 8
 static KeySym core_sym(Display *d, KeyCode kc, int index)
-{
-    XDisplayImpl *dp = MWD(d);
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (!dp->xkb_keymap || index < 0 || index >= MW_CORE_SYMS_PER_KEY) return NoSymbol;
     static const int grp[8] = { 0, 0, 1, 1, 0, 0, 1, 1 };
     static const int lvl[8] = { 0, 1, 0, 1, 2, 3, 2, 3 };
     xkb_keycode_t key = (xkb_keycode_t)kc;
     xkb_layout_index_t ng = xkb_keymap_num_layouts_for_key(dp->xkb_keymap, key);
     if (ng == 0) return NoSymbol;
-    xkb_layout_index_t g = (xkb_layout_index_t)grp[index] % ng;
-    const xkb_keysym_t *syms = NULL;
+    xkb_layout_index_t g = (xkb_layout_index_t)((const int *__unsafe_indexable)(grp))[index] % ng;
+    const xkb_keysym_t *__single syms = ((const xkb_keysym_t *__single)(NULL));
     int n = xkb_keymap_key_get_syms_by_level(dp->xkb_keymap, key, g,
-                                             (xkb_level_index_t)lvl[index], &syms);
-    return n > 0 ? (KeySym)syms[0] : NoSymbol;
-}
+                                             (xkb_level_index_t)((const int *__unsafe_indexable)(lvl))[index], &syms);
+    return n > 0 ? (KeySym)((const xkb_keysym_t *__unsafe_indexable)(syms))[0] : NoSymbol;
+ }}
 
 KeySym mw_keycode_to_keysym(Display *d, KeyCode kc, int index)
-{
-    XDisplayImpl *dp = MWD(d);
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (!dp->xkb_keymap) return NoSymbol;
     xkb_keycode_t key = (xkb_keycode_t)kc;
-    const xkb_keysym_t *syms = NULL;
+    const xkb_keysym_t *__single syms = ((const xkb_keysym_t *__single)(NULL));
     int n = xkb_keymap_key_get_syms_by_level(dp->xkb_keymap, key, 0, index, &syms);
     if (n <= 0) return NoSymbol;
-    return (KeySym)syms[0];
-}
+    return (KeySym)((const xkb_keysym_t *__unsafe_indexable)(syms))[0];
+ }}
 
 KeySym XKeycodeToKeysym(Display *d, KeyCode kc, int index)
-{ return core_sym(d, kc, index); }
+{__unsafe {  return core_sym(d, kc, index);  }}
 
 KeySym XLookupKeysym(XKeyEvent *event, int index)
-{ return core_sym(event->display, event->keycode, index); }
+{__unsafe {  return core_sym(event->display, event->keycode, index);  }}
 
 KeyCode mw_keysym_to_keycode(Display *d, KeySym ks)
-{
-    XDisplayImpl *dp = MWD(d);
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (!dp->xkb_keymap) return 0;
     for (xkb_keycode_t kc = 8; kc <= 255; kc++) {
         for (int level = 0; level < 4; level++) {
-            const xkb_keysym_t *syms = NULL;
+            const xkb_keysym_t *__single syms = ((const xkb_keysym_t *__single)(NULL));
             int n = xkb_keymap_key_get_syms_by_level(dp->xkb_keymap, kc, 0,
                                                      level, &syms);
             for (int i = 0; i < n; i++)
-                if ((KeySym)syms[i] == ks) return (KeyCode)kc;
+                if ((KeySym)((const xkb_keysym_t *__unsafe_indexable)(syms))[i] == ks) return (KeyCode)kc;
         }
     }
     return 0;
-}
+ }}
 
 KeyCode XKeysymToKeycode(Display *d, KeySym ks)
-{ return mw_keysym_to_keycode(d, ks); }
+{__unsafe {  return mw_keysym_to_keycode(d, ks);  }}
 
 int XDisplayKeycodes(Display *d, int *min, int *max)
-{
+{__unsafe { 
     *min = MWD(d)->min_keycode;
     *max = MWD(d)->max_keycode;
     return 1;
-}
+ }}
 
 KeySym *XGetKeyboardMapping(Display *d, KeyCode first, int count, int *nkeys)
-{
+{__unsafe { 
     if (count <= 0) { if (nkeys) *nkeys = 0; return NULL; }
     int per = MW_CORE_SYMS_PER_KEY;
-    KeySym *out = calloc((size_t)count * per, sizeof(KeySym));
+    KeySym *__single out = ((KeySym *__single)(calloc((size_t)count * per, sizeof(KeySym))));
     if (!out) { if (nkeys) *nkeys = 0; return NULL; }
     for (int i = 0; i < count; i++) {
         int kc = first + i;
         if (kc > 255) break;
         for (int j = 0; j < per; j++)
-            out[i * per + j] = core_sym(d, (KeyCode)kc, j);
+            ((KeySym *__unsafe_indexable)(out))[i * per + j] = core_sym(d, (KeyCode)kc, j);
     }
     if (nkeys) *nkeys = per;
     return out;
-}
+ }}
 
 void mw_update_modmap(Display *d)
-{
-    XDisplayImpl *dp = MWD(d);
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (dp->modmap || !dp->xkb_keymap) return;
 
     /* Map each modifier index to the keycodes that carry it, derived from the
@@ -393,16 +394,16 @@ void mw_update_modmap(Display *d)
     XModifierKeymap *m = malloc(sizeof(*m) + 8 * per * sizeof(KeyCode));
     if (!m) return;
     m->max_keypermod = per;
-    m->modifiermap = (KeyCode *)(m + 1);
-    memset(m->modifiermap, 0, 8 * per * sizeof(KeyCode));
+    m->modifiermap = (KeyCode *)(((XModifierKeymap *)mw_forge((( (XModifierKeymap *__unsafe_indexable)(m)) + (1)))));
+    mw_memset(m->modifiermap, 0, 8 * per * sizeof(KeyCode));
     int used[8] = {0};
 
     for (xkb_keycode_t kc = 8; kc <= 255; kc++) {
-        const xkb_keysym_t *syms = NULL;
+        const xkb_keysym_t *__single syms = ((const xkb_keysym_t *__single)(NULL));
         int n = xkb_keymap_key_get_syms_by_level(dp->xkb_keymap, kc, 0, 0, &syms);
         int idx = -1;
         for (int k = 0; k < n && idx < 0; k++) {
-            switch (syms[k]) {
+            switch (((const xkb_keysym_t *__unsafe_indexable)(syms))[k]) {
             case XK_Shift_L: case XK_Shift_R:   idx = ShiftMapIndex;   break;
             case XK_Caps_Lock:                  idx = LockMapIndex;    break;
             case XK_Control_L: case XK_Control_R: idx = ControlMapIndex; break;
@@ -411,31 +412,31 @@ void mw_update_modmap(Display *d)
             default: break;
             }
         }
-        if (idx >= 0 && used[idx] < per)
-            m->modifiermap[idx * per + used[idx]++] = (KeyCode)kc;
+        if (idx >= 0 && ((int *__unsafe_indexable)(used))[idx] < per)
+            ((KeyCode *__unsafe_indexable)(m->modifiermap))[idx * per + ((int *__unsafe_indexable)(used))[idx]++] = (KeyCode)kc;
     }
     dp->modmap = m;
-}
+ }}
 
 XModifierKeymap *XGetModifierMapping(Display *d)
-{
-    XDisplayImpl *dp = MWD(d);
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     mw_update_modmap(d);
     if (!dp->modmap) return NULL;
     int per = dp->modmap->max_keypermod;
     XModifierKeymap *m = malloc(sizeof(*m) + 8 * per * sizeof(KeyCode));
     if (!m) return NULL;
     m->max_keypermod = per;
-    m->modifiermap = (KeyCode *)(m + 1);
-    memcpy(m->modifiermap, dp->modmap->modifiermap, 8 * per * sizeof(KeyCode));
+    m->modifiermap = (KeyCode *)(((XModifierKeymap *)mw_forge((( (XModifierKeymap *__unsafe_indexable)(m)) + (1)))));
+    mw_memcpy(m->modifiermap, dp->modmap->modifiermap, 8 * per * sizeof(KeyCode));
     return m;
-}
+ }}
 
-int XSetModifierMapping(Display *d, XModifierKeymap *m) { (void)d; (void)m; return MappingSuccess; }
-int XFreeModifiermap(XModifierKeymap *m) { if (m) free(m); return 1; }
+int XSetModifierMapping(Display *d, XModifierKeymap *m) {__unsafe {  (void)d; (void)m; return MappingSuccess;  }}
+int XFreeModifiermap(XModifierKeymap *m) {__unsafe {  if (m) free(m); return 1;  }}
 
 unsigned int mw_keysym_to_modmask(Display *d, KeySym ks)
-{
+{__unsafe { 
     switch (ks) {
     case XK_Shift_L: case XK_Shift_R: return ShiftMask;
     case XK_Control_L: case XK_Control_R: return ControlMask;
@@ -445,17 +446,17 @@ unsigned int mw_keysym_to_modmask(Display *d, KeySym ks)
     case XK_Caps_Lock: return LockMask;
     default: (void)d; return 0;
     }
-}
+ }}
 
 /* Case pairs for every script xkbcommon knows (Latin-1/2/3/4, Greek,
  * Cyrillic, Armenian, Unicode keysyms ...), not just ASCII. */
 void XConvertCase(KeySym sym, KeySym *lower, KeySym *upper)
-{
+{__unsafe { 
     *lower = (KeySym)xkb_keysym_to_lower((xkb_keysym_t)sym);
     *upper = (KeySym)xkb_keysym_to_upper((xkb_keysym_t)sym);
-}
+ }}
 
-int XRefreshKeyboardMapping(XMappingEvent *e) { (void)e; return 1; }
+int XRefreshKeyboardMapping(XMappingEvent *e) {__unsafe {  (void)e; return 1;  }}
 
 /* Returns the effective X locale modifier list, or NULL only on failure.
  *
@@ -469,21 +470,21 @@ int XRefreshKeyboardMapping(XMappingEvent *e) { (void)e; return 1; }
  * "" takes them from $XMODIFIERS, anything else sets them.  Returns the
  * current modifiers (owned here). */
 char *XSetLocaleModifiers(_Xconst char *mods)
-{
+{__unsafe { 
     static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
-    static char *cur;
+    static char *__single cur;
     pthread_mutex_lock(&lock);
     if (!mods) {
-        char *ret = cur ? cur : (char *)"";
+        char *__single ret = mw_cstr(cur ? cur : (char *)"");
         pthread_mutex_unlock(&lock);
         return ret;
     }
-    const char *want = mods;
+    const char *__single want = mw_cstr(mods);
     if (!*mods) {
-        want = getenv("XMODIFIERS");
+        want = mw_getenv("XMODIFIERS");
         if (!want) want = "";
     }
-    char *n = strdup(want);
+    char *__single n = mw_cstr(mw_strdup(want));
     if (!n) {
         pthread_mutex_unlock(&lock);
         return NULL;
@@ -492,13 +493,13 @@ char *XSetLocaleModifiers(_Xconst char *mods)
     cur = n;
     pthread_mutex_unlock(&lock);
     return n;
-}
-Bool XSupportsLocale(void) { return True; }
+ }}
+Bool XSupportsLocale(void) {__unsafe {  return True;  }}
 
 /* Reference Xlib's XkbToControl(): fold a printable character into the
  * control code a Ctrl-modified key produces. */
 static int mw_to_control(int c)
-{
+{__unsafe { 
     if ((c >= '@' && c < 0x7f) || c == ' ')
         return c & 0x1f;
     if (c == '2') return 0x00;
@@ -506,21 +507,21 @@ static int mw_to_control(int c)
     if (c == '8') return 0x7f;
     if (c == '/') return '_' & 0x1f;
     return c;
-}
+ }}
 
 int XLookupString(XKeyEvent *event, char *buffer, int nbytes, KeySym *keysym,
                   XComposeStatus *status)
-{
+{__unsafe { 
     (void)status;
-    Display *d = event->display;
-    XDisplayImpl *dp = MWD(d);
-    struct xkb_state *st = lookup_state(d, event->state);
+    Display *__single d = ((Display *__single)(event->display));
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
+    struct xkb_state *__single st = ((struct xkb_state *__single)(lookup_state(d, event->state)));
     KeySym ks = st ? (KeySym)xkb_state_key_get_one_sym(st, (xkb_keycode_t)event->keycode)
                    : NoSymbol;
     if (keysym) *keysym = ks;
 
     static __thread struct {
-        Display *d; unsigned long serial; Time time; unsigned int keycode;
+        Display *_Unchecked _Nullable d; unsigned long serial; Time time; unsigned int keycode;
         int status; KeySym ks; char text[64]; int len;
     } fed;
     bool same = fed.d == d && fed.serial == event->serial &&
@@ -530,7 +531,7 @@ int XLookupString(XKeyEvent *event, char *buffer, int nbytes, KeySym *keysym,
         if (fed.status == XKB_COMPOSE_COMPOSED) {
             if (keysym && fed.ks != XKB_KEY_NoSymbol) *keysym = fed.ks;
             int len = fed.len < nbytes ? fed.len : nbytes;
-            if (len > 0) memcpy(buffer, fed.text, (size_t)len);
+            if (len > 0) mw_memcpy(buffer, fed.text, (size_t)len);
             return len;
         }
     }
@@ -556,11 +557,11 @@ int XLookupString(XKeyEvent *event, char *buffer, int nbytes, KeySym *keysym,
                 if (r > (int)sizeof fed.text) r = (int)sizeof fed.text;
                 fed.status = XKB_COMPOSE_COMPOSED;
                 fed.ks = cks;
-                memcpy(fed.text, cbuf, (size_t)r);
+                mw_memcpy(fed.text, cbuf, (size_t)r);
                 fed.len = r;
                 if (keysym && cks != XKB_KEY_NoSymbol) *keysym = cks;
                 int len = r < nbytes ? r : nbytes;
-                if (len > 0) memcpy(buffer, cbuf, (size_t)len);
+                if (len > 0) mw_memcpy(buffer, cbuf, (size_t)len);
                 if (MW_TRACE())
                     fprintf(stderr, "MW: composed '%.*s' n=%d\n", r, cbuf, len);
                 return len;
@@ -588,7 +589,7 @@ int XLookupString(XKeyEvent *event, char *buffer, int nbytes, KeySym *keysym,
     int n = 0;
     if (ch >= 0) {
         if (event->state & ControlMask) ch = mw_to_control(ch);
-        if (nbytes > 0) { buffer[0] = (char)ch; n = 1; }
+        if (nbytes > 0) { ((char *__unsafe_indexable)(buffer))[0] = (char)ch; n = 1; }
     } else if (st) {
         /* xkb_state_key_get_utf8() returns the byte length excluding NUL. */
         char buf[64];
@@ -597,7 +598,7 @@ int XLookupString(XKeyEvent *event, char *buffer, int nbytes, KeySym *keysym,
         if (r > 0) {
             int len = r < (int)sizeof buf - 1 ? r : (int)sizeof buf - 1;
             if (len > nbytes) len = nbytes;
-            if (len > 0) memcpy(buffer, buf, (size_t)len);
+            if (len > 0) mw_memcpy(buffer, buf, (size_t)len);
             n = len;
         }
     }
@@ -605,79 +606,79 @@ int XLookupString(XKeyEvent *event, char *buffer, int nbytes, KeySym *keysym,
         fprintf(stderr, "MW: XLookupString kc=%u ks=0x%lx n=%d\n",
                 event->keycode, (unsigned long)ks, n);
     return n;
-}
+ }}
 
 MW_EXPORT int XkbLookupKeySym(Display *d, KeyCode kc, unsigned int state,
                     unsigned int *state_out, KeySym *sym)
-{
+{__unsafe { 
     /* The keysym for the whole state (Shift, Caps Lock, Num Lock, AltGr,
      * group), and the modifiers that translation consumed, as libX11. */
     KeySym ks = mw_keysym_for_state(d, kc, state);
     if (state_out) *state_out = consumed_core(d, kc, state);
     if (sym) *sym = ks;
     return ks != NoSymbol;
-}
+ }}
 
 MW_EXPORT int XkbLookupKeyBinding(Display *d, KeySym ks, unsigned int st, char *buf,
                         int n, int *nret)
-{ (void)d; (void)ks; (void)st; (void)buf; (void)n; if (nret) *nret = 0; return 0; }
+{__unsafe {  (void)d; (void)ks; (void)st; (void)buf; (void)n; if (nret) *nret = 0; return 0;  }}
 
 MW_EXPORT unsigned int KeySymToUcs4(KeySym keysym)
-{
+{__unsafe { 
     return (unsigned int)xkb_keysym_to_utf32((xkb_keysym_t)keysym);
-}
+ }}
 
 XModifierKeymap *XNewModifiermap(int max_keys_per_mod)
-{
+{__unsafe { 
     if (max_keys_per_mod < 0) max_keys_per_mod = 0;
     /* One block, as XGetModifierMapping allocates: XFreeModifiermap frees
      * the map with a single free (the separate key array leaked). */
     size_t count = (size_t)max_keys_per_mod * 8;
-    XModifierKeymap *m = calloc(1, sizeof *m + count * sizeof(KeyCode));
+    XModifierKeymap *__single m = ((XModifierKeymap *__single)(calloc(1, sizeof *m + count * sizeof(KeyCode))));
     if (!m) return NULL;
     m->max_keypermod = max_keys_per_mod;
-    m->modifiermap = count ? (KeyCode *)(m + 1) : NULL;
+    m->modifiermap = count ? (KeyCode *)(((XModifierKeymap *)mw_forge((( (XModifierKeymap *__unsafe_indexable)(m)) + (1))))) : NULL;
     return m;
-}
+ }}
 
 XModifierKeymap *XInsertModifiermapEntry(XModifierKeymap *modmap,
                                          KeyCode keycode_entry, int modifier)
-{
+{__unsafe { 
     if (!modmap || modifier < 0 || modifier >= 8) return modmap;
     int per = modmap->max_keypermod;
-    KeyCode *row = modmap->modifiermap + modifier * per;
+    KeyCode *row = ((KeyCode *)mw_forge((( (KeyCode *__unsafe_indexable)(modmap->modifiermap)) + (modifier * per))));
     for (int i = 0; i < per; i++) {
-        if (row[i] == keycode_entry) return modmap;
+        if (((KeyCode *__unsafe_indexable)(row))[i] == keycode_entry) return modmap;
     }
     for (int i = 0; i < per; i++) {
-        if (row[i] == 0) {
-            row[i] = keycode_entry;
+        if (((KeyCode *__unsafe_indexable)(row))[i] == 0) {
+            ((KeyCode *__unsafe_indexable)(row))[i] = keycode_entry;
             return modmap;
         }
     }
     int new_per = per + 1;
-    XModifierKeymap *nm = XNewModifiermap(new_per);
+    XModifierKeymap *__single nm = ((XModifierKeymap *__single)(XNewModifiermap(new_per)));
     if (!nm) return NULL;
     for (int m = 0; m < 8; m++) {
         if (per > 0 && modmap->modifiermap)
-            memcpy(nm->modifiermap + m * new_per,
-                   modmap->modifiermap + m * per,
+            mw_memcpy(((KeyCode *)mw_forge((( (KeyCode *__unsafe_indexable)(nm->modifiermap)) + (m * new_per)))),
+                   ((KeyCode *)mw_forge((( (KeyCode *__unsafe_indexable)(modmap->modifiermap)) + (m * per)))),
                    (size_t)per * sizeof(KeyCode));
     }
-    nm->modifiermap[modifier * new_per + per] = keycode_entry;
+    ((KeyCode *__unsafe_indexable)(nm->modifiermap))[modifier * new_per + per] = keycode_entry;
     XFreeModifiermap(modmap);
     return nm;
-}
+ }}
 
 XModifierKeymap *XDeleteModifiermapEntry(XModifierKeymap *modmap,
                                          KeyCode keycode_entry, int modifier)
-{
+{__unsafe { 
     if (!modmap || modifier < 0 || modifier >= 8 || !modmap->modifiermap)
         return modmap;
     int per = modmap->max_keypermod;
-    KeyCode *row = modmap->modifiermap + modifier * per;
+    KeyCode *row = ((KeyCode *)mw_forge((( (KeyCode *__unsafe_indexable)(modmap->modifiermap)) + (modifier * per))));
     for (int i = 0; i < per; i++) {
-        if (row[i] == keycode_entry) row[i] = 0;
+        if (((KeyCode *__unsafe_indexable)(row))[i] == keycode_entry) ((KeyCode *__unsafe_indexable)(row))[i] = 0;
     }
     return modmap;
-}
+ }}

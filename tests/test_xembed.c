@@ -7,6 +7,7 @@
  * into the socket (and emit ReparentNotify, which is how a plug learns its
  * socket), and XSendEvent must deliver the _XEMBED message.
  */
+#include "mw_safe.h"
 #include <X11/Xlib.h>
 #include <X11/Xatom.h>
 
@@ -16,7 +17,7 @@
 
 static void pump(Display *d, int *reparent, int *message,
                  Window plug, Window sock, Atom xembed)
-{
+{__unsafe { 
     while (XPending(d)) {
         XEvent e;
         XNextEvent(d, &e);
@@ -28,14 +29,14 @@ static void pump(Display *d, int *reparent, int *message,
                  e.xclient.window == plug)
             *message = 1;
     }
-}
+ }}
 
 int main(void)
-{
+{__unsafe { 
     setbuf(stdout, NULL);
-    Display *d = XOpenDisplay(NULL);
+    Display *__single d = ((Display *__single)(XOpenDisplay(NULL)));
     if (!d) { fprintf(stderr, "test_xembed: no display\n"); return 77;  /* skipped: no display */ }
-    Window root = DefaultRootWindow(d);
+    Window root = XDefaultRootWindow(d);
 
     Window sock = XCreateSimpleWindow(d, root, 0, 0, 100, 100, 0, 0, 0);
     Window plug = XCreateSimpleWindow(d, root, 200, 200, 50, 50, 0, 0, 0);
@@ -73,15 +74,15 @@ int main(void)
     /* The embedder notifies the plug with an _XEMBED message. */
     Atom xembed = XInternAtom(d, "_XEMBED", False);
     XClientMessageEvent cm;
-    memset(&cm, 0, sizeof cm);
+    mw_memset(&cm, 0, sizeof cm);
     cm.type = ClientMessage;
     cm.window = plug;
     cm.message_type = xembed;
     cm.format = 32;
-    cm.data.l[0] = 0;            /* XEMBED_EMBEDDED_NOTIFY */
-    cm.data.l[1] = 0;
-    cm.data.l[2] = (long)sock;
-    cm.data.l[3] = 0;
+    ((long *__unsafe_indexable)(cm.data.l))[0] = 0;            /* XEMBED_EMBEDDED_NOTIFY */
+    ((long *__unsafe_indexable)(cm.data.l))[1] = 0;
+    ((long *__unsafe_indexable)(cm.data.l))[2] = (long)sock;
+    ((long *__unsafe_indexable)(cm.data.l))[3] = 0;
     XSendEvent(d, plug, False, NoEventMask, (XEvent *)&cm);
     XFlush(d);
     for (int i = 0; i < 100 && !message; i++) {
@@ -91,7 +92,7 @@ int main(void)
 
     /* _XEMBED_INFO is readable back. */
     Atom type; int fmt; unsigned long n = 0, ba = 0;
-    unsigned char *data = NULL;
+    unsigned char *__single data = ((unsigned char *__single)(NULL));
     int have_info = 0;
     if (XGetWindowProperty(d, plug, info, 0, 2, False, info, &type, &fmt,
                            &n, &ba, &data) == Success && n == 2)
@@ -101,4 +102,4 @@ int main(void)
     printf("XEMBED:reparent=%d geometry=%d message=%d info=%d\n",
            reparent, geom, message, have_info);
     return (reparent && geom && message && have_info) ? 0 : 1;
-}
+ }}

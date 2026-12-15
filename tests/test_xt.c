@@ -2,6 +2,7 @@
  * upstream, unmodified libXt and our libX11.  This is the M3 milestone:
  * it proves Xt's realize / event-loop / drawing path works on the shim.
  */
+#include "mw_safe.h"
 #include <X11/Intrinsic.h>
 #include <X11/Shell.h>
 #include <X11/Core.h>
@@ -21,9 +22,9 @@ static void draw(Widget w)
     Dimension W, H;
     XtVaGetValues(w, XtNwidth, &W, XtNheight, &H, NULL);
 
-    XSetForeground(d, g_gc, WhitePixel(d, DefaultScreen(d)));
+    XSetForeground(d, g_gc, XWhitePixel(d, XDefaultScreen(d)));
     XFillRectangle(d, win, g_gc, 0, 0, W, H);
-    XSetForeground(d, g_gc, BlackPixel(d, DefaultScreen(d)));
+    XSetForeground(d, g_gc, XBlackPixel(d, XDefaultScreen(d)));
     XDrawRectangle(d, win, g_gc, 8, 8, W - 16, H - 16);
     XSetForeground(d, g_gc, 0x008000);
     XFillRectangle(d, win, g_gc, 24, 24, 140, 60);

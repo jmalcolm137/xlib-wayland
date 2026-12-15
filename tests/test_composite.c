@@ -2,6 +2,7 @@
  * a depth-32 ARGB visual, the _NET_WM_CM_Sn claim GDK uses to decide the screen
  * is composited, alpha-preserving drawing, and the XComposite/XDamage facades.
  */
+#include "mw_safe.h"
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <X11/extensions/Xcomposite.h>
@@ -14,21 +15,21 @@
 #include <unistd.h>
 
 int main(void)
-{
+{__unsafe { 
     setbuf(stdout, NULL);
-    Display *d = XOpenDisplay(NULL);
+    Display *__single d = ((Display *__single)(XOpenDisplay(NULL)));
     if (!d) { fprintf(stderr, "test_composite: no display\n"); return 77;  /* skipped: no display */ }
 
     /* The ARGB visual GTK needs (depth 32, RGB masks 0xff0000/0xff00/0xff). */
     XVisualInfo tmpl;
-    memset(&tmpl, 0, sizeof tmpl);
+    mw_memset(&tmpl, 0, sizeof tmpl);
     tmpl.depth = 32;
     int n = 0;
-    XVisualInfo *list = XGetVisualInfo(d, VisualDepthMask, &tmpl, &n);
+    XVisualInfo *__single list = ((XVisualInfo *__single)(XGetVisualInfo(d, VisualDepthMask, &tmpl, &n)));
     int rgba_ok = list && n >= 1 &&
-                  list[0].red_mask == 0xff0000 &&
-                  list[0].green_mask == 0x00ff00 &&
-                  list[0].blue_mask == 0x0000ff;
+                  ((XVisualInfo *__unsafe_indexable)(list))[0].red_mask == 0xff0000 &&
+                  ((XVisualInfo *__unsafe_indexable)(list))[0].green_mask == 0x00ff00 &&
+                  ((XVisualInfo *__unsafe_indexable)(list))[0].blue_mask == 0x0000ff;
 
     /* The shim owns _NET_WM_CM_S0, so gdk_screen_is_composited() is true. */
     Atom cm = XInternAtom(d, "_NET_WM_CM_S0", False);
@@ -43,17 +44,17 @@ int main(void)
 
     /* libXrender resolves visual ids through Xlib's _XVIDtoVisual and matches
      * the pointer, so the 32-bit visual must be recognised there too. */
-    int renderfmt = list && XRenderFindVisualFormat(d, list[0].visual) != NULL;
+    int renderfmt = list && XRenderFindVisualFormat(d, ((XVisualInfo *__unsafe_indexable)(list))[0].visual) != NULL;
 
-    Window root = DefaultRootWindow(d);
-    Colormap cmap = XCreateColormap(d, root, list[0].visual, AllocNone);
+    Window root = XDefaultRootWindow(d);
+    Colormap cmap = XCreateColormap(d, root, ((XVisualInfo *__unsafe_indexable)(list))[0].visual, AllocNone);
     XSetWindowAttributes a;
-    memset(&a, 0, sizeof a);
+    mw_memset(&a, 0, sizeof a);
     a.colormap = cmap;
     a.background_pixel = 0;
     a.event_mask = ExposureMask;
     Window w = XCreateWindow(d, root, 0, 0, 32, 32, 0, 32, InputOutput,
-                             list[0].visual, CWColormap | CWBackPixel | CWEventMask,
+                             ((XVisualInfo *__unsafe_indexable)(list))[0].visual, CWColormap | CWBackPixel | CWEventMask,
                              &a);
     XMapWindow(d, w);
     for (;;) {
@@ -67,16 +68,16 @@ int main(void)
     Damage dm = damage ? XDamageCreate(d, w, XDamageReportBoundingBox) : None;
     (void)dm;
 
-    XImage *img = XCreateImage(d, list[0].visual, 32, ZPixmap, 0,
+    XImage *img = XCreateImage(d, ((XVisualInfo *__unsafe_indexable)(list))[0].visual, 32, ZPixmap, 0,
                                calloc(32 * 32, 4), 32, 32, 32, 0);
     for (int i = 0; i < 32 * 32; i++)
-        ((unsigned int *)img->data)[i] = 0x80ff0000u;   /* half-alpha red */
+        ((unsigned int *__unsafe_indexable)(((unsigned int *)img->data)))[i] = 0x80ff0000u;   /* half-alpha red */
     GC gc = XCreateGC(d, w, 0, NULL);
     XPutImage(d, w, gc, img, 0, 0, 0, 0, 32, 32);
     XFlush(d);
 
-    XImage *back = XGetImage(d, w, 0, 0, 32, 32, AllPlanes, ZPixmap);
-    int alpha = back ? (int)(((unsigned int *)back->data)[0] >> 24) : 0xff;
+    XImage *__single back = ((XImage *__single)(XGetImage(d, w, 0, 0, 32, 32, AllPlanes, ZPixmap)));
+    int alpha = back ? (int)(((unsigned int *__unsafe_indexable)(((unsigned int *)back->data)))[0] >> 24) : 0xff;
 
     int got = 0;
     for (int i = 0; i < 100 && !got; i++) {
@@ -93,4 +94,4 @@ int main(void)
 
     return (rgba_ok && comp_ok && composite && damage && renderfmt &&
             alpha < 0xff && got) ? 0 : 1;
-}
+ }}

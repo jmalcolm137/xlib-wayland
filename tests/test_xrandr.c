@@ -2,6 +2,7 @@
  * resources, outputs, CRTCs and monitors describing the Wayland output.
  * Needs a compositor (run by `meson test` through tests/with-compositor.sh,
  * whose compositor configures 640x480). */
+#include "mw_safe.h"
 #include <X11/Xlib.h>
 #include <X11/extensions/Xrandr.h>
 
@@ -10,78 +11,78 @@
 #include "harness.h"
 
 int main(void)
-{
-    Display *d = XOpenDisplay(NULL);
+{__unsafe { 
+    Display *__single d = ((Display *__single)(XOpenDisplay(NULL)));
     if (!d)
         return mw_no_display();
-    Window root = DefaultRootWindow(d);
+    Window root = XDefaultRootWindow(d);
 
     int ev = 0, er = 0, major = 0, minor = 0;
     CHECK(XRRQueryExtension(d, &ev, &er));
     CHECK(XRRQueryVersion(d, &major, &minor) && major == 1 && minor >= 2);
-    CHECK(XRRRootToScreen(d, root) == DefaultScreen(d));
+    CHECK(XRRRootToScreen(d, root) == XDefaultScreen(d));
 
     int minw = 0, minh = 0, maxw = 0, maxh = 0;
     CHECK(XRRGetScreenSizeRange(d, root, &minw, &minh, &maxw, &maxh));
     CHECK(minw > 0 && maxw >= minw && maxh >= minh);
 
-    XRRScreenResources *res = XRRGetScreenResources(d, root);
+    XRRScreenResources *__single res = ((XRRScreenResources *__single)(XRRGetScreenResources(d, root)));
     CHECK(res && res->noutput >= 1 && res->ncrtc >= 1 && res->nmode >= 1);
     if (res && res->noutput >= 1) {
-        XRROutputInfo *out = XRRGetOutputInfo(d, res, res->outputs[0]);
+        XRROutputInfo *out = XRRGetOutputInfo(d, res, ((RROutput *__unsafe_indexable)(res->outputs))[0]);
         CHECK(out && out->connection == RR_Connected && out->crtc != None);
         CHECK(out && out->name && out->nameLen == (int)strlen(out->name));
         CHECK(out && out->mm_width > 0 && out->mm_height > 0);
         if (out && out->crtc) {
-            XRRCrtcInfo *crtc = XRRGetCrtcInfo(d, res, out->crtc);
-            CHECK(crtc && crtc->width == (unsigned)DisplayWidth(d, 0) &&
-                  crtc->height == (unsigned)DisplayHeight(d, 0));
+            XRRCrtcInfo *__single crtc = XRRGetCrtcInfo(d, res, out->crtc);
+            CHECK(crtc && crtc->width == (unsigned)XDisplayWidth(d, 0) &&
+                  crtc->height == (unsigned)XDisplayHeight(d, 0));
             CHECK(crtc && crtc->noutput == 1 && crtc->outputs[0] == res->outputs[0]);
             CHECK(crtc && crtc->mode == res->modes[0].id);
             if (crtc) XRRFreeCrtcInfo(crtc);
         }
-        CHECK(res->modes[0].width == (unsigned)DisplayWidth(d, 0) &&
+        CHECK(res->modes[0].width == (unsigned)XDisplayWidth(d, 0) &&
               res->modes[0].name && res->modes[0].nameLength > 0);
         CHECK(XRRGetOutputPrimary(d, root) == res->outputs[0]);
         if (out) XRRFreeOutputInfo(out);
     }
     if (res) XRRFreeScreenResources(res);
 
-    XRRScreenResources *cur = XRRGetScreenResourcesCurrent(d, root);
+    XRRScreenResources *__single cur = ((XRRScreenResources *__single)(XRRGetScreenResourcesCurrent(d, root)));
     CHECK(cur && cur->noutput >= 1);
     if (cur) XRRFreeScreenResources(cur);
 
     int nmon = 0;
-    XRRMonitorInfo *mon = XRRGetMonitors(d, root, True, &nmon);
+    XRRMonitorInfo *__single mon = ((XRRMonitorInfo *__single)(XRRGetMonitors(d, root, True, &nmon)));
     CHECK(mon && nmon == 1 && mon[0].primary &&
-          mon[0].width == DisplayWidth(d, 0) && mon[0].height == DisplayHeight(d, 0));
+          mon[0].width == XDisplayWidth(d, 0) && mon[0].height == XDisplayHeight(d, 0));
     if (mon) XRRFreeMonitors(mon);
 
-    XRRMonitorInfo *am = XRRAllocateMonitor(d, 3);
+    XRRMonitorInfo *__single am = ((XRRMonitorInfo *__single)(XRRAllocateMonitor(d, 3)));
     CHECK(am && am->noutput == 3 && am->outputs);
     if (am) {
-        am->outputs[2] = 3;
+        ((RROutput *__unsafe_indexable)(am->outputs))[2] = 3;
         XRRFreeMonitors(am);
     }
 
-    XRRModeInfo *mi = XRRAllocModeInfo("800x600", 7);
+    XRRModeInfo *__single mi = ((XRRModeInfo *__single)(XRRAllocModeInfo("800x600", 7)));
     CHECK(mi && mi->nameLength == 7 && strcmp(mi->name, "800x600") == 0);
     CHECK(mi && XRRCreateMode(d, root, mi) == None);
     if (mi) XRRFreeModeInfo(mi);
 
     /* The RandR 1.0 screen configuration: the output as the only size. */
-    XRRScreenConfiguration *sc = XRRGetScreenInfo(d, root);
+    XRRScreenConfiguration *__single sc = ((XRRScreenConfiguration *__single)(XRRGetScreenInfo(d, root)));
     CHECK(sc != NULL);
     if (sc) {
         int nsizes = 0, nrates = 0;
         Rotation rot = 0;
-        XRRScreenSize *sizes = XRRConfigSizes(sc, &nsizes);
-        CHECK(sizes && nsizes == 1 && sizes[0].width == DisplayWidth(d, 0) &&
-              sizes[0].height == DisplayHeight(d, 0) && sizes[0].mwidth > 0);
+        XRRScreenSize *__single sizes = ((XRRScreenSize *__single)(XRRConfigSizes(sc, &nsizes)));
+        CHECK(sizes && nsizes == 1 && sizes[0].width == XDisplayWidth(d, 0) &&
+              sizes[0].height == XDisplayHeight(d, 0) && sizes[0].mwidth > 0);
         CHECK(XRRConfigCurrentConfiguration(sc, &rot) == 0 && rot == RR_Rotate_0);
         CHECK(XRRConfigRotations(sc, &rot) == RR_Rotate_0 && rot == RR_Rotate_0);
         short rate = XRRConfigCurrentRate(sc);
-        short *rates = XRRConfigRates(sc, 0, &nrates);
+        short *__single rates = ((short *__single)(XRRConfigRates(sc, 0, &nrates)));
         CHECK(rate > 0 && rates && nrates == 1 && rates[0] == rate);
         CHECK(XRRConfigRates(sc, 1, &nrates) == NULL && nrates == 0);
         Time ct = 0;
@@ -100,43 +101,43 @@ int main(void)
         XRRFreeScreenConfigInfo(sc);
     }
     int nsz = 0, nrt = 0;
-    XRRScreenSize *sz = XRRSizes(d, 0, &nsz);
-    CHECK(sz && nsz == 1 && sz[0].width == DisplayWidth(d, 0));
+    XRRScreenSize *__single sz = ((XRRScreenSize *__single)(XRRSizes(d, 0, &nsz)));
+    CHECK(sz && nsz == 1 && sz[0].width == XDisplayWidth(d, 0));
     CHECK(XRRRates(d, 0, 0, &nrt) && nrt == 1);
 
     /* Transform, panning and properties of the single CRTC and output. */
-    XRRScreenResources *r2 = XRRGetScreenResources(d, root);
+    XRRScreenResources *__single r2 = ((XRRScreenResources *__single)(XRRGetScreenResources(d, root)));
     if (r2 && r2->ncrtc >= 1) {
-        RRCrtc crtc = r2->crtcs[0];
-        XRRCrtcTransformAttributes *ta = NULL;
+        RRCrtc crtc = ((RRCrtc *__unsafe_indexable)(r2->crtcs))[0];
+        XRRCrtcTransformAttributes *__single ta = ((XRRCrtcTransformAttributes *__single)(NULL));
         CHECK(XRRGetCrtcTransform(d, crtc, &ta) && ta);
         if (ta) {
             int identity = 1;
             for (int i = 0; i < 3; i++)
                 for (int j = 0; j < 3; j++)
-                    if (ta->currentTransform.matrix[i][j] !=
+                    if (((XFixed *__unsafe_indexable)(((XFixed (*__unsafe_indexable)[3])(ta->currentTransform.matrix))[i]))[j] !=
                         (i == j ? XDoubleToFixed(1) : 0))
                         identity = 0;
             CHECK(identity && ta->currentFilter && ta->currentNparams == 0);
             XFree(ta);
         }
         CHECK(XRRGetCrtcGammaSize(d, crtc) == 256);
-        XRRCrtcGamma *gam = XRRGetCrtcGamma(d, crtc);
+        XRRCrtcGamma *__single gam = ((XRRCrtcGamma *__single)(XRRGetCrtcGamma(d, crtc)));
         CHECK(gam && gam->size == 256 && gam->red[0] == 0 &&
-              gam->green[255] == 65535 && gam->blue[128] > 32000);
+              ((__typeof__(*(gam->green)) *__unsafe_indexable)(gam->green))[255] == 65535 && ((__typeof__(*(gam->blue)) *__unsafe_indexable)(gam->blue))[128] > 32000);
         if (gam) XRRFreeGamma(gam);
-        XRRPanning *pan = XRRGetPanning(d, r2, crtc);
+        XRRPanning *__single pan = ((XRRPanning *__single)(XRRGetPanning(d, r2, crtc)));
         CHECK(pan && pan->width == 0 && pan->height == 0 &&
               pan->track_width == 0 && pan->border_left == 0);
         if (pan) {
             CHECK(XRRSetPanning(d, r2, crtc, pan) == RRSetConfigSuccess);
-            pan->width = 2 * (unsigned)DisplayWidth(d, 0);
-            pan->height = (unsigned)DisplayHeight(d, 0);
+            pan->width = 2 * (unsigned)XDisplayWidth(d, 0);
+            pan->height = (unsigned)XDisplayHeight(d, 0);
             CHECK(XRRSetPanning(d, r2, crtc, pan) == RRSetConfigFailed);
             XRRFreePanning(pan);
         }
         int nprop = -1;
-        Atom *props = XRRListOutputProperties(d, r2->outputs[0], &nprop);
+        Atom *props = XRRListOutputProperties(d, ((RROutput *__unsafe_indexable)(r2->outputs))[0], &nprop);
         CHECK(nprop == 0);
         if (props) XFree(props);
         CHECK(XRRQueryOutputProperty(d, r2->outputs[0],
@@ -150,4 +151,4 @@ int main(void)
 
     XCloseDisplay(d);
     return mw_test_done();
-}
+ }}

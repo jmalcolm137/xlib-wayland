@@ -16,6 +16,7 @@
  * allocation); where it needs a server it reports failure rather than
  * pretending a request was answered.
  */
+#include "mw_safe.h"
 #include "internal.h"
 #include "xlibint_decls.h"
 
@@ -29,27 +30,27 @@
 /* ---------------------------------------------------------- negotiation */
 
 Bool XkbLibraryVersion(int *libMajorRtrn, int *libMinorRtrn)
-{
+{__unsafe { 
     /* The caller passes the version it was compiled against and expects the
      * library to confirm compatibility; we are that library. */
     if (libMajorRtrn) *libMajorRtrn = XkbMajorVersion;
     if (libMinorRtrn) *libMinorRtrn = XkbMinorVersion;
     return True;
-}
+ }}
 
 Bool XkbUseExtension(Display *dpy, int *major_rtrn, int *minor_rtrn)
-{
+{__unsafe { 
     /* The client is asking whether the XKB extension is usable.  It is, to the
      * extent the shim implements it; report our version. */
     (void)dpy;
     if (major_rtrn) *major_rtrn = XkbMajorVersion;
     if (minor_rtrn) *minor_rtrn = XkbMinorVersion;
     return True;
-}
+ }}
 
 Bool XkbQueryExtension(Display *dpy, int *opcodeReturn, int *eventBaseReturn,
                        int *errorBaseReturn, int *majorRtrn, int *minorRtrn)
-{
+{__unsafe { 
     /* The extension is reported present: keycodes and keysyms do come from a
      * real xkbcommon keymap, and clients that ask for it -- setxkbmap to read
      * the layout, xterm for its indicators -- otherwise refuse to run at all.
@@ -62,15 +63,15 @@ Bool XkbQueryExtension(Display *dpy, int *opcodeReturn, int *eventBaseReturn,
     if (majorRtrn)       *majorRtrn = XkbMajorVersion;
     if (minorRtrn)       *minorRtrn = XkbMinorVersion;
     return True;
-}
+ }}
 
 Display *XkbOpenDisplay(_Xconst char *display_name, int *event_rtrn,
                         int *error_rtrn, int *major_in_out, int *minor_in_out,
                         int *reason_rtrn)
-{
+{__unsafe { 
     int major = major_in_out ? *major_in_out : XkbMajorVersion;
     int minor = minor_in_out ? *minor_in_out : XkbMinorVersion;
-    Display *dpy = XOpenDisplay(display_name);
+    Display *__single dpy = ((Display *__single)(XOpenDisplay(display_name)));
     if (!dpy) {
         if (reason_rtrn) *reason_rtrn = XkbOD_ConnectionRefused;
         return NULL;
@@ -89,106 +90,106 @@ Display *XkbOpenDisplay(_Xconst char *display_name, int *event_rtrn,
     if (minor_in_out) *minor_in_out = minor;
     if (reason_rtrn) *reason_rtrn = XkbOD_Success;
     return dpy;
-}
+ }}
 
 /* Loading a keyboard from the XKB configuration files and uploading it is not
  * something an in-process shim can do; report failure rather than pretend. */
 XkbDescPtr XkbGetKeyboardByName(Display *dpy, unsigned int deviceSpec,
                                 XkbComponentNamesPtr names, unsigned int want,
                                 unsigned int need, Bool load)
-{
+{__unsafe { 
     (void)dpy; (void)deviceSpec; (void)names; (void)want; (void)need; (void)load;
     return NULL;
-}
+ }}
 
 /* ------------------------------------------------------------- keysyms */
 
 KeySym XkbKeycodeToKeysym(Display *dpy, KeyCode kc, int group, int level)
-{
-    XDisplayImpl *dp = MWD(dpy);
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(dpy)));
     if (!dp->xkb_keymap) return NoSymbol;
-    const xkb_keysym_t *syms = NULL;
+    const xkb_keysym_t *__single syms = ((const xkb_keysym_t *__single)(NULL));
     int n = xkb_keymap_key_get_syms_by_level(dp->xkb_keymap, (xkb_keycode_t)kc,
                                              (xkb_layout_index_t)group,
                                              (xkb_level_index_t)level, &syms);
-    return n > 0 ? (KeySym)syms[0] : NoSymbol;
-}
+    return n > 0 ? (KeySym)((const xkb_keysym_t *__unsafe_indexable)(syms))[0] : NoSymbol;
+ }}
 
 Bool XkbVirtualModsToReal(XkbDescPtr xkb, unsigned int virtual_mask,
                           unsigned int *mask_rtrn)
-{
+{__unsafe { 
     if (!xkb || !xkb->server || !mask_rtrn) return False;
     *mask_rtrn = 0;
     for (int i = 0; i < XkbNumVirtualMods; i++)
         if (virtual_mask & (1u << i))
-            *mask_rtrn |= xkb->server->vmods[i];
+            *mask_rtrn |= ((unsigned char *__unsafe_indexable)(xkb->server->vmods))[i];
     return True;
-}
+ }}
 
 /* --------------------------------------------------------------- bell */
 
 Bool XkbBell(Display *dpy, Window win, int percent, Atom name)
-{
+{__unsafe { 
     (void)win; (void)name;
     XBell(dpy, percent);
     return True;
-}
+ }}
 
 Bool XkbBellEvent(Display *dpy, Window win, int percent, Atom name)
-{
+{__unsafe { 
     (void)win; (void)name;
     XBell(dpy, percent);
     /* The BellNotify event is part of the extension we do not carry. */
     return False;
-}
+ }}
 
 Bool XkbForceDeviceBell(Display *dpy, int deviceSpec, int bellClass,
                         int bellID, int percent)
-{ (void)deviceSpec; (void)bellClass; (void)bellID; XBell(dpy, percent); return True; }
+{__unsafe {  (void)deviceSpec; (void)bellClass; (void)bellID; XBell(dpy, percent); return True;  }}
 
 Bool XkbForceBell(Display *dpy, int percent)
-{ XBell(dpy, percent); return True; }
+{__unsafe {  XBell(dpy, percent); return True;  }}
 
 Bool XkbDeviceBell(Display *dpy, Window win, int deviceSpec, int bellClass,
                    int bellID, int percent, Atom name)
-{ (void)win; (void)deviceSpec; (void)bellClass; (void)bellID; (void)name;
-  XBell(dpy, percent); return True; }
+{__unsafe {  (void)win; (void)deviceSpec; (void)bellClass; (void)bellID; (void)name;
+  XBell(dpy, percent); return True;  }}
 
 Bool XkbDeviceBellEvent(Display *dpy, Window win, int deviceSpec, int bellClass,
                         int bellID, int percent, Atom name)
-{ (void)dpy; (void)win; (void)deviceSpec; (void)bellClass; (void)bellID;
-  (void)percent; (void)name; return False; }
+{__unsafe {  (void)dpy; (void)win; (void)deviceSpec; (void)bellClass; (void)bellID;
+  (void)percent; (void)name; return False;  }}
 
 /* --------------------------------------------------------- indicators */
 
 Bool XkbGetNamedIndicator(Display *dpy, Atom name, int *pNdxRtrn,
                           Bool *pStateRtrn, XkbIndicatorMapPtr pMapRtrn,
                           Bool *pRealRtrn)
-{
+{__unsafe { 
     (void)dpy; (void)name;
     /* No indicator maps: tell the caller the indicator is unknown so it can
      * carry on (xterm simply will not reflect a LED). */
     if (pNdxRtrn)   *pNdxRtrn = -1;
     if (pStateRtrn) *pStateRtrn = False;
-    if (pMapRtrn)   memset(pMapRtrn, 0, sizeof *pMapRtrn);
+    if (pMapRtrn)   mw_memset(pMapRtrn, 0, sizeof *pMapRtrn);
     if (pRealRtrn)  *pRealRtrn = False;
     return False;
-}
+ }}
 
 Bool XkbSetNamedIndicator(Display *dpy, Atom name, Bool changeState, Bool state,
                           Bool createNewMap, XkbIndicatorMapPtr pMap)
-{
+{__unsafe { 
     (void)dpy; (void)name; (void)changeState; (void)state; (void)createNewMap;
     (void)pMap;
     return False;
-}
+ }}
 
 /* -------------------------------------------------------- allocation */
 
 XkbDescPtr XkbAllocKeyboard(void)
-{
+{__unsafe { 
     return calloc(1, sizeof(XkbDescRec));
-}
+ }}
 
 /* Per-key arrays always span the whole X keycode range (see xkb_build_map). */
 #define MW_XKB_NKEYS 256
@@ -198,26 +199,26 @@ XkbDescPtr XkbAllocKeyboard(void)
  * without the room is a heap overflow. */
 static bool xkb_grow(void **arr, unsigned int *cap, unsigned int want,
                      size_t size, unsigned int max)
-{
+{__unsafe { 
     if (!*arr) *cap = 0;
     if (want <= *cap && (*arr || want == 0)) return true;
     if (want > max) return false;
-    void *n = realloc(*arr, (size_t)want * size);
+    void *__single n = ((void *__single)(realloc(*arr, (size_t)want * size)));
     if (!n) return false;
-    memset((char *)n + (size_t)*cap * size, 0, (size_t)(want - *cap) * size);
+    mw_memset(((char *)mw_forge((( (char *__unsafe_indexable)((char *)n)) + ((size_t)*cap * size)))), 0, (size_t)(want - *cap) * size);
     *arr = n;
     *cap = want;
     return true;
-}
+ }}
 
 static void *xkb_keys_array(void **arr, size_t size)
-{
+{__unsafe { 
     if (!*arr) *arr = calloc(MW_XKB_NKEYS, size);
     return *arr;
-}
+ }}
 
 Status XkbAllocClientMap(XkbDescPtr xkb, unsigned int which, unsigned int nTypes)
-{
+{__unsafe { 
     if (!xkb) return BadAlloc;
     if (!xkb->map) xkb->map = calloc(1, sizeof(XkbClientMapRec));
     XkbClientMapPtr map = xkb->map;
@@ -243,10 +244,10 @@ Status XkbAllocClientMap(XkbDescPtr xkb, unsigned int which, unsigned int nTypes
         !xkb_keys_array((void **)&map->modmap, 1))
         return BadAlloc;
     return Success;
-}
+ }}
 
 Status XkbAllocServerMap(XkbDescPtr xkb, unsigned int which, unsigned int nActions)
-{
+{__unsafe { 
     if (!xkb) return BadAlloc;
     if (!xkb->server) xkb->server = calloc(1, sizeof(XkbServerMapRec));
     XkbServerMapPtr s = xkb->server;
@@ -271,10 +272,10 @@ Status XkbAllocServerMap(XkbDescPtr xkb, unsigned int which, unsigned int nActio
         !xkb_keys_array((void **)&s->vmodmap, sizeof(unsigned short)))
         return BadAlloc;
     return Success;
-}
+ }}
 
 Status XkbAllocCompatMap(XkbDescPtr xkb, unsigned int which, unsigned int nInterpret)
-{
+{__unsafe { 
     if (!xkb) return BadAlloc;
     if (!xkb->compat) xkb->compat = calloc(1, sizeof(XkbCompatMapRec));
     XkbCompatMapPtr c = xkb->compat;
@@ -287,26 +288,26 @@ Status XkbAllocCompatMap(XkbDescPtr xkb, unsigned int which, unsigned int nInter
         c->size_si = (unsigned short)cap;
     }
     return Success;
-}
+ }}
 
 Status XkbAllocIndicatorMaps(XkbDescPtr xkb)
-{
+{__unsafe { 
     if (!xkb) return BadAlloc;
     if (!xkb->indicators) xkb->indicators = calloc(1, sizeof(XkbIndicatorRec));
     return xkb->indicators ? Success : BadAlloc;
-}
+ }}
 
 Status XkbAllocControls(XkbDescPtr xkb, unsigned int which)
-{
+{__unsafe { 
     (void)which;
     if (!xkb) return BadAlloc;
     if (!xkb->ctrls) xkb->ctrls = calloc(1, sizeof(XkbControlsRec));
     return xkb->ctrls ? Success : BadAlloc;
-}
+ }}
 
 Status XkbAllocNames(XkbDescPtr xkb, unsigned int which, int nTotalRG,
                      int nTotalAliases)
-{
+{__unsafe { 
     if (!xkb) return BadAlloc;
     if (!xkb->names) xkb->names = calloc(1, sizeof(XkbNamesRec));
     XkbNamesPtr n = xkb->names;
@@ -320,62 +321,62 @@ Status XkbAllocNames(XkbDescPtr xkb, unsigned int which, int nTotalRG,
         XkbKeyAliasPtr a = realloc(n->key_aliases,
                                    (size_t)nTotalAliases * sizeof *a);
         if (!a) return BadAlloc;
-        memset(a + n->num_key_aliases, 0,
+        mw_memset(((struct _XkbKeyAliasRec *)mw_forge((( (struct _XkbKeyAliasRec *__unsafe_indexable)(a)) + (n->num_key_aliases)))), 0,
                (size_t)(nTotalAliases - n->num_key_aliases) * sizeof *a);
         n->key_aliases = a;
         n->num_key_aliases = (unsigned char)nTotalAliases;
     }
     if ((which & XkbRGNamesMask) && nTotalRG > 0 && nTotalRG > n->num_rg) {
         if (nTotalRG > 32) return BadAlloc;
-        Atom *rg = realloc(n->radio_groups, (size_t)nTotalRG * sizeof *rg);
+        Atom *__single rg = ((Atom *__single)(realloc(n->radio_groups, (size_t)nTotalRG * sizeof *rg)));
         if (!rg) return BadAlloc;
-        memset(rg + n->num_rg, 0, (size_t)(nTotalRG - n->num_rg) * sizeof *rg);
+        mw_memset(((Atom *)mw_forge((( (Atom *__unsafe_indexable)(rg)) + (n->num_rg)))), 0, (size_t)(nTotalRG - n->num_rg) * sizeof *rg);
         n->radio_groups = rg;
         n->num_rg = (unsigned char)nTotalRG;
     }
     return Success;
-}
+ }}
 
 Status XkbAllocGeometry(XkbDescPtr xkb, XkbGeometrySizesPtr sizes)
-{
+{__unsafe { 
     (void)sizes;
     if (!xkb) return BadAlloc;
     if (!xkb->geom) xkb->geom = calloc(1, sizeof(XkbGeometryRec));
     return xkb->geom ? Success : BadAlloc;
-}
+ }}
 
 /* Geometry is not modelled: the shim never loads a keyboard description, so
  * these are unreachable in practice and returning NULL is the documented
  * "could not allocate" result. */
 XkbColorPtr     XkbAddGeomColor(XkbGeometryPtr geom, _Xconst char *spec, unsigned int pixel)
-{ (void)geom; (void)spec; (void)pixel; return NULL; }
+{__unsafe {  (void)geom; (void)spec; (void)pixel; return NULL;  }}
 XkbDoodadPtr    XkbAddGeomDoodad(XkbGeometryPtr geom, XkbSectionPtr section, Atom name)
-{ (void)geom; (void)section; (void)name; return NULL; }
+{__unsafe {  (void)geom; (void)section; (void)name; return NULL;  }}
 XkbKeyPtr       XkbAddGeomKey(XkbRowPtr row)
-{ (void)row; return NULL; }
+{__unsafe {  (void)row; return NULL;  }}
 XkbOutlinePtr   XkbAddGeomOutline(XkbShapePtr shape, int sz_points)
-{ (void)shape; (void)sz_points; return NULL; }
+{__unsafe {  (void)shape; (void)sz_points; return NULL;  }}
 XkbOverlayPtr   XkbAddGeomOverlay(XkbSectionPtr section, Atom name, int sz_rows)
-{ (void)section; (void)name; (void)sz_rows; return NULL; }
+{__unsafe {  (void)section; (void)name; (void)sz_rows; return NULL;  }}
 XkbOverlayRowPtr XkbAddGeomOverlayRow(XkbOverlayPtr overlay, int row_under, int sz_keys)
-{ (void)overlay; (void)row_under; (void)sz_keys; return NULL; }
+{__unsafe {  (void)overlay; (void)row_under; (void)sz_keys; return NULL;  }}
 XkbPropertyPtr  XkbAddGeomProperty(XkbGeometryPtr geom, _Xconst char *name, _Xconst char *value)
-{ (void)geom; (void)name; (void)value; return NULL; }
+{__unsafe {  (void)geom; (void)name; (void)value; return NULL;  }}
 XkbRowPtr       XkbAddGeomRow(XkbSectionPtr section, int sz_keys)
-{ (void)section; (void)sz_keys; return NULL; }
+{__unsafe {  (void)section; (void)sz_keys; return NULL;  }}
 XkbSectionPtr   XkbAddGeomSection(XkbGeometryPtr geom, Atom name, int sz_rows,
                                   int sz_doodads, int sz_overlays)
-{ (void)geom; (void)name; (void)sz_rows; (void)sz_doodads; (void)sz_overlays; return NULL; }
+{__unsafe {  (void)geom; (void)name; (void)sz_rows; (void)sz_doodads; (void)sz_overlays; return NULL;  }}
 XkbShapePtr     XkbAddGeomShape(XkbGeometryPtr geom, Atom name, int sz_outlines)
-{ (void)geom; (void)name; (void)sz_outlines; return NULL; }
+{__unsafe {  (void)geom; (void)name; (void)sz_outlines; return NULL;  }}
 
 Status XkbGetNamedGeometry(Display *dpy, XkbDescPtr xkb, Atom name)
-{
+{__unsafe { 
     /* No geometry descriptions are served; the shim's keymap is xkbcommon's,
      * which has none. */
     (void)dpy; (void)xkb; (void)name;
     return BadName;
-}
+ }}
 
 /* ----------------------------------------------------- map / names I/O */
 
@@ -387,9 +388,9 @@ Status XkbGetNamedGeometry(Display *dpy, XkbDescPtr xkb, Atom name)
  * reads.  Modifier maps (server->vmods, names->vmods) are left zeroed, which
  * the core modifier state does not depend on. */
 static Status xkb_build_map(Display *dpy, XkbDescPtr xkb, unsigned int deviceSpec)
-{
-    XDisplayImpl *dp = MWD(dpy);
-    struct xkb_keymap *km = dp ? dp->xkb_keymap : NULL;
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(dpy)));
+    struct xkb_keymap *__single km = ((struct xkb_keymap *__single)(dp ? dp->xkb_keymap : NULL));
 
     /* int, not KeyCode: with max == 255 a KeyCode loop counter wraps and
      * never ends, and casting xkbcommon's keycodes (evdev goes up to 708)
@@ -416,7 +417,7 @@ static Status xkb_build_map(Display *dpy, XkbDescPtr xkb, unsigned int deviceSpe
     int nkeys = 256;
 
     if (xkb->map) XkbFreeKeyboard(xkb, XkbClientMapMask, False);
-    XkbClientMapRec *map = calloc(1, sizeof *map);
+    XkbClientMapRec *__single map = ((XkbClientMapRec *__single)(calloc(1, sizeof *map)));
     if (!map) return BadAlloc;
     xkb->map = map;
     map->key_sym_map = calloc((size_t)nkeys, sizeof(XkbSymMapRec));
@@ -429,26 +430,26 @@ static Status xkb_build_map(Display *dpy, XkbDescPtr xkb, unsigned int deviceSpe
      * modifier->level map, not directly from the core ShiftMask.  With no map
      * Shift never reached level 1.  Type 0 is one-level; type 1 is two-level
      * with Shift selecting level 1. */
-    map->types[0].num_levels = 1;
-    map->types[0].map_count  = 1;
-    map->types[0].map        = calloc(1, sizeof(XkbKTMapEntryRec));
-    if (!map->types[0].map) return BadAlloc;
-    map->types[0].map[0].active = True;
-    map->types[0].map[0].level  = 0;
-    map->types[0].map[0].mods.mask = 0;
+    ((struct _XkbKeyType *__unsafe_indexable)(map->types))[0].num_levels = 1;
+    ((struct _XkbKeyType *__unsafe_indexable)(map->types))[0].map_count  = 1;
+    ((struct _XkbKeyType *__unsafe_indexable)(map->types))[0].map        = calloc(1, sizeof(XkbKTMapEntryRec));
+    if (!((struct _XkbKeyType *__unsafe_indexable)(map->types))[0].map) return BadAlloc;
+    ((struct _XkbKTMapEntry *__unsafe_indexable)(((struct _XkbKeyType *__unsafe_indexable)(map->types))[0].map))[0].active = True;
+    ((struct _XkbKTMapEntry *__unsafe_indexable)(((struct _XkbKeyType *__unsafe_indexable)(map->types))[0].map))[0].level  = 0;
+    ((struct _XkbKTMapEntry *__unsafe_indexable)(((struct _XkbKeyType *__unsafe_indexable)(map->types))[0].map))[0].mods.mask = 0;
 
-    map->types[1].num_levels  = 2;
-    map->types[1].mods.mask   = ShiftMask;
-    map->types[1].mods.real_mods = ShiftMask;
-    map->types[1].map_count   = 2;
-    map->types[1].map         = calloc(2, sizeof(XkbKTMapEntryRec));
-    if (!map->types[1].map) return BadAlloc;
-    map->types[1].map[0].active = True;
-    map->types[1].map[0].level  = 0;
-    map->types[1].map[0].mods.mask = 0;
-    map->types[1].map[1].active = True;
-    map->types[1].map[1].level  = 1;
-    map->types[1].map[1].mods.mask = ShiftMask;
+    ((struct _XkbKeyType *__unsafe_indexable)(map->types))[1].num_levels  = 2;
+    ((struct _XkbKeyType *__unsafe_indexable)(map->types))[1].mods.mask   = ShiftMask;
+    ((struct _XkbKeyType *__unsafe_indexable)(map->types))[1].mods.real_mods = ShiftMask;
+    ((struct _XkbKeyType *__unsafe_indexable)(map->types))[1].map_count   = 2;
+    ((struct _XkbKeyType *__unsafe_indexable)(map->types))[1].map         = calloc(2, sizeof(XkbKTMapEntryRec));
+    if (!((struct _XkbKeyType *__unsafe_indexable)(map->types))[1].map) return BadAlloc;
+    ((struct _XkbKTMapEntry *__unsafe_indexable)(((struct _XkbKeyType *__unsafe_indexable)(map->types))[1].map))[0].active = True;
+    ((struct _XkbKTMapEntry *__unsafe_indexable)(((struct _XkbKeyType *__unsafe_indexable)(map->types))[1].map))[0].level  = 0;
+    ((struct _XkbKTMapEntry *__unsafe_indexable)(((struct _XkbKeyType *__unsafe_indexable)(map->types))[1].map))[0].mods.mask = 0;
+    ((struct _XkbKTMapEntry *__unsafe_indexable)(((struct _XkbKeyType *__unsafe_indexable)(map->types))[1].map))[1].active = True;
+    ((struct _XkbKTMapEntry *__unsafe_indexable)(((struct _XkbKeyType *__unsafe_indexable)(map->types))[1].map))[1].level  = 1;
+    ((struct _XkbKTMapEntry *__unsafe_indexable)(((struct _XkbKeyType *__unsafe_indexable)(map->types))[1].map))[1].mods.mask = ShiftMask;
 
     size_t nsyms = 0;
     for (int k = min; k <= max; k++) {
@@ -486,20 +487,20 @@ static Status xkb_build_map(Display *dpy, XkbDescPtr xkb, unsigned int deviceSpe
         if (width < 1) width = 1;
         if (width > 4) width = 4;
 
-        map->key_sym_map[k].width = (unsigned char)width;
+        ((struct _XkbSymMapRec *__unsafe_indexable)(map->key_sym_map))[k].width = (unsigned char)width;
         /* Low 4 bits = number of groups; bits 4-5 = out-of-range group (0=wrap). */
-        map->key_sym_map[k].group_info = (unsigned char)(ng & 0x0f);
-        map->key_sym_map[k].offset = (unsigned short)off;
+        ((struct _XkbSymMapRec *__unsafe_indexable)(map->key_sym_map))[k].group_info = (unsigned char)(ng & 0x0f);
+        ((struct _XkbSymMapRec *__unsafe_indexable)(map->key_sym_map))[k].offset = (unsigned short)off;
         for (int g = 0; g < XkbNumKbdGroups; g++)
-            map->key_sym_map[k].kt_index[g] = (width >= 2) ? 1 : 0;
+            ((unsigned char *__unsafe_indexable)(((struct _XkbSymMapRec *__unsafe_indexable)(map->key_sym_map))[k].kt_index))[g] = (width >= 2) ? 1 : 0;
 
         if (km) {
             for (int g = 0; g < ng; g++) {
                 for (int l = 0; l < width; l++) {
-                    const xkb_keysym_t *syms = NULL;
+                    const xkb_keysym_t *__single syms = ((const xkb_keysym_t *__single)(NULL));
                     int n = xkb_keymap_key_get_syms_by_level(km, k, g, l, &syms);
-                    map->syms[off + (size_t)g * width + l] =
-                        (n > 0 && syms) ? (KeySym)syms[0] : NoSymbol;
+                    ((KeySym *__unsafe_indexable)(map->syms))[off + (size_t)g * width + l] =
+                        (n > 0 && syms) ? (KeySym)((const xkb_keysym_t *__unsafe_indexable)(syms))[0] : NoSymbol;
                 }
             }
         }
@@ -515,10 +516,10 @@ static Status xkb_build_map(Display *dpy, XkbDescPtr xkb, unsigned int deviceSpe
     if (!xkb->names) return BadAlloc;
 
     return Success;
-}
+ }}
 
 XkbDescPtr XkbGetMap(Display *dpy, unsigned int which, unsigned int deviceSpec)
-{
+{__unsafe { 
     (void)which;
     XkbDescPtr xkb = XkbAllocKeyboard();
     if (!xkb) return NULL;
@@ -527,67 +528,67 @@ XkbDescPtr XkbGetMap(Display *dpy, unsigned int which, unsigned int deviceSpec)
         return NULL;
     }
     return xkb;
-}
+ }}
 
 Status XkbGetUpdatedMap(Display *dpy, unsigned int which, XkbDescPtr desc)
-{
+{__unsafe { 
     (void)which;
     if (!desc) return BadAlloc;
     if (desc->map && desc->server && desc->names) return Success;
     return xkb_build_map(dpy, desc, desc->device_spec);
-}
+ }}
 
 Status XkbGetNames(Display *dpy, unsigned int which, XkbDescPtr desc)
-{
+{__unsafe { 
     (void)dpy;
     if (!desc) return BadAlloc;
     /* Callers index names->keys[kc] after a successful KeyNames fetch. */
     return XkbAllocNames(desc, which & XkbKeyNamesMask, 0, 0);
-}
+ }}
 
 Status XkbGetCompatMap(Display *dpy, unsigned int which, XkbDescPtr xkb)
-{
+{__unsafe { 
     (void)dpy; (void)which;
     if (!xkb) return BadAlloc;
     return XkbAllocCompatMap(xkb, 0, 0);
-}
+ }}
 
 Status XkbGetGeometry(Display *dpy, XkbDescPtr xkb)
-{
+{__unsafe { 
     (void)dpy;
     if (!xkb) return BadAlloc;
     return XkbAllocGeometry(xkb, NULL);
-}
+ }}
 
 Status XkbGetIndicatorMap(Display *dpy, unsigned long which, XkbDescPtr desc)
-{
+{__unsafe { 
     (void)dpy; (void)which;
     if (!desc) return BadAlloc;
     return XkbAllocIndicatorMaps(desc);
-}
+ }}
 
 Bool XkbSetMap(Display *dpy, unsigned int which, XkbDescPtr desc)
-{ (void)dpy; (void)which; (void)desc; return False; }
+{__unsafe {  (void)dpy; (void)which; (void)desc; return False;  }}
 
 Bool XkbSetNames(Display *dpy, unsigned int which, unsigned int firstType,
                  unsigned int nTypes, XkbDescPtr desc)
-{ (void)dpy; (void)which; (void)firstType; (void)nTypes; (void)desc; return False; }
+{__unsafe {  (void)dpy; (void)which; (void)firstType; (void)nTypes; (void)desc; return False;  }}
 
 Bool XkbSetCompatMap(Display *dpy, unsigned int which, XkbDescPtr xkb,
                      Bool updateActions)
-{ (void)dpy; (void)which; (void)xkb; (void)updateActions; return False; }
+{__unsafe {  (void)dpy; (void)which; (void)xkb; (void)updateActions; return False;  }}
 
 Status XkbSetGeometry(Display *dpy, unsigned deviceSpec, XkbGeometryPtr geom)
-{ (void)dpy; (void)deviceSpec; (void)geom; return BadAlloc; }
+{__unsafe {  (void)dpy; (void)deviceSpec; (void)geom; return BadAlloc;  }}
 
 Bool XkbSetIndicatorMap(Display *dpy, unsigned long which, XkbDescPtr desc)
-{ (void)dpy; (void)which; (void)desc; return False; }
+{__unsafe {  (void)dpy; (void)which; (void)desc; return False;  }}
 
 KeySym *XkbResizeKeySyms(XkbDescPtr desc, int forKey, int symsNeeded)
-{ (void)desc; (void)forKey; (void)symsNeeded; return NULL; }
+{__unsafe {  (void)desc; (void)forKey; (void)symsNeeded; return NULL;  }}
 
 XkbAction *XkbResizeKeyActions(XkbDescPtr desc, int forKey, int actsNeeded)
-{ (void)desc; (void)forKey; (void)actsNeeded; return NULL; }
+{__unsafe {  (void)desc; (void)forKey; (void)actsNeeded; return NULL;  }}
 
 /* ----------------------------------------------------------- state / controls
  *
@@ -607,14 +608,14 @@ XkbAction *XkbResizeKeyActions(XkbDescPtr desc, int forKey, int actsNeeded)
  */
 
 Status XkbGetState(Display *dpy, unsigned int deviceSpec, XkbStatePtr rtrn)
-{
+{__unsafe { 
     (void)deviceSpec;
     if (!rtrn) return BadValue;
-    memset(rtrn, 0, sizeof *rtrn);
+    mw_memset(rtrn, 0, sizeof *rtrn);
 
-    XDisplayImpl *dp = MWD(dpy);
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(dpy)));
     if (dp && dp->xkb_state) {
-        struct xkb_state *st = dp->xkb_state;
+        struct xkb_state *__single st = ((struct xkb_state *__single)(dp->xkb_state));
 
         xkb_mod_mask_t eff = xkb_state_serialize_mods(st, XKB_STATE_MODS_EFFECTIVE);
         xkb_mod_mask_t dep = xkb_state_serialize_mods(st, XKB_STATE_MODS_DEPRESSED);
@@ -639,10 +640,10 @@ Status XkbGetState(Display *dpy, unsigned int deviceSpec, XkbStatePtr rtrn)
         rtrn->compat_lookup_mods= (unsigned char)eff;
     }
     return Success;
-}
+ }}
 
 Status XkbGetControls(Display *dpy, unsigned long which, XkbDescPtr desc)
-{
+{__unsafe { 
     (void)dpy; (void)which;
     if (!desc) return BadAlloc;
     if (!desc->ctrls) {
@@ -653,7 +654,7 @@ Status XkbGetControls(Display *dpy, unsigned long which, XkbDescPtr desc)
      * KeyRelease events on the repeat deadline and already honours the CDE
      * Style Manager's toggle).  Report it enabled so GDK does not install a
      * competing repeat timer. */
-    XDisplayImpl *dp = dpy ? MWD(dpy) : NULL;
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(dpy ? MWD(dpy) : NULL));
     bool rep_on = dp ? mw_autorepeat_enabled(dpy) : true;
     desc->ctrls->enabled_ctrls   = rep_on ? XkbRepeatKeysMask : 0;
     desc->ctrls->repeat_delay    = (dp && dp->repeat.delay > 0) ? (unsigned short)dp->repeat.delay : 660;
@@ -661,44 +662,44 @@ Status XkbGetControls(Display *dpy, unsigned long which, XkbDescPtr desc)
     unsigned ng = (dp && dp->xkb_keymap) ? xkb_keymap_num_layouts(dp->xkb_keymap) : 1;
     desc->ctrls->num_groups      = (unsigned char)(ng > 0 ? ng : 1);
     return Success;
-}
+ }}
 
 Bool XkbSelectEvents(Display *dpy, unsigned int deviceSpec,
                      unsigned int affect, unsigned int values)
-{
+{__unsafe { 
     (void)dpy; (void)deviceSpec; (void)affect; (void)values;
     /* Accepted.  XKB notifications are not synthesised; core key events carry
      * the modifier state. */
     return True;
-}
+ }}
 
 Bool XkbSelectEventDetails(Display *dpy, unsigned int deviceSpec,
                            unsigned int eventType, unsigned long affect,
                            unsigned long details)
-{
+{__unsafe { 
     (void)dpy; (void)deviceSpec; (void)eventType; (void)affect; (void)details;
     return True;
-}
+ }}
 
 Bool XkbSetDetectableAutoRepeat(Display *dpy, Bool detectable,
                                 Bool *supported_rtrn)
-{
+{__unsafe { 
     (void)dpy; (void)detectable;
     /* The shim already reports press/release pairs and do/do-not-repeat via
      * the core protocol, so detectable autorepeat is supported. */
     if (supported_rtrn) *supported_rtrn = True;
     return True;
-}
+ }}
 
 void XkbFreeKeyboard(XkbDescPtr xkb, unsigned int which, Bool freeDesc)
-{
+{__unsafe { 
     if (!xkb) return;
     if (freeDesc) which = XkbAllComponentsMask;
     if ((which & XkbClientMapMask) && xkb->map) {
         if (xkb->map->types)
             for (int i = 0; i < xkb->map->num_types; i++) {
-                free(xkb->map->types[i].map);
-                free(xkb->map->types[i].preserve);
+                free(((struct _XkbKeyType *__unsafe_indexable)(xkb->map->types))[i].map);
+                free(((struct _XkbKeyType *__unsafe_indexable)(xkb->map->types))[i].preserve);
             }
         free(xkb->map->types);
         free(xkb->map->syms);
@@ -732,7 +733,7 @@ void XkbFreeKeyboard(XkbDescPtr xkb, unsigned int which, Bool freeDesc)
     if (which & XkbControlsMask) { free(xkb->ctrls); xkb->ctrls = NULL; }
     if (which & XkbGeometryMask) { free(xkb->geom); xkb->geom = NULL; }
     if (freeDesc) free(xkb);
-}
+ }}
 
 /* ------------------------------------------------ keymap control / queries
  *
@@ -741,21 +742,21 @@ void XkbFreeKeyboard(XkbDescPtr xkb, unsigned int which, Bool freeDesc)
  * accepted and not carried, matching the rest of the XKB surface. */
 
 XkbDescPtr XkbGetKeyboard(Display *dpy, unsigned int which, unsigned int deviceSpec)
-{
+{__unsafe { 
     return XkbGetMap(dpy, which, deviceSpec);
-}
+ }}
 
 unsigned int XkbKeysymToModifiers(Display *dpy, KeySym ks)
-{
+{__unsafe { 
     /* No modifier-key mapping is modelled; callers fall back to the core
      * modifier map. */
     (void)dpy; (void)ks;
     return 0;
-}
+ }}
 
 Bool XkbTranslateKeyCode(XkbDescPtr xkb, KeyCode keycode, unsigned int modifiers,
                          unsigned int *modifiers_return, KeySym *keysym_return)
-{
+{__unsafe { 
     if (modifiers_return) *modifiers_return = modifiers;
     /* A description of our own keyboard: answer from the keymap itself, so
      * every level (Caps Lock, Num Lock, AltGr, groups) is right -- the
@@ -772,67 +773,69 @@ Bool XkbTranslateKeyCode(XkbDescPtr xkb, KeyCode keycode, unsigned int modifiers
         if (keysym_return) *keysym_return = NoSymbol;
         return False;
     }
-    int ng = XkbKeyNumGroups(xkb, keycode);
+    XkbSymMapPtr __unsafe_indexable ksm = (XkbSymMapPtr __unsafe_indexable)(xkb->map->key_sym_map);
+    KeySym *__unsafe_indexable syms = (KeySym *__unsafe_indexable)(xkb->map->syms);
+    int ng = XkbNumGroups(ksm[keycode].group_info);
     if (ng < 1) { if (keysym_return) *keysym_return = NoSymbol; return False; }
-    int width = XkbKeyGroupsWidth(xkb, keycode);
+    int width = ksm[keycode].width;
     if (width < 1) width = 1;
     int group = XkbGroupForCoreState(modifiers);
     if (group >= ng) group %= ng;
     int level = (modifiers & ShiftMask) ? 1 : 0;   /* core shift -> level 1 */
     if (level >= width) level = 0;
-    KeySym ks = XkbKeySymEntry(xkb, keycode, level, group);
+    KeySym ks = syms[ksm[keycode].offset + (width * group) + level];
     if (keysym_return) *keysym_return = ks;
     return ks != NoSymbol;
-}
+ }}
 
 Status XkbGetIndicatorState(Display *dpy, unsigned int deviceSpec,
                             unsigned int *pStateRtrn)
-{
+{__unsafe { 
     (void)dpy; (void)deviceSpec;
     if (pStateRtrn) *pStateRtrn = 0;
     return Success;
-}
+ }}
 
 Bool XkbLockGroup(Display *dpy, unsigned int deviceSpec, unsigned int group)
-{ (void)dpy; (void)deviceSpec; (void)group; return True; }
+{__unsafe {  (void)dpy; (void)deviceSpec; (void)group; return True;  }}
 
 Bool XkbLatchGroup(Display *dpy, unsigned int deviceSpec, unsigned int group)
-{ (void)dpy; (void)deviceSpec; (void)group; return True; }
+{__unsafe {  (void)dpy; (void)deviceSpec; (void)group; return True;  }}
 
 Bool XkbLockModifiers(Display *dpy, unsigned int deviceSpec,
                       unsigned int affect, unsigned int values)
-{ (void)dpy; (void)deviceSpec; (void)affect; (void)values; return True; }
+{__unsafe {  (void)dpy; (void)deviceSpec; (void)affect; (void)values; return True;  }}
 
 Bool XkbLatchModifiers(Display *dpy, unsigned int deviceSpec,
                        unsigned int affect, unsigned int values)
-{ (void)dpy; (void)deviceSpec; (void)affect; (void)values; return True; }
+{__unsafe {  (void)dpy; (void)deviceSpec; (void)affect; (void)values; return True;  }}
 
 Bool XkbSetControls(Display *dpy, unsigned long which, XkbDescPtr desc)
-{ (void)dpy; (void)which; (void)desc; return True; }
+{__unsafe {  (void)dpy; (void)which; (void)desc; return True;  }}
 
 Bool XkbChangeEnabledControls(Display *dpy, unsigned int deviceSpec,
                               unsigned int affect, unsigned int values)
-{ (void)dpy; (void)deviceSpec; (void)affect; (void)values; return True; }
+{__unsafe {  (void)dpy; (void)deviceSpec; (void)affect; (void)values; return True;  }}
 
 /* ------------------------------------------- remaining XKB ABI entry points */
 
 char XkbToControl(char c)
-{
+{__unsafe { 
     if ((c >= '@' && c <= '_') || (c >= 'a' && c <= 'z'))
         return (char)(c & 0x1f);
     if (c == '?') return 0x7f;
     return c;
-}
+ }}
 
 MW_EXPORT Bool XkbTranslateKey(Display *dpy, KeyCode key, unsigned int mods,
                                unsigned int *mods_rtrn, KeySym *keysym_rtrn)
-{
+{__unsafe { 
     return XkbLookupKeySym(dpy, key, mods, mods_rtrn, keysym_rtrn) != 0;
-}
+ }}
 
 int XkbTranslateKeySym(Display *dpy, KeySym *sym_return, unsigned int modifiers,
                        char *buffer, int nbytes, int *extra_rtrn)
-{
+{__unsafe { 
     (void)dpy;
     if (extra_rtrn) *extra_rtrn = 0;
     if (!sym_return) return 0;
@@ -847,480 +850,480 @@ int XkbTranslateKeySym(Display *dpy, KeySym *sym_return, unsigned int modifiers,
     if (ch < 0) return 0;
     if (modifiers & ControlMask) ch = (unsigned char)XkbToControl((char)ch);
     if (buffer && nbytes > 0) {
-        buffer[0] = (char)ch;
-        if (nbytes > 1) buffer[1] = '\0';
+        ((char *__unsafe_indexable)(buffer))[0] = (char)ch;
+        if (nbytes > 1) ((char *__unsafe_indexable)(buffer))[1] = '\0';
         return 1;
     }
     if (extra_rtrn) *extra_rtrn = 1;
     return 0;
-}
+ }}
 
-Bool XkbIgnoreExtension(Bool ignore) { (void)ignore; return True; }
+Bool XkbIgnoreExtension(Bool ignore) {__unsafe {  (void)ignore; return True;  }}
 
 Bool XkbGetDetectableAutoRepeat(Display *dpy, Bool *supported)
-{
+{__unsafe { 
     (void)dpy;
     if (supported) *supported = True;
     return True;
-}
+ }}
 
 Bool XkbGetAutoRepeatRate(Display *dpy, unsigned int deviceSpec,
                           unsigned int *delayRtrn, unsigned int *intervalRtrn)
-{
+{__unsafe { 
     (void)deviceSpec;
-    XDisplayImpl *dp = dpy ? MWD(dpy) : NULL;
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(dpy ? MWD(dpy) : NULL));
     if (!dp) return False;
     /* wl_keyboard.repeat_info, as XkbGetControls reports it. */
     if (delayRtrn) *delayRtrn = dp->repeat.delay > 0 ? (unsigned)dp->repeat.delay : 660;
     if (intervalRtrn) *intervalRtrn = dp->repeat.rate > 0 ? 1000u / (unsigned)dp->repeat.rate : 25;
     return True;
-}
+ }}
 
 /* Key repeat is generated in this process (keyboard.c), so the new values
  * take effect for this client only, until the compositor sends new ones. */
 Bool XkbSetAutoRepeatRate(Display *dpy, unsigned int deviceSpec,
                           unsigned int delay, unsigned int interval)
-{
+{__unsafe { 
     (void)deviceSpec;
-    XDisplayImpl *dp = dpy ? MWD(dpy) : NULL;
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(dpy ? MWD(dpy) : NULL));
     if (!dp || interval == 0) return False;
     dp->repeat.delay = (int)delay;
     dp->repeat.rate = (int)(1000u / interval);
     if (dp->repeat.rate < 1) dp->repeat.rate = 1;
     return True;
-}
+ }}
 
 Status XkbRefreshKeyboardMapping(XkbMapNotifyEvent *event)
-{ (void)event; return Success; }
+{__unsafe {  (void)event; return Success;  }}
 
-unsigned int XkbXlibControlsImplemented(void) { return 0; }
-unsigned int XkbGetXlibControls(Display *dpy) { (void)dpy; return 0; }
+unsigned int XkbXlibControlsImplemented(void) {__unsafe {  return 0;  }}
+unsigned int XkbGetXlibControls(Display *dpy) {__unsafe {  (void)dpy; return 0;  }}
 unsigned int XkbSetXlibControls(Display *dpy, unsigned int affect,
                                 unsigned int values)
-{ (void)dpy; (void)affect; (void)values; return 0; }
+{__unsafe {  (void)dpy; (void)affect; (void)values; return 0;  }}
 
 Bool XkbGetAutoResetControls(Display *dpy, unsigned int *auto_ctrls,
                              unsigned int *auto_ctrl_values)
-{
+{__unsafe { 
     (void)dpy;
     if (auto_ctrls) *auto_ctrls = 0;
     if (auto_ctrl_values) *auto_ctrl_values = 0;
     return False;
-}
+ }}
 
 Bool XkbSetAutoResetControls(Display *dpy, unsigned int changes,
                              unsigned int *auto_ctrls,
                              unsigned int *auto_values)
-{
+{__unsafe { 
     (void)dpy; (void)changes;
     if (auto_ctrls) *auto_ctrls = 0;
     if (auto_values) *auto_values = 0;
     return False;
-}
+ }}
 
 Bool XkbGetPerClientControls(Display *dpy, unsigned int *ctrls)
-{ (void)dpy; if (ctrls) *ctrls = 0; return False; }
+{__unsafe {  (void)dpy; if (ctrls) *ctrls = 0; return False;  }}
 
 Bool XkbSetPerClientControls(Display *dpy, unsigned int change,
                              unsigned int *values)
-{ (void)dpy; (void)change; if (values) *values = 0; return False; }
+{__unsafe {  (void)dpy; (void)change; if (values) *values = 0; return False;  }}
 
 Bool XkbSetIgnoreLockMods(Display *dpy, unsigned int deviceSpec,
                           unsigned int affectReal, unsigned int realValues,
                           unsigned int affectVirtual, unsigned int virtualValues)
-{
+{__unsafe { 
     (void)dpy; (void)deviceSpec; (void)affectReal; (void)realValues;
     (void)affectVirtual; (void)virtualValues;
     return False;
-}
+ }}
 
 Bool XkbSetServerInternalMods(Display *dpy, unsigned int deviceSpec,
                               unsigned int affectReal, unsigned int realValues,
                               unsigned int affectVirtual,
                               unsigned int virtualValues)
-{
+{__unsafe { 
     (void)dpy; (void)deviceSpec; (void)affectReal; (void)realValues;
     (void)affectVirtual; (void)virtualValues;
     return False;
-}
+ }}
 
 Bool XkbSetDebuggingFlags(Display *dpy, unsigned int mask, unsigned int flags,
                           char *msg, unsigned int ctrls_mask,
                           unsigned int ctrls, unsigned int *rtrn_flags,
                           unsigned int *rtrn_ctrls)
-{
+{__unsafe { 
     (void)dpy; (void)mask; (void)flags; (void)msg; (void)ctrls_mask; (void)ctrls;
     if (rtrn_flags) *rtrn_flags = 0;
     if (rtrn_ctrls) *rtrn_ctrls = 0;
     return False;
-}
+ }}
 
 void XkbSetAtomFuncs(XkbInternAtomFunc getAtom, XkbGetAtomNameFunc getName)
-{ (void)getAtom; (void)getName; }
+{__unsafe {  (void)getAtom; (void)getName;  }}
 
 /* Map / names / compat / controls / device query & mutation stubs */
 
 Status XkbGetKeyTypes(Display *dpy, unsigned int first, unsigned int num,
                       XkbDescPtr xkb)
-{ (void)dpy; (void)first; (void)num; (void)xkb; return BadImplementation; }
+{__unsafe {  (void)dpy; (void)first; (void)num; (void)xkb; return BadImplementation;  }}
 
 Status XkbGetKeySyms(Display *dpy, unsigned int first, unsigned int num,
                      XkbDescPtr xkb)
-{ (void)dpy; (void)first; (void)num; (void)xkb; return BadImplementation; }
+{__unsafe {  (void)dpy; (void)first; (void)num; (void)xkb; return BadImplementation;  }}
 
 Status XkbGetKeyActions(Display *dpy, unsigned int first, unsigned int num,
                         XkbDescPtr xkb)
-{ (void)dpy; (void)first; (void)num; (void)xkb; return BadImplementation; }
+{__unsafe {  (void)dpy; (void)first; (void)num; (void)xkb; return BadImplementation;  }}
 
 Status XkbGetKeyBehaviors(Display *dpy, unsigned int firstKey,
                           unsigned int nKeys, XkbDescPtr desc)
-{ (void)dpy; (void)firstKey; (void)nKeys; (void)desc; return BadImplementation; }
+{__unsafe {  (void)dpy; (void)firstKey; (void)nKeys; (void)desc; return BadImplementation;  }}
 
 Status XkbGetVirtualMods(Display *dpy, unsigned int which, XkbDescPtr desc)
-{ (void)dpy; (void)which; (void)desc; return BadImplementation; }
+{__unsafe {  (void)dpy; (void)which; (void)desc; return BadImplementation;  }}
 
 Status XkbGetKeyExplicitComponents(Display *dpy, unsigned int firstKey,
                                    unsigned int nKeys, XkbDescPtr desc)
-{ (void)dpy; (void)firstKey; (void)nKeys; (void)desc; return BadImplementation; }
+{__unsafe {  (void)dpy; (void)firstKey; (void)nKeys; (void)desc; return BadImplementation;  }}
 
 Status XkbGetKeyModifierMap(Display *dpy, unsigned int firstKey,
                             unsigned int nKeys, XkbDescPtr desc)
-{ (void)dpy; (void)firstKey; (void)nKeys; (void)desc; return BadImplementation; }
+{__unsafe {  (void)dpy; (void)firstKey; (void)nKeys; (void)desc; return BadImplementation;  }}
 
 Status XkbGetKeyVirtualModMap(Display *dpy, unsigned int first,
                               unsigned int num, XkbDescPtr xkb)
-{ (void)dpy; (void)first; (void)num; (void)xkb; return BadImplementation; }
+{__unsafe {  (void)dpy; (void)first; (void)num; (void)xkb; return BadImplementation;  }}
 
 Status XkbGetMapChanges(Display *dpy, XkbDescPtr xkb, XkbMapChangesPtr changes)
-{ (void)dpy; (void)xkb; (void)changes; return BadImplementation; }
+{__unsafe {  (void)dpy; (void)xkb; (void)changes; return BadImplementation;  }}
 
 Bool XkbChangeMap(Display *dpy, XkbDescPtr desc, XkbMapChangesPtr changes)
-{ (void)dpy; (void)desc; (void)changes; return False; }
+{__unsafe {  (void)dpy; (void)desc; (void)changes; return False;  }}
 
 Bool XkbChangeNames(Display *dpy, XkbDescPtr xkb, XkbNameChangesPtr changes)
-{ (void)dpy; (void)xkb; (void)changes; return False; }
+{__unsafe {  (void)dpy; (void)xkb; (void)changes; return False;  }}
 
 Status XkbChangeKeycodeRange(XkbDescPtr xkb, int minKC, int maxKC,
                              XkbChangesPtr changes)
-{ (void)xkb; (void)minKC; (void)maxKC; (void)changes; return BadImplementation; }
+{__unsafe {  (void)xkb; (void)minKC; (void)maxKC; (void)changes; return BadImplementation;  }}
 
 Status XkbChangeTypesOfKey(XkbDescPtr xkb, int key, int num_groups,
                            unsigned int groups, int *newTypes,
                            XkbMapChangesPtr pChanges)
-{
+{__unsafe { 
     (void)xkb; (void)key; (void)num_groups; (void)groups;
     (void)newTypes; (void)pChanges;
     return BadImplementation;
-}
+ }}
 
 XkbKeyTypePtr XkbAddKeyType(XkbDescPtr xkb, Atom name, int map_count,
                             Bool want_preserve, int num_lvls)
-{
+{__unsafe { 
     (void)xkb; (void)name; (void)map_count;
     (void)want_preserve; (void)num_lvls;
     return NULL;
-}
+ }}
 
 Status XkbInitCanonicalKeyTypes(XkbDescPtr xkb, unsigned int which,
                                 int keypadVMod)
-{ (void)xkb; (void)which; (void)keypadVMod; return BadImplementation; }
+{__unsafe {  (void)xkb; (void)which; (void)keypadVMod; return BadImplementation;  }}
 
 Status XkbResizeKeyType(XkbDescPtr xkb, int type_ndx, int map_count,
                         Bool want_preserve, int new_num_lvls)
-{
+{__unsafe { 
     (void)xkb; (void)type_ndx; (void)map_count;
     (void)want_preserve; (void)new_num_lvls;
     return BadImplementation;
-}
+ }}
 
 Status XkbCopyKeyType(XkbKeyTypePtr from, XkbKeyTypePtr into)
-{ (void)from; (void)into; return BadImplementation; }
+{__unsafe {  (void)from; (void)into; return BadImplementation;  }}
 
 Status XkbCopyKeyTypes(XkbKeyTypePtr from, XkbKeyTypePtr into, int num_types)
-{ (void)from; (void)into; (void)num_types; return BadImplementation; }
+{__unsafe {  (void)from; (void)into; (void)num_types; return BadImplementation;  }}
 
 Bool XkbComputeEffectiveMap(XkbDescPtr xkb, XkbKeyTypePtr type,
                             unsigned char *map_rtrn)
-{ (void)xkb; (void)type; (void)map_rtrn; return False; }
+{__unsafe {  (void)xkb; (void)type; (void)map_rtrn; return False;  }}
 
 int XkbKeyTypesForCoreSymbols(XkbDescPtr xkb, int map_width, KeySym *core_syms,
                               unsigned int protected, int *types_inout,
                               KeySym *xkb_syms_rtrn)
-{
+{__unsafe { 
     (void)xkb; (void)map_width; (void)core_syms;
     (void)protected; (void)types_inout; (void)xkb_syms_rtrn;
     return 0;
-}
+ }}
 
 Bool XkbApplyCompatMapToKey(XkbDescPtr xkb, KeyCode key, XkbChangesPtr changes)
-{ (void)xkb; (void)key; (void)changes; return False; }
+{__unsafe {  (void)xkb; (void)key; (void)changes; return False;  }}
 
 Bool XkbApplyVirtualModChanges(XkbDescPtr xkb, unsigned int changed,
                                XkbChangesPtr changes)
-{ (void)xkb; (void)changed; (void)changes; return False; }
+{__unsafe {  (void)xkb; (void)changed; (void)changes; return False;  }}
 
 Bool XkbUpdateActionVirtualMods(XkbDescPtr xkb, XkbAction *act,
                                 unsigned int changed)
-{ (void)xkb; (void)act; (void)changed; return False; }
+{__unsafe {  (void)xkb; (void)act; (void)changed; return False;  }}
 
 void XkbUpdateKeyTypeVirtualMods(XkbDescPtr xkb, XkbKeyTypePtr type,
                                  unsigned int changed, XkbChangesPtr changes)
-{ (void)xkb; (void)type; (void)changed; (void)changes; }
+{__unsafe {  (void)xkb; (void)type; (void)changed; (void)changes;  }}
 
 Bool XkbUpdateMapFromCore(XkbDescPtr xkb, KeyCode first_key, int num_keys,
                           int map_width, KeySym *core_keysyms,
                           XkbChangesPtr changes)
-{
+{__unsafe { 
     (void)xkb; (void)first_key; (void)num_keys;
     (void)map_width; (void)core_keysyms; (void)changes;
     return False;
-}
+ }}
 
 void XkbNoteControlsChanges(XkbControlsChangesPtr old,
                             XkbControlsNotifyEvent *new, unsigned int wanted)
-{ (void)old; (void)new; (void)wanted; }
+{__unsafe {  (void)old; (void)new; (void)wanted;  }}
 
 void XkbNoteDeviceChanges(XkbDeviceChangesPtr old,
                           XkbExtensionDeviceNotifyEvent *new,
                           unsigned int wanted)
-{ (void)old; (void)new; (void)wanted; }
+{__unsafe {  (void)old; (void)new; (void)wanted;  }}
 
 void XkbNoteMapChanges(XkbMapChangesPtr old, XkbMapNotifyEvent *new,
                        unsigned int wanted)
-{ (void)old; (void)new; (void)wanted; }
+{__unsafe {  (void)old; (void)new; (void)wanted;  }}
 
 void XkbNoteNameChanges(XkbNameChangesPtr old, XkbNamesNotifyEvent *new,
                         unsigned int wanted)
-{ (void)old; (void)new; (void)wanted; }
+{__unsafe {  (void)old; (void)new; (void)wanted;  }}
 
 XkbComponentListPtr XkbListComponents(Display *dpy, unsigned int deviceSpec,
                                       XkbComponentNamesPtr ptrns,
                                       int *max_inout)
-{
+{__unsafe { 
     (void)dpy; (void)deviceSpec; (void)ptrns;
     if (max_inout) *max_inout = 0;
     return NULL;
-}
+ }}
 
-void XkbFreeComponentList(XkbComponentListPtr list) { free(list); }
+void XkbFreeComponentList(XkbComponentListPtr list) {__unsafe {  free(list);  }}
 
 /* Device info / LED / button action stubs */
 
 XkbDeviceInfoPtr XkbAllocDeviceInfo(unsigned int deviceSpec,
                                     unsigned int nButtons, unsigned int szLeds)
-{ (void)deviceSpec; (void)nButtons; (void)szLeds; return NULL; }
+{__unsafe {  (void)deviceSpec; (void)nButtons; (void)szLeds; return NULL;  }}
 
 XkbDeviceLedInfoPtr XkbAddDeviceLedInfo(XkbDeviceInfoPtr devi,
                                         unsigned int ledClass,
                                         unsigned int ledId)
-{ (void)devi; (void)ledClass; (void)ledId; return NULL; }
+{__unsafe {  (void)devi; (void)ledClass; (void)ledId; return NULL;  }}
 
 XkbDeviceInfoPtr XkbGetDeviceInfo(Display *dpy, unsigned int which,
                                   unsigned int deviceSpec,
                                   unsigned int ledClass, unsigned int ledID)
-{
+{__unsafe { 
     (void)dpy; (void)which; (void)deviceSpec; (void)ledClass; (void)ledID;
     return NULL;
-}
+ }}
 
 Status XkbGetDeviceInfoChanges(Display *dpy, XkbDeviceInfoPtr devi,
                                XkbDeviceChangesPtr changes)
-{ (void)dpy; (void)devi; (void)changes; return BadImplementation; }
+{__unsafe {  (void)dpy; (void)devi; (void)changes; return BadImplementation;  }}
 
 Status XkbGetDeviceButtonActions(Display *dpy, XkbDeviceInfoPtr devi, Bool all,
                                  unsigned int first, unsigned int nBtns)
-{
+{__unsafe { 
     (void)dpy; (void)devi; (void)all; (void)first; (void)nBtns;
     return BadImplementation;
-}
+ }}
 
 Status XkbGetDeviceLedInfo(Display *dpy, XkbDeviceInfoPtr devi,
                            unsigned int ledClass, unsigned int ledId,
                            unsigned int which)
-{
+{__unsafe { 
     (void)dpy; (void)devi; (void)ledClass; (void)ledId; (void)which;
     return BadImplementation;
-}
+ }}
 
 Bool XkbGetNamedDeviceIndicator(Display *dpy, unsigned int deviceSpec,
                                 unsigned int ledClass, unsigned int ledID,
                                 Atom name, int *pNdxRtrn, Bool *pStateRtrn,
                                 XkbIndicatorMapPtr pMapRtrn, Bool *pRealRtrn)
-{
+{__unsafe { 
     (void)dpy; (void)deviceSpec; (void)ledClass; (void)ledID; (void)name;
     (void)pNdxRtrn; (void)pStateRtrn; (void)pMapRtrn; (void)pRealRtrn;
     return False;
-}
+ }}
 
 Bool XkbSetNamedDeviceIndicator(Display *dpy, unsigned int deviceSpec,
                                 unsigned int ledClass, unsigned int ledID,
                                 Atom name, Bool changeState, Bool state,
                                 Bool createNewMap, XkbIndicatorMapPtr pMap)
-{
+{__unsafe { 
     (void)dpy; (void)deviceSpec; (void)ledClass; (void)ledID; (void)name;
     (void)changeState; (void)state; (void)createNewMap; (void)pMap;
     return False;
-}
+ }}
 
 Bool XkbChangeDeviceInfo(Display *dpy, XkbDeviceInfoPtr desc,
                          XkbDeviceChangesPtr changes)
-{ (void)dpy; (void)desc; (void)changes; return False; }
+{__unsafe {  (void)dpy; (void)desc; (void)changes; return False;  }}
 
 Bool XkbSetDeviceInfo(Display *dpy, unsigned int which, XkbDeviceInfoPtr devi)
-{ (void)dpy; (void)which; (void)devi; return False; }
+{__unsafe {  (void)dpy; (void)which; (void)devi; return False;  }}
 
 Bool XkbSetDeviceButtonActions(Display *dpy, XkbDeviceInfoPtr devi,
                                unsigned int first, unsigned int nBtns)
-{ (void)dpy; (void)devi; (void)first; (void)nBtns; return False; }
+{__unsafe {  (void)dpy; (void)devi; (void)first; (void)nBtns; return False;  }}
 
 Bool XkbSetDeviceLedInfo(Display *dpy, XkbDeviceInfoPtr devi,
                          unsigned int ledClass, unsigned int ledID,
                          unsigned int which)
-{
+{__unsafe { 
     (void)dpy; (void)devi; (void)ledClass; (void)ledID; (void)which;
     return False;
-}
+ }}
 
 Status XkbResizeDeviceButtonActions(XkbDeviceInfoPtr devi,
                                     unsigned int newTotal)
-{ (void)devi; (void)newTotal; return BadImplementation; }
+{__unsafe {  (void)devi; (void)newTotal; return BadImplementation;  }}
 
 /* Free helpers */
 
 void XkbFreeClientMap(XkbDescPtr xkb, unsigned int what, Bool freeMap)
-{ (void)xkb; (void)what; (void)freeMap; }
+{__unsafe {  (void)xkb; (void)what; (void)freeMap;  }}
 
 void XkbFreeServerMap(XkbDescPtr xkb, unsigned int what, Bool freeMap)
-{ (void)xkb; (void)what; (void)freeMap; }
+{__unsafe {  (void)xkb; (void)what; (void)freeMap;  }}
 
 void XkbFreeCompatMap(XkbDescPtr xkb, unsigned int which, Bool freeMap)
-{ (void)xkb; (void)which; (void)freeMap; }
+{__unsafe {  (void)xkb; (void)which; (void)freeMap;  }}
 
 void XkbFreeControls(XkbDescPtr xkb, unsigned int which, Bool freeMap)
-{ (void)xkb; (void)which; (void)freeMap; }
+{__unsafe {  (void)xkb; (void)which; (void)freeMap;  }}
 
 void XkbFreeNames(XkbDescPtr xkb, unsigned int which, Bool freeMap)
-{ (void)xkb; (void)which; (void)freeMap; }
+{__unsafe {  (void)xkb; (void)which; (void)freeMap;  }}
 
-void XkbFreeIndicatorMaps(XkbDescPtr xkb) { (void)xkb; }
+void XkbFreeIndicatorMaps(XkbDescPtr xkb) {__unsafe {  (void)xkb;  }}
 
 void XkbFreeDeviceInfo(XkbDeviceInfoPtr devi, unsigned int which, Bool freeDevI)
-{ (void)which; if (freeDevI) free(devi); }
+{__unsafe {  (void)which; if (freeDevI) free(devi);  }}
 
 /* Geometry stubs */
 
 XkbKeyAliasPtr XkbAddGeomKeyAlias(XkbGeometryPtr geom, _Xconst char *alias,
                                   _Xconst char *real)
-{ (void)geom; (void)alias; (void)real; return NULL; }
+{__unsafe {  (void)geom; (void)alias; (void)real; return NULL;  }}
 
 XkbOverlayKeyPtr XkbAddGeomOverlayKey(XkbOverlayPtr overlay,
                                       XkbOverlayRowPtr row,
                                       _Xconst char *over, _Xconst char *under)
-{ (void)overlay; (void)row; (void)over; (void)under; return NULL; }
+{__unsafe {  (void)overlay; (void)row; (void)over; (void)under; return NULL;  }}
 
 Status XkbAllocGeomColors(XkbGeometryPtr geom, int nColors)
-{ (void)geom; (void)nColors; return BadImplementation; }
+{__unsafe {  (void)geom; (void)nColors; return BadImplementation;  }}
 
 Status XkbAllocGeomDoodads(XkbGeometryPtr geom, int nDoodads)
-{ (void)geom; (void)nDoodads; return BadImplementation; }
+{__unsafe {  (void)geom; (void)nDoodads; return BadImplementation;  }}
 
 Status XkbAllocGeomKeyAliases(XkbGeometryPtr geom, int nAliases)
-{ (void)geom; (void)nAliases; return BadImplementation; }
+{__unsafe {  (void)geom; (void)nAliases; return BadImplementation;  }}
 
 Status XkbAllocGeomKeys(XkbRowPtr row, int nKeys)
-{ (void)row; (void)nKeys; return BadImplementation; }
+{__unsafe {  (void)row; (void)nKeys; return BadImplementation;  }}
 
 Status XkbAllocGeomOutlines(XkbShapePtr shape, int nOL)
-{ (void)shape; (void)nOL; return BadImplementation; }
+{__unsafe {  (void)shape; (void)nOL; return BadImplementation;  }}
 
 Status XkbAllocGeomOverlayKeys(XkbOverlayRowPtr row, int num_needed)
-{ (void)row; (void)num_needed; return BadImplementation; }
+{__unsafe {  (void)row; (void)num_needed; return BadImplementation;  }}
 
 Status XkbAllocGeomOverlayRows(XkbOverlayPtr overlay, int num_needed)
-{ (void)overlay; (void)num_needed; return BadImplementation; }
+{__unsafe {  (void)overlay; (void)num_needed; return BadImplementation;  }}
 
 Status XkbAllocGeomOverlays(XkbSectionPtr section, int num_needed)
-{ (void)section; (void)num_needed; return BadImplementation; }
+{__unsafe {  (void)section; (void)num_needed; return BadImplementation;  }}
 
 Status XkbAllocGeomPoints(XkbOutlinePtr ol, int nPts)
-{ (void)ol; (void)nPts; return BadImplementation; }
+{__unsafe {  (void)ol; (void)nPts; return BadImplementation;  }}
 
 Status XkbAllocGeomProps(XkbGeometryPtr geom, int nProps)
-{ (void)geom; (void)nProps; return BadImplementation; }
+{__unsafe {  (void)geom; (void)nProps; return BadImplementation;  }}
 
 Status XkbAllocGeomRows(XkbSectionPtr section, int nRows)
-{ (void)section; (void)nRows; return BadImplementation; }
+{__unsafe {  (void)section; (void)nRows; return BadImplementation;  }}
 
 Status XkbAllocGeomSectionDoodads(XkbSectionPtr section, int nDoodads)
-{ (void)section; (void)nDoodads; return BadImplementation; }
+{__unsafe {  (void)section; (void)nDoodads; return BadImplementation;  }}
 
 Status XkbAllocGeomSections(XkbGeometryPtr geom, int nSections)
-{ (void)geom; (void)nSections; return BadImplementation; }
+{__unsafe {  (void)geom; (void)nSections; return BadImplementation;  }}
 
 Status XkbAllocGeomShapes(XkbGeometryPtr geom, int nShapes)
-{ (void)geom; (void)nShapes; return BadImplementation; }
+{__unsafe {  (void)geom; (void)nShapes; return BadImplementation;  }}
 
 Bool XkbComputeRowBounds(XkbGeometryPtr geom, XkbSectionPtr section,
                          XkbRowPtr row)
-{ (void)geom; (void)section; (void)row; return False; }
+{__unsafe {  (void)geom; (void)section; (void)row; return False;  }}
 
 Bool XkbComputeSectionBounds(XkbGeometryPtr geom, XkbSectionPtr section)
-{ (void)geom; (void)section; return False; }
+{__unsafe {  (void)geom; (void)section; return False;  }}
 
-Bool XkbComputeShapeBounds(XkbShapePtr shape) { (void)shape; return False; }
+Bool XkbComputeShapeBounds(XkbShapePtr shape) {__unsafe {  (void)shape; return False;  }}
 
 Bool XkbComputeShapeTop(XkbShapePtr shape, XkbBoundsPtr bounds)
-{ (void)shape; (void)bounds; return False; }
+{__unsafe {  (void)shape; (void)bounds; return False;  }}
 
 char *XkbFindOverlayForKey(XkbGeometryPtr geom, XkbSectionPtr wanted,
                            _Xconst char *under)
-{ (void)geom; (void)wanted; (void)under; return NULL; }
+{__unsafe {  (void)geom; (void)wanted; (void)under; return NULL;  }}
 
 void XkbFreeGeomColors(XkbGeometryPtr geom, int first, int count, Bool freeAll)
-{ (void)geom; (void)first; (void)count; (void)freeAll; }
+{__unsafe {  (void)geom; (void)first; (void)count; (void)freeAll;  }}
 
 void XkbFreeGeomDoodads(XkbDoodadPtr doodads, int nDoodads, Bool freeAll)
-{ (void)doodads; (void)nDoodads; (void)freeAll; }
+{__unsafe {  (void)doodads; (void)nDoodads; (void)freeAll;  }}
 
 void XkbFreeGeomKeyAliases(XkbGeometryPtr geom, int first, int count,
                            Bool freeAll)
-{ (void)geom; (void)first; (void)count; (void)freeAll; }
+{__unsafe {  (void)geom; (void)first; (void)count; (void)freeAll;  }}
 
 void XkbFreeGeomKeys(XkbRowPtr row, int first, int count, Bool freeAll)
-{ (void)row; (void)first; (void)count; (void)freeAll; }
+{__unsafe {  (void)row; (void)first; (void)count; (void)freeAll;  }}
 
 void XkbFreeGeomOutlines(XkbShapePtr shape, int first, int count, Bool freeAll)
-{ (void)shape; (void)first; (void)count; (void)freeAll; }
+{__unsafe {  (void)shape; (void)first; (void)count; (void)freeAll;  }}
 
 void XkbFreeGeomOverlayKeys(XkbOverlayRowPtr row, int first, int count,
                             Bool freeAll)
-{ (void)row; (void)first; (void)count; (void)freeAll; }
+{__unsafe {  (void)row; (void)first; (void)count; (void)freeAll;  }}
 
 void XkbFreeGeomOverlayRows(XkbOverlayPtr overlay, int first, int count,
                             Bool freeAll)
-{ (void)overlay; (void)first; (void)count; (void)freeAll; }
+{__unsafe {  (void)overlay; (void)first; (void)count; (void)freeAll;  }}
 
 void XkbFreeGeomOverlays(XkbSectionPtr section, int first, int count,
                          Bool freeAll)
-{ (void)section; (void)first; (void)count; (void)freeAll; }
+{__unsafe {  (void)section; (void)first; (void)count; (void)freeAll;  }}
 
 void XkbFreeGeomPoints(XkbOutlinePtr outline, int first, int count,
                        Bool freeAll)
-{ (void)outline; (void)first; (void)count; (void)freeAll; }
+{__unsafe {  (void)outline; (void)first; (void)count; (void)freeAll;  }}
 
 void XkbFreeGeomProperties(XkbGeometryPtr geom, int first, int count,
                            Bool freeAll)
-{ (void)geom; (void)first; (void)count; (void)freeAll; }
+{__unsafe {  (void)geom; (void)first; (void)count; (void)freeAll;  }}
 
 void XkbFreeGeomRows(XkbSectionPtr section, int first, int count, Bool freeAll)
-{ (void)section; (void)first; (void)count; (void)freeAll; }
+{__unsafe {  (void)section; (void)first; (void)count; (void)freeAll;  }}
 
 void XkbFreeGeomSections(XkbGeometryPtr geom, int first, int count,
                          Bool freeAll)
-{ (void)geom; (void)first; (void)count; (void)freeAll; }
+{__unsafe {  (void)geom; (void)first; (void)count; (void)freeAll;  }}
 
 void XkbFreeGeomShapes(XkbGeometryPtr geom, int first, int count, Bool freeAll)
-{ (void)geom; (void)first; (void)count; (void)freeAll; }
+{__unsafe {  (void)geom; (void)first; (void)count; (void)freeAll;  }}
 
 void XkbFreeGeometry(XkbGeometryPtr geom, unsigned int which, Bool freeMap)
-{ (void)which; if (freeMap) free(geom); }
+{__unsafe {  (void)which; if (freeMap) free(geom);  }}

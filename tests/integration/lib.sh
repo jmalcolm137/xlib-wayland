@@ -79,7 +79,7 @@ build_motif() { # name
     local name="$1"
     need_apps
     [ -x "$WORK/$name" ] && return 0
-    cc -o "$WORK/$name" "$ROOT/tests/$name.c" -I"$APPS/include" \
+    cc -o "$WORK/$name" "$ROOT/tests/$name.c" -I"$ROOT/src/xlib" -I"$APPS/include" \
         -L"$BUILD" -L"$APPS/lib" -Wl,-rpath-link,"$BUILD" -lXm -lXt -lX11 ${CFLAGS:-}
 }
 build_xt() { # name
@@ -87,7 +87,7 @@ build_xt() { # name
     [ -n "$APPS" ] && [ -f "$APPS/lib/libXt.so" ] \
         || skip "set MW_APPS_PREFIX to a prefix with libXt"
     [ -x "$WORK/$name" ] && return 0
-    cc -o "$WORK/$name" "$ROOT/tests/$name.c" -I"$APPS/include" \
+    cc -o "$WORK/$name" "$ROOT/tests/$name.c" -I"$ROOT/src/xlib" -I"$APPS/include" \
         -L"$BUILD" -L"$APPS/lib" -Wl,-rpath-link,"$BUILD" -lXt -lX11 ${CFLAGS:-}
 }
 

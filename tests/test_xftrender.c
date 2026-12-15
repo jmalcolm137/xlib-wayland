@@ -5,6 +5,7 @@
  * Picture).  The shim used to drop these; this draws a glyph through a real
  * Picture and checks the pixels changed.
  */
+#include "mw_safe.h"
 #include <X11/Xlib.h>
 #include <X11/extensions/Xrender.h>
 #include <X11/Xft/Xft.h>
@@ -14,14 +15,14 @@
 #include <unistd.h>
 
 int main(void)
-{
+{__unsafe { 
     setbuf(stdout, NULL);
-    Display *d = XOpenDisplay(NULL);
+    Display *__single d = ((Display *__single)(XOpenDisplay(NULL)));
     if (!d) { fprintf(stderr, "test_xftrender: no display\n"); return 77;  /* skipped: no display */ }
-    int scr = DefaultScreen(d);
+    int scr = XDefaultScreen(d);
     const int W = 64, H = 64;
 
-    Window w = XCreateSimpleWindow(d, DefaultRootWindow(d), 0, 0, W, H, 0, 0, 0);
+    Window w = XCreateSimpleWindow(d, XDefaultRootWindow(d), 0, 0, W, H, 0, 0, 0);
     XSelectInput(d, w, ExposureMask);
     XMapWindow(d, w);
     for (;;) { XEvent e; XNextEvent(d, &e); if (e.type == Expose) break; }
@@ -33,7 +34,7 @@ int main(void)
     XFillRectangle(d, w, gc, 0, 0, W, H);
     XFlush(d);
 
-    XRenderPictFormat *fmt = XRenderFindVisualFormat(d, DefaultVisual(d, scr));
+    XRenderPictFormat *__single fmt = ((XRenderPictFormat *__single)(XRenderFindVisualFormat(d, XDefaultVisual(d, scr))));
     if (!fmt) { printf("XFT:NONE fmt=%p\n", (void *)fmt); return 1; }
     Picture dst = XRenderCreatePicture(d, w, fmt, 0, NULL);
     XRenderColor red = { 0xffff, 0, 0, 0xffff };
@@ -41,13 +42,13 @@ int main(void)
     fprintf(stderr, "XFT: pictures dst=%lu src=%lu\n",
             (unsigned long)dst, (unsigned long)src);
 
-    XftFont *font = XftFontOpenName(d, scr, "monospace-24");
+    XftFont *__single font = ((XftFont *__single)(XftFontOpenName(d, scr, "monospace-24")));
     if (!font) { printf("XFT:NONE font\n"); return 1; }
     fprintf(stderr, "XFT: font=%p\n", (void *)font);
 
     FT_UInt glyph = XftCharIndex(d, font, 'M');
     XftGlyphSpec spec;
-    memset(&spec, 0, sizeof spec);
+    mw_memset(&spec, 0, sizeof spec);
     spec.glyph = glyph;
     spec.x = 8;
     spec.y = 40;
@@ -56,7 +57,7 @@ int main(void)
     XFlush(d);
     fprintf(stderr, "XFT: rendered\n");
 
-    XImage *img = XGetImage(d, w, 0, 0, W, H, AllPlanes, ZPixmap);
+    XImage *__single img = ((XImage *__single)(XGetImage(d, w, 0, 0, W, H, AllPlanes, ZPixmap)));
     int hit = 0, nonblack = 0;
     unsigned maxr = 0, maxg = 0, maxb = 0;
     if (img) {
@@ -75,4 +76,4 @@ int main(void)
     printf("XFT:glyph=%u red=%d nonblack=%d maxrgb=%u,%u,%u\n",
            (unsigned)glyph, hit, nonblack, maxr, maxg, maxb);
     return (glyph && hit) ? 0 : 1;
-}
+ }}

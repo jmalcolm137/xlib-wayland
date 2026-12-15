@@ -15,6 +15,7 @@
  * Prints "MENU:<name>" and exits 0 when an item is selected, or
  * "MENU:TIMEOUT" and exits 1 if nothing is selected before the deadline.
  */
+#include "mw_safe.h"
 #include "mw_parse.h"
 #include <X11/Xlib.h>
 #include <stdio.h>
@@ -39,8 +40,8 @@
 #define ITEM_H 26
 #define ITEM_PITCH 30
 
-static Display *dpy;
-static GC gc;
+static Display *_Nullable dpy;
+static GC _Nullable gc;
 static Window main_w, bar_w, popup_w;
 static Window item[NITEMS];
 static const char *names[NITEMS] = { "Alpha", "Beta", "Quit" };
@@ -50,14 +51,14 @@ static int cycles;                 /* selections to make before exiting */
 static int selections;             /* selections made so far */
 
 static double now_ms(void)
-{
+{__unsafe { 
     struct timeval tv;
     gettimeofday(&tv, NULL);
     return tv.tv_sec * 1000.0 + tv.tv_usec / 1000.0;
-}
+ }}
 
 static const char *type_name(int t)
-{
+{__unsafe { 
     switch (t) {
     case Expose:          return "Expose";
     case EnterNotify:     return "EnterNotify";
@@ -71,20 +72,20 @@ static const char *type_name(int t)
     case FocusIn:         return "FocusIn";
     default:              return "other";
     }
-}
+ }}
 
 /* Which item window is this XID? */
 static int item_index(Window w)
-{
+{__unsafe { 
     for (int i = 0; i < NITEMS; i++)
-        if (item[i] == w) return i;
+        if (((Window *__unsafe_indexable)(item))[i] == w) return i;
     return -1;
-}
+ }}
 
 /* Cross-check: which item *should* have been hit, given coordinates that are
  * relative to the popup shell?  Used only to explain a failure. */
 static int item_index_at_shell(int x, int y)
-{
+{__unsafe { 
     for (int i = 0; i < NITEMS; i++) {
         int iy = ITEM_Y + i * ITEM_PITCH;
         if (x >= ITEM_X && x < ITEM_X + ITEM_W &&
@@ -92,34 +93,34 @@ static int item_index_at_shell(int x, int y)
             return i;
     }
     return -1;
-}
+ }}
 
 static void draw_item(int i, int armed)
-{
+{__unsafe { 
     XSetForeground(dpy, gc, armed ? 0x3060a0 : 0xd8d8d0);
-    XFillRectangle(dpy, item[i], gc, 0, 0, ITEM_W, ITEM_H);
+    XFillRectangle(dpy, ((Window *__unsafe_indexable)(item))[i], gc, 0, 0, ITEM_W, ITEM_H);
     XSetForeground(dpy, gc, 0x101010);
-    XDrawRectangle(dpy, item[i], gc, 0, 0, ITEM_W - 1, ITEM_H - 1);
-    XDrawString(dpy, item[i], gc, 8, 18, names[i], (int)strlen(names[i]));
+    XDrawRectangle(dpy, ((Window *__unsafe_indexable)(item))[i], gc, 0, 0, ITEM_W - 1, ITEM_H - 1);
+    XDrawString(dpy, ((Window *__unsafe_indexable)(item))[i], gc, 8, 18, ((const char * *__unsafe_indexable)(names))[i], (int)strlen(((const char * *__unsafe_indexable)(names))[i]));
     XFlush(dpy);
-}
+ }}
 
 static void draw_popup(void)
-{
+{__unsafe { 
     XSetForeground(dpy, gc, 0xf0f0e8);
     XFillRectangle(dpy, popup_w, gc, 0, 0, POPUP_W, POPUP_H);
     XSetForeground(dpy, gc, 0x606060);
     XDrawRectangle(dpy, popup_w, gc, 0, 0, POPUP_W - 1, POPUP_H - 1);
     XFlush(dpy);
-}
+ }}
 
 /* Build the popup shell and its item children once.  Motif does exactly this:
  * the menu shell is created with the cascade widget and reused for every
  * posting, dismissed with XUnmapWindow and re-posted with XMapWindow. */
 static void create_menu(void)
-{
+{__unsafe { 
     XSetWindowAttributes attr;
-    memset(&attr, 0, sizeof attr);
+    mw_memset(&attr, 0, sizeof attr);
     attr.override_redirect = True;
     attr.background_pixel = 0xf0f0e8;
 
@@ -136,25 +137,25 @@ static void create_menu(void)
 
     for (int i = 0; i < NITEMS; i++) {
         XSetWindowAttributes ia;
-        memset(&ia, 0, sizeof ia);
+        mw_memset(&ia, 0, sizeof ia);
         ia.background_pixel = 0xd8d8d0;
-        item[i] = XCreateWindow(dpy, popup_w, ITEM_X, ITEM_Y + i * ITEM_PITCH,
+        ((Window *__unsafe_indexable)(item))[i] = XCreateWindow(dpy, popup_w, ITEM_X, ITEM_Y + i * ITEM_PITCH,
                                 ITEM_W, ITEM_H, 0, CopyFromParent,
                                 InputOutput, CopyFromParent,
                                 CWBackPixel, &ia);
         /* Motif arms an item on EnterNotify and disarms on LeaveNotify, and
          * selects it on ButtonRelease inside it. */
-        XSelectInput(dpy, item[i],
+        XSelectInput(dpy, ((Window *__unsafe_indexable)(item))[i],
                      ExposureMask | ButtonPressMask | ButtonReleaseMask |
                      EnterWindowMask | LeaveWindowMask);
-        XMapWindow(dpy, item[i]);
+        XMapWindow(dpy, ((Window *__unsafe_indexable)(item))[i]);
     }
-}
+ }}
 
 /* Post the menu: map the shell, grab the pointer.  This is the Xlib-level
  * equivalent of XmMenuShell posting an XmPopupMenu. */
 static void post_menu(void)
-{
+{__unsafe { 
     XMapRaised(dpy, popup_w);
 
     /* owner_events=True: presses that land on an item must be delivered to
@@ -169,12 +170,12 @@ static void post_menu(void)
     posted = 1;
     printf("MENU:POSTED\n");
     fflush(stdout);
-}
+ }}
 
 /* Dismiss the menu, reusing the same shell window -- what Motif does on a
  * selection: ungrab, XUnmapWindow, and later XMapWindow again. */
 static void unpost_menu(void)
-{
+{__unsafe { 
     XUngrabPointer(dpy, CurrentTime);
     XUngrabKeyboard(dpy, CurrentTime);
     XUnmapWindow(dpy, popup_w);
@@ -182,25 +183,25 @@ static void unpost_menu(void)
     posted = 0;
     printf("MENU:UNPOSTED\n");
     fflush(stdout);
-}
+ }}
 
 int main(int argc, char **argv)
-{
-    double seconds = argc > 1 ? atof(argv[1]) : 5.0;
-    verbose = getenv("POPUP_VERBOSE") != NULL;
+{__unsafe { 
+    double seconds = argc > 1 ? atof(((char * *__unsafe_indexable)(argv))[1]) : 5.0;
+    verbose = mw_getenv("POPUP_VERBOSE") != NULL;
     /* Number of times the menu must be posted, selected from and dismissed.
      * More than one exercises the re-map path: after a NULL-buffer commit the
      * surface is "newly unmapped" and needs a fresh commit + configure + ack
      * before the next buffer is attached.  KWin killed NEdit with "attached
      * buffer before configure event" on that path. */
-    cycles = argc > 2 ? mw_parse_int(argv[2]) : 1;
+    cycles = argc > 2 ? mw_parse_int(((char * *__unsafe_indexable)(argv))[2]) : 1;
     if (cycles < 1) cycles = 1;
     int armed = -1, selected = -1;
 
     dpy = XOpenDisplay(NULL);
     if (!dpy) { fprintf(stderr, "cannot open display\n"); return 77;  /* skipped: no display */ }
 
-    main_w = XCreateWindow(dpy, RootWindow(dpy, DefaultScreen(dpy)), 0, 0,
+    main_w = XCreateWindow(dpy, XRootWindow(dpy, XDefaultScreen(dpy)), 0, 0,
                            300, 200, 1, CopyFromParent, InputOutput,
                            CopyFromParent, CWBackPixel,
                            &(XSetWindowAttributes){ .background_pixel = 0xffffff });
@@ -296,7 +297,7 @@ int main(int argc, char **argv)
             case ButtonRelease:
                 if (posted && item_index(e.xbutton.window) >= 0 &&
                     item_index(e.xbutton.window) == selected) {
-                    printf("MENU:%s\n", names[selected]);
+                    printf("MENU:%s\n", ((const char * *__unsafe_indexable)(names))[selected]);
                     fflush(stdout);
                     selections++;
                     if (selections >= cycles) {
@@ -325,4 +326,4 @@ int main(int argc, char **argv)
         }
         mw_test_wait(dpy, 50);
     }
-}
+ }}

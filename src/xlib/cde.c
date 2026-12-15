@@ -1,6 +1,8 @@
+#define _GNU_SOURCE 1
 /* cde.c — CDE / Motif desktop integration hooks (synthetic WM window,
  * workspace list/current state file, ToolTalk session advertisement).
  */
+#include "mw_safe.h"
 #include "internal.h"
 
 #include <errno.h>
@@ -18,22 +20,20 @@
 #define MW_ENABLE_CDE 1
 #endif
 
-extern char **environ;
-
 #if MW_ENABLE_CDE
 /* Read the Workspace Manager state: workspace names (comma separated) and the
  * current index.  Precedence is the runtime state file written by the WSM
  * bridge, then the CDE_WS_* environment, then the CDE default of four
  * workspaces. */
 static void mw_read_workspace_state(char *names, size_t namesz, int *current)
-{
+{__unsafe { 
     snprintf(names, namesz, "ws0,ws1,ws2,ws3");
     *current = 0;
 
-    const char *state = mw_secure_getenv("CDE_WSM_STATE");
+    const char *__single state = mw_cstr(mw_secure_getenv("CDE_WSM_STATE"));
     char path[1024];
     if (!state || !*state) {
-        const char *rt = mw_secure_getenv("XDG_RUNTIME_DIR");
+        const char *__single rt = mw_cstr(mw_secure_getenv("XDG_RUNTIME_DIR"));
         snprintf(path, sizeof path, "%s/cde-wayland/workspace",
                  (rt && *rt) ? rt : "/tmp");
         state = path;
@@ -41,78 +41,78 @@ static void mw_read_workspace_state(char *names, size_t namesz, int *current)
     int fd = mw_state_open(state, O_RDONLY, LOCK_SH);
     if (fd >= 0) {
         size_t len = 0;
-        char *buf = mw_state_read(fd, 64 * 1024, &len);
+        char *__single buf = mw_cstr(mw_state_read(fd, 64 * 1024, &len));
         flock(fd, LOCK_UN);
         close(fd);
         if (buf) {
-            for (char *p = buf; *p; ) {
-                char *nl = strchr(p, '\n');
+            for (char *__single p = mw_cstr(buf); *p; ) {
+                char *__single nl = mw_cstr(strchr(p, '\n'));
                 if (nl) *nl = '\0';
                 if (strncmp(p, "names=", 6) == 0) {
-                    size_t n = strcspn(p + 6, "\r\n");
+                    size_t n = strcspn(((char *)mw_forge((( (char *__unsafe_indexable)(p)) + (6)))), "\r\n");
                     if (n >= namesz) n = namesz - 1;
-                    memcpy(names, p + 6, n);
-                    names[n] = 0;
+                    mw_memcpy(names, ((char *)mw_forge((( (char *__unsafe_indexable)(p)) + (6)))), n);
+                    ((char *__unsafe_indexable)(names))[n] = 0;
                 } else if (strncmp(p, "current=", 8) == 0) {
-                    *current = mw_parse_int(p + 8);
+                    *current = mw_parse_int(((char *)mw_forge((( (char *__unsafe_indexable)(p)) + (8)))));
                 }
-                p = nl ? nl + 1 : p + strlen(p);
+                p = nl ? ((char *)mw_forge((( (char *__unsafe_indexable)(nl)) + (1)))) : ((char *)mw_forge((( (char *__unsafe_indexable)(p)) + (strlen(p)))));
             }
             free(buf);
         }
     }
 
-    const char *env = getenv("CDE_WS_NAMES");
+    const char *__single env = mw_cstr(mw_getenv("CDE_WS_NAMES"));
     if (env && *env) {
         size_t n = strlen(env);
         if (n >= namesz) n = namesz - 1;
-        memcpy(names, env, n);
-        names[n] = 0;
+        mw_memcpy(names, env, n);
+        ((char *__unsafe_indexable)(names))[n] = 0;
     }
-    env = getenv("CDE_WS_CURRENT");
+    env = mw_getenv("CDE_WS_CURRENT");
     if (env && *env) *current = mw_parse_int(env);
-}
+ }}
 
 /* Publish the workspace list and current workspace onto a synthetic WM
  * window. */
 static void mw_set_workspace_props(Display *d, MwWindow *wm)
-{
+{__unsafe { 
     char names_buf[512];
     int current = 0;
     mw_read_workspace_state(names_buf, sizeof names_buf, &current);
 
-    char *names = strdup(names_buf);
+    char *__single names = mw_cstr(mw_strdup(names_buf));
     if (!names) return;
     Atom ws[64];
     int nws = 0;
-    char *save_tok = NULL;
-    for (char *tok = strtok_r(names, ",", &save_tok); tok && nws < 64;
+    char *__single save_tok = mw_cstr(NULL);
+    for (char *__single tok = mw_cstr(strtok_r(names, ",", &save_tok)); tok && nws < 64;
          tok = strtok_r(NULL, ",", &save_tok)) {
-        while (*tok == ' ' || *tok == '\t') tok++;
-        if (*tok) ws[nws++] = mw_intern_atom(d, tok, False);
+        while (*tok == ' ' || *tok == '\t') ({ char * __mw_old = (tok); (tok) = ((char *)mw_forge((( (char *__unsafe_indexable)(tok)) + (1)))); __mw_old; });
+        if (*tok) ((Atom *__unsafe_indexable)(ws))[nws++] = mw_intern_atom(d, tok, False);
     }
     free(names);
     if (current < 0 || current >= nws) current = 0;
     if (nws <= 0) return;
 
     uint32_t list[64];
-    for (int i = 0; i < nws; i++) list[i] = (uint32_t)ws[i];
+    for (int i = 0; i < nws; i++) ((uint32_t *__unsafe_indexable)(list))[i] = (uint32_t)((Atom *__unsafe_indexable)(ws))[i];
     Atom pl = mw_intern_atom(d, "_DT_WORKSPACE_LIST", False);
     mw_set_prop(d, wm, pl, XA_ATOM, 32, (const unsigned char *)list,
                 (unsigned long)nws);
 
-    uint32_t cur = (uint32_t)ws[current];
+    uint32_t cur = (uint32_t)((Atom *__unsafe_indexable)(ws))[current];
     Atom pc = mw_intern_atom(d, "_DT_WORKSPACE_CURRENT", False);
     mw_set_prop(d, wm, pc, XA_ATOM, 32, (const unsigned char *)&cur, 1);
-}
+ }}
 #endif /* MW_ENABLE_CDE */
 
 /* Refresh a synthetic WM window's workspace properties from the current WSM
  * state.  Only a window carrying the synthetic list is the WM window. */
 void mw_refresh_workspace_props(Display *d, MwWindow *win)
-{
+{__unsafe { 
 #if MW_ENABLE_CDE
-    XDisplayImpl *dp = MWD(d);
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (dp->cde.ws_list == None)
         dp->cde.ws_list = mw_intern_atom(d, "_DT_WORKSPACE_LIST", false);
     if (mw_get_prop(d, win, dp->cde.ws_list))
@@ -120,41 +120,41 @@ void mw_refresh_workspace_props(Display *d, MwWindow *win)
 #else
     (void)d; (void)win;
 #endif
-}
+ }}
 
 void mw_cde_before_prop_get(Display *d, MwWindow *win, Atom property)
-{
+{__unsafe { 
 #if MW_ENABLE_CDE
-    XDisplayImpl *dp = MWD(d);
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if ((dp->cde.ws_list != None && property == dp->cde.ws_list) ||
         (dp->cde.ws_cur != None && property == dp->cde.ws_cur))
         mw_refresh_workspace_props(d, win);
 #else
     (void)d; (void)win; (void)property;
 #endif
-}
+ }}
 
 void mw_cde_patch_smprop(Display *d, Atom property, int format,
                          unsigned long nitems, unsigned char *data)
-{
+{__unsafe { 
 #if MW_ENABLE_CDE
-    XDisplayImpl *dp = MWD(d);
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (dp->cde.sm_win_info == None)
         dp->cde.sm_win_info = mw_intern_atom(d, "_DT_SM_WINDOW_INFO", true);
     if (dp->cde.sm_win_info != None && property == dp->cde.sm_win_info &&
         format == 32 && nitems >= 2 && data) {
         /* Substitute our local proxy window for the manager's. */
         uint32_t v = (uint32_t)mw_smprop_proxy_window(d);
-        memcpy(data + 4, &v, 4);                /* element 1 == smWindow */
+        mw_memcpy(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(data)) + (4)))), &v, 4);                /* element 1 == smWindow */
     }
 #else
     (void)d; (void)property; (void)format; (void)nitems; (void)data;
 #endif
-}
+ }}
 
 bool mw_cde_smprop_ready(const char *pname, const char *store_buf,
                          bool (*has_prop)(const char *, const char *))
-{
+{__unsafe { 
 #if MW_ENABLE_CDE
     /* dtstyle treats a present _DT_SM_WINDOW_INFO as "the session manager is
      * here", then insists on its state and screen-saver settings and exits if
@@ -168,24 +168,24 @@ bool mw_cde_smprop_ready(const char *pname, const char *store_buf,
     (void)pname; (void)store_buf; (void)has_prop;
 #endif
     return true;
-}
+ }}
 
 const char *mw_cde_motif_helper(void)
-{
+{__unsafe { 
 #if MW_ENABLE_CDE
-    const char *helper = mw_secure_getenv("CDE_MOTIF_HELPER");
+    const char *__single helper = mw_cstr(mw_secure_getenv("CDE_MOTIF_HELPER"));
     return (helper && *helper) ? helper : NULL;
 #else
     return NULL;
 #endif
-}
+ }}
 
 #if MW_ENABLE_CDE
 static void spawn_motif_helper(const char *helper, const char *profile,
                                const char *target)
-{
-    char *argv[] = { (char *)helper, "decor", "-a", (char *)profile,
-                     "-t", (char *)target, NULL };
+{__unsafe { 
+    char *argv[] = { (char *)mw_cstr(helper), "decor", "-a", (char *)mw_cstr(profile),
+                     "-t", (char *)mw_cstr(target), NULL };
     pid_t mid = fork();
     if (mid == 0) {
         pid_t pid;
@@ -194,15 +194,15 @@ static void spawn_motif_helper(const char *helper, const char *profile,
     }
     if (mid > 0)
         while (waitpid(mid, NULL, 0) < 0 && errno == EINTR) {}
-}
+ }}
 #endif
 
 void mw_cde_apply_motif_profiles(unsigned long win_id, const char *title,
                                  const char *app_id, uint32_t mask,
                                  bool *sent, uint32_t *prev_mask)
-{
+{__unsafe { 
 #if MW_ENABLE_CDE
-    const char *helper = mw_cde_motif_helper();
+    const char *__single helper = mw_cstr(mw_cde_motif_helper());
     if (!helper) return;
     if (*sent && mask == *prev_mask) return;
     if (!*sent && mask == 0) {
@@ -215,9 +215,9 @@ void mw_cde_apply_motif_profiles(unsigned long win_id, const char *title,
                 win_id, mask, title ? title : "(none)");
 
     char target[512];
-    if (title && title[0])
+    if (title && ((const char *__unsafe_indexable)(title))[0])
         snprintf(target, sizeof target, "/%s", title);
-    else if (app_id && app_id[0])
+    else if (app_id && ((const char *__unsafe_indexable)(app_id))[0])
         snprintf(target, sizeof target, "%%%s", app_id);
     else
         return;
@@ -234,7 +234,7 @@ void mw_cde_apply_motif_profiles(unsigned long win_id, const char *title,
         spawn_motif_helper(helper, "default", target);
     for (int i = 0; i < 5; i++) {
         if (mask & (1u << i))
-            spawn_motif_helper(helper, prof_names[i], target);
+            spawn_motif_helper(helper, ((const char *const *__unsafe_indexable)(prof_names))[i], target);
     }
     *sent = true;
     *prev_mask = mask;
@@ -242,31 +242,31 @@ void mw_cde_apply_motif_profiles(unsigned long win_id, const char *title,
     (void)win_id; (void)title; (void)app_id; (void)mask;
     (void)sent; (void)prev_mask;
 #endif
-}
+ }}
 
 #if MW_ENABLE_CDE
 static int g_no_wm_info;
 static pthread_once_t g_wm_info_once = PTHREAD_ONCE_INIT;
 
 static void check_no_wm_info(void)
-{
+{__unsafe { 
     /* Read once without calling unsetenv() (which races with concurrent
-     * getenv() calls in multi-threaded processes). */
-    const char *e = getenv("CDE_NO_WM_INFO");
+     * mw_getenv() calls in multi-threaded processes). */
+    const char *__single e = mw_cstr(mw_getenv("CDE_NO_WM_INFO"));
     g_no_wm_info = (e && *e) ? 1 : 0;
-}
+ }}
 #endif
 
 void mw_init_wm_window(Display *d)
-{
-    XDisplayImpl *dp = MWD(d);
-    MwWindow *root = mw_window(d, MWSCR(d)->root);
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
+    MwWindow *__single root = mw_window(d, MWSCR(d)->root);
     if (!root) return;
 
     /* Minimal EWMH identification is always published (independent of CDE
      * opt-outs) so toolkits enable _NET_WM_MOVERESIZE and _NET_WM_STATE. */
-    MwWindow *wm = mw_create_window(d, root->id, 0, 0, 1, 1, 0, 24,
-                                    InputOutput, &dp->visual, 0, NULL);
+    MwWindow *__single wm = ((MwWindow *__single)(mw_create_window(d, root->id, 0, 0, 1, 1, 0, 24,
+                                    InputOutput, &dp->visual, 0, NULL)));
     if (!wm) return;
 
     {
@@ -274,16 +274,16 @@ void mw_init_wm_window(Display *d)
         Atom check     = mw_intern_atom(d, "_NET_SUPPORTING_WM_CHECK", false);
         unsigned long atoms[16];
         int n = 0;
-        atoms[n++] = supported;
-        atoms[n++] = check;
-        atoms[n++] = mw_intern_atom(d, "_NET_WM_NAME", false);
-        atoms[n++] = mw_intern_atom(d, "_NET_WM_MOVERESIZE", false);
-        atoms[n++] = mw_intern_atom(d, "_NET_CLOSE_WINDOW", false);
-        atoms[n++] = mw_intern_atom(d, "_NET_ACTIVE_WINDOW", false);
-        atoms[n++] = mw_intern_atom(d, "_NET_WM_STATE", false);
-        atoms[n++] = mw_intern_atom(d, "_NET_WM_STATE_FULLSCREEN", false);
-        atoms[n++] = mw_intern_atom(d, "_NET_WM_STATE_MAXIMIZED_VERT", false);
-        atoms[n++] = mw_intern_atom(d, "_NET_WM_STATE_MAXIMIZED_HORZ", false);
+        ((unsigned long *__unsafe_indexable)(atoms))[n++] = supported;
+        ((unsigned long *__unsafe_indexable)(atoms))[n++] = check;
+        ((unsigned long *__unsafe_indexable)(atoms))[n++] = mw_intern_atom(d, "_NET_WM_NAME", false);
+        ((unsigned long *__unsafe_indexable)(atoms))[n++] = mw_intern_atom(d, "_NET_WM_MOVERESIZE", false);
+        ((unsigned long *__unsafe_indexable)(atoms))[n++] = mw_intern_atom(d, "_NET_CLOSE_WINDOW", false);
+        ((unsigned long *__unsafe_indexable)(atoms))[n++] = mw_intern_atom(d, "_NET_ACTIVE_WINDOW", false);
+        ((unsigned long *__unsafe_indexable)(atoms))[n++] = mw_intern_atom(d, "_NET_WM_STATE", false);
+        ((unsigned long *__unsafe_indexable)(atoms))[n++] = mw_intern_atom(d, "_NET_WM_STATE_FULLSCREEN", false);
+        ((unsigned long *__unsafe_indexable)(atoms))[n++] = mw_intern_atom(d, "_NET_WM_STATE_MAXIMIZED_VERT", false);
+        ((unsigned long *__unsafe_indexable)(atoms))[n++] = mw_intern_atom(d, "_NET_WM_STATE_MAXIMIZED_HORZ", false);
         XChangeProperty(d, root->id, supported, XA_ATOM, 32, PropModeReplace,
                         (unsigned char *)atoms, n);
         unsigned long wid = wm->id;
@@ -291,7 +291,7 @@ void mw_init_wm_window(Display *d)
                         (unsigned char *)&wid, 1);
         XChangeProperty(d, wm->id, check, XA_WINDOW, 32, PropModeReplace,
                         (unsigned char *)&wid, 1);
-        const char *name = "xlib-wayland";
+        const char *__single name = mw_cstr("xlib-wayland");
         XChangeProperty(d, wm->id, mw_intern_atom(d, "_NET_WM_NAME", false),
                         mw_intern_atom(d, "UTF8_STRING", false), 8,
                         PropModeReplace, (const unsigned char *)name,
@@ -302,7 +302,7 @@ void mw_init_wm_window(Display *d)
     /* Advertise the ToolTalk session on the root window, as a real X server's
      * session manager does. */
     {
-        const char *tt = getenv("TT_SESSION");
+        const char *__single tt = mw_cstr(mw_getenv("TT_SESSION"));
         if (tt && *tt) {
             Atom a1 = mw_intern_atom(d, "_SUN_TT_SESSION", false);
             Atom a2 = mw_intern_atom(d, "TT_SESSION", false);
@@ -318,12 +318,12 @@ void mw_init_wm_window(Display *d)
 
     Atom mwm_info = mw_intern_atom(d, "_MOTIF_WM_INFO", false);
     uint32_t info[2];
-    info[0] = 1;                  /* flags */
-    info[1] = (uint32_t)wm->id;   /* wmWindow */
+    ((uint32_t *__unsafe_indexable)(info))[0] = 1;                  /* flags */
+    ((uint32_t *__unsafe_indexable)(info))[1] = (uint32_t)wm->id;   /* wmWindow */
     mw_set_prop(d, root, mwm_info, mwm_info, 32, (const unsigned char *)info, 2);
 
     dp->cde.ws_list = mw_intern_atom(d, "_DT_WORKSPACE_LIST", false);
     dp->cde.ws_cur  = mw_intern_atom(d, "_DT_WORKSPACE_CURRENT", false);
     mw_set_workspace_props(d, wm);
 #endif
-}
+ }}

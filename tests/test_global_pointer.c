@@ -5,25 +5,26 @@
  * positive out-of-bounds and negative coordinates.
  */
 #define _POSIX_C_SOURCE 200809L
+#include "mw_safe.h"
 #include <X11/Xlib.h>
 #include <stdio.h>
 #include <time.h>
 
 static void sleep_ms(int ms)
-{
+{__unsafe { 
     struct timespec ts = { ms / 1000, (ms % 1000) * 1000000L };
     nanosleep(&ts, NULL);
-}
+ }}
 
 int main(void)
-{
-    Display *d = XOpenDisplay(NULL);
+{__unsafe { 
+    Display *__single d = ((Display *__single)(XOpenDisplay(NULL)));
     if (!d) {
         fprintf(stderr, "cannot open display\n");
         return 1;
     }
 
-    Window root = DefaultRootWindow(d);
+    Window root = XDefaultRootWindow(d);
     Window w = XCreateSimpleWindow(d, root, 0, 0, 200, 200, 0, 0, 0x202020);
     XSelectInput(d, w, ExposureMask | StructureNotifyMask);
     XMapWindow(d, w);
@@ -55,4 +56,4 @@ int main(void)
     XDestroyWindow(d, w);
     XCloseDisplay(d);
     return (seen_inside && seen_outside_pos && seen_outside_neg) ? 0 : 1;
-}
+ }}

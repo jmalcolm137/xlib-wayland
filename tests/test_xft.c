@@ -19,6 +19,7 @@
  * triangle drawn through the clipped picture that must appear only on the
  * clipped side.
  */
+#include "mw_safe.h"
 #include <X11/Xlib.h>
 #include <X11/Xft/Xft.h>
 #include <X11/extensions/Xrender.h>
@@ -28,13 +29,13 @@
 #include "mw_wait.h"
 
 int main(void)
-{
-    Display *d = XOpenDisplay(NULL);
+{__unsafe { 
+    Display *__single d = ((Display *__single)(XOpenDisplay(NULL)));
     if (!d) { printf("XFT:NODISPLAY\n"); return 77;  /* skipped: no display */ }
 
-    int s = DefaultScreen(d);
-    Window w = XCreateSimpleWindow(d, RootWindow(d, s), 0, 0, 320, 220, 0,
-                                   BlackPixel(d, s), WhitePixel(d, s));
+    int s = XDefaultScreen(d);
+    Window w = XCreateSimpleWindow(d, XRootWindow(d, s), 0, 0, 320, 220, 0,
+                                   XBlackPixel(d, s), XWhitePixel(d, s));
     XSelectInput(d, w, ExposureMask);
     XMapWindow(d, w);
     XFlush(d);
@@ -47,13 +48,13 @@ int main(void)
             break;
     }
 
-    XftDraw *draw = XftDrawCreate(d, w, DefaultVisual(d, s), DefaultColormap(d, s));
-    XftFont *font = XftFontOpenName(d, s, "DejaVu Sans-24");
+    XftDraw *__single draw = ((XftDraw *__single)(XftDrawCreate(d, w, XDefaultVisual(d, s), XDefaultColormap(d, s))));
+    XftFont *__single font = ((XftFont *__single)(XftFontOpenName(d, s, "DejaVu Sans-24")));
     XftColor black, red;
     if (!draw || !font ||
-        !XftColorAllocName(d, DefaultVisual(d, s), DefaultColormap(d, s),
+        !XftColorAllocName(d, XDefaultVisual(d, s), XDefaultColormap(d, s),
                            "black", &black) ||
-        !XftColorAllocName(d, DefaultVisual(d, s), DefaultColormap(d, s),
+        !XftColorAllocName(d, XDefaultVisual(d, s), XDefaultColormap(d, s),
                            "red", &red)) {
         printf("XFT:SETUP-FAILED\n");
         return 2;
@@ -105,4 +106,4 @@ int main(void)
         mw_test_wait(d, 200);
     }
     return 0;
-}
+ }}

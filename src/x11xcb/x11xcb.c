@@ -18,21 +18,21 @@ __unsafe static struct _Private { xcb_connection_t *_Unchecked _Nullable p; } co
 __unsafe static pthread_once_t conn_once = PTHREAD_ONCE_INIT;
 
 __unsafe static void conn_init(void)
-{
+{__unsafe { 
     conn.p = xcb_connect_to_fd(-1, NULL);
-}
+ }}
 
 __unsafe xcb_connection_t *XGetXCBConnection(Display *dpy)
-{
+{__unsafe { 
     (void)dpy;
     pthread_once(&conn_once, conn_init);
     return conn.p;
-}
+ }}
 
 /* Events always arrive through Xlib here: there is no XCB stream to hand over
  * (Qt's and GStreamer's xcb code ask for XCBOwnsEventQueue, then find the
  * connection above in its error state). */
 void XSetEventQueueOwner(Display *dpy, enum XEventQueueOwner owner)
-{
+{__unsafe { 
     (void)dpy; (void)owner;
-}
+ }}

@@ -4,6 +4,7 @@
  * bugs that froze Motif's clipboard: Cut used to spin forever and then fail
  * with "clipboard locked".
  */
+#include "mw_safe.h"
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <X11/Xatom.h>
@@ -16,13 +17,13 @@
 typedef struct { Window windowId; long lockLevel; } LockRec;
 
 int main(void)
-{
-    Display *d = XOpenDisplay(NULL);
+{__unsafe { 
+    Display *__single d = ((Display *__single)(XOpenDisplay(NULL)));
     if (!d)
         return mw_no_display();
-    Window root = DefaultRootWindow(d);
+    Window root = XDefaultRootWindow(d);
     Atom prop = XInternAtom(d, "TEST_LONG_PROP", False);
-    Atom at; int af; unsigned long ni, ba; unsigned char *data = NULL;
+    Atom at; int af; unsigned long ni, ba; unsigned char *__single data = ((unsigned char *__single)(NULL));
 
     /* 1. Format-32 property data is a long array: one long per element.  The
      *    protocol carries only the low 32 bits, but the client-side buffer is
@@ -35,7 +36,7 @@ int main(void)
                              &at, &af, &ni, &ba, &data) == Success);
     CHECK(af == 32 && ni == 2);
     CHECK(data && ((long *)data)[0] == 0x11223344L);
-    CHECK(data && ((long *)data)[1] == 0x4011c5L);
+    CHECK(data && ((__typeof__(*(((long *)data))) *__unsafe_indexable)(((long *)data)))[1] == 0x4011c5L);
     if (data) XFree(data);
 
     /* 2. The Motif lock record shape: {Window, long}.  Packing raw bytes
@@ -53,7 +54,7 @@ int main(void)
     CHECK(data && ni == 2);
     if (data) {
         LockRec out;
-        memcpy(&out, data, sizeof out);
+        mw_memcpy(&out, data, sizeof out);
         CHECK(out.windowId == 0x4011c5);
         CHECK(out.lockLevel == 1);
         XFree(data);
@@ -70,7 +71,7 @@ int main(void)
     XChangeProperty(d, root, timeAtom, timeAtom, 8, PropModeAppend, NULL, 0);
     XFlush(d);
     XEvent ev;
-    memset(&ev, 0, sizeof ev);
+    mw_memset(&ev, 0, sizeof ev);
     CHECK(XWindowEvent(d, root, PropertyChangeMask, &ev) == 1);
     CHECK(ev.type == PropertyNotify);
     CHECK(ev.xproperty.window == root);
@@ -86,7 +87,7 @@ int main(void)
         Window w1 = XCreateSimpleWindow(d, root, 0, 0, 10, 10, 0, 0, 0);
         Window w2 = XCreateSimpleWindow(d, root, 0, 0, 10, 10, 0, 0, 0);
         XEvent ev;
-        memset(&ev, 0, sizeof ev);
+        mw_memset(&ev, 0, sizeof ev);
 
         XSetSelectionOwner(d, clipsel, w1, CurrentTime);
         XSetSelectionOwner(d, clipsel, w2, CurrentTime);   /* clears w1 */
@@ -139,4 +140,4 @@ int main(void)
 
     XCloseDisplay(d);
     return mw_test_done();
-}
+ }}

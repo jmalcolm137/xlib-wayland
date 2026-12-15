@@ -24,6 +24,7 @@
  *   owner -> requestor   R <sel> <target> <prop>\n
  */
 #define _GNU_SOURCE
+#include "mw_safe.h"
 #include "internal.h"
 
 #include <errno.h>
@@ -46,101 +47,29 @@
 #define MWB_DEADLINE_MS 5000
 
 static int mwb_trace(void)
-{
+{__unsafe { 
     return MW_TRACE_DND();
-}
+ }}
 #define TR(...) do { if (mwb_trace()) { fprintf(stderr, "MWB[%d] ", (int)getpid()); fprintf(stderr, __VA_ARGS__); } } while (0)
 
-typedef struct MwXferReq {
-    Atom     selection, target, property;
-    Window   requestor;
-    Time     time;
-    struct MwXferReq *next;
-} MwXferReq;
-
-typedef struct MwBroker {
-    XDisplayImpl *dp;
-    int      listen_fd;
-    _Atomic int xfer_fd;     /* outbound connection we are waiting on, or -1 */
-    char     dir[192];
-    char     sock_path[224];
-    char     reg_path[224];
-    int      mypid;
-    bool     enabled;
-    char   **sets;
-    int      nsets;
-    Atom     proxy_prop;
-    unsigned proxy_seq;   /* makes each serve's property name unique */
-    unsigned xfer_id_seq; /* request ids */
-
-    /* A connection accepted whose request has not fully arrived yet.  Kept
-     * rather than dropped, so the peer's write does not fail. */
-    _Atomic int accept_fd;
-    uint64_t accept_deadline_ms;
-    char     accept_buf[1700];
-    size_t   accept_len;
-
-    /* Conversions waiting for the one in-flight slot.  Only one can be in
-     * flight at a time, but a client may have several outstanding (the colour
-     * server palette and a drag's file list, say); queueing them keeps a
-     * request from being refused just because another was in progress. */
-    MwXferReq *xfer_queue;
-
-    /* inbound: we asked a remote owner and are waiting for the reply */
-    struct {
-        bool     active;
-        int      fd;
-        int      retries;
-        unsigned id;         /* request id; replies must echo it */
-        Atom     selection, target, property;
-        Window   requestor;
-        Time     time;
-        uint64_t deadline_ms;
-        char    *buf;        /* grows with the reply (hex doubles the data) */
-        size_t   len, cap;
-    } xfer;
-
-    /* outbound: we own the selection and are servicing a remote request */
-    struct {
-        bool           active;
-        int            fd;
-        unsigned       id;   /* echoed back so the peer can match the reply */
-        Atom           selection, target, property;
-        Window         proxy_win;
-        bool           got_prop;
-        Atom           ptype;
-        int            pformat;
-        unsigned long  pnitems;
-        unsigned char *pdata;
-        size_t         pnbytes;
-        uint64_t       deadline_ms;
-        /* The reply, once built, goes out as the peer takes it: a peer that
-         * does not read must not block this client. */
-        bool           sending;
-        char          *out;
-        size_t         out_len, out_off;
-        bool           motif;  /* a Motif drag's icc conversion: tell dnd.c */
-    } serve;
-    _Atomic int send_fd;     /* the serve fd while sending, or -1 */
-} MwBroker;
 
 /* ------------------------------------------------------------------ utils */
 
 static uint64_t now_ms(void)
-{
+{__unsafe { 
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (uint64_t)ts.tv_sec * 1000u + (uint64_t)(ts.tv_nsec / 1000000);
-}
+ }}
 
 static void hexenc_str(const char *s, char *out, size_t outsz)
-{
+{__unsafe { 
     if (!out || outsz == 0) return;
-    if (!s) { out[0] = 0; return; }
+    if (!s) { ((char *__unsafe_indexable)(out))[0] = 0; return; }
     size_t n = strlen(s);
     if (n > (outsz - 1) / 2) n = (outsz - 1) / 2;
-    mw_hex_encode((const unsigned char *)s, n, out);
-}
+    mw_hex_encode((const unsigned char *)mw_cstr(s), n, out);
+ }}
 
 /* ---------------------------------------------------------- shared registry */
 
@@ -150,7 +79,7 @@ static void hexenc_str(const char *s, char *out, size_t outsz)
 #define MWB_PROP_MAX ((size_t)64 << 20)
 
 static void reg_set(MwBroker *b, const char *name, int pid)
-{
+{__unsafe { 
     if (!name || !*name || strpbrk(name, "\t\r\n")) return;
     int fd = open(b->reg_path, O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0600);
     if (fd < 0) return;
@@ -158,7 +87,7 @@ static void reg_set(MwBroker *b, const char *name, int pid)
     flock(fd, LOCK_EX);
 
     /* Read the whole file (bounded). */
-    char  *text = NULL;
+    char  *__single text = mw_cstr(NULL);
     size_t cap = 0, len = 0;
     char   chunk[512];
     ssize_t n;
@@ -167,36 +96,36 @@ static void reg_set(MwBroker *b, const char *name, int pid)
         if (len + (size_t)n + 1 > MWB_REG_MAX) { oom = true; break; }
         if (len + (size_t)n + 1 > cap) {
             cap = (len + (size_t)n + 1) * 2;
-            char *nt = realloc(text, cap);
+            char *__single nt = mw_v(realloc(text, cap));
             if (!nt) { oom = true; break; }
             text = nt;
         }
-        memcpy(text + len, chunk, (size_t)n);
+        mw_memcpy(((char *)mw_forge((( (char *__unsafe_indexable)(text)) + (len)))), chunk, (size_t)n);
         len += (size_t)n;
     }
     if (oom) { free(text); flock(fd, LOCK_UN); close(fd); return; }
     if (!text) { text = malloc(1); if (!text) { flock(fd, LOCK_UN); close(fd); return; } }
-    text[len] = 0;
+    ((char *__unsafe_indexable)(text))[len] = 0;
 
     /* Rewrite it without any existing entry for this name. */
     size_t nlen = strlen(name);
     size_t ocap = len + nlen + 32;
-    char  *out = malloc(ocap);
+    char  *__single out = mw_v(malloc(ocap));
     if (!out) { free(text); flock(fd, LOCK_UN); close(fd); return; }
     size_t olen = 0;
-    char  *p = text;
+    char  *__single p = mw_cstr(text);
     while (*p) {
-        char  *nl = strchr(p, '\n');
+        char  *__single nl = mw_cstr(strchr(p, '\n'));
         size_t ll = nl ? (size_t)(nl - p) : strlen(p);
-        if (!(ll > nlen && p[nlen] == '\t' && strncmp(p, name, nlen) == 0)) {
-            memcpy(out + olen, p, ll);
+        if (!(ll > nlen && ((char *__unsafe_indexable)(p))[nlen] == '\t' && strncmp(p, name, nlen) == 0)) {
+            mw_memcpy(((char *)mw_forge((( (char *__unsafe_indexable)(out)) + (olen)))), p, ll);
             olen += ll;
-            out[olen++] = '\n';
+            ((char *__unsafe_indexable)(out))[olen++] = '\n';
         }
-        p = nl ? nl + 1 : p + ll;
+        p = nl ? ((char *)mw_forge((( (char *__unsafe_indexable)(nl)) + (1)))) : ((char *)mw_forge((( (char *__unsafe_indexable)(p)) + (ll))));
     }
     if (pid > 0) {
-        int w = snprintf(out + olen, ocap - olen, "%s\t%d\n", name, pid);
+        int w = snprintf(((char *)mw_forge((( (char *__unsafe_indexable)(out)) + (olen)))), ocap - olen, "%s\t%d\n", name, pid);
         if (w > 0 && (size_t)w < ocap - olen) olen += (size_t)w;
     }
     if (ftruncate(fd, 0) != 0) { /* best effort */ }
@@ -207,62 +136,62 @@ static void reg_set(MwBroker *b, const char *name, int pid)
     free(text);
     flock(fd, LOCK_UN);
     close(fd);
-}
+ }}
 
 static int reg_get(MwBroker *b, const char *name)
-{
+{__unsafe { 
     int fd = open(b->reg_path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
     if (fd < 0) return 0;
     if (!mw_fd_owned_regular(fd)) { close(fd); return 0; }
     flock(fd, LOCK_SH);
-    FILE *f = fdopen(fd, "r");
+    FILE *__single f = ((FILE *__single)(fdopen(fd, "r")));
     if (!f) { flock(fd, LOCK_UN); close(fd); return 0; }
     char line[512];
     int  pid = 0;
     size_t nlen = strlen(name);
     while (fgets(line, sizeof line, f)) {
-        if (strncmp(line, name, nlen) == 0 && line[nlen] == '\t') {
-            pid = mw_parse_int(line + nlen + 1);
+        if (strncmp(line, name, nlen) == 0 && ((char *__unsafe_indexable)(line))[nlen] == '\t') {
+            pid = mw_parse_int(((char *)mw_forge((( (char *__unsafe_indexable)(((char *)mw_forge((( (char *__unsafe_indexable)(line)) + (nlen)))))) + (1)))));
             break;
         }
     }
     flock(fd, LOCK_UN);
     fclose(f);
     return pid;
-}
+ }}
 
 /* --------------------------------------------------------------- helpers */
 
 static bool atom_is_shared(MwBroker *b, Display *d, Atom selection)
-{
+{__unsafe { 
     if (!b->enabled) return false;
-    const char *name = XGetAtomName(d, selection);
+    const char *__single name = mw_cstr(XGetAtomName(d, selection));
     if (!name) return false;
     bool share = false;
     for (int i = 0; i < b->nsets && !share; i++) {
-        size_t l = strlen(b->sets[i]);
-        if (l && strncmp(name, b->sets[i], l) == 0) share = true;
+        size_t l = strlen(((char * *__unsafe_indexable)(b->sets))[i]);
+        if (l && strncmp(name, ((char * *__unsafe_indexable)(b->sets))[i], l) == 0) share = true;
     }
     XFree((char *)name);
     return share;
-}
+ }}
 
 /* ----------------------------------------------------------- lifecycle */
 
 static void broker_sync_wake(MwBroker *b)
-{
+{__unsafe { 
     if (!b || !b->dp) return;
     int lfd = (!b->serve.active && b->accept_fd < 0) ? b->listen_fd : -1;
     mw_wakeup_watch_broker(b->dp, lfd, b->xfer_fd, b->accept_fd, b->send_fd);
-}
+ }}
 
 void mw_broker_init(Display *d)
-{
-    XDisplayImpl *dp = MWD(d);
-    const char *env = getenv("XLIB_WAYLAND_SHARE_SELECTIONS");
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
+    const char *__single env = mw_cstr(mw_getenv("XLIB_WAYLAND_SHARE_SELECTIONS"));
     if (!env || !*env) return;              /* sharing off by default */
 
-    MwBroker *b = calloc(1, sizeof *b);
+    MwBroker *__single b = ((MwBroker *__single)(calloc(1, sizeof *b)));
     if (!b) return;
     b->dp = dp;
     b->listen_fd = b->xfer_fd = -1;
@@ -274,22 +203,22 @@ void mw_broker_init(Display *d)
     b->serve.fd = -1;
 
     /* parse the comma-separated prefix list */
-    char *list = strdup(env);
+    char *__single list = mw_cstr(mw_strdup(env));
     if (!list) { free(b); return; }
-    char *save_tok = NULL;
-    for (char *tok = strtok_r(list, ",", &save_tok); tok; tok = strtok_r(NULL, ",", &save_tok)) {
-        while (*tok == ' ') tok++;
+    char *__single save_tok = mw_cstr(NULL);
+    for (char *__single tok = mw_cstr(strtok_r(list, ",", &save_tok)); tok; tok = strtok_r(NULL, ",", &save_tok)) {
+        while (*tok == ' ') ({ char * __mw_old = (tok); (tok) = ((char *)mw_forge((( (char *__unsafe_indexable)(tok)) + (1)))); __mw_old; });
         if (!*tok) continue;
-        char **ns = realloc(b->sets, sizeof(char *) * (size_t)(b->nsets + 1));
-        char *dup = ns ? strdup(tok) : NULL;
+        char **__single ns = ((char **__single)(realloc(b->sets, sizeof(char *) * (size_t)(b->nsets + 1))));
+        char *__single dup = mw_cstr(ns ? mw_strdup(tok) : NULL);
         if (!ns || !dup) { free(dup); if (ns) b->sets = ns; break; }
         b->sets = ns;
-        b->sets[b->nsets++] = dup;
+        ((char * *__unsafe_indexable)(b->sets))[b->nsets++] = dup;
     }
     free(list);
 
     if (!mw_runtime_dir(b->dir, sizeof b->dir)) {     /* no safe directory */
-        for (int i = 0; i < b->nsets; i++) free(b->sets[i]);
+        for (int i = 0; i < b->nsets; i++) free(((char * *__unsafe_indexable)(b->sets))[i]);
         free(b->sets);
         free(b);
         return;
@@ -298,11 +227,11 @@ void mw_broker_init(Display *d)
     snprintf(b->reg_path, sizeof b->reg_path, "%s/selections", b->dir);
 
     struct sockaddr_un sa;
-    memset(&sa, 0, sizeof sa);
+    mw_memset(&sa, 0, sizeof sa);
     sa.sun_family = AF_UNIX;
     size_t spl = strlen(b->sock_path);
     if (spl < sizeof sa.sun_path) {
-        memcpy(sa.sun_path, b->sock_path, spl + 1);
+        mw_memcpy(sa.sun_path, b->sock_path, spl + 1);
         unlink(b->sock_path);
         b->listen_fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
         if (b->listen_fd < 0 ||
@@ -317,12 +246,12 @@ void mw_broker_init(Display *d)
     TR("init pid=%d sock=%s sets=%d\n", b->mypid, b->sock_path, b->nsets);
     dp->broker = b;
     broker_sync_wake(b);
-}
+ }}
 
 void mw_broker_fini(Display *d)
-{
-    XDisplayImpl *dp = MWD(d);
-    MwBroker *b = dp->broker;
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
+    MwBroker *__single b = ((MwBroker *__single)(dp->broker));
     if (!b) return;
     mw_wakeup_watch_broker(dp, -1, -1, -1, -1);
     if (b->listen_fd >= 0) close(b->listen_fd);
@@ -334,38 +263,38 @@ void mw_broker_fini(Display *d)
     free(b->serve.out);
     free(b->xfer.buf);
     while (b->xfer_queue) {
-        MwXferReq *r = b->xfer_queue;
+        MwXferReq *__single r = ((MwXferReq *__single)(b->xfer_queue));
         b->xfer_queue = r->next;
         free(r);
     }
     unlink(b->sock_path);
-    for (int i = 0; i < b->nsets; i++) free(b->sets[i]);
+    for (int i = 0; i < b->nsets; i++) free(((char * *__unsafe_indexable)(b->sets))[i]);
     free(b->sets);
     free(b);
     dp->broker = NULL;
-}
+ }}
 
 static void poke(MwBroker *b)
-{
+{__unsafe { 
     broker_sync_wake(b);
-}
+ }}
 
 /* ------------------------------------------------------------- ownership */
 
 void mw_broker_owner_changed(Display *d, Atom selection, Window owner)
-{
-    MwBroker *b = MWD(d)->broker;
+{__unsafe { 
+    MwBroker *__single b = ((MwBroker *__single)(MWD(d)->broker));
     if (!b || !atom_is_shared(b, d, selection)) return;
     /* The DnD bridge owns a remote initiator's icc handle locally as a proxy so
      * the drop site's converts reach it; that must not overwrite the real
      * owner's registry entry. */
     if (mw_dnd_owns_window(d, owner)) return;
-    const char *name = XGetAtomName(d, selection);
+    const char *__single name = mw_cstr(XGetAtomName(d, selection));
     if (!name) return;
     TR("owner %s -> %s\n", name, owner != None ? "us" : "none");
     reg_set(b, name, owner != None ? b->mypid : 0);
     XFree((char *)name);
-}
+ }}
 
 /* ----------------------------------------------------------- requestor */
 
@@ -374,11 +303,11 @@ void mw_broker_owner_changed(Display *d, Atom selection, Window owner)
  * owner). */
 static bool xfer_start(Display *d, Atom selection, Atom target, Atom property,
                        Window requestor, Time time)
-{
-    MwBroker *b = MWD(d)->broker;
+{__unsafe { 
+    MwBroker *__single b = ((MwBroker *__single)(MWD(d)->broker));
     if (!b || b->xfer.active) return false;
 
-    const char *selname = XGetAtomName(d, selection);
+    const char *__single selname = mw_cstr(XGetAtomName(d, selection));
     if (!selname) return false;
     int owner_pid = reg_get(b, selname);
     TR("convert begin %s shared=%d owner_pid=%d mypid=%d\n", selname,
@@ -391,9 +320,9 @@ static bool xfer_start(Display *d, Atom selection, Atom target, Atom property,
     if (pl < 0 || (size_t)pl >= sizeof sa.sun_path) { XFree((char *)selname); return false; }
     int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
     if (fd < 0) { XFree((char *)selname); return false; }
-    memset(&sa, 0, sizeof sa);
+    mw_memset(&sa, 0, sizeof sa);
     sa.sun_family = AF_UNIX;
-    memcpy(sa.sun_path, path, (size_t)pl + 1);
+    mw_memcpy(sa.sun_path, path, (size_t)pl + 1);
     if (connect(fd, (struct sockaddr *)&sa, sizeof sa) != 0) {
         close(fd);
         XFree((char *)selname);
@@ -404,8 +333,8 @@ static bool xfer_start(Display *d, Atom selection, Atom target, Atom property,
     TR("convert %s: prev active=%d fd=%d newfd=%d\n", selname,
        b->xfer.active, b->xfer.fd, fd);
 
-    const char *tname = XGetAtomName(d, target);
-    const char *pname = XGetAtomName(d, property == None ? target : property);
+    const char *__single tname = mw_cstr(XGetAtomName(d, target));
+    const char *__single pname = mw_cstr(XGetAtomName(d, property == None ? target : property));
     char hs[512], ht[512], hp[512];
     hexenc_str(selname, hs, sizeof hs);
     hexenc_str(tname ? tname : "", ht, sizeof ht);
@@ -435,16 +364,16 @@ static bool xfer_start(Display *d, Atom selection, Atom target, Atom property,
     mw_io_update_wake(d);
     poke(b);
     return true;
-}
+ }}
 
 /* Start the next queued conversion, or refuse it so the waiting client is not
  * left without a SelectionNotify. */
 static void xfer_next(Display *d)
-{
-    MwBroker *b = MWD(d)->broker;
+{__unsafe { 
+    MwBroker *__single b = ((MwBroker *__single)(MWD(d)->broker));
     if (!b) return;
     while (b->xfer_queue && !b->xfer.active) {
-        MwXferReq *r = b->xfer_queue;
+        MwXferReq *__single r = ((MwXferReq *__single)(b->xfer_queue));
         b->xfer_queue = r->next;
         if (xfer_start(d, r->selection, r->target, r->property, r->requestor,
                        r->time)) {
@@ -452,7 +381,7 @@ static void xfer_next(Display *d)
             return;
         }
         XSelectionEvent se;
-        memset(&se, 0, sizeof se);
+        mw_memset(&se, 0, sizeof se);
         se.type = SelectionNotify;
         se.display = d;
         se.requestor = r->requestor;
@@ -463,12 +392,12 @@ static void xfer_next(Display *d)
         mw_put_event(d, (XEvent *)&se);
         free(r);
     }
-}
+ }}
 
 bool mw_broker_convert(Display *d, Atom selection, Atom target, Atom property,
                        Window requestor, Time time)
-{
-    MwBroker *b = MWD(d)->broker;
+{__unsafe { 
+    MwBroker *__single b = ((MwBroker *__single)(MWD(d)->broker));
     if (!b || !atom_is_shared(b, d, selection)) return false;
     if (!b->xfer.active)
         return xfer_start(d, selection, target, property, requestor, time);
@@ -477,19 +406,19 @@ bool mw_broker_convert(Display *d, Atom selection, Atom target, Atom property,
      * the colour palette and a drag's file list, say.  Queue rather than drop:
      * a request that never gets a reply stalls the client's transfer (and a
      * failed file transfer is fatal to some CDE applications). */
-    MwXferReq *r = calloc(1, sizeof *r);
+    MwXferReq *__single r = ((MwXferReq *__single)(calloc(1, sizeof *r)));
     if (!r) return false;
     r->selection = selection;
     r->target = target;
     r->property = property;
     r->requestor = requestor;
     r->time = time;
-    MwXferReq **pp = &b->xfer_queue;
+    MwXferReq **__single pp = ((MwXferReq **__single)(&b->xfer_queue));
     while (*pp) pp = &(*pp)->next;
     *pp = r;
     TR("queued convert %lu (xfer busy)\n", (unsigned long)selection);
     return true;
-}
+ }}
 
 /* -------------------------------------------------------------- server */
 
@@ -498,20 +427,20 @@ bool mw_broker_convert(Display *d, Atom selection, Atom target, Atom property,
  * (while a serve is running it stays readable, and re-arming it would bounce
  * wakeups between the two threads until the serve ends). */
 static void broker_rearm(MwBroker *b)
-{
+{__unsafe { 
     broker_sync_wake(b);
-}
+ }}
 
 int mw_broker_out_fd(Display *d)
-{
-    MwBroker *b = MWD(d)->broker;
+{__unsafe { 
+    MwBroker *__single b = ((MwBroker *__single)(MWD(d)->broker));
     return b ? b->send_fd : -1;
-}
+ }}
 
 /* The serve is over (sent, refused or abandoned): release it. */
 static void serve_close(Display *d)
-{
-    MwBroker *b = MWD(d)->broker;
+{__unsafe { 
+    MwBroker *__single b = ((MwBroker *__single)(MWD(d)->broker));
     bool motif = b->serve.motif;
     atomic_store_explicit(&b->send_fd, -1, memory_order_seq_cst);
     if (b->serve.fd >= 0) close(b->serve.fd);
@@ -529,18 +458,18 @@ static void serve_close(Display *d)
     if (motif) mw_dnd_serve_done(d);
     broker_rearm(b);
     mw_io_update_wake(d);
-}
+ }}
 
 /* Write as much of the reply as the peer takes now; the rest goes when the
  * socket is writable again (the broker thread wakes us).  Each bit of
  * progress extends the deadline, so only a peer that stops reading
  * altogether is given up on. */
 static void serve_send(Display *d)
-{
-    MwBroker *b = MWD(d)->broker;
+{__unsafe { 
+    MwBroker *__single b = ((MwBroker *__single)(MWD(d)->broker));
     if (!b->serve.sending) return;
     while (b->serve.out_off < b->serve.out_len) {
-        ssize_t n = mw_write_some(b->serve.fd, b->serve.out + b->serve.out_off,
+        ssize_t n = mw_write_some(b->serve.fd, ((char *)mw_forge((( (char *__unsafe_indexable)(b->serve.out)) + (b->serve.out_off)))),
                                   b->serve.out_len - b->serve.out_off);
         if (n < 0) { serve_close(d); return; }       /* the peer went away */
         if (n == 0) break;                            /* full: wait */
@@ -555,22 +484,22 @@ static void serve_send(Display *d)
     atomic_store_explicit(&b->send_fd, b->serve.fd, memory_order_seq_cst);
     broker_rearm(b);
     mw_io_update_wake(d);
-}
+ }}
 
 /* Build the reply (the data, or a refusal) and start sending it. */
 static void serve_finish(Display *d, bool refuse)
-{
-    XDisplayImpl *dp = MWD(d);
-    MwBroker *b = dp->broker;
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
+    MwBroker *__single b = ((MwBroker *__single)(dp->broker));
     if (!b || !b->serve.active || b->serve.sending) return;
 
     /* A conversion for a Motif drag's icc handle: when it is done the
      * destination has the data, so the initiator's own drag can be ended (the
      * source shim defers that until the relay completes). */
     {
-        const char *sn = XGetAtomName(d, b->serve.selection);
+        const char *__single sn = mw_cstr(XGetAtomName(d, b->serve.selection));
         if (sn && strncmp(sn, "_MOTIF_ATOM_", 12) == 0) b->serve.motif = true;
-        const char *tn = XGetAtomName(d, b->serve.target);
+        const char *__single tn = mw_cstr(XGetAtomName(d, b->serve.target));
         TR("serve finish fd=%d refuse=%d sel=%s tgt=%s bytes=%zu\n",
            b->serve.fd, refuse, sn ? sn : "?", tn ? tn : "?",
            b->serve.pnbytes);
@@ -579,9 +508,9 @@ static void serve_finish(Display *d, bool refuse)
     }
     if (b->serve.fd < 0) { serve_close(d); return; }
 
-    const char *sn = XGetAtomName(d, b->serve.selection);
-    const char *tn = XGetAtomName(d, b->serve.target);
-    const char *pn = XGetAtomName(d, b->serve.property);
+    const char *__single sn = mw_cstr(XGetAtomName(d, b->serve.selection));
+    const char *__single tn = mw_cstr(XGetAtomName(d, b->serve.target));
+    const char *__single pn = mw_cstr(XGetAtomName(d, b->serve.property));
     char hs[512], ht[512], hp[512], hy[512] = "";
     hexenc_str(sn ? sn : "", hs, sizeof hs);
     hexenc_str(tn ? tn : "", ht, sizeof ht);
@@ -596,7 +525,7 @@ static void serve_finish(Display *d, bool refuse)
     if (refuse || !b->serve.got_prop) {
         hl = snprintf(head, sizeof head, "R %u %s %s %s\n", b->serve.id, hs, ht, hp);
     } else {
-        const char *yn = XGetAtomName(d, b->serve.ptype);
+        const char *__single yn = mw_cstr(XGetAtomName(d, b->serve.ptype));
         hexenc_str(yn ? yn : "", hy, sizeof hy);
         if (yn) XFree((char *)yn);
         hl = snprintf(head, sizeof head, "D %u %s %s %s %s %d %lu %zu\n",
@@ -605,17 +534,17 @@ static void serve_finish(Display *d, bool refuse)
         body = b->serve.pnbytes * 2 + 1;
     }
     if (hl < 0 || (size_t)hl >= sizeof head) { serve_close(d); return; }
-    char *out = malloc((size_t)hl + body);
+    char *__single out = mw_v(malloc((size_t)hl + body));
     if (!out) { serve_close(d); return; }
-    memcpy(out, head, (size_t)hl);
+    mw_memcpy(out, head, (size_t)hl);
     if (body) {
-        static const char *hx = "0123456789abcdef";
-        char *h = out + hl;
+        static const char hx[] = "0123456789abcdef";
+        char *h = ((char *)mw_forge((( (char *__unsafe_indexable)(out)) + (hl))));
         for (size_t i = 0; i < b->serve.pnbytes; i++) {
-            h[i * 2] = hx[(b->serve.pdata[i] >> 4) & 0xf];
-            h[i * 2 + 1] = hx[b->serve.pdata[i] & 0xf];
+            ((char *__unsafe_indexable)(h))[i * 2] = ((const char *__unsafe_indexable)(hx))[(((unsigned char *__unsafe_indexable)(b->serve.pdata))[i] >> 4) & 0xf];
+            ((char *__unsafe_indexable)(h))[i * 2 + 1] = ((const char *__unsafe_indexable)(hx))[((unsigned char *__unsafe_indexable)(b->serve.pdata))[i] & 0xf];
         }
-        h[b->serve.pnbytes * 2] = '\n';
+        ((char *__unsafe_indexable)(h))[b->serve.pnbytes * 2] = '\n';
     }
     free(b->serve.pdata);              /* the reply holds it now */
     b->serve.pdata = NULL;
@@ -625,15 +554,15 @@ static void serve_finish(Display *d, bool refuse)
     b->serve.sending = true;
     b->serve.deadline_ms = now_ms() + MWB_DEADLINE_MS;
     serve_send(d);
-}
+ }}
 
 static void serve_read(Display *d);
 
 /* Accept a connection and start servicing a CONVERT. */
 static void serve_accept(Display *d)
-{
-    XDisplayImpl *dp = MWD(d);
-    MwBroker *b = dp->broker;
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
+    MwBroker *__single b = ((MwBroker *__single)(dp->broker));
     if (b->serve.active || b->accept_fd >= 0) return;   /* one at a time */
     int fd = accept4(b->listen_fd, NULL, NULL, SOCK_CLOEXEC | SOCK_NONBLOCK);
     if (fd < 0) return;
@@ -643,26 +572,26 @@ static void serve_accept(Display *d)
     b->accept_deadline_ms = now_ms() + 3000;
     b->accept_len = 0;
     serve_read(d);
-}
+ }}
 
 /* Read a request off an accepted connection.  The request may not have arrived
  * yet (the peer connects and then writes): keep the fd and finish on a later
  * pump rather than closing it, which would make the peer's write fail with
  * EPIPE/SIGPIPE and kill it. */
 static void serve_read(Display *d)
-{
-    XDisplayImpl *dp = MWD(d);
-    MwBroker *b = dp->broker;
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
+    MwBroker *__single b = ((MwBroker *__single)(dp->broker));
     int fd = b->accept_fd;
     if (fd < 0) return;
 
     bool complete = false;
     for (;;) {
-        ssize_t n = read(fd, b->accept_buf + b->accept_len,
+        ssize_t n = read(fd, ((char *)mw_forge((( (char *__unsafe_indexable)(b->accept_buf)) + (b->accept_len)))),
                          sizeof b->accept_buf - 1 - b->accept_len);
         if (n > 0) {
             b->accept_len += (size_t)n;
-            b->accept_buf[b->accept_len] = 0;
+            ((char *__unsafe_indexable)(b->accept_buf))[b->accept_len] = 0;
             if (strchr(b->accept_buf, '\n')) { complete = true; break; }
             if (b->accept_len >= sizeof b->accept_buf - 1) { complete = true; break; }
             continue;
@@ -681,8 +610,8 @@ static void serve_read(Display *d)
 
     char hs[512] = "", ht[512] = "", hp[512] = "";
     unsigned id = 0;
-    if (b->accept_buf[0] != 'C' || b->accept_buf[1] != ' ' ||
-        sscanf(b->accept_buf + 2, "%u %511s %511s %511s", &id, hs, ht, hp) != 4) {
+    if (((char *__unsafe_indexable)(b->accept_buf))[0] != 'C' || ((char *__unsafe_indexable)(b->accept_buf))[1] != ' ' ||
+        sscanf(((char *)mw_forge((( (char *__unsafe_indexable)(b->accept_buf)) + (2)))), "%u %511s %511s %511s", &id, hs, ht, hp) != 4) {
         atomic_store_explicit(&b->accept_fd, -1, memory_order_seq_cst);
         b->accept_len = 0;
         close(fd);
@@ -697,11 +626,11 @@ static void serve_read(Display *d)
     /* Only a selection this process already knows can have an owner here, so
      * look it up without creating it: a peer must not be able to grow the
      * shared atom file with arbitrary names. */
-    Atom sel = selname[0] ? XInternAtom(d, selname, True) : None;
+    Atom sel = ((char *__unsafe_indexable)(selname))[0] ? XInternAtom(d, selname, True) : None;
     Atom tgt = None, prop = None;
     if (sel != None) {
         tgt = XInternAtom(d, tname, False);
-        prop = pname[0] ? XInternAtom(d, pname, False) : None;
+        prop = ((char *__unsafe_indexable)(pname))[0] ? XInternAtom(d, pname, False) : None;
     }
     TR("serve request fd=%d sel=%s tgt=%s prop=%s\n", fd, selname, tname, pname);
     Window owner = sel != None ? XGetSelectionOwner(d, sel) : None;
@@ -717,7 +646,7 @@ static void serve_read(Display *d)
     }
 
     if (b->serve.proxy_win == None)
-        b->serve.proxy_win = XCreateSimpleWindow(d, DefaultRootWindow(d),
+        b->serve.proxy_win = XCreateSimpleWindow(d, XDefaultRootWindow(d),
                                                  0, 0, 1, 1, 0, 0, 0);
     /* Rotate across a fixed ring of 8 property atoms so delayed writes from an
      * earlier conversion cannot collide with the current one without leaking
@@ -753,14 +682,14 @@ static void serve_read(Display *d)
     TR("posting XConvertSelection sel=%lu target=%lu\n", sel, tgt);
     XConvertSelection(d, sel, tgt, b->proxy_prop, b->serve.proxy_win,
                       CurrentTime);
-}
+ }}
 
 /* The owner's converter wrote the property: capture it. */
 bool mw_broker_capture_prop(Display *d, Window w, Atom property, Atom type,
                             int format, const unsigned char *data,
                             unsigned long nitems)
-{
-    MwBroker *b = MWD(d)->broker;
+{__unsafe { 
+    MwBroker *__single b = ((MwBroker *__single)(MWD(d)->broker));
     if (!b || !b->serve.active || b->serve.sending) return false;
     if (w != b->serve.proxy_win || property != b->proxy_prop) return false;
     free(b->serve.pdata);
@@ -771,7 +700,7 @@ bool mw_broker_capture_prop(Display *d, Window w, Atom property, Atom type,
         if (nitems <= MWB_PROP_MAX / unit) {
             size_t bytes = unit * nitems;
             b->serve.pdata = malloc(bytes ? bytes : 1);
-            if (b->serve.pdata) { memcpy(b->serve.pdata, data, bytes); b->serve.pnbytes = bytes; }
+            if (b->serve.pdata) { mw_memcpy(b->serve.pdata, data, bytes); b->serve.pnbytes = bytes; }
         }
     }
     b->serve.ptype = type;
@@ -780,32 +709,32 @@ bool mw_broker_capture_prop(Display *d, Window w, Atom property, Atom type,
     b->serve.got_prop = true;
     /* Delete the captured property from our proxy window immediately so large
      * payloads do not accumulate in RAM until display close. */
-    MwWindow *pw = mw_window(d, w);
+    MwWindow *__single pw = ((MwWindow *__single)(mw_window(d, w)));
     if (pw) mw_del_prop(d, pw, property);
     TR("captured prop w=0x%lx prop=%lu type=%lu fmt=%d n=%lu\n",
        (unsigned long)w, (unsigned long)property, (unsigned long)type, format,
        nitems);
     return true;
-}
+ }}
 
 /* The owner's converter sent the SelectionNotify: finish the transfer. */
 bool mw_broker_serve_notify(Display *d, XSelectionEvent *se)
-{
-    MwBroker *b = MWD(d)->broker;
+{__unsafe { 
+    MwBroker *__single b = ((MwBroker *__single)(MWD(d)->broker));
     if (!b || !b->serve.active || b->serve.sending) return false;
     if (se->requestor != b->serve.proxy_win) return false;
     bool refuse = (se->property == None);
     TR("serve notify refuse=%d\n", refuse);
     serve_finish(d, refuse);
     return true;
-}
+ }}
 
 /* A reply (DATA/REFUSE) arrived for our convert request. */
 static void xfer_read(Display *d)
-{
-    XDisplayImpl *dp = MWD(d);
-    MwBroker *b = dp->broker;
-    size_t *len = &b->xfer.len;
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
+    MwBroker *__single b = ((MwBroker *__single)(dp->broker));
+    size_t *__single len = &b->xfer.len;
     bool eof = false;
     TR("xfer_read fd=%d len=%zu\n", b->xfer.fd, *len);
     for (;;) {
@@ -814,20 +743,20 @@ static void xfer_read(Display *d)
         if (b->xfer.cap - *len < 4096) {
             size_t ncap = b->xfer.cap ? b->xfer.cap * 2 : 16384;
             if (ncap > ((size_t)256 << 20)) break;      /* sanity limit */
-            char *nb = realloc(b->xfer.buf, ncap);
+            char *__single nb = mw_v(realloc(b->xfer.buf, ncap));
             if (!nb) break;
             b->xfer.buf = nb;
             b->xfer.cap = ncap;
         }
-        char *buf = b->xfer.buf;
-        ssize_t n = read(b->xfer.fd, buf + *len, b->xfer.cap - 1 - *len);
+        char *__single buf = b->xfer.buf;
+        ssize_t n = read(b->xfer.fd, ((char *)mw_forge((( (char *__unsafe_indexable)(buf)) + (*len)))), b->xfer.cap - 1 - *len);
         if (n > 0) {
             *len += (size_t)n;
-            buf[*len] = 0;
-            char *h = strchr(buf, '\n');
+            ((char *__unsafe_indexable)(buf))[*len] = 0;
+            char *__single h = mw_cstr(strchr(buf, '\n'));
             /* REFUSE is one line; DATA is a header line plus a hex data line,
              * so wait for the second newline before parsing. */
-            if (h && (buf[0] == 'R' || strchr(h + 1, '\n')))
+            if (h && (((char *__unsafe_indexable)(buf))[0] == 'R' || strchr(((char *)mw_forge((( (char *__unsafe_indexable)(h)) + (1)))), '\n')))
                 break;
             continue;
         }
@@ -836,10 +765,10 @@ static void xfer_read(Display *d)
         break;              /* EAGAIN: wait for the next pump */
     }
     if (!b->xfer.buf) return;
-    char *buf = b->xfer.buf;
+    char *__single buf = b->xfer.buf;
 
-    char *nl = strchr(buf, '\n');
-    bool complete = nl && (buf[0] == 'R' || strchr(nl + 1, '\n'));
+    char *__single nl = mw_cstr(strchr(buf, '\n'));
+    bool complete = nl && (((char *__unsafe_indexable)(buf))[0] == 'R' || strchr(((char *)mw_forge((( (char *__unsafe_indexable)(nl)) + (1)))), '\n'));
     if (!complete) {
         /* Refused (the owner closed without a full reply) or timed out.
          * Waiting out the deadline on a closed socket spun both threads --
@@ -872,7 +801,7 @@ static void xfer_read(Display *d)
      * for the one that matches. */
     {
         unsigned rid = 0;
-        if (b->xfer.len < 2 || sscanf(buf + 2, "%u", &rid) != 1 || rid != b->xfer.id) {
+        if (b->xfer.len < 2 || sscanf(((char *)mw_forge((( (char *__unsafe_indexable)(buf)) + (2)))), "%u", &rid) != 1 || rid != b->xfer.id) {
             TR("xfer ignoring reply id=%u (want %u)\n", rid, b->xfer.id);
             b->xfer.len = 0;
             return;
@@ -880,22 +809,22 @@ static void xfer_read(Display *d)
     }
 
     bool ok = false;
-    if (buf[0] == 'R') {
+    if (((char *__unsafe_indexable)(buf))[0] == 'R') {
         /* refused */
-    } else if (buf[0] == 'D') {
+    } else if (((char *__unsafe_indexable)(buf))[0] == 'D') {
         char hs[512], ht[512], hp[512], hy[512];
         int  fmt = 8;
         unsigned long nit = 0;
         size_t nbytes = 0;
         unsigned rid = 0;
-        char *p = buf + 2;
+        char *p = ((char *)mw_forge((( (char *__unsafe_indexable)(buf)) + (2))));
         /* D <id> <sel> <target> <prop> <type> <format> <nitems> <nbytes> <hex>\n */
         if (sscanf(p, "%u %511s %511s %511s %511s %d %lu %zu",
                    &rid, hs, ht, hp, hy, &fmt, &nit, &nbytes) == 8 &&
             nbytes <= (size_t)(128u << 20)) {
-            char *hex = nl + 1;
-            unsigned char *data = (fmt == 8 || fmt == 16 || fmt == 32)
-                                  ? malloc(nbytes ? nbytes : 1) : NULL;
+            char *hex = ((char *)mw_forge((( (char *__unsafe_indexable)(nl)) + (1))));
+            unsigned char *__single data = ((unsigned char *__single)((fmt == 8 || fmt == 16 || fmt == 32)
+                                  ? malloc(nbytes ? nbytes : 1) : NULL));
             char tname[256] = "";
             mw_hex_decode(hy, (unsigned char *)tname, sizeof tname - 1);
             char tgname[256] = "";
@@ -911,14 +840,14 @@ static void xfer_read(Display *d)
                 if (nit > got / unit) nit = got / unit;
                 TR("xfer data target=%s type=%s fmt=%d nitems=%lu nbytes=%zu got=%zu\n",
                    tgname, tname, fmt, nit, nbytes, got);
-                Atom type = XInternAtom(d, tname[0] ? tname : "STRING", False);
+                Atom type = XInternAtom(d, ((char *__unsafe_indexable)(tname))[0] ? tname : "STRING", False);
                 if (got > 0 && fmt == 32) {
                     /* Xlib's format-32 interface takes an array of longs. */
-                    long *l = malloc(sizeof(long) * (nit ? nit : 1));
+                    long *__single l = ((long *__single)(malloc(sizeof(long) * (nit ? nit : 1))));
                     if (l) {
                         for (unsigned long i = 0; i < nit; i++) {
-                            uint32_t v; memcpy(&v, data + i * 4, 4);
-                            l[i] = (long)v;
+                            uint32_t v; mw_memcpy(&v, ((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(data)) + (i * 4)))), 4);
+                            ((long *__unsafe_indexable)(l))[i] = (long)v;
                         }
                         XChangeProperty(d, req, prop, type, 32, PropModeReplace,
                                         (const unsigned char *)l, (int)nit);
@@ -952,35 +881,35 @@ static void xfer_read(Display *d)
     }
     b->xfer.len = 0;
     xfer_next(d);
-}
+ }}
 
 /* The earliest broker deadline (a transfer or a serve in progress), 0 for
  * none: the wakeup thread fires it, so a stalled conversion is given up even
  * in an idle client that sits in select(). */
 uint64_t mw_broker_deadline(Display *d)
-{
-    MwBroker *b = MWD(d)->broker;
+{__unsafe { 
+    MwBroker *__single b = ((MwBroker *__single)(MWD(d)->broker));
     if (!b) return 0;
     uint64_t t = 0;
     if (b->xfer.active) t = b->xfer.deadline_ms;
     if (b->accept_fd >= 0 && (!t || b->accept_deadline_ms < t)) t = b->accept_deadline_ms;
     if (b->serve.active && (!t || b->serve.deadline_ms < t)) t = b->serve.deadline_ms;
     return t;
-}
+ }}
 
 int mw_broker_poll_fd(Display *d)
-{
-    MwBroker *b = MWD(d)->broker;
+{__unsafe { 
+    MwBroker *__single b = ((MwBroker *__single)(MWD(d)->broker));
     if (!b) return -1;
     if (b->accept_fd >= 0) return b->accept_fd;
     if (b->xfer.active) return b->xfer.fd;
     return b->listen_fd;
-}
+ }}
 
 void mw_broker_handle_ready(Display *d)
-{
-    XDisplayImpl *dp = MWD(d);
-    MwBroker *b = dp->broker;
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
+    MwBroker *__single b = ((MwBroker *__single)(dp->broker));
     if (!b) return;
     if (b->xfer.active) xfer_read(d);
     if (b->accept_fd >= 0) serve_read(d);
@@ -1002,4 +931,4 @@ void mw_broker_handle_ready(Display *d)
     if (b->listen_fd >= 0) serve_accept(d);
     broker_rearm(b);
     mw_io_update_wake(d);
-}
+ }}

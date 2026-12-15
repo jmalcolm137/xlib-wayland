@@ -9,6 +9,7 @@
  * Prints the button geometry so an input script can aim, and prints
  * RESULT:<n> when a button fires.  Exits 0 once one does.
  */
+#include "mw_safe.h"
 #include <Xm/Xm.h>
 #include <Xm/MessageB.h>
 #include <Xm/PushB.h>
@@ -39,7 +40,7 @@ static void arm_menu_state(XtPointer c, XtIntervalId *id)
 {
     Display *d = XtDisplay((Widget)c);
     (void)id;
-    grab_win = XCreateSimpleWindow(d, DefaultRootWindow(d), 0, 0, 60, 24, 0, 0, 0);
+    grab_win = XCreateSimpleWindow(d, XDefaultRootWindow(d), 0, 0, 60, 24, 0, 0, 0);
     XMapWindow(d, grab_win);
     XSync(d, False);
     XGrabPointer(d, grab_win, True,

@@ -12,6 +12,8 @@
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 
+#include "mw_safe.h"
+
 #ifndef MW_EXPORT
 #define MW_EXPORT __attribute__((visibility("default")))
 #endif
@@ -28,7 +30,7 @@
 /* Time / event queue / region bridge */
 MW_EXPORT Time mw_now(void);
 MW_EXPORT void mw_queue_event(Display *d, XEvent *ev);
-MW_EXPORT int  mw_region_rectangles(Region r, XRectangle **out);
+MW_EXPORT int  mw_region_rectangles(Region r, XRectangle *_Unchecked *out);
 
 /* Xcursor bridge */
 MW_EXPORT Cursor      mw_cursor_load_named(Display *d, const char *name);
@@ -112,7 +114,7 @@ MW_EXPORT void mw_xinerama_screen(Display *d, int i,
                                   int *x, int *y, int *w, int *h);
 MW_EXPORT void mw_output_metrics(Display *d, int *w, int *h,
                                  int *mm_w, int *mm_h, int *refresh_mhz,
-                                 char **mode_name_buf, size_t *mode_name_sz);
+                                 char *_Unchecked *mode_name_buf, size_t *mode_name_sz);
 MW_EXPORT void mw_output_set_size(Display *d, int w, int h);
 
 #endif /* MW_EXT_H */

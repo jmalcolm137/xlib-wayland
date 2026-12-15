@@ -1,5 +1,6 @@
 /* keyboard.c — wl_keyboard events, key focus, grabs and auto-repeat. */
 #define _GNU_SOURCE
+#include "mw_safe.h"
 #include "internal.h"
 
 #include <stdlib.h>
@@ -13,20 +14,20 @@
 
 static void kbd_keymap(void *data, struct wl_keyboard *kbd, uint32_t format,
                        int32_t fd, uint32_t size)
-{
+{__unsafe { 
     (void)kbd;
-    Display *d = data;
+    Display *__single d = ((Display *__single)(data));
     mw_keymap_init_fd(d, fd, size, format);
     close(fd);
-}
+ }}
 
 static void kbd_enter(void *data, struct wl_keyboard *kbd, uint32_t serial,
                       struct wl_surface *surface, struct wl_array *keys)
-{
+{__unsafe { 
     (void)kbd; (void)serial; (void)keys;
-    Display *d = data;
-    XDisplayImpl *dp = MWD(d);
-    MwWindow *w = mw_input_window_for_surface(d, surface);
+    Display *__single d = ((Display *__single)(data));
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
+    MwWindow *__single w = ((MwWindow *__single)(mw_input_window_for_surface(d, surface)));
     if (MW_TRACE())
         fprintf(stderr, "MW: kbd_enter surface->win=%lx explicit=%d\n",
                 w ? w->id : 0UL, dp->focus_explicit);
@@ -56,7 +57,7 @@ static void kbd_enter(void *data, struct wl_keyboard *kbd, uint32_t serial,
          * under the pointer: the pointer may be resting on a child that takes
          * no keyboard input at all (xterm's scrollbar), and X never moves the
          * input focus just because the pointer is somewhere. */
-        MwWindow *deep;
+        MwWindow *__single deep;
         if (dp->kbd_focus && mw_input_same_toplevel(dp->kbd_focus, w)) {
             deep = dp->kbd_focus;
         } else {
@@ -71,7 +72,7 @@ static void kbd_enter(void *data, struct wl_keyboard *kbd, uint32_t serial,
                         dp->ptr_x, dp->ptr_y, mw_now());
         if (deep->event_mask & FocusChangeMask) {
             XFocusChangeEvent fe;
-            memset(&fe, 0, sizeof fe);
+            mw_memset(&fe, 0, sizeof fe);
             fe.type = FocusIn; fe.display = d; fe.window = deep->id;
             fe.mode = NotifyNormal; fe.detail = NotifyNonlinear;
             mw_put_event(d, (XEvent *)&fe);
@@ -81,24 +82,24 @@ static void kbd_enter(void *data, struct wl_keyboard *kbd, uint32_t serial,
          * modifier state that was missed while unfocused. */
         if (deep->event_mask & KeymapStateMask) {
             XKeymapEvent ke;
-            memset(&ke, 0, sizeof ke);
+            mw_memset(&ke, 0, sizeof ke);
             ke.type = KeymapNotify;
             ke.display = d;
             ke.window = deep->id;
             mw_put_event(d, (XEvent *)&ke);
         }
     }
-}
+ }}
 
 static void repeat_notify(Display *d);
 
 static void kbd_leave(void *data, struct wl_keyboard *kbd, uint32_t serial,
                       struct wl_surface *surface)
-{
+{__unsafe { 
     (void)kbd; (void)serial;
-    Display *d = data;
-    XDisplayImpl *dp = MWD(d);
-    MwWindow *w = mw_input_window_for_surface(d, surface);
+    Display *__single d = ((Display *__single)(data));
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
+    MwWindow *__single w = ((MwWindow *__single)(mw_input_window_for_surface(d, surface)));
     /* No release follows a leave, so a key held while focus moves (Alt-Tab,
      * Enter opening a dialog) would otherwise repeat forever. */
     if (dp->repeat.key) {
@@ -125,7 +126,7 @@ static void kbd_leave(void *data, struct wl_keyboard *kbd, uint32_t serial,
     }
     if (dp->kbd_focus && (dp->kbd_focus->event_mask & FocusChangeMask)) {
         XFocusChangeEvent fe;
-        memset(&fe, 0, sizeof fe);
+        mw_memset(&fe, 0, sizeof fe);
         fe.type = FocusOut; fe.display = d; fe.window = dp->kbd_focus->id;
         fe.mode = NotifyNormal; fe.detail = NotifyNonlinear;
         mw_put_event(d, (XEvent *)&fe);
@@ -134,15 +135,15 @@ static void kbd_leave(void *data, struct wl_keyboard *kbd, uint32_t serial,
     if (dp->kbd_focus)
         mw_xi2_crossing(d, dp->kbd_focus->id, 10, NotifyNormal, NotifyNonlinear,
                         3, 3, 0, dp->ptr_x, dp->ptr_y, mw_now());
-}
+ }}
 
 /* Build one key event for `kc` and deliver it to the focused window (or to a
  * passive grab that matches).  Shared by real key events and auto-repeat. */
 static void deliver_key(Display *d, KeyCode kc, int type)
-{
-    XDisplayImpl *dp = MWD(d);
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     XKeyEvent ke;
-    memset(&ke, 0, sizeof ke);
+    mw_memset(&ke, 0, sizeof ke);
     ke.display = d;
     ke.serial = dp->serial++;
     ke.send_event = False;
@@ -162,8 +163,8 @@ static void deliver_key(Display *d, KeyCode kc, int type)
     ke.state = mw_input_current_mods(d);
     ke.type = type;
 
-    MwWindow *focus = dp->kbd_focus ? dp->kbd_focus : dp->ptr_focus;
-    MwWindow *target = dp->kbd_grab_window;   /* XGrabKeyboard in effect */
+    MwWindow *__single focus = ((MwWindow *__single)(dp->kbd_focus ? dp->kbd_focus : dp->ptr_focus));
+    MwWindow *__single target = ((MwWindow *__single)(dp->kbd_grab_window));   /* XGrabKeyboard in effect */
 
     /* Passive keyboard grabs (XGrabKey / XtGrabKey).  Motif installs menu
      * accelerators this way: XtGrabKey on the top manager, where its
@@ -175,10 +176,10 @@ static void deliver_key(Display *d, KeyCode kc, int type)
      * needGrab=False, so ordinary typing is unaffected. */
     if (!target) {
         unsigned int mods = mw_input_current_mods(d) & ~LockMask;
-        for (MwKeyGrab *g = dp->key_grabs; g; g = g->next) {
+        for (MwKeyGrab *__single g = ((MwKeyGrab *__single)(dp->key_grabs)); g; g = g->next) {
             if (g->keycode != AnyKey && g->keycode != kc) continue;
             if (!mw_grab_mods_match(g->modifiers, mods)) continue;
-            MwWindow *gw = mw_window(d, g->window);
+            MwWindow *__single gw = ((MwWindow *__single)(mw_window(d, g->window)));
             if (!gw || !focus) continue;
             /* X activates a passive key grab when its window is the focus
              * window or an ancestor of it -- or a descendant of the focus
@@ -198,7 +199,7 @@ static void deliver_key(Display *d, KeyCode kc, int type)
     /* Otherwise the X rule: the event starts at the window under the pointer
      * if that is inside the focus window, else at the focus window, and
      * propagates up to the first window that selected it. */
-    MwWindow *source = target;
+    MwWindow *__single source = ((MwWindow *__single)(target));
     if (!target) {
         source = focus;
         if (focus && dp->ptr_focus && mw_input_is_ancestor(focus, dp->ptr_focus))
@@ -231,25 +232,25 @@ static void deliver_key(Display *d, KeyCode kc, int type)
         mw_xi2_event(d, source->id, type == KeyPress ? 2 : 3, kc, 3, 3,
                      dp->ptr_x - wx, dp->ptr_y - wy, ke.time);
     }
-}
+ }}
 
 /* Public wrapper: synthesise a key press/release to the focused window.  The
  * XIM bridge uses it to realise text-input delete_surrounding_text, which XIM
  * itself has no message for. */
 void mw_key_send(Display *d, KeyCode kc, bool press)
-{
+{__unsafe { 
     if (!kc) return;
     deliver_key(d, kc, press ? KeyPress : KeyRelease);
-}
+ }}
 
 /* Mirror the repeat deadline to the wakeup helper so it can wake the client's
  * select() exactly when a repeat is due, rather than waiting for unrelated
  * traffic on the Wayland connection (see src/wayland/wakeup.c). */
 static void repeat_notify(Display *d)
-{
-    XDisplayImpl *dp = MWD(d);
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     mw_wakeup_set(dp, dp->repeat.key && dp->repeat.rate > 0, dp->repeat.next_ms);
-}
+ }}
 
 /* ---- shared auto-repeat state ---------------------------------------- */
 
@@ -261,21 +262,21 @@ static void repeat_notify(Display *d)
  * made in the Style Manager reaches already-running clients.  A missing file
  * (or no runtime directory) means the default, repeat on. */
 static bool kbd_state_path(char *path, size_t sz)
-{
-    const char *p = mw_secure_getenv("XLIB_WAYLAND_KEYBOARD");
+{__unsafe { 
+    const char *__single p = mw_cstr(mw_secure_getenv("XLIB_WAYLAND_KEYBOARD"));
     if (p && *p) {
         int n = snprintf(path, sz, "%s", p);
         return n > 0 && (size_t)n < sz;
     }
-    const char *rt = mw_secure_getenv("XDG_RUNTIME_DIR");
-    if (!rt || rt[0] != '/') return false;     /* must be absolute (XDG spec) */
+    const char *__single rt = mw_cstr(mw_secure_getenv("XDG_RUNTIME_DIR"));
+    if (!rt || ((const char *__unsafe_indexable)(rt))[0] != '/') return false;     /* must be absolute (XDG spec) */
     int n = snprintf(path, sz, "%s/xlib-wayland-keyboard", rt);
     return n > 0 && (size_t)n < sz;
-}
+ }}
 
 int mw_keyboard_autorepeat_mode(Display *d)
-{
-    XDisplayImpl *dp = MWD(d);
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     uint64_t now = mw_now_ms();
     if (dp->repeat.auto_check_ms && now - dp->repeat.auto_check_ms < 500)
         return dp->repeat.auto_mode;
@@ -285,7 +286,7 @@ int mw_keyboard_autorepeat_mode(Display *d)
     if (kbd_state_path(path, sizeof path)) {
         int fd = mw_state_open(path, O_RDONLY, LOCK_SH);
         if (fd >= 0) {
-            char *buf = mw_state_read(fd, 64, NULL);
+            char *__single buf = mw_cstr(mw_state_read(fd, 64, NULL));
             flock(fd, LOCK_UN);
             close(fd);
             if (buf) {
@@ -297,11 +298,11 @@ int mw_keyboard_autorepeat_mode(Display *d)
     }
     dp->repeat.auto_mode = mode;
     return mode;
-}
+ }}
 
 void mw_keyboard_set_autorepeat(Display *d, int mode)
-{
-    XDisplayImpl *dp = MWD(d);
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (mode == AutoRepeatModeDefault)
         mode = AutoRepeatModeOn;   /* there is no separate "server default" */
     dp->repeat.auto_mode = mode;
@@ -313,23 +314,23 @@ void mw_keyboard_set_autorepeat(Display *d, int mode)
     if (fd < 0) return;
     if (ftruncate(fd, 0) != 0) { /* best effort */ }
     lseek(fd, 0, SEEK_SET);
-    const char *s = (mode == AutoRepeatModeOff) ? "off\n" : "on\n";
+    const char *__single s = mw_cstr((mode == AutoRepeatModeOff) ? "off\n" : "on\n");
     if (write(fd, s, strlen(s)) < 0) { /* best effort */ }
     flock(fd, LOCK_UN);
     close(fd);
-}
+ }}
 
 bool mw_autorepeat_enabled(Display *d)
-{
+{__unsafe { 
     return mw_keyboard_autorepeat_mode(d) != AutoRepeatModeOff;
-}
+ }}
 
 /* Wayland leaves key repeat to the client: wl_keyboard.repeat_info supplies the
  * rate and delay, and the repeat events while a key is held have to be generated
  * here, from the event pump. */
 void mw_kbd_repeat_pump(Display *d)
-{
-    XDisplayImpl *dp = MWD(d);
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (!dp->repeat.key || dp->repeat.rate <= 0) return;
     /* The Style Manager's auto-repeat toggle covers every client. */
     if (!mw_autorepeat_enabled(d)) {
@@ -359,28 +360,28 @@ void mw_kbd_repeat_pump(Display *d)
     if (now >= dp->repeat.next_ms)          /* long stall: resynchronise */
         dp->repeat.next_ms = now + (uint64_t)period;
     repeat_notify(d);
-}
+ }}
 
 /* Milliseconds until the next repeat is due, or -1 when none is pending.  The
  * event wait uses this as its timeout so a held key repeats while the client
  * sits idle in XNextEvent. */
 int mw_kbd_repeat_timeout(Display *d)
-{
-    XDisplayImpl *dp = MWD(d);
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (!dp->repeat.key || dp->repeat.rate <= 0) return -1;
     if (!mw_autorepeat_enabled(d)) return -1;
     uint64_t now = mw_now();
     if (dp->repeat.next_ms <= now) return 0;
     uint64_t t = dp->repeat.next_ms - now;
     return t > 1000 ? 1000 : (int)t;
-}
+ }}
 
 static void kbd_key(void *data, struct wl_keyboard *kbd, uint32_t serial,
                     uint32_t time, uint32_t key, uint32_t state)
-{
+{__unsafe { 
     (void)kbd; (void)serial; (void)time;
-    Display *d = data;
-    XDisplayImpl *dp = MWD(d);
+    Display *__single d = ((Display *__single)(data));
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     KeyCode kc = (KeyCode)(key + 8);
     /* Protocol v10 adds a "repeated" state so a compositor may drive repeat
      * itself; that is still a press as far as X clients are concerned. */
@@ -417,22 +418,22 @@ static void kbd_key(void *data, struct wl_keyboard *kbd, uint32_t serial,
         dp->repeat.key = 0;
     }
     repeat_notify(d);
-}
+ }}
 
 static void kbd_modifiers(void *data, struct wl_keyboard *kbd, uint32_t serial,
                           uint32_t dep, uint32_t lat, uint32_t lock, uint32_t group)
-{
+{__unsafe { 
     (void)kbd; (void)serial;
-    Display *d = data;
-    XDisplayImpl *dp = MWD(d);
+    Display *__single d = ((Display *__single)(data));
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (dp->xkb_state)
         xkb_state_update_mask(dp->xkb_state, dep, lat, lock, 0, 0, group);
-}
+ }}
 
 static void kbd_repeat(void *data, struct wl_keyboard *kbd, int32_t rate, int32_t delay)
-{
+{__unsafe { 
     (void)kbd;
-    XDisplayImpl *dp = MWD((Display *)data);
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD((Display *)data)));
     int r  = rate  > 0 ? rate  : 0;
     int dl = delay > 0 ? delay : 0;
     /* Compositors tend to pick a longish initial delay (400-660ms), tuned for
@@ -440,16 +441,16 @@ static void kbd_repeat(void *data, struct wl_keyboard *kbd, int32_t rate, int32_
      * the delay to keep the first repeat prompt while still honouring shorter
      * compositor values.  MW_REPEAT_DELAY / MW_REPEAT_RATE override both. */
     if (dl > 200) dl = 200;
-    const char *e = getenv("MW_REPEAT_DELAY");
+    const char *__single e = mw_cstr(mw_getenv("MW_REPEAT_DELAY"));
     if (e) { int v = mw_parse_int(e); if (v >= 0) dl = v; }
-    e = getenv("MW_REPEAT_RATE");
+    e = mw_getenv("MW_REPEAT_RATE");
     if (e) { int v = mw_parse_int(e); if (v >  0) r  = v; }
     dp->repeat.rate  = r;
     dp->repeat.delay = dl;
     if (MW_TRACE())
         fprintf(stderr, "MW: repeat_info rate=%d delay=%d -> rate=%d delay=%d\n",
                 rate, delay, dp->repeat.rate, dp->repeat.delay);
-}
+ }}
 
 const struct wl_keyboard_listener mw_keyboard_listener = {
     .keymap = kbd_keymap,

@@ -21,6 +21,7 @@
  * step is the regression: a menu used after a dialog has been created, run in
  * a nested loop and destroyed must still work.
  */
+#include "mw_safe.h"
 #include <Xm/Xm.h>
 #include <Xm/MainW.h>
 #include <Xm/RowColumn.h>
@@ -184,7 +185,7 @@ int main(int argc, char **argv)
      * opened from a menu). */
     {
         Display *dd = XtDisplay(toplevel);
-        Window helper = XCreateWindow(dd, DefaultRootWindow(dd),
+        Window helper = XCreateWindow(dd, XDefaultRootWindow(dd),
                                       -100, -100, 10, 10, 0,
                                       CopyFromParent, InputOnly, CopyFromParent,
                                       0, NULL);

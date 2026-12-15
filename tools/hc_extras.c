@@ -1,4 +1,5 @@
 /* hc_extras.c — viewporter, activation, input-observation, pointer-warp, text-input. */
+#include "mw_safe.h"
 #include "hc.h"
 
 /* ------------------------------------------------------------------ */
@@ -9,12 +10,12 @@
 /* ------------------------------------------------------------------ */
 
 static void viewport_destroy(struct wl_client *client, struct wl_resource *resource)
-{ (void)client; wl_resource_destroy(resource); }
+{__unsafe {  (void)client; wl_resource_destroy(resource);  }}
 
 static void viewport_set_source(struct wl_client *client, struct wl_resource *resource,
 				wl_fixed_t x, wl_fixed_t y, wl_fixed_t w, wl_fixed_t h)
-{
-	struct mw_surface *surface = wl_resource_get_user_data(resource);
+{__unsafe { 
+	struct mw_surface *__single surface = ((struct mw_surface *__single)(wl_resource_get_user_data(resource)));
 	(void)client;
 	if (!surface)
 		return;
@@ -27,19 +28,19 @@ static void viewport_set_source(struct wl_client *client, struct wl_resource *re
 	surface->vp_sw = wl_fixed_to_int(w);
 	surface->vp_sh = wl_fixed_to_int(h);
 	surface->has_vp_source = 1;
-}
+ }}
 
 static void viewport_set_destination(struct wl_client *client,
 				     struct wl_resource *resource,
 				     int32_t w, int32_t h)
-{
-	struct mw_surface *surface = wl_resource_get_user_data(resource);
+{__unsafe { 
+	struct mw_surface *__single surface = ((struct mw_surface *__single)(wl_resource_get_user_data(resource)));
 	(void)client;
 	if (!surface)
 		return;
 	surface->vp_dw = w;
 	surface->vp_dh = h;
-}
+ }}
 
 static const struct wp_viewport_interface viewport_implementation = {
 	.destroy = viewport_destroy,
@@ -48,21 +49,21 @@ static const struct wp_viewport_interface viewport_implementation = {
 };
 
 static void viewport_destroyed(struct wl_resource *resource)
-{
-	struct mw_surface *surface = wl_resource_get_user_data(resource);
+{__unsafe { 
+	struct mw_surface *__single surface = ((struct mw_surface *__single)(wl_resource_get_user_data(resource)));
 	if (surface && surface->viewport == resource) {
 		surface->viewport = NULL;
 		surface->has_vp_source = 0;
 		surface->vp_dw = surface->vp_dh = 0;
 	}
-}
+ }}
 
 static void viewporter_get_viewport(struct wl_client *client,
 				    struct wl_resource *resource,
 				    uint32_t id, struct wl_resource *surface_resource)
-{
-	struct mw_surface *surface = wl_resource_get_user_data(surface_resource);
-	struct wl_resource *vp;
+{__unsafe { 
+	struct mw_surface *__single surface = ((struct mw_surface *__single)(wl_resource_get_user_data(surface_resource)));
+	struct wl_resource *__single vp;
 
 	if (!surface)
 		return;
@@ -73,10 +74,10 @@ static void viewporter_get_viewport(struct wl_client *client,
 	surface->vp_dw = surface->vp_dh = 0;
 	wl_resource_set_implementation(vp, &viewport_implementation, surface,
 				       viewport_destroyed);
-}
+ }}
 
 static void viewporter_destroy(struct wl_client *client, struct wl_resource *resource)
-{ (void)client; wl_resource_destroy(resource); }
+{__unsafe {  (void)client; wl_resource_destroy(resource);  }}
 
 static const struct wp_viewporter_interface viewporter_implementation = {
 	.destroy = viewporter_destroy,
@@ -95,27 +96,27 @@ static uint32_t s_activation_token_count;
 
 static void activation_token_destroy(struct wl_client *client,
 				     struct wl_resource *resource)
-{
+{__unsafe { 
 	(void)client;
 	wl_resource_destroy(resource);
-}
+ }}
 
 static void activation_token_set_serial(struct wl_client *client,
 					struct wl_resource *resource,
 					uint32_t serial,
 					struct wl_resource *seat_resource)
-{
+{__unsafe { 
 	(void)client; (void)resource; (void)serial; (void)seat_resource;
-}
+ }}
 
 static void activation_token_commit(struct wl_client *client,
 				    struct wl_resource *resource)
-{
+{__unsafe { 
 	char token[64];
 	(void)client;
 	snprintf(token, sizeof token, "hc-token-%u", ++s_activation_token_count);
 	xdg_activation_token_v1_send_done(resource, token);
-}
+ }}
 
 static const struct xdg_activation_token_v1_interface
 activation_token_implementation = {
@@ -126,9 +127,9 @@ activation_token_implementation = {
 
 static void activation_get_token(struct wl_client *client,
 				 struct wl_resource *resource, uint32_t id)
-{
-	struct wl_resource *token = wl_resource_create(client,
-			&xdg_activation_token_v1_interface, 1, id);
+{__unsafe { 
+	struct wl_resource *__single token = ((struct wl_resource *__single)(wl_resource_create(client,
+			&xdg_activation_token_v1_interface, 1, id)));
 	(void)resource;
 	if (!token) {
 		wl_client_post_no_memory(client);
@@ -136,19 +137,19 @@ static void activation_get_token(struct wl_client *client,
 	}
 	wl_resource_set_implementation(token, &activation_token_implementation,
 				       NULL, NULL);
-}
+ }}
 
 static void activation_activate(struct wl_client *client,
 				struct wl_resource *resource,
 				const char *token,
 				struct wl_resource *surface_resource)
-{
-	struct mw_surface *surface = wl_resource_get_user_data(surface_resource);
+{__unsafe { 
+	struct mw_surface *__single surface = ((struct mw_surface *__single)(wl_resource_get_user_data(surface_resource)));
 	(void)client; (void)resource;
 	if (hc_trace)
 		fprintf(stderr, "HC: activation token '%s' surface %p\n",
 			token ? token : "", (void*)surface);
-}
+ }}
 
 static const struct xdg_activation_v1_interface activation_implementation = {
 	.destroy = activation_token_destroy,
@@ -158,9 +159,9 @@ static const struct xdg_activation_v1_interface activation_implementation = {
 
 void bind_activation(struct wl_client *client, void *data,
 			    uint32_t version, uint32_t id)
-{
-	struct wl_resource *resource = wl_resource_create(client,
-			&xdg_activation_v1_interface, MIN(version, 1), id);
+{__unsafe { 
+	struct wl_resource *__single resource = ((struct wl_resource *__single)(wl_resource_create(client,
+			&xdg_activation_v1_interface, MIN(version, 1), id)));
 	(void)data;
 	if (!resource) {
 		wl_client_post_no_memory(client);
@@ -168,7 +169,7 @@ void bind_activation(struct wl_client *client, void *data,
 	}
 	wl_resource_set_implementation(resource, &activation_implementation,
 				       NULL, NULL);
-}
+ }}
 
 /* ------------------------------------------------------------------ */
 /* ext-input-observation-v1 — pointer position relative to a surface    */
@@ -180,8 +181,8 @@ void bind_activation(struct wl_client *client, void *data,
 /* ------------------------------------------------------------------ */
 
 static void send_input_position(struct hc_input_observer *observer)
-{
-	struct mw_surface *surface = observer->surface;
+{__unsafe { 
+	struct mw_surface *__single surface = observer->surface;
 	if (!surface || !surface->mapped)
 		return;
 	int scale = surface->buffer_scale > 0 ? surface->buffer_scale : 1;
@@ -194,23 +195,23 @@ static void send_input_position(struct hc_input_observer *observer)
 	int rel_y = (int)((int64_t)observer->comp->ptr_y * 65536 / height);
 	ext_input_position_observer_v1_send_position(observer->resource,
 			surface->resource, 0, rel_x, rel_y);
-}
+ }}
 
 /* Report the current position after any cursor movement: once per observer,
  * whether or not the pointer is over the observed surface. */
 void notify_input_observers(struct mw_compositor *comp)
-{
-	struct hc_input_observer *observer;
-	wl_list_for_each(observer, &comp->input_observers, link)
+{__unsafe { 
+	struct hc_input_observer *__single observer;
+	MW_WL_LIST_FOR_EACH(observer, &comp->input_observers, link)
 		send_input_position(observer);
-}
+ }}
 
 static void input_observer_destroy(struct wl_client *client,
 				   struct wl_resource *resource)
-{
+{__unsafe { 
 	(void)client;
 	wl_resource_destroy(resource);
-}
+ }}
 
 static const struct ext_input_position_observer_v1_interface
 input_position_observer_implementation = {
@@ -218,23 +219,23 @@ input_position_observer_implementation = {
 };
 
 static void input_observer_destroyed(struct wl_resource *resource)
-{
-	struct hc_input_observer *observer = wl_resource_get_user_data(resource);
+{__unsafe { 
+	struct hc_input_observer *__single observer = ((struct hc_input_observer *__single)(wl_resource_get_user_data(resource)));
 	if (!observer)
 		return;
 	wl_list_remove(&observer->link);
 	free(observer);
-}
+ }}
 
 static void input_observer_create(struct wl_client *client,
 				  struct wl_resource *resource, uint32_t id,
 				  struct wl_resource *pointer_resource,
 				  struct wl_resource *surface_resource)
-{
-	struct mw_compositor *comp = wl_resource_get_user_data(resource);
-	struct mw_surface *surface = wl_resource_get_user_data(surface_resource);
-	struct hc_input_observer *observer;
-	struct wl_resource *observer_resource;
+{__unsafe { 
+	struct mw_compositor *__single comp = ((struct mw_compositor *__single)(wl_resource_get_user_data(resource)));
+	struct mw_surface *__single surface = ((struct mw_surface *__single)(wl_resource_get_user_data(surface_resource)));
+	struct hc_input_observer *__single observer;
+	struct wl_resource *__single observer_resource;
 
 	if (!comp || !surface)
 		return;
@@ -270,7 +271,7 @@ static void input_observer_create(struct wl_client *client,
 	if (hc_trace)
 		fprintf(stderr, "HC: input observer %p for surface %p\n",
 			(void*)observer_resource, (void*)surface);
-}
+ }}
 
 static const struct ext_input_observation_manager_v1_interface
 input_observation_manager_implementation = {
@@ -280,27 +281,27 @@ input_observation_manager_implementation = {
 
 void bind_input_observation(struct wl_client *client, void *data,
 				   uint32_t version, uint32_t id)
-{
-	struct wl_resource *resource = wl_resource_create(client,
+{__unsafe { 
+	struct wl_resource *__single resource = ((struct wl_resource *__single)(wl_resource_create(client,
 			&ext_input_observation_manager_v1_interface,
-			MIN(version, 1), id);
+			MIN(version, 1), id)));
 	if (!resource) {
 		wl_client_post_no_memory(client);
 		return;
 	}
 	wl_resource_set_implementation(resource,
 			&input_observation_manager_implementation, data, NULL);
-}
+ }}
 
 void bind_viewporter(struct wl_client *client, void *data,
 			    uint32_t version, uint32_t id)
-{
-	struct wl_resource *resource = wl_resource_create(client,
-			&wp_viewporter_interface, MIN(version, 1), id);
+{__unsafe { 
+	struct wl_resource *__single resource = ((struct wl_resource *__single)(wl_resource_create(client,
+			&wp_viewporter_interface, MIN(version, 1), id)));
 	(void)data;
 	wl_resource_set_implementation(resource, &viewporter_implementation, NULL,
 				       NULL);
-}
+ }}
 
 /* ------------------------------------------------------------------ */
 /* wp_pointer_warp_v1 — move the pointer on one of the client's surfaces */
@@ -313,20 +314,20 @@ void bind_viewporter(struct wl_client *client, void *data,
 
 static void pointer_warp_destroy(struct wl_client *client,
 				 struct wl_resource *resource)
-{
+{__unsafe { 
 	(void)client;
 	wl_resource_destroy(resource);
-}
+ }}
 
 static void pointer_warp_warp(struct wl_client *client,
 			      struct wl_resource *resource,
 			      struct wl_resource *surface_resource,
 			      struct wl_resource *pointer_resource,
 			      wl_fixed_t x, wl_fixed_t y, uint32_t serial)
-{
-	struct mw_compositor *comp = wl_resource_get_user_data(resource);
-	struct mw_surface *surface = wl_resource_get_user_data(surface_resource);
-	struct mw_device *dev = wl_resource_get_user_data(pointer_resource);
+{__unsafe { 
+	struct mw_compositor *__single comp = ((struct mw_compositor *__single)(wl_resource_get_user_data(resource)));
+	struct mw_surface *__single surface = ((struct mw_surface *__single)(wl_resource_get_user_data(surface_resource)));
+	struct mw_device *__single dev = ((struct mw_device *__single)(wl_resource_get_user_data(pointer_resource)));
 	int px, py;
 
 	if (!comp || !surface || !dev || !surface->mapped)
@@ -351,7 +352,7 @@ static void pointer_warp_warp(struct wl_client *client,
 	notify_input_observers(comp);
 	if (hc_trace)
 		fprintf(stderr, "HC: pointer warp to %d,%d\n", px, py);
-}
+ }}
 
 static const struct wp_pointer_warp_v1_interface pointer_warp_implementation = {
 	.destroy = pointer_warp_destroy,
@@ -360,14 +361,14 @@ static const struct wp_pointer_warp_v1_interface pointer_warp_implementation = {
 
 void bind_pointer_warp(struct wl_client *client, void *data,
 			      uint32_t version, uint32_t id)
-{
-	struct mw_compositor *comp = data;
-	struct wl_resource *resource = wl_resource_create(client,
-			&wp_pointer_warp_v1_interface, MIN(version, 1), id);
+{__unsafe { 
+	struct mw_compositor *__single comp = ((struct mw_compositor *__single)(data));
+	struct wl_resource *__single resource = ((struct wl_resource *__single)(wl_resource_create(client,
+			&wp_pointer_warp_v1_interface, MIN(version, 1), id)));
 
 	wl_resource_set_implementation(resource, &pointer_warp_implementation,
 				       comp, NULL);
-}
+ }}
 
 /* ------------------------------------------------------------------ */
 /* zwp_text_input_manager_v3 — a scripted input method                  */
@@ -380,38 +381,38 @@ void bind_pointer_warp(struct wl_client *client, void *data,
 /* ------------------------------------------------------------------ */
 
 struct hc_text_input {
-	struct wl_resource     *resource;
-	struct mw_compositor   *comp;
+	struct wl_resource     *_Unchecked _Nullable resource;
+	struct mw_compositor   *_Unchecked _Nullable comp;
 	int                     enabled;
 	int                     entered;
 	int                     sent;
-	struct wl_event_source *commit_timer;
+	struct wl_event_source *_Unchecked _Nullable commit_timer;
 };
 
 /* A surface of the text-input's own client to deliver enter to. */
 static struct mw_surface *ti_target_surface(struct hc_text_input *ti)
-{
-	struct wl_client *client = wl_resource_get_client(ti->resource);
-	struct mw_surface *s;
+{__unsafe { 
+	struct wl_client *__single client = ((struct wl_client *__single)(wl_resource_get_client(ti->resource)));
+	struct mw_surface *__single s;
 
 	if (ti->comp->input_surface &&
 	    wl_resource_get_client(ti->comp->input_surface->resource) == client)
 		return ti->comp->input_surface;
-	wl_list_for_each(s, &ti->comp->surfaces, link) {
+	MW_WL_LIST_FOR_EACH(s, &ti->comp->surfaces, link) {
 		if (s->is_toplevel &&
 		    wl_resource_get_client(s->resource) == client)
 			return s;
 	}
 	return NULL;
-}
+ }}
 
 static int ti_commit_timer_cb(void *data)
-{
-	struct hc_text_input *ti = data;
-	const char *text = ti->comp->ime_commit;
+{__unsafe { 
+	struct hc_text_input *__single ti = ((struct hc_text_input *__single)(data));
+	const char *__single text = mw_cstr(ti->comp->ime_commit);
 	/* --ime-commit "" holds the preedit (no commit), so a Position-style
 	 * overlay can be captured; otherwise send the commit. */
-	if (ti->resource && text[0]) {
+	if (ti->resource && ((const char *__unsafe_indexable)(text))[0]) {
 		zwp_text_input_v3_send_commit_string(ti->resource, text);
 		zwp_text_input_v3_send_done(ti->resource,
 			wl_display_next_serial(ti->comp->display));
@@ -421,11 +422,11 @@ static int ti_commit_timer_cb(void *data)
 		ti->commit_timer = NULL;
 	}
 	return 0;
-}
+ }}
 
 static void ti_send_preedit(struct hc_text_input *ti)
-{
-	const char *pre = ti->comp->ime_preedit;
+{__unsafe { 
+	const char *__single pre = mw_cstr(ti->comp->ime_preedit);
 	zwp_text_input_v3_send_preedit_string(ti->resource, pre, -1, -1);
 	zwp_text_input_v3_send_done(ti->resource,
 		wl_display_next_serial(ti->comp->display));
@@ -433,53 +434,53 @@ static void ti_send_preedit(struct hc_text_input *ti)
 			ti_commit_timer_cb, ti);
 	if (ti->commit_timer)
 		wl_event_source_timer_update(ti->commit_timer, 60);
-}
+ }}
 
 static void text_input_destroy(struct wl_client *client, struct wl_resource *r)
-{
+{__unsafe { 
 	(void)client;
 	wl_resource_destroy(r);
-}
+ }}
 
 static void text_input_enable(struct wl_client *client, struct wl_resource *r)
-{
+{__unsafe { 
 	(void)client;
-	struct hc_text_input *ti = wl_resource_get_user_data(r);
+	struct hc_text_input *__single ti = ((struct hc_text_input *__single)(wl_resource_get_user_data(r)));
 	ti->enabled = 1;
-}
+ }}
 
 static void text_input_disable(struct wl_client *client, struct wl_resource *r)
-{
+{__unsafe { 
 	(void)client;
-	struct hc_text_input *ti = wl_resource_get_user_data(r);
+	struct hc_text_input *__single ti = ((struct hc_text_input *__single)(wl_resource_get_user_data(r)));
 	ti->enabled = 0;
 	ti->entered = 0;
 	ti->sent = 0;
-}
+ }}
 
 static void text_input_set_surrounding_text(struct wl_client *client,
 		struct wl_resource *r, const char *text, int32_t cursor, int32_t anchor)
-{ (void)client; (void)r; (void)text; (void)cursor; (void)anchor; }
+{__unsafe {  (void)client; (void)r; (void)text; (void)cursor; (void)anchor;  }}
 
 static void text_input_set_text_change_cause(struct wl_client *client,
 		struct wl_resource *r, uint32_t cause)
-{ (void)client; (void)r; (void)cause; }
+{__unsafe {  (void)client; (void)r; (void)cause;  }}
 
 static void text_input_set_content_type(struct wl_client *client,
 		struct wl_resource *r, uint32_t hint, uint32_t purpose)
-{ (void)client; (void)r; (void)hint; (void)purpose; }
+{__unsafe {  (void)client; (void)r; (void)hint; (void)purpose;  }}
 
 static void text_input_set_cursor_rectangle(struct wl_client *client,
 		struct wl_resource *r, int32_t x, int32_t y, int32_t w, int32_t h)
-{ (void)client; (void)r; (void)x; (void)y; (void)w; (void)h; }
+{__unsafe {  (void)client; (void)r; (void)x; (void)y; (void)w; (void)h;  }}
 
 static void text_input_commit(struct wl_client *client, struct wl_resource *r)
-{
+{__unsafe { 
 	(void)client;
-	struct hc_text_input *ti = wl_resource_get_user_data(r);
+	struct hc_text_input *__single ti = ((struct hc_text_input *__single)(wl_resource_get_user_data(r)));
 	if (!ti->enabled) return;
 	if (!ti->entered) {
-		struct mw_surface *s = ti_target_surface(ti);
+		struct mw_surface *__single s = ((struct mw_surface *__single)(ti_target_surface(ti)));
 		if (!s) return;              /* retry on a later commit */
 		zwp_text_input_v3_send_enter(r, s->resource);
 		ti->entered = 1;
@@ -489,7 +490,7 @@ static void text_input_commit(struct wl_client *client, struct wl_resource *r)
 		ti->sent = 1;
 		ti_send_preedit(ti);
 	}
-}
+ }}
 
 static const struct zwp_text_input_v3_interface text_input_implementation = {
 	.destroy = text_input_destroy,
@@ -503,35 +504,35 @@ static const struct zwp_text_input_v3_interface text_input_implementation = {
 };
 
 static void text_input_destroyed(struct wl_resource *r)
-{
-	struct hc_text_input *ti = wl_resource_get_user_data(r);
+{__unsafe { 
+	struct hc_text_input *__single ti = ((struct hc_text_input *__single)(wl_resource_get_user_data(r)));
 	if (!ti) return;
 	if (ti->commit_timer) {
 		wl_event_source_remove(ti->commit_timer);
 		ti->commit_timer = NULL;
 	}
 	free(ti);
-}
+ }}
 
 static void text_input_manager_get_text_input(struct wl_client *client,
 		struct wl_resource *manager, uint32_t id, struct wl_resource *seat)
-{
+{__unsafe { 
 	(void)seat;
-	struct hc_text_input *ti = calloc(1, sizeof *ti);
+	struct hc_text_input *__single ti = ((struct hc_text_input *__single)(calloc(1, sizeof *ti)));
 	if (!ti) return;
 	ti->comp = wl_resource_get_user_data(manager);
 	ti->resource = wl_resource_create(client, &zwp_text_input_v3_interface, 1, id);
 	if (!ti->resource) { free(ti); return; }
 	wl_resource_set_implementation(ti->resource, &text_input_implementation,
 				       ti, text_input_destroyed);
-}
+ }}
 
 static void text_input_manager_destroy(struct wl_client *client,
 				       struct wl_resource *resource)
-{
+{__unsafe { 
 	(void)client;
 	wl_resource_destroy(resource);
-}
+ }}
 
 static const struct zwp_text_input_manager_v3_interface
 text_input_manager_implementation = {
@@ -541,10 +542,10 @@ text_input_manager_implementation = {
 
 void bind_text_input_manager(struct wl_client *client, void *data,
 				    uint32_t version, uint32_t id)
-{
-	struct wl_resource *resource = wl_resource_create(client,
-			&zwp_text_input_manager_v3_interface, MIN(version, 1), id);
+{__unsafe { 
+	struct wl_resource *__single resource = ((struct wl_resource *__single)(wl_resource_create(client,
+			&zwp_text_input_manager_v3_interface, MIN(version, 1), id)));
 	wl_resource_set_implementation(resource, &text_input_manager_implementation,
 				       data, NULL);
-}
+ }}
 

@@ -5,21 +5,27 @@ project('xlib-wayland', 'c',
   default_options: ['c_std=gnu11', 'warning_level=2', 'buildtype=release'])
 
 cc = meson.get_compiler('c')
+if cc.get_define('__SAFE_C__') != ''
+  # Ownership checks stay off until the project's ownership contracts are
+  # annotated; bounds and nullability checks remain on.
+  add_project_arguments('-mllvm', '-safe-c-ownership=false',
+                        '-fbounds-safety-relaxed-system-headers', language: 'c')
+endif
 strict_c_args = cc.get_supported_arguments(['-Wmissing-prototypes', '-Wshadow'])
 cde_c_args = get_option('cde') ? ['-DMW_ENABLE_CDE=1'] : ['-DMW_ENABLE_CDE=0']
 
-wl_dep      = dependency('wayland-client')
-wcursor_dep = dependency('wayland-cursor')
-xkb_dep     = dependency('xkbcommon')
-cairo_dep   = dependency('cairo')
-ft_dep      = dependency('freetype2')
-fc_dep      = dependency('fontconfig')
-pixman_dep  = dependency('pixman-1')
-protos_dep  = dependency('wayland-protocols',
+wl_dep      = dependency('wayland-client', include_type: 'system')
+wcursor_dep = dependency('wayland-cursor', include_type: 'system')
+xkb_dep     = dependency('xkbcommon', include_type: 'system')
+cairo_dep   = dependency('cairo', include_type: 'system')
+ft_dep      = dependency('freetype2', include_type: 'system')
+fc_dep      = dependency('fontconfig', include_type: 'system')
+pixman_dep  = dependency('pixman-1', include_type: 'system')
+protos_dep  = dependency('wayland-protocols', include_type: 'system',
                          version: get_option('tools') ? '>=1.49' : '>=1.24')
-threads_dep = dependency('threads')
-xrender_dep = dependency('xrender')
-xcb_dep     = dependency('xcb')
+threads_dep = dependency('threads', include_type: 'system')
+xrender_dep = dependency('xrender', include_type: 'system')
+xcb_dep     = dependency('xcb', include_type: 'system')
 m_dep       = cc.find_library('m', required: false)
 
 # The shim compiles against the system's X11 headers (it installs none of its
@@ -28,11 +34,12 @@ m_dep       = cc.find_library('m', required: false)
 x_headers = []
 foreach h : ['x11', 'x11-xcb', 'xau', 'xext', 'xfixes', 'xdamage', 'xcomposite',
              'xinerama', 'xrandr', 'xcursor', 'xft', 'xi', 'xproto']
-  x_headers += dependency(h).partial_dependency(compile_args: true,
+  x_headers += dependency(h, include_type: 'system').partial_dependency(compile_args: true,
                                                 includes: true)
 endforeach
 
 wl_scan = find_program('wayland-scanner')
+wl_gen = find_program('scripts/wl-gen.sh')
 proto_dir = protos_dep.get_variable(pkgconfig: 'pkgdatadir')
 xdg_xml  = proto_dir / 'stable/xdg-shell/xdg-shell.xml'
 deco_xml = proto_dir / 'unstable/xdg-decoration/xdg-decoration-unstable-v1.xml'
@@ -70,10 +77,10 @@ client_proto_sources = []
 foreach p : client_proto_specs
   client_proto_headers += custom_target(p[0] + '-client-header',
     input: p[1], output: p[2],
-    command: [wl_scan, 'client-header', '@INPUT@', '@OUTPUT@'])
+    command: [wl_gen, wl_scan, 'client-header', '@INPUT@', '@OUTPUT@'])
   client_proto_sources += custom_target(p[0] + '-client-code',
     input: p[1], output: p[3],
-    command: [wl_scan, 'private-code', '@INPUT@', '@OUTPUT@'])
+    command: [wl_gen, wl_scan, 'private-code', '@INPUT@', '@OUTPUT@'])
 endforeach
 client_protos = client_proto_headers + client_proto_sources
 
@@ -233,7 +240,7 @@ install_data('scripts/xlib-wayland-run',
 # ---------------------------------------------------------------- tests/tools
 
 if get_option('tests')
-  xi_dep = dependency('xi')
+  xi_dep = dependency('xi', include_type: 'system')
   test_draw = executable('test_draw', 'tests/test_draw.c',
     include_directories: inc,
     dependencies: [wl_dep],
@@ -489,22 +496,23 @@ if get_option('tools')
   foreach p : server_proto_specs
     server_protos += custom_target(p[0] + '-server-header',
       input: p[1], output: p[2],
-      command: [wl_scan, 'server-header', '@INPUT@', '@OUTPUT@'])
+      command: [wl_gen, wl_scan, 'server-header', '@INPUT@', '@OUTPUT@'])
     server_protos += custom_target(p[0] + '-server-code',
       input: p[1], output: p[3],
-      command: [wl_scan, 'private-code', '@INPUT@', '@OUTPUT@'])
+      command: [wl_gen, wl_scan, 'private-code', '@INPUT@', '@OUTPUT@'])
   endforeach
-  wl_server_dep = dependency('wayland-server')
+  wl_server_dep = dependency('wayland-server', include_type: 'system')
   headless_compositor = executable('headless-compositor',
     ['tools/headless-compositor.c', 'tools/hc_capture.c', 'tools/hc_extras.c',
      'tools/hc_data_device.c', 'tools/hc_script.c'], server_protos,
     include_directories: inc,
-    dependencies: [wl_server_dep, xkb_dep, dependency('libpng')],
+    c_args: ['-D_GNU_SOURCE', '-include', meson.current_source_dir() / 'tools/compat/wayland-util.h'],
+    dependencies: [wl_server_dep, xkb_dep, dependency('libpng', include_type: 'system')],
     install: false)
 
   # Relay an X session command ("save"/"close") to every shim process.
   executable('mw-session', 'tools/mw-session.c',
-    c_args: strict_c_args, install: true)
+    c_args: strict_c_args, include_directories: inc, install: true)
 endif
 
 # Test suites (meson test --suite NAME):

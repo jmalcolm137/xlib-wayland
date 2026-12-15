@@ -1,5 +1,6 @@
 /* cursor.c — X cursors mapped onto the Wayland cursor API. */
 #define _GNU_SOURCE
+#include "mw_safe.h"
 #include "internal.h"
 #include "xcursor_io.h"
 
@@ -11,7 +12,7 @@
 #include <fcntl.h>
 #include <sys/mman.h>
 
-struct cursor_name { unsigned int glyph; const char *name; };
+struct cursor_name { unsigned int glyph; const char *_Unchecked _Nullable name; };
 
 /* A small subset of the X cursor font glyphs → freedesktop cursor names. */
 static const struct cursor_name names[] = {
@@ -33,15 +34,15 @@ static const struct cursor_name names[] = {
 };
 
 static const char *cursor_name_for(unsigned int glyph)
-{
-    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++)
-        if (names[i].glyph == glyph) return names[i].name;
+{__unsafe { 
+    for (size_t i = 0; i < sizeof(names) / sizeof(((const struct cursor_name *__unsafe_indexable)(names))[0]); i++)
+        if (((const struct cursor_name *__unsafe_indexable)(names))[i].glyph == glyph) return ((const struct cursor_name *__unsafe_indexable)(names))[i].name;
     return "left_ptr";
-}
+ }}
 
 void mw_cursor_init(Display *d)
-{
-    XDisplayImpl *dp = MWD(d);
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     dp->cursor_theme = NULL;
     dp->cursor_theme_size = 24;
     dp->default_cursor = NULL;
@@ -50,75 +51,75 @@ void mw_cursor_init(Display *d)
     if (!dp->wl_shm) return;
     dp->cursor_theme = wl_cursor_theme_load(NULL, dp->cursor_theme_size,
                                             dp->wl_shm);
-}
+ }}
 
 void mw_cursor_fini(Display *d)
-{
-    XDisplayImpl *dp = MWD(d);
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (dp->cursor_theme) wl_cursor_theme_destroy(dp->cursor_theme);
     dp->cursor_theme = NULL;
     free(dp->xcursor_theme);
     dp->xcursor_theme = NULL;
-}
+ }}
 
 Cursor XCreateFontCursor(Display *d, unsigned int shape)
-{
-    MwCursor *c = calloc(1, sizeof *c);
+{__unsafe { 
+    MwCursor *__single c = ((MwCursor *__single)(calloc(1, sizeof *c)));
     if (!c) return None;
     c->id = mw_alloc_id(d);
     c->shape = shape;
     c->fg = 0xff000000;
     c->bg = 0xffffffff;
-    XDisplayImpl *dp = MWD(d);
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (dp->cursor_theme) {
-        struct wl_cursor *wc = wl_cursor_theme_get_cursor(dp->cursor_theme,
-                                                          cursor_name_for(shape));
+        struct wl_cursor *__single wc = ((struct wl_cursor *__single)(wl_cursor_theme_get_cursor(dp->cursor_theme,
+                                                          cursor_name_for(shape))));
         c->wl = wc;
     }
-    c->wl_name = strdup(cursor_name_for(shape));
+    c->wl_name = mw_strdup(cursor_name_for(shape));
     mw_register(d, c->id, MW_OBJ_CURSOR, c);
     return c->id;
-}
+ }}
 
 Cursor XCreatePixmapCursor(Display *d, Pixmap source, Pixmap mask,
                            XColor *foreground, XColor *background,
                            unsigned int xhot, unsigned int yhot)
-{
+{__unsafe { 
     (void)source; (void)mask; (void)xhot; (void)yhot;
-    MwCursor *c = calloc(1, sizeof *c);
+    MwCursor *__single c = ((MwCursor *__single)(calloc(1, sizeof *c)));
     if (!c) return None;
     c->id = mw_alloc_id(d);
     if (foreground) c->fg = 0xff000000u | (uint32_t)(foreground->pixel & 0xffffff);
     if (background) c->bg = 0xff000000u | (uint32_t)(background->pixel & 0xffffff);
     mw_register(d, c->id, MW_OBJ_CURSOR, c);
     return c->id;
-}
+ }}
 
 Cursor XCreateGlyphCursor(Display *d, Font source_font, Font mask_font,
                           unsigned int source_char, unsigned int mask_char,
                           const XColor *foreground, const XColor *background)
-{
+{__unsafe { 
     (void)source_font; (void)mask_font; (void)mask_char;
-    MwCursor *c = calloc(1, sizeof *c);
+    MwCursor *__single c = ((MwCursor *__single)(calloc(1, sizeof *c)));
     if (!c) return None;
     c->id = mw_alloc_id(d);
     c->shape = source_char;
     if (foreground) c->fg = 0xff000000u | (uint32_t)(foreground->pixel & 0xffffff);
     if (background) c->bg = 0xff000000u | (uint32_t)(background->pixel & 0xffffff);
-    XDisplayImpl *dp = MWD(d);
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (dp->cursor_theme) {
-        struct wl_cursor *wc = wl_cursor_theme_get_cursor(dp->cursor_theme,
-                                                          cursor_name_for(source_char));
+        struct wl_cursor *__single wc = ((struct wl_cursor *__single)(wl_cursor_theme_get_cursor(dp->cursor_theme,
+                                                          cursor_name_for(source_char))));
         c->wl = wc;
     }
-    c->wl_name = strdup(cursor_name_for(source_char));
+    c->wl_name = mw_strdup(cursor_name_for(source_char));
     mw_register(d, c->id, MW_OBJ_CURSOR, c);
     return c->id;
-}
+ }}
 
 int XFreeCursor(Display *d, Cursor cursor)
-{
-    MwCursor *c = mw_cursor(d, cursor);
+{__unsafe { 
+    MwCursor *__single c = ((MwCursor *__single)(mw_cursor(d, cursor)));
     if (c) {
         if (c->img_buffer) wl_buffer_destroy(c->img_buffer);
         if (c->created_surface && c->surface) wl_surface_destroy(c->surface);
@@ -128,38 +129,38 @@ int XFreeCursor(Display *d, Cursor cursor)
         free(c);
     }
     return 1;
-}
+ }}
 
 /* An ARGB cursor buffer for an XcursorImage (no libwayland-cursor theme). */
 static struct wl_buffer *make_argb_buffer(Display *d, const uint32_t *pix,
                                           int w, int h)
-{
-    XDisplayImpl *dp = MWD(d);
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     /* Real cursors are at most a few hundred pixels; bound w*4 and size. */
     if (!dp->wl_shm || w <= 0 || h <= 0 || w > 1024 || h > 1024) return NULL;
     size_t size = (size_t)w * h * 4;
     int fd = memfd_create("mw-cursor", MFD_CLOEXEC);
     if (fd < 0) return NULL;
     if (ftruncate(fd, (off_t)size) < 0) { close(fd); return NULL; }
-    void *map = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    void *__single map = ((void *__single)(mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0)));
     if (map == MAP_FAILED) { close(fd); return NULL; }
-    memcpy(map, pix, size);
-    struct wl_shm_pool *pool = wl_shm_create_pool(dp->wl_shm, fd, (int32_t)size);
-    struct wl_buffer *buf = wl_shm_pool_create_buffer(pool, 0, w, h, w * 4,
-                                                      WL_SHM_FORMAT_ARGB8888);
+    mw_memcpy(map, pix, size);
+    struct wl_shm_pool *__single pool = ((struct wl_shm_pool *__single)(wl_shm_create_pool(dp->wl_shm, fd, (int32_t)size)));
+    struct wl_buffer *__single buf = ((struct wl_buffer *__single)(wl_shm_pool_create_buffer(pool, 0, w, h, w * 4,
+                                                      WL_SHM_FORMAT_ARGB8888)));
     wl_shm_pool_destroy(pool);
     munmap(map, size);
     close(fd);
     return buf;
-}
+ }}
 
 static void apply_cursor(Display *d, MwCursor *c)
-{
-    XDisplayImpl *dp = MWD(d);
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     /* Resolve an XFixesChangeCursor alias (a theme change replaced this
      * cursor's image).  Bounded: A -> B -> A must not loop forever. */
     for (int hops = 0; c && c->alias_to != None && hops < 16; hops++) {
-        MwCursor *n = mw_cursor(d, c->alias_to);
+        MwCursor *__single n = ((MwCursor *__single)(mw_cursor(d, c->alias_to)));
         if (!n || n == c) break;
         c = n;
     }
@@ -170,14 +171,14 @@ static void apply_cursor(Display *d, MwCursor *c)
          * cannot render), must not blank the pointer: fall back to the default
          * arrow. */
         if (!dp->default_cursor) {
-            struct wl_cursor *def = wl_cursor_theme_get_cursor(dp->cursor_theme,
-                                                               "left_ptr");
+            struct wl_cursor *__single def = ((struct wl_cursor *__single)(wl_cursor_theme_get_cursor(dp->cursor_theme,
+                                                               "left_ptr")));
             if (def) {
-                MwCursor *dc = calloc(1, sizeof *dc);
+                MwCursor *__single dc = ((MwCursor *__single)(calloc(1, sizeof *dc)));
                 if (dc) {
                     dc->id = mw_alloc_id(d);
                     dc->wl = def;
-                    dc->wl_name = strdup("left_ptr");
+                    dc->wl_name = mw_strdup("left_ptr");
                     mw_register(d, dc->id, MW_OBJ_CURSOR, dc);
                     dp->default_cursor = dc;
                 }
@@ -204,61 +205,61 @@ static void apply_cursor(Display *d, MwCursor *c)
                               c->surface, c->img_hx, c->img_hy);
         return;
     }
-    struct wl_cursor_image *img = c->wl->images[0];
-    struct wl_buffer *buf = wl_cursor_image_get_buffer(img);
+    struct wl_cursor_image *img = ((struct wl_cursor_image * *__unsafe_indexable)(c->wl->images))[0];
+    struct wl_buffer *__single buf = ((struct wl_buffer *__single)(wl_cursor_image_get_buffer(img)));
     wl_surface_attach(c->surface, buf, 0, 0);
     wl_surface_damage(c->surface, 0, 0, (int32_t)img->width, (int32_t)img->height);
     wl_surface_commit(c->surface);
     wl_pointer_set_cursor(dp->wl_pointer, dp->ptr_enter_serial, c->surface,
                           img->hotspot_x, img->hotspot_y);
-}
+ }}
 
 /* XFixesShowCursor: put the remembered cursor back. */
 void mw_cursor_reapply(Display *d)
-{
+{__unsafe { 
     apply_cursor(d, mw_cursor(d, MWD(d)->cursor_shown));
-}
+ }}
 
 int XDefineCursor(Display *d, Window w, Cursor cursor)
-{
-    MwWindow *win = mw_window(d, w);
+{__unsafe { 
+    MwWindow *__single win = ((MwWindow *__single)(mw_window(d, w)));
     if (!win) return 0;
     win->cursor = cursor;
     apply_cursor(d, mw_cursor(d, cursor));
     return 1;
-}
+ }}
 
 int XUndefineCursor(Display *d, Window w)
-{
-    MwWindow *win = mw_window(d, w);
+{__unsafe { 
+    MwWindow *__single win = ((MwWindow *__single)(mw_window(d, w)));
     if (win) win->cursor = None;
     apply_cursor(d, NULL);
     return 1;
-}
+ }}
 
 int XRecolorCursor(Display *d, Cursor cursor, XColor *foreground, XColor *background)
-{
-    MwCursor *c = mw_cursor(d, cursor);
+{__unsafe { 
+    MwCursor *__single c = ((MwCursor *__single)(mw_cursor(d, cursor)));
     if (c) {
         if (foreground) c->fg = 0xff000000u | (uint32_t)(foreground->pixel & 0xffffff);
         if (background) c->bg = 0xff000000u | (uint32_t)(background->pixel & 0xffffff);
     }
     return 1;
-}
+ }}
 
 int XQueryBestCursor(Display *d, Drawable dr, unsigned int width,
                      unsigned int height, unsigned int *w_ret, unsigned int *h_ret)
-{
+{__unsafe { 
     (void)d; (void)dr;
     if (w_ret) *w_ret = width;
     if (h_ret) *h_ret = height;
     return 1;
-}
+ }}
 
 void mw_set_pointer_cursor(Display *d, Cursor cursor)
-{
+{__unsafe { 
     apply_cursor(d, mw_cursor(d, cursor));
-}
+ }}
 
 /* Apply the cursor of the window under the pointer, or of its nearest ancestor
  * that has one.  X applies a window's cursor whenever the pointer is inside it,
@@ -266,19 +267,19 @@ void mw_set_pointer_cursor(Display *d, Cursor cursor)
  * applied a cursor when the client called XDefineCursor, so a pointer moving
  * from one widget to another kept the first widget's cursor. */
 void mw_pointer_update_cursor(Display *d, MwWindow *w)
-{
-    MwCursor *c = NULL;
-    for (MwWindow *n = w; n; n = n->parent) {
+{__unsafe { 
+    MwCursor *__single c = ((MwCursor *__single)(NULL));
+    for (MwWindow *__single n = ((MwWindow *__single)(w)); n; n = n->parent) {
         if (n->cursor != None) { c = mw_cursor(d, n->cursor); break; }
     }
     apply_cursor(d, c);
-}
+ }}
 
 /* ------------------------------------------------------ Xcursor (libXcursor) */
 
 static void cursor_theme_reload(Display *d)
-{
-    XDisplayImpl *dp = MWD(d);
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (dp->default_cursor) {
         mw_unregister(d, dp->default_cursor->id);
         if (dp->default_cursor->img_buffer)
@@ -290,97 +291,97 @@ static void cursor_theme_reload(Display *d)
         free(dp->default_cursor);
         dp->default_cursor = NULL;
     }
-    struct wl_cursor_theme *old = dp->cursor_theme;
+    struct wl_cursor_theme *__single old = ((struct wl_cursor_theme *__single)(dp->cursor_theme));
     dp->cursor_theme = NULL;
     if (dp->wl_shm) {
         int size = dp->xcursor_size > 0 ? dp->xcursor_size : 24;
-        const char *theme = (dp->xcursor_theme && *dp->xcursor_theme)
-                                ? dp->xcursor_theme : NULL;
+        const char *__single theme = mw_cstr((dp->xcursor_theme && *dp->xcursor_theme)
+                                ? dp->xcursor_theme : NULL);
         dp->cursor_theme = wl_cursor_theme_load(theme, size, dp->wl_shm);
         dp->cursor_theme_size = size;
     }
     /* Every cursor still pointing into the old theme is looked up again in
      * the new one before the old one is freed. */
     for (size_t i = 0; i < dp->table_cap; i++) {
-        if (!dp->table[i].id || dp->table[i].kind != MW_OBJ_CURSOR) continue;
-        MwCursor *c = dp->table[i].obj;
+        if (!((MwEntry *__unsafe_indexable)(dp->table))[i].id || ((MwEntry *__unsafe_indexable)(dp->table))[i].kind != MW_OBJ_CURSOR) continue;
+        MwCursor *__single c = ((MwEntry *__unsafe_indexable)(dp->table))[i].obj;
         if (!c || !c->wl) continue;
         c->wl = (dp->cursor_theme && c->wl_name)
                 ? wl_cursor_theme_get_cursor(dp->cursor_theme, c->wl_name) : NULL;
     }
     if (old) wl_cursor_theme_destroy(old);
-}
+ }}
 
 Cursor mw_cursor_load_named(Display *d, const char *name)
-{
-    XDisplayImpl *dp = MWD(d);
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (!dp->cursor_theme || !name || !*name) return None;
-    struct wl_cursor *wc = wl_cursor_theme_get_cursor(dp->cursor_theme, name);
+    struct wl_cursor *__single wc = ((struct wl_cursor *__single)(wl_cursor_theme_get_cursor(dp->cursor_theme, name)));
     if (!wc) return None;
-    MwCursor *c = calloc(1, sizeof *c);
+    MwCursor *__single c = ((MwCursor *__single)(calloc(1, sizeof *c)));
     if (!c) return None;
     c->id = mw_alloc_id(d);
     c->wl = wc;
-    c->wl_name = strdup(name);
+    c->wl_name = mw_strdup(name);
     mw_register(d, c->id, MW_OBJ_CURSOR, c);
     return c->id;
-}
+ }}
 
 /* GDK passes a GdkCursorType, whose values are the X cursor-font glyph
  * numbers, so reuse the glyph table. */
 Cursor mw_cursor_load_shape(Display *d, unsigned int shape)
-{
+{__unsafe { 
     return mw_cursor_load_named(d, cursor_name_for(shape));
-}
+ }}
 
 Cursor mw_cursor_from_image(Display *d, int w, int h, int xhot, int yhot,
                             const uint32_t *pixels)
-{
+{__unsafe { 
     if (w <= 0 || h <= 0 || !pixels) return None;
-    MwCursor *c = calloc(1, sizeof *c);
+    MwCursor *__single c = ((MwCursor *__single)(calloc(1, sizeof *c)));
     if (!c) return None;
     c->id = mw_alloc_id(d);
     c->img_w = w; c->img_h = h; c->img_hx = xhot; c->img_hy = yhot;
     c->img_pixels = malloc((size_t)w * h * 4);
     if (!c->img_pixels) { free(c); return None; }
-    memcpy(c->img_pixels, pixels, (size_t)w * h * 4);
+    mw_memcpy(c->img_pixels, pixels, (size_t)w * h * 4);
     mw_register(d, c->id, MW_OBJ_CURSOR, c);
     return c->id;
-}
+ }}
 
 /* The theme name, owned by the display (NULL when none is set). */
 const char *mw_cursor_theme_peek(Display *d)
-{
+{__unsafe { 
     return MWD(d)->xcursor_theme;
-}
+ }}
 
 char *mw_cursor_theme_get(Display *d)
-{
-    XDisplayImpl *dp = MWD(d);
-    return dp->xcursor_theme ? strdup(dp->xcursor_theme) : NULL;
-}
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
+    return dp->xcursor_theme ? mw_strdup(dp->xcursor_theme) : NULL;
+ }}
 
 int mw_cursor_size_get(Display *d)
-{
-    XDisplayImpl *dp = MWD(d);
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     return dp->xcursor_size > 0 ? dp->xcursor_size : 24;
-}
+ }}
 
 void mw_cursor_theme_set(Display *d, const char *theme)
-{
-    XDisplayImpl *dp = MWD(d);
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     free(dp->xcursor_theme);
-    dp->xcursor_theme = (theme && *theme) ? strdup(theme) : NULL;
+    dp->xcursor_theme = (theme && *theme) ? mw_strdup(theme) : NULL;
     cursor_theme_reload(d);
-}
+ }}
 
 void mw_cursor_size_set(Display *d, int size)
-{
-    XDisplayImpl *dp = MWD(d);
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (size <= 0 || size > 1024) return;
     dp->xcursor_size = size;
     cursor_theme_reload(d);
-}
+ }}
 
 /* ------------------------------------------- cursor pixels (XFixes images) */
 
@@ -390,35 +391,35 @@ void mw_cursor_size_set(Display *d, int size)
  * size). */
 static uint32_t *theme_image(const char *theme, const char *name, int size,
                              int *w, int *h, int *xhot, int *yhot, int depth)
-{
+{__unsafe { 
     (void)depth;
-    FILE *f = mw_xcur_scan_theme(theme, name, mw_xcur_default_path(), 0);
+    FILE *__single f = ((FILE *__single)(mw_xcur_scan_theme(theme, name, mw_xcur_default_path(), 0)));
     if (!f) return NULL;
-    uint32_t *px = mw_xcur_read_best_image(f, size, w, h, xhot, yhot);
+    uint32_t *__single px = ((uint32_t *__single)(mw_xcur_read_best_image(f, size, w, h, xhot, yhot)));
     fclose(f);
     return px;
-}
+ }}
 
 /* The ARGB pixels of a cursor (malloc'd), or NULL when they are unknown. */
 uint32_t *mw_cursor_pixels(Display *d, MwCursor *c, int *w, int *h,
                            int *xhot, int *yhot)
-{
-    XDisplayImpl *dp = MWD(d);
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (!c) return NULL;
     if (c->img_pixels) {
-        uint32_t *px = malloc((size_t)c->img_w * c->img_h * 4);
+        uint32_t *__single px = ((uint32_t *__single)(malloc((size_t)c->img_w * c->img_h * 4)));
         if (!px) return NULL;
-        memcpy(px, c->img_pixels, (size_t)c->img_w * c->img_h * 4);
+        mw_memcpy(px, c->img_pixels, (size_t)c->img_w * c->img_h * 4);
         *w = c->img_w; *h = c->img_h; *xhot = c->img_hx; *yhot = c->img_hy;
         return px;
     }
     if (!c->wl || !c->wl_name) return NULL;
-    const char *theme = dp->xcursor_theme && *dp->xcursor_theme
-                        ? dp->xcursor_theme : "default";
-    uint32_t *px = theme_image(theme, c->wl_name, dp->cursor_theme_size,
-                               w, h, xhot, yhot, 0);
+    const char *__single theme = mw_cstr(dp->xcursor_theme && *dp->xcursor_theme
+                        ? dp->xcursor_theme : "default");
+    uint32_t *__single px = ((uint32_t *__single)(theme_image(theme, c->wl_name, dp->cursor_theme_size,
+                               w, h, xhot, yhot, 0)));
     if (!px && strcmp(theme, "default"))
         px = theme_image("default", c->wl_name, dp->cursor_theme_size,
                          w, h, xhot, yhot, 0);
     return px;
-}
+ }}

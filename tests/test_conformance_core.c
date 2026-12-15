@@ -1,6 +1,7 @@
 /* test_conformance_core.c — X11 behavioral conformance tests for Region,
  * XContext, Xrm, Cut Buffers, Display/Screen accessors, Geometry, ICCCM
  * properties, and Color parsing. */
+#include "mw_safe.h"
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <X11/Xatom.h>
@@ -16,7 +17,7 @@
 /* ------------------------------------------------------------------ Region */
 
 static void check_regions(Display *d, Window w)
-{
+{__unsafe { 
     /* Empty region & basic predicates */
     Region r1 = XCreateRegion();
     Region r2 = XCreateRegion();
@@ -121,37 +122,37 @@ static void check_regions(Display *d, Window w)
     XDestroyRegion(r1);
     XDestroyRegion(r2);
     XDestroyRegion(out);
-}
+ }}
 
 /* ---------------------------------------------------------------- XContext */
 
 static void check_contexts(Display *d, Window w)
-{
+{__unsafe { 
     XContext ctx1 = XUniqueContext();
     XContext ctx2 = XUniqueContext();
     CHECK(ctx1 != ctx2);
 
-    XPointer val = NULL;
-    CHECK(XFindContext(d, w, ctx1, &val) == XCNOENT);
+    XPointer __single val = NULL;
+    CHECK(XFindContext(d, w, ctx1, __unsafe_forge_single(char **, &val)) == XCNOENT);
     CHECK(XDeleteContext(d, w, ctx1) == XCNOENT);
 
     int a = 42, b = 99, c = 123;
     CHECK(XSaveContext(d, w, ctx1, (XPointer)&a) == 0);
     CHECK(XSaveContext(d, w, ctx2, (XPointer)&b) == 0);
-    CHECK(XFindContext(d, w, ctx1, &val) == 0 && val == (XPointer)&a);
-    CHECK(XFindContext(d, w, ctx2, &val) == 0 && val == (XPointer)&b);
+    CHECK(XFindContext(d, w, ctx1, __unsafe_forge_single(char **, &val)) == 0 && val == (XPointer)&a);
+    CHECK(XFindContext(d, w, ctx2, __unsafe_forge_single(char **, &val)) == 0 && val == (XPointer)&b);
 
     /* Overwrite existing context entry */
     CHECK(XSaveContext(d, w, ctx1, (XPointer)&c) == 0);
-    CHECK(XFindContext(d, w, ctx1, &val) == 0 && val == (XPointer)&c);
+    CHECK(XFindContext(d, w, ctx1, __unsafe_forge_single(char **, &val)) == 0 && val == (XPointer)&c);
 
     /* Delete one context leaves the other intact */
     CHECK(XDeleteContext(d, w, ctx1) == 0);
-    CHECK(XFindContext(d, w, ctx1, &val) == XCNOENT);
-    CHECK(XFindContext(d, w, ctx2, &val) == 0 && val == (XPointer)&b);
+    CHECK(XFindContext(d, w, ctx1, __unsafe_forge_single(char **, &val)) == XCNOENT);
+    CHECK(XFindContext(d, w, ctx2, __unsafe_forge_single(char **, &val)) == 0 && val == (XPointer)&b);
     CHECK(XDeleteContext(d, w, ctx2) == 0);
-    CHECK(XFindContext(d, w, ctx2, &val) == XCNOENT);
-}
+    CHECK(XFindContext(d, w, ctx2, __unsafe_forge_single(char **, &val)) == XCNOENT);
+ }}
 
 /* --------------------------------------------------------------------- Xrm */
 
@@ -159,14 +160,14 @@ static int enum_count;
 static Bool enum_cb(XrmDatabase *db, XrmBindingList bindings,
                     XrmQuarkList quarks, XrmRepresentation *type,
                     XrmValue *value, XPointer closure)
-{
+{__unsafe { 
     (void)db; (void)bindings; (void)quarks; (void)type; (void)value; (void)closure;
     enum_count++;
     return False;
-}
+ }}
 
 static void check_xrm(void)
-{
+{__unsafe { 
     XrmInitialize();
 
     /* Quarks */
@@ -203,7 +204,7 @@ static void check_xrm(void)
     XrmValue putv = { 5, "bold" };
     XrmPutResource(&db, "App.main.weight", "String", &putv);
 
-    char *rtype = NULL;
+    char *__single rtype = mw_cstr(NULL);
     XrmValue val;
     CHECK(XrmGetResource(db, "App.main.background", "App.Main.Background",
                          &rtype, &val) && strcmp((char *)val.addr, "white") == 0);
@@ -265,7 +266,7 @@ static void check_xrm(void)
         { "-rv",      "*reverse",    XrmoptionNoArg,     "true" },
         { "-xrm",     NULL,          XrmoptionResArg,    NULL },
         { "-skip1",   NULL,          XrmoptionSkipArg,   NULL },
-        { "-skipn",   NULL,          XrmoptionSkipNArgs, (XPointer)2 },
+        { "-skipn",   NULL,          XrmoptionSkipNArgs, __unsafe_forge_single(XPointer, (void *)(uintptr_t)2) },
         { "-isarg",   "*flag",       XrmoptionIsArg,     NULL },
         { "--",       NULL,          XrmoptionSkipLine,  NULL },
     };
@@ -274,9 +275,9 @@ static void check_xrm(void)
         "-skip1", "ignored", "-skipn", "a", "b", "-isarg", "positional",
         "--", "-bg", "afterdash"
     };
-    int argc = (int)(sizeof argv / sizeof argv[0]);
+    int argc = (int)(sizeof argv / sizeof ((char * *__unsafe_indexable)(argv))[0]);
     XrmDatabase cmd = NULL;
-    XrmParseCommand(&cmd, opts, (int)(sizeof opts / sizeof opts[0]),
+    XrmParseCommand(&cmd, opts, (int)(sizeof opts / sizeof(XrmOptionDescRec)),
                     "prog", &argc, argv);
     CHECK(cmd != NULL);
     CHECK(XrmGetResource(cmd, "prog.background", "Prog.Background", &rtype, &val) &&
@@ -293,12 +294,12 @@ static void check_xrm(void)
 
     XrmDestroyDatabase(cmd);
     XrmDestroyDatabase(db);
-}
+ }}
 
 /* ----------------------------------------------------- Compat & Accessors */
 
 static void check_compat_and_accessors(Display *d)
-{
+{__unsafe { 
     int s = XDefaultScreen(d);
     CHECK(XScreenCount(d) >= 1);
     CHECK(XDisplayString(d) != NULL);
@@ -316,7 +317,7 @@ static void check_compat_and_accessors(Display *d)
     CHECK(XDefaultRootWindow(d) != None);
     CHECK(XDisplayWidth(d, s) > 0 && XDisplayHeight(d, s) > 0);
     CHECK(XDisplayWidthMM(d, s) > 0 && XDisplayHeightMM(d, s) > 0);
-    Screen *scr = XScreenOfDisplay(d, s);
+    Screen *__single scr = ((Screen *__single)(XScreenOfDisplay(d, s)));
     CHECK(scr != NULL);
     CHECK(XRootWindowOfScreen(scr) == XDefaultRootWindow(d));
     CHECK(XWidthOfScreen(scr) == XDisplayWidth(d, s));
@@ -328,18 +329,18 @@ static void check_compat_and_accessors(Display *d)
     CHECK(XStoreBuffer(d, "buf0", 4, 0) != 0);
     CHECK(XStoreBuffer(d, "buf1", 4, 1) != 0);
     int n = 0;
-    char *got = XFetchBuffer(d, &n, 0);
-    CHECK(got && n == 4 && memcmp(got, "buf0", 4) == 0);
+    char *__single got = mw_cstr(XFetchBuffer(d, &n, 0));
+    CHECK(got && n == 4 && mw_memcmp(got, "buf0", 4) == 0);
     XFree(got);
 
     CHECK(XRotateBuffers(d, 1) != 0);
     got = XFetchBuffer(d, &n, 1);
-    CHECK(got && n == 4 && memcmp(got, "buf0", 4) == 0);
+    CHECK(got && n == 4 && mw_memcmp(got, "buf0", 4) == 0);
     XFree(got);
 
     CHECK(XStoreBytes(d, "hello", 5) != 0);
     got = XFetchBytes(d, &n);
-    CHECK(got && n == 5 && memcmp(got, "hello", 5) == 0);
+    CHECK(got && n == 5 && mw_memcmp(got, "hello", 5) == 0);
     XFree(got);
 
     /* Screen saver & keyboard/pointer controls */
@@ -361,12 +362,12 @@ static void check_compat_and_accessors(Display *d)
     XKeyboardState ks;
     CHECK(XGetKeyboardControl(d, &ks) != 0);
     CHECK(XBell(d, 0) != 0);
-}
+ }}
 
 /* --------------------------------------------------------- Geometry & Color */
 
 static void check_geometry_and_color(Display *d)
-{
+{__unsafe { 
     int x = 0, y = 0;
     unsigned int w = 0, h = 0;
     int m = XParseGeometry("640x480+10-20", &x, &y, &w, &h);
@@ -379,18 +380,18 @@ static void check_geometry_and_color(Display *d)
     CHECK(x == -30 && y == 40);
 
     XSizeHints hints;
-    memset(&hints, 0, sizeof hints);
+    mw_memset(&hints, 0, sizeof hints);
     hints.flags = PResizeInc | PBaseSize;
     hints.width_inc = 8; hints.height_inc = 16;
     hints.base_width = 4; hints.base_height = 4;
     int gx = 0, gy = 0, gw = 0, gh = 0, grav = 0;
-    m = XWMGeometry(d, DefaultScreen(d), "80x24+5+6", "40x12+0+0", 2,
+    m = XWMGeometry(d, XDefaultScreen(d), "80x24+5+6", "40x12+0+0", 2,
                     &hints, &gx, &gy, &gw, &gh, &grav);
     CHECK((m & (WidthValue | HeightValue | XValue | YValue)) != 0);
     CHECK(gw == 80 * 8 + 4 && gh == 24 * 16 + 4 && gx == 5 && gy == 6);
 
     /* Colors: all X11 formats + TrueColor XAllocColorCells failure */
-    Colormap cmap = DefaultColormap(d, DefaultScreen(d));
+    Colormap cmap = XDefaultColormap(d, XDefaultScreen(d));
     XColor c, exact;
     /* X11 #RGB left-justifies each nibble: #f0a -> 0xf000, 0x0000, 0xa000 */
     CHECK(XParseColor(d, cmap, "#f0a", &c) &&
@@ -406,19 +407,19 @@ static void check_geometry_and_color(Display *d)
     CHECK(!XParseColor(d, cmap, "not_a_real_color_xyz", &c));
 
     XColor q[2];
-    q[0].pixel = c.pixel;
-    q[1].pixel = 0x00112233UL;
+    ((XColor *__unsafe_indexable)(q))[0].pixel = c.pixel;
+    ((XColor *__unsafe_indexable)(q))[1].pixel = 0x00112233UL;
     CHECK(XQueryColors(d, cmap, q, 2) != 0);
     CHECK((q[1].red >> 8) == 0x11 && (q[1].green >> 8) == 0x22 && (q[1].blue >> 8) == 0x33);
 
     unsigned long planes[1], pixels[1];
     CHECK(XAllocColorCells(d, cmap, False, planes, 0, pixels, 1) == 0);
-}
+ }}
 
 /* ----------------------------------------------------------- ICCCM & Props */
 
 static void check_icccm_and_props(Display *d, Window w)
-{
+{__unsafe { 
     /* Property append / prepend / offset / delete */
     Atom p = XInternAtom(d, "MW_CONF_PROP", False);
     const unsigned char d1[] = "mid";
@@ -430,11 +431,11 @@ static void check_icccm_and_props(Display *d, Window w)
 
     Atom type = None; int fmt = 0;
     unsigned long n = 0, after = 0;
-    unsigned char *data = NULL;
+    unsigned char *__single data = ((unsigned char *__single)(NULL));
     CHECK(XGetWindowProperty(d, w, p, 0, 100, True, XA_STRING,
                              &type, &fmt, &n, &after, &data) == Success);
     CHECK(type == XA_STRING && fmt == 8 && n == 12 && after == 0 &&
-          data && memcmp(data, "pre-mid-post", 12) == 0);
+          data && mw_memcmp(data, "pre-mid-post", 12) == 0);
     XFree(data);
 
     /* Delete=True must have removed it */
@@ -445,7 +446,7 @@ static void check_icccm_and_props(Display *d, Window w)
     XFree(data);
 
     /* ICCCM hints round-trips */
-    XSizeHints *sh = XAllocSizeHints();
+    XSizeHints *__single sh = ((XSizeHints *__single)(XAllocSizeHints()));
     sh->flags = PMinSize | PMaxSize | PResizeInc | PBaseSize | PWinGravity;
     sh->min_width = 100; sh->min_height = 80;
     sh->max_width = 800; sh->max_height = 600;
@@ -460,17 +461,17 @@ static void check_icccm_and_props(Display *d, Window w)
           got_sh.width_inc == 4 && got_sh.win_gravity == NorthWestGravity);
     XFree(sh);
 
-    XWMHints *wh = XAllocWMHints();
+    XWMHints *__single wh = ((XWMHints *__single)(XAllocWMHints()));
     wh->flags = InputHint | StateHint;
     wh->input = True;
     wh->initial_state = NormalState;
     XSetWMHints(d, w, wh);
-    XWMHints *got_wh = XGetWMHints(d, w);
+    XWMHints *__single got_wh = ((XWMHints *__single)(XGetWMHints(d, w)));
     CHECK(got_wh && got_wh->input == True && got_wh->initial_state == NormalState);
     XFree(got_wh);
     XFree(wh);
 
-    XClassHint *ch = XAllocClassHint();
+    XClassHint *__single ch = ((XClassHint *__single)(XAllocClassHint()));
     ch->res_name = "myprog";
     ch->res_class = "MyProg";
     XSetClassHint(d, w, ch);
@@ -484,10 +485,10 @@ static void check_icccm_and_props(Display *d, Window w)
 
     char *cmd[] = { "myprog", "--flag", "arg1" };
     XSetCommand(d, w, cmd, 3);
-    char **got_argv = NULL; int got_argc = 0;
+    char **__single got_argv = ((char **__single)(NULL)); int got_argc = 0;
     CHECK(XGetCommand(d, w, &got_argv, &got_argc) != 0);
     CHECK(got_argc == 3 && strcmp(got_argv[0], "myprog") == 0 &&
-          strcmp(got_argv[2], "arg1") == 0);
+          strcmp(((__typeof__(*(got_argv)) *__unsafe_indexable)(got_argv))[2], "arg1") == 0);
     XFreeStringList(got_argv);
 
     XTextProperty tp;
@@ -505,7 +506,7 @@ static void check_icccm_and_props(Display *d, Window w)
     XFree(got_tp.value);
     XFree(tp.value);
 
-    Window owner = XCreateSimpleWindow(d, DefaultRootWindow(d), 0, 0, 10, 10, 0, 0, 0);
+    Window owner = XCreateSimpleWindow(d, XDefaultRootWindow(d), 0, 0, 10, 10, 0, 0, 0);
     XSetTransientForHint(d, w, owner);
     Window got_owner = None;
     CHECK(XGetTransientForHint(d, w, &got_owner) && got_owner == owner);
@@ -516,19 +517,19 @@ static void check_icccm_and_props(Display *d, Window w)
         XInternAtom(d, "WM_TAKE_FOCUS", False)
     };
     CHECK(XSetWMProtocols(d, w, protos, 2) != 0);
-    Atom *got_p = NULL; int np = 0;
+    Atom *__single got_p = ((Atom *__single)(NULL)); int np = 0;
     CHECK(XGetWMProtocols(d, w, &got_p, &np) && np == 2 &&
-          got_p[0] == protos[0] && got_p[1] == protos[1]);
+          ((__typeof__(*(got_p)) *__unsafe_indexable)(got_p))[0] == protos[0] && ((__typeof__(*(got_p)) *__unsafe_indexable)(got_p))[1] == protos[1]);
     XFree(got_p);
-}
+ }}
 
 int main(void)
-{
+{__unsafe { 
     check_xrm();
 
-    Display *d = XOpenDisplay(NULL);
+    Display *__single d = ((Display *__single)(XOpenDisplay(NULL)));
     if (!d) return mw_no_display();
-    Window w = XCreateSimpleWindow(d, DefaultRootWindow(d), 0, 0, 100, 100, 0, 0, 0);
+    Window w = XCreateSimpleWindow(d, XDefaultRootWindow(d), 0, 0, 100, 100, 0, 0, 0);
 
     check_regions(d, w);
     check_contexts(d, w);
@@ -539,4 +540,4 @@ int main(void)
     XDestroyWindow(d, w);
     XCloseDisplay(d);
     return mw_test_done();
-}
+ }}

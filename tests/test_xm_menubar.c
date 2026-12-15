@@ -11,6 +11,7 @@
  * prints MENU:<name> for every activation.  Exits 0 once both cascades have
  * been used; MENU:TIMEOUT and exit 1 on the deadline.
  */
+#include "mw_safe.h"
 #include <Xm/Xm.h>
 #include <Xm/MainW.h>
 #include <Xm/RowColumn.h>

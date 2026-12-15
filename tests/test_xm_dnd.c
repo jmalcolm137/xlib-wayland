@@ -6,6 +6,7 @@
  * log without a screenshot.  The xm-dnd test (tests/integration/motif.sh)
  * drives it with clip_wl as the Wayland drag source.
  */
+#include "mw_safe.h"
 #include <Xm/Xm.h>
 #include <Xm/Text.h>
 #include <X11/Intrinsic.h>

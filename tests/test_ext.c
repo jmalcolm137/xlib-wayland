@@ -1,5 +1,6 @@
 /* test_ext.c — the extension facades (libXext, libXfixes, libXdamage) through
  * their public APIs. */
+#include "mw_safe.h"
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <X11/Xatom.h>
@@ -20,7 +21,7 @@ typedef struct _MwXextError xError;
 #include "harness.h"
 
 static void check_sync_values(void)
-{
+{__unsafe { 
     XSyncValue a, b, r, max, min;
     int ovf = -1;
     XSyncMaxValue(&max);
@@ -38,10 +39,10 @@ static void check_sync_values(void)
     XSyncIntsToValue(&a, 0xffffffffu, 0);
     XSyncValueAdd(&r, a, b, &ovf);
     CHECK(ovf == 0 && XSyncValueHigh32(r) == 1 && XSyncValueLow32(r) == 0);
-}
+ }}
 
 static void check_regions(Display *d)
-{
+{__unsafe { 
     XRectangle r1 = { 0, 0, 10, 10 }, r2 = { 5, 0, 10, 10 };
     XserverRegion a = XFixesCreateRegion(d, &r1, 1);
     XserverRegion b = XFixesCreateRegion(d, &r2, 1);
@@ -49,7 +50,7 @@ static void check_regions(Display *d)
     XFixesUnionRegion(d, u, a, b);
     XRectangle bounds;
     int n = 0;
-    XRectangle *rects = XFixesFetchRegionAndBounds(d, u, &n, &bounds);
+    XRectangle *__single rects = ((XRectangle *__single)(XFixesFetchRegionAndBounds(d, u, &n, &bounds)));
     CHECK(rects && n >= 1 && bounds.x == 0 && bounds.width == 15 && bounds.height == 10);
     XFree(rects);
     XFixesSubtractRegion(d, u, u, b);
@@ -68,26 +69,26 @@ static void check_regions(Display *d)
     XFixesDestroyRegion(d, a);
     XFixesDestroyRegion(d, b);
     XFixesDestroyRegion(d, u);
-}
+ }}
 
 static int damage_base;
 
 static int count_damage(Display *d, Damage dm, XRectangle *last)
-{
+{__unsafe { 
     XSync(d, False);
     int n = 0;
     XEvent ev;
     while (XCheckTypedEvent(d, damage_base + XDamageNotify, &ev)) {
-        XDamageNotifyEvent *de = (XDamageNotifyEvent *)&ev;
+        XDamageNotifyEvent *__single de = ((XDamageNotifyEvent *__single)((XDamageNotifyEvent *)&ev));
         if (de->damage != dm) continue;
         n++;
         if (last) *last = de->area;
     }
     return n;
-}
+ }}
 
 static void check_damage(Display *d, Window root)
-{
+{__unsafe { 
     int err;
     CHECK(XDamageQueryExtension(d, &damage_base, &err));
     Window w = XCreateSimpleWindow(d, root, 0, 0, 100, 50, 0, 0, 0);
@@ -115,7 +116,7 @@ static void check_damage(Display *d, Window root)
     XDamageSubtract(d, ne, repair, parts);
     CHECK(count_damage(d, ne, NULL) == 1);
     int n = 0;
-    XRectangle *pr = XFixesFetchRegion(d, parts, &n);
+    XRectangle *__single pr = ((XRectangle *__single)(XFixesFetchRegion(d, parts, &n)));
     CHECK(n == 1 && pr && pr[0].width == 50 && pr[0].height == 50);
     XFree(pr);
     XDamageSubtract(d, ne, None, None);
@@ -181,18 +182,18 @@ static void check_damage(Display *d, Window root)
     XEvent ev;
     CHECK(!XCheckTypedEvent(d, fx_base + XFixesSelectionNotify, &ev));
     XDestroyWindow(d, owner);
-}
+ }}
 
 static int closed;
-static int on_close(Display *d, XExtCodes *codes) { (void)d; (void)codes; closed++; return 0; }
+static int on_close(Display *d, XExtCodes *codes) {__unsafe {  (void)d; (void)codes; closed++; return 0;  }}
 
 int main(void)
-{
+{__unsafe { 
     check_sync_values();
-    Display *d = XOpenDisplay(NULL);
+    Display *__single d = ((Display *__single)(XOpenDisplay(NULL)));
     if (!d)
         return mw_no_display();
-    Window root = DefaultRootWindow(d);
+    Window root = XDefaultRootWindow(d);
     check_regions(d);
     check_damage(d, root);
 
@@ -200,12 +201,12 @@ int main(void)
      * extensions free their per-display data there). */
     static XExtensionInfo info;
     XExtensionHooks hooks;
-    memset(&hooks, 0, sizeof hooks);
+    mw_memset(&hooks, 0, sizeof hooks);
     hooks.close_display = on_close;
     CHECK(XextAddDisplay(&info, d, "SHAPE", &hooks, 0, NULL) != NULL);
 
     /* libX11-xcb facade: returns a valid error-state xcb_connection_t. */
-    xcb_connection_t *xc = XGetXCBConnection(d);
+    xcb_connection_t *__single xc = ((xcb_connection_t *__single)(XGetXCBConnection(d)));
     CHECK(xc != NULL);
     CHECK(xcb_connection_has_error(xc) != 0);
     XSetEventQueueOwner(d, XCBOwnsEventQueue);
@@ -215,4 +216,4 @@ int main(void)
     CHECK(closed == 1);
 
     return mw_test_done();
-}
+ }}

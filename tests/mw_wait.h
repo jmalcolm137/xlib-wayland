@@ -11,7 +11,7 @@
 #include <poll.h>
 
 static void mw_test_wait(Display *d, int ms)
-{
+{__unsafe { 
     struct pollfd p;
     XFlush(d);
     if (XPending(d))
@@ -20,6 +20,6 @@ static void mw_test_wait(Display *d, int ms)
     p.events = POLLIN;
     p.revents = 0;
     poll(&p, 1, ms);
-}
+ }}
 
 #endif

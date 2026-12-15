@@ -26,6 +26,7 @@
 #include <stddef.h>
 #include <time.h>
 #include <pthread.h>
+#include <stdatomic.h>
 
 #pragma GCC visibility push(default)
 #include <X11/Xlib.h>
@@ -73,13 +74,14 @@ struct ext_input_position_observer_v1;
 #include "trace.h"
 #include "utf8.h"
 #include "mw_parse.h"
+#include "mw_safe.h"
 #include "cde.h"
 #include "mw_ext.h"
 
 uint64_t mw_now_ms(void);
 void     mw_hex_encode(const unsigned char *in, size_t n, char *out);
 size_t   mw_hex_decode(const char *hex, unsigned char *out, size_t max_bytes);
-bool     mw_grow(void **ptr, size_t *cap, size_t need, size_t elem_size);
+bool     mw_grow(void *_Unchecked *ptr, size_t *cap, size_t need, size_t elem_size);
 #define  MW_GROW(ptr, cap, need) \
     mw_grow((void **)&(ptr), &(cap), (need), sizeof(*(ptr)))
 void     mw_send_selection_notify(Display *d, Window requestor, Atom selection,
@@ -114,7 +116,7 @@ typedef enum {
 typedef struct {
     XID       id;     /* 0 == empty slot */
     MwObjKind kind;
-    void     *obj;
+    void     *_Unchecked _Nullable obj;
 } MwEntry;
 
 typedef struct MwProp {
@@ -122,9 +124,9 @@ typedef struct MwProp {
     Atom              type;
     int               format;
     unsigned long     nitems;
-    unsigned char    *data;
+    unsigned char    *_Unchecked _Nullable data;
     size_t            nbytes;
-    struct MwProp    *next;
+    struct MwProp    *_Unchecked _Nullable next;
 } MwProp;
 
 typedef struct MwWindow     MwWindow;
@@ -140,22 +142,22 @@ typedef struct MwSelection  MwSelection;
 struct MwPixmap {
     XID        id;
     int        w, h, depth;
-    MwSurface *surface;
-    Screen    *screen;
+    MwSurface *_Unchecked _Nullable surface;
+    Screen    *_Unchecked _Nullable screen;
 };
 
 struct MwColormap {
     XID              id;
-    Screen          *screen;
-    Visual          *visual;
+    Screen          *_Unchecked _Nullable screen;
+    Visual          *_Unchecked _Nullable visual;
     int              alloc_count;   /* for XAllocColorCells bookkeeping */
 };
 
 struct MwCursor {
     XID                       id;
-    struct wl_cursor         *wl;      /* from libwayland-cursor, may be NULL */
-    char                     *wl_name; /* theme name `wl` was looked up by */
-    struct wl_surface        *surface; /* -fallback blank */
+    struct wl_cursor         *_Unchecked _Nullable wl;      /* from libwayland-cursor, may be NULL */
+    char                     *_Unchecked _Nullable wl_name; /* theme name `wl` was looked up by */
+    struct wl_surface        *_Unchecked _Nullable surface; /* -fallback blank */
     unsigned int              shape;   /* cursor-shape-v1 enum, 0 = none */
     uint32_t                  fg, bg;
     bool                      created_surface;
@@ -163,9 +165,9 @@ struct MwCursor {
     Cursor                    alias_to;
     Atom                      xfixes_name;   /* XFixesSetCursorName */
     /* An ARGB cursor built from an XcursorImage (libXcursor), if any. */
-    uint32_t                 *img_pixels;
+    uint32_t                 *_Unchecked _Nullable img_pixels;
     int                       img_w, img_h, img_hx, img_hy;
-    struct wl_buffer         *img_buffer;
+    struct wl_buffer         *_Unchecked _Nullable img_buffer;
 };
 
 /* An XFIXES selection-input registration (GDK uses these to learn when the
@@ -174,14 +176,14 @@ typedef struct MwXfixesSel {
     Window                window;
     Atom                  selection;
     unsigned long         mask;
-    struct MwXfixesSel   *next;
+    struct MwXfixesSel   *_Unchecked _Nullable next;
 } MwXfixesSel;
 
 /* A region handle returned by XFixesCreateRegion (opaque to clients). */
 typedef struct MwXfixesRegion {
     unsigned long           id;
-    Region                  r;
-    struct MwXfixesRegion  *next;
+    Region                  _Unchecked _Nullable r;
+    struct MwXfixesRegion  *_Unchecked _Nullable next;
 } MwXfixesRegion;
 
 /* A DAMAGE object (XDamageCreate): GDK creates one per composited window and
@@ -189,22 +191,22 @@ typedef struct MwXfixesRegion {
 typedef struct MwExtension {
     XExtCodes               codes;      /* handed out; owned here */
     int                   (*close_display)(Display *, XExtCodes *);
-    struct MwExtension     *next;
+    struct MwExtension     *_Unchecked _Nullable next;
 } MwExtension;
 
 typedef struct MwDamage {
     unsigned long           id;
     Drawable                drawable;
     int                     level;
-    Region                  damage;     /* accumulated, until subtracted */
-    struct MwDamage        *next;
+    Region                  _Unchecked _Nullable damage;     /* accumulated, until subtracted */
+    struct MwDamage        *_Unchecked _Nullable next;
 } MwDamage;
 
 /* One window's XI2 event mask (XISelectEvents), as a bit per XI event type. */
 typedef struct MwXiSelect {
     Window                  win;
     uint32_t                mask[4];   /* up to 128 event types */
-    struct MwXiSelect      *next;
+    struct MwXiSelect      *_Unchecked _Nullable next;
 } MwXiSelect;
 
 /* An Xlib font object: an XFontStruct plus the raster font used to draw. */
@@ -214,16 +216,16 @@ typedef struct MwXiSelect {
  * font). */
 struct MwXFont {
     XID            id;
-    XFontStruct   *fs;
-    MwFont        *rfont;      /* from raster.h */
+    XFontStruct   *_Unchecked _Nullable fs;
+    MwFont        *_Unchecked _Nullable rfont;      /* from raster.h */
     int            ascent, descent, max_width;
     int            refs;
     bool           released;
     /* Set when the font is an XFontSet (XCreateFontSet): the storage its
      * accessors return. */
-    char          *fs_base_name;
-    char          *fs_names[1];
-    XFontStruct   *fs_structs[1];
+    char          *_Unchecked _Nullable fs_base_name;
+    char          *_Unchecked _Nullable fs_names[1];
+    XFontStruct   *_Unchecked _Nullable fs_structs[1];
     XFontSetExtents fs_extents;
 };
 
@@ -253,14 +255,14 @@ struct _XGC {
     Pixmap         clip_mask;
     int            dash_offset;
     char           dashes;
-    char          *dash_list;
+    char          *_Unchecked _Nullable dash_list;
     int            ndash;
     /* resolved clip (drawable-relative) */
     bool           has_clip_rects;
-    XRectangle    *clip_rects;
+    XRectangle    *_Unchecked _Nullable clip_rects;
     int            nclip;
-    Region         clip_region;
-    MwXFont       *xfont;
+    Region         _Unchecked _Nullable clip_region;
+    MwXFont       *_Unchecked _Nullable xfont;
 };
 
 struct MwKeyGrab {
@@ -270,7 +272,7 @@ struct MwKeyGrab {
     Bool           owner_events;
     int            pointer_mode;
     int            keyboard_mode;
-    struct MwKeyGrab *next;
+    struct MwKeyGrab *_Unchecked _Nullable next;
 };
 
 struct MwBtnGrab {
@@ -282,14 +284,14 @@ struct MwBtnGrab {
     int            pointer_mode;
     int            keyboard_mode;
     Cursor         cursor;
-    struct MwBtnGrab *next;
+    struct MwBtnGrab *_Unchecked _Nullable next;
 };
 
 struct MwSelection {
     Atom            selection;
     Window          owner;
     Time            time;
-    struct MwSelection *next;
+    struct MwSelection *_Unchecked _Nullable next;
 };
 
 /* ------------------------------------------------- Wayland clipboard bridge */
@@ -299,24 +301,24 @@ struct MwSelection {
  * full MIME list (so non-text targets -- image/png, text/uri-list, ... -- can
  * be matched and fetched). */
 typedef struct MwWlOffer {
-    struct wl_data_offer *offer;
-    char                 *mime;      /* best text MIME, or NULL */
-    char                **mimes;     /* every MIME offered */
+    struct wl_data_offer *_Unchecked _Nullable offer;
+    char                 *_Unchecked _Nullable mime;      /* best text MIME, or NULL */
+    char                **_Unchecked _Nullable mimes;     /* every MIME offered */
     int                   nmimes, mimecap;
-    char                 *motif_drag; /* x-motif drag payload, or NULL */
+    char                 *_Unchecked _Nullable motif_drag; /* x-motif drag payload, or NULL */
     bool                  accepted;  /* a drag type was accepted */
     uint32_t              action;    /* the drag action the compositor chose */
-    Display              *d;         /* owning display */
-    struct MwWlOffer     *next;
+    Display              *_Unchecked _Nullable d;         /* owning display */
+    struct MwWlOffer     *_Unchecked _Nullable next;
 } MwWlOffer;
 
 /* A data source we advertised because an X client owns a selection.  `source`
  * is a wl_data_source for CLIPBOARD or a zwp_primary_selection_source_v1 for
  * PRIMARY (the selection atom says which). */
 typedef struct MwWlSource {
-    void                  *source;
+    void                  *_Unchecked _Nullable source;
     Atom                   selection;
-    struct MwWlSource     *next;
+    struct MwWlSource     *_Unchecked _Nullable next;
 } MwWlSource;
 
 /* An in-flight transfer of clipboard data *from* Wayland *to* an X client:
@@ -329,7 +331,7 @@ typedef struct MwClipFetch {
     bool           latin1;       /* serve as Latin-1 (X STRING/TEXT), not UTF-8 */
     bool           xdnd;         /* an XDND drop: stash the bytes for XdndSelection */
     int            fd;           /* read end of the pipe, -1 when none */
-    unsigned char *data;
+    unsigned char *_Unchecked _Nullable data;
     size_t         len, cap;
     Atom           selection, target, property;
     Window         requestor;
@@ -350,7 +352,7 @@ typedef struct MwClipServe {
     /* The converted bytes, written as the peer's pipe takes them: a large
      * transfer must not block the event loop (for a drag between two of our
      * own windows the reader is this very thread). */
-    unsigned char *pend;
+    unsigned char *_Unchecked _Nullable pend;
     size_t   pend_len, pend_off, pend_cap;
     /* ICCCM INCR: the owner sends the data in chunks on `incr_prop` of our
      * requestor window, each written when we delete the previous one. */
@@ -360,13 +362,13 @@ typedef struct MwClipServe {
     /* Requests that arrived while one was being served, taken in order.  A
      * selection change is announced to every client -- the owner's own data
      * device included -- so two requests can easily overlap. */
-    struct { Atom selection; char *mime; int fd; } queue[8];
+    struct { Atom selection; char *_Unchecked _Nullable mime; int fd; } queue[8];
     int      nqueue;
 } MwClipServe;
 
 struct MwWindow {
     XID             id;
-    Display        *d;               /* owning display (convenience) */
+    Display        *_Unchecked _Nullable d;               /* owning display (convenience) */
     int             x, y;            /* relative to parent (content origin) */
     int             w, h;            /* content size, excluding border */
     int             border_width;
@@ -378,12 +380,12 @@ struct MwWindow {
     bool            input_only;
     bool            redirect_to_toplevel; /* set for top-levels */
 
-    MwWindow       *parent;
-    MwWindow       *popup_parent;    /* the menu this popup nests under, if any */
-    MwWindow       *children;        /* first child (bottom of stack) */
-    MwWindow       *last_child;      /* top of stack */
-    MwWindow       *next_sib;
-    MwWindow       *prev_sib;
+    MwWindow       *_Unchecked _Nullable parent;
+    MwWindow       *_Unchecked _Nullable popup_parent;    /* the menu this popup nests under, if any */
+    MwWindow       *_Unchecked _Nullable children;        /* first child (bottom of stack) */
+    MwWindow       *_Unchecked _Nullable last_child;      /* top of stack */
+    MwWindow       *_Unchecked _Nullable next_sib;
+    MwWindow       *_Unchecked _Nullable prev_sib;
 
     long            event_mask;
     long            do_not_propagate_mask;
@@ -407,12 +409,12 @@ struct MwWindow {
 
     int             map_state;           /* IsUnmapped/IsUnviewable/IsViewable */
 
-    MwSurface      *surface;             /* backing store, w x h */
+    MwSurface      *_Unchecked _Nullable surface;             /* backing store, w x h */
     bool            surface_valid;
 
-    MwToplevel     *tl;                  /* non-NULL iff top-level */
+    MwToplevel     *_Unchecked _Nullable tl;                  /* non-NULL iff top-level */
 
-    MwProp         *props;
+    MwProp         *_Unchecked _Nullable props;
 
     bool            has_shape;
     pixman_region32_t shape;
@@ -424,27 +426,27 @@ struct MwWindow {
 /* ------------------------------------------------------------- top-levels */
 
 typedef struct MwBuf {
-    struct wl_buffer   *buffer;
-    struct wl_shm_pool *pool;
-    void               *data;
+    struct wl_buffer   *_Unchecked _Nullable buffer;
+    struct wl_shm_pool *_Unchecked _Nullable pool;
+    void               *_Unchecked _Nullable data;
     size_t              size;
     int                 stride;
-    MwSurface          *frame;
+    MwSurface          *_Unchecked _Nullable frame;
     int                 frame_w, frame_h, frame_scale;
     bool                busy;   /* attached / awaiting release */
     int                 idx;
-    struct MwToplevel  *tl;
+    struct MwToplevel  *_Unchecked _Nullable tl;
 } MwBuf;
 
 struct MwToplevel {
-    MwWindow              *win;
-    struct wl_surface     *surface;
-    struct xdg_surface    *xdg_surface;
-    struct xdg_toplevel   *xdg_toplevel;
-    struct xdg_popup      *xdg_popup;
-    struct xdg_positioner *positioner;
+    MwWindow              *_Unchecked _Nullable win;
+    struct wl_surface     *_Unchecked _Nullable surface;
+    struct xdg_surface    *_Unchecked _Nullable xdg_surface;
+    struct xdg_toplevel   *_Unchecked _Nullable xdg_toplevel;
+    struct xdg_popup      *_Unchecked _Nullable xdg_popup;
+    struct xdg_positioner *_Unchecked _Nullable positioner;
     bool                   is_popup;
-    MwWindow              *parent_tl;
+    MwWindow              *_Unchecked _Nullable parent_tl;
     uint32_t               reposition_token;
     MwBuf                  bufs[2];
     /* Grow-and-shrink buffer allocation: with wp_viewporter the buffers stay at
@@ -452,10 +454,10 @@ struct MwToplevel {
      * create new buffers on every step, and shrinks when used area drops. */
     int                    cap_w, cap_h;
     int                    buf_scale;     /* output scale the buffers were made for */
-    struct wp_viewport    *viewport;
-    MwSurface             *frame;            /* current draw target (borrowed from bufs[idx]) */
-    struct wl_callback    *frame_cb;         /* compositor frame pacing */
-    struct MwToplevel     *dirty_next;       /* display dirty list */
+    struct wp_viewport    *_Unchecked _Nullable viewport;
+    MwSurface             *_Unchecked _Nullable frame;            /* current draw target (borrowed from bufs[idx]) */
+    struct wl_callback    *_Unchecked _Nullable frame_cb;         /* compositor frame pacing */
+    struct MwToplevel     *_Unchecked _Nullable dirty_next;       /* display dirty list */
     bool                   in_dirty_list;
     int                    last_idx;         /* buffer most recently attached */
     uint64_t               last_commit_ms;   /* for the no-release fallback */
@@ -465,8 +467,8 @@ struct MwToplevel {
     pixman_region32_t      damage;
     pixman_region32_t      buf_damage[2];
     bool                   damage_full;
-    struct zxdg_toplevel_decoration_v1 *deco; /* may be NULL */
-    struct ext_input_position_observer_v1 *ptr_observer; /* global mouse tracking */
+    struct zxdg_toplevel_decoration_v1 *_Unchecked _Nullable deco; /* may be NULL */
+    struct ext_input_position_observer_v1 *_Unchecked _Nullable ptr_observer; /* global mouse tracking */
     int                    width, height;    /* configured (surface) size */
     int                    req_w, req_h;     /* requested */
     bool                   configured;
@@ -483,8 +485,8 @@ struct MwToplevel {
     bool                   fs_csd;           /* decoration state to restore */
     bool                   undecorated;      /* client asked for no decorations
                                               * (_MOTIF_WM_HINTS decorations=0) */
-    char                  *title;            /* last title sent to the compositor */
-    char                  *app_id;           /* app_id sent to the compositor */
+    char                  *_Unchecked _Nullable title;            /* last title sent to the compositor */
+    char                  *_Unchecked _Nullable app_id;           /* app_id sent to the compositor */
     bool                   motif_functions_sent; /* _MOTIF_WM_HINTS relayed */
     uint32_t               motif_profiles_mask;  /* last relayed profile mask */
 };
@@ -496,13 +498,13 @@ struct _XrmHashBucketRec;
 
 typedef struct _XDisplayImpl {
     /* ---- MUST match Xlib.h's private struct layout, in order ---- */
-    XExtData       *ext_data;
-    struct _XPrivate *private1;
+    XExtData       *_Unchecked _Nullable ext_data;
+    struct _XPrivate *_Unchecked _Nullable private1;
     int             fd;
     int             private2;
     int             proto_major_version;
     int             proto_minor_version;
-    char           *vendor;
+    char           *_Unchecked _Nullable vendor;
     XID             private3, private4, private5;
     int             private6;
     XID           (*resource_alloc)(Display *);
@@ -511,31 +513,31 @@ typedef struct _XDisplayImpl {
     int             bitmap_pad;
     int             bitmap_bit_order;
     int             nformats;
-    ScreenFormat   *pixmap_format;
+    ScreenFormat   *_Unchecked _Nullable pixmap_format;
     int             private8;
     int             release;
-    struct _XPrivate *private9, *private10;
+    struct _XPrivate *_Unchecked _Nullable private9, *_Unchecked _Nullable private10;
     int             qlen;
     unsigned long   last_request_read;
     unsigned long   request;
-    char           *last_req;              /* the output buffer: libXrender */
-    char           *buffer;                /* and libXi build requests here */
-    char           *bufptr;                /* (see xlibint.c) */
-    char           *bufmax;
+    char           *_Unchecked _Nullable last_req;              /* the output buffer: libXrender */
+    char           *_Unchecked _Nullable buffer;                /* and libXi build requests here */
+    char           *_Unchecked _Nullable bufptr;                /* (see xlibint.c) */
+    char           *_Unchecked _Nullable bufmax;
     unsigned        max_request_size;
-    struct _XrmHashBucketRec *db;
+    struct _XrmHashBucketRec *_Unchecked _Nullable db;
     int           (*synchandler)(Display *);   /* must stay NULL: SyncHandle() */
-    char           *display_name;
+    char           *_Unchecked _Nullable display_name;
     int             default_screen;
     int             nscreens;
-    Screen         *screens;
+    Screen         *_Unchecked _Nullable screens;
     unsigned long   motion_buffer;
     unsigned long   private16;
     int             min_keycode;
     int             max_keycode;
-    XPointer        private17, private18;
+    XPointer        _Unchecked _Nullable private17, private18;
     int             private19;
-    char           *xdefaults;
+    char           *_Unchecked _Nullable xdefaults;
     /* ---- end public prefix ---- */
     /* The real Display continues past xdefaults, and libraries built with
      * XTHREADS reach into it through Xlibint.h: LockDisplay() does
@@ -544,71 +546,71 @@ typedef struct _XDisplayImpl {
      * library dereferences our data as a function pointer.  These fields are
      * intentionally unused (the shim needs no event_vec/lock machinery) but
      * must occupy the right offsets. */
-    char           *scratch_buffer;
+    char           *_Unchecked _Nullable scratch_buffer;
     unsigned long   scratch_length;
     int             ext_number;
-    void           *ext_procs;
-    void           *event_vec[128];
-    void           *wire_vec[128];
+    void           *_Unchecked _Nullable ext_procs;
+    void           *_Unchecked _Nullable event_vec[128];
+    void           *_Unchecked _Nullable wire_vec[128];
     KeySym          lock_meaning;
-    void           *lock;
-    void           *async_handlers;
+    void           *_Unchecked _Nullable lock;
+    void           *_Unchecked _Nullable async_handlers;
     unsigned long   bigreq_size;
-    void           *lock_fns;              /* must stay NULL: LockDisplay checks it */
+    void           *_Unchecked _Nullable lock_fns;              /* must stay NULL: LockDisplay checks it */
     void          (*idlist_alloc)(Display *, XID *, int);
     /* ---- everything below is private to us ---- */
 
-    struct wl_display          *wl_display;
-    struct wl_registry         *wl_registry;
-    struct wl_compositor       *wl_compositor;
-    struct wl_shm              *wl_shm;
-    struct xdg_wm_base         *wm_base;
-    struct wl_seat             *wl_seat;
-    struct wl_keyboard         *wl_keyboard;
-    struct wl_pointer          *wl_pointer;
-    struct wl_touch            *wl_touch;
-    struct wl_surface          *touch_surface;   /* last touch-down surface */
+    struct wl_display          *_Unchecked _Nullable wl_display;
+    struct wl_registry         *_Unchecked _Nullable wl_registry;
+    struct wl_compositor       *_Unchecked _Nullable wl_compositor;
+    struct wl_shm              *_Unchecked _Nullable wl_shm;
+    struct xdg_wm_base         *_Unchecked _Nullable wm_base;
+    struct wl_seat             *_Unchecked _Nullable wl_seat;
+    struct wl_keyboard         *_Unchecked _Nullable wl_keyboard;
+    struct wl_pointer          *_Unchecked _Nullable wl_pointer;
+    struct wl_touch            *_Unchecked _Nullable wl_touch;
+    struct wl_surface          *_Unchecked _Nullable touch_surface;   /* last touch-down surface */
     wl_fixed_t                  touch_lx, touch_ly;
-    struct wl_output           *wl_output;
-    struct zxdg_decoration_manager_v1 *deco_mgr;
-    struct wp_viewporter              *viewporter;   /* may be NULL */
-    struct wl_data_device_manager     *dnd_mgr;
-    struct wl_data_device             *data_device;
+    struct wl_output           *_Unchecked _Nullable wl_output;
+    struct zxdg_decoration_manager_v1 *_Unchecked _Nullable deco_mgr;
+    struct wp_viewporter              *_Unchecked _Nullable viewporter;   /* may be NULL */
+    struct wl_data_device_manager     *_Unchecked _Nullable dnd_mgr;
+    struct wl_data_device             *_Unchecked _Nullable data_device;
 
     /* PRIMARY selection (zwp_primary_selection_v1); the X PRIMARY selection is
      * mirrored onto it and vice versa.  MwPrimOffer is defined in clipboard.c. */
-    struct zwp_primary_selection_device_manager_v1 *primary_mgr;
-    struct zwp_primary_selection_device_v1         *primary_device;
-    struct MwPrimOffer                             *primary_offer;
-    struct MwPrimOffer                             *primary_pending;
+    struct zwp_primary_selection_device_manager_v1 *_Unchecked _Nullable primary_mgr;
+    struct zwp_primary_selection_device_v1         *_Unchecked _Nullable primary_device;
+    struct MwPrimOffer                             *_Unchecked _Nullable primary_offer;
+    struct MwPrimOffer                             *_Unchecked _Nullable primary_pending;
 
     /* Input method bridge (xim.c): the client side of zwp_text_input_v3.
      * A single text-input object per display/seat; text_input_ic points at the
      * _XIC (owned by xim.c) that currently has the input focus.  All NULL when
      * the compositor does not offer text-input, in which case XIM degrades to
      * the local pass-through. */
-    struct zwp_text_input_manager_v3  *text_input_mgr;
-    struct zwp_text_input_v3          *text_input;
-    void                              *text_input_ic;
+    struct zwp_text_input_manager_v3  *_Unchecked _Nullable text_input_mgr;
+    struct zwp_text_input_v3          *_Unchecked _Nullable text_input;
+    void                              *_Unchecked _Nullable text_input_ic;
     bool                               text_input_entered;
 
     /* Global pointer observation (ext-input-observation-v1, used by
      * XQueryPointer when the pointer is outside our surfaces, e.g. xeyes). */
-    struct ext_input_observation_manager_v1 *input_observation_mgr;
+    struct ext_input_observation_manager_v1 *_Unchecked _Nullable input_observation_mgr;
     uint32_t                                 wl_output_name;
     uint32_t                                 input_obs_name;
     bool                                     global_ptr_observe;
-    MwWindow                                *obs_toplevel;
+    MwWindow                                *_Unchecked _Nullable obs_toplevel;
     int                                      obs_x, obs_y;
     bool                                     have_obs_pos;
 
     /* Cross-process selection broker (optional; see broker.c).  Opaque here. */
-    struct MwBroker             *broker;
+    struct MwBroker             *_Unchecked _Nullable broker;
 
     /* Wayland clipboard bridge */
-    MwWlOffer                   *wayland_offer;   /* current clipboard offer */
-    MwWlOffer                   *pending_offer;   /* seen, not yet selected */
-    MwWlSource                  *wl_sources;      /* sources we advertise */
+    MwWlOffer                   *_Unchecked _Nullable wayland_offer;   /* current clipboard offer */
+    MwWlOffer                   *_Unchecked _Nullable pending_offer;   /* seen, not yet selected */
+    MwWlSource                  *_Unchecked _Nullable wl_sources;      /* sources we advertise */
     Window                       clip_window;     /* hidden requestor/owner */
     Window                       sm_window;       /* proxy for the SM window */
     MwClipFetch                  clip_fetch;
@@ -617,25 +619,25 @@ typedef struct _XDisplayImpl {
     /* Wayland drag-and-drop transport (clipboard.c).  A drag is not a
      * selection: the compositor delivers it with data_offer + enter/motion/leave
      * /drop, so it is tracked separately from the clipboard. */
-    MwWlOffer                   *drag_offer;     /* offer for an incoming drag */
-    struct wl_surface           *drag_surface;   /* surface the drag is over */
+    MwWlOffer                   *_Unchecked _Nullable drag_offer;     /* offer for an incoming drag */
+    struct wl_surface           *_Unchecked _Nullable drag_surface;   /* surface the drag is over */
     double                       drag_x, drag_y; /* position within that surface */
     bool                         drag_active;    /* a drag is over one of ours */
     uint32_t                     drag_serial;    /* serial of the enter */
     Window                       drag_window;    /* X toplevel it is over */
     bool                         drag_xdnd;      /* the current drag is XDND */
-    struct wl_data_source       *dnd_src;        /* our active drag source, or NULL */
+    struct wl_data_source       *_Unchecked _Nullable dnd_src;        /* our active drag source, or NULL */
     Atom                         dnd_src_sel;    /* X selection it is serving */
 
     /* Motif DnD bridge (xlib/dnd.c); opaque here. */
-    struct MwDnd                *dnd;
+    struct MwDnd                *_Unchecked _Nullable dnd;
 
     /* XDND bridge (xlib/xdnd.c); opaque here. */
-    struct MwXdnd               *xdnd;
+    struct MwXdnd               *_Unchecked _Nullable xdnd;
 
     /* XSETTINGS manager so GDK clients read theme/font/Xft settings even
      * though there is no settings daemon in this process (xlib/xsettings.c). */
-    struct MwXSettings         *xsettings;
+    struct MwXSettings         *_Unchecked _Nullable xsettings;
 
     int                         output_w, output_h;   /* logical size, pixels */
     int                         output_pw, output_ph; /* physical size, mm */
@@ -643,18 +645,18 @@ typedef struct _XDisplayImpl {
     int                         output_refresh_mhz;   /* wl_output.mode refresh, mHz */
     int                         output_scale;         /* wl_output.scale, >= 1 */
     int                         seat_caps;
-    MwFont                     *csd_font;             /* owned by display */
+    MwFont                     *_Unchecked _Nullable csd_font;             /* owned by display */
 
     /* XInput2 emulation: the last request built through _XGetRequest (so
      * _XReply can answer it) and any variable-length reply payload waiting to
      * be served by _XRead. */
-    unsigned char              *xi2_req;
+    unsigned char              *_Unchecked _Nullable xi2_req;
     int                         xi2_req_len;
-    unsigned char              *xi2_data;
+    unsigned char              *_Unchecked _Nullable xi2_data;
     size_t                      xi2_data_len;
     size_t                      xi2_data_off;
 
-    Screen                     *screen;       /* == &screens[0] */
+    Screen                     *_Unchecked _Nullable screen;       /* == &screens[0] */
     Visual                      visual;       /* 24-bit TrueColor, the root */
     Visual                      visual32;     /* 32-bit ARGB, for compositing */
     Depth                       depths[2];
@@ -666,13 +668,13 @@ typedef struct _XDisplayImpl {
     int                         render_pending[8]; /* Render query replies, in */
     unsigned long               render_pending_seq[8];
     int                         render_npending;   /* request order (FIFO)      */
-    unsigned char              *render_reply_data;
+    unsigned char              *_Unchecked _Nullable render_reply_data;
     size_t                      render_reply_len;
     size_t                      render_reply_off;
     int                         render_draining;   /* re-entrancy guard */
 
     /* registry */
-    MwEntry                    *table;
+    MwEntry                    *_Unchecked _Nullable table;
     size_t                      table_cap;    /* power of two */
     size_t                      table_used;
     XID                         next_id;
@@ -685,44 +687,44 @@ typedef struct _XDisplayImpl {
      * connection with its own root window and its own XID space -- so widgets
      * built through that handle ended up on a "different server". */
     int                         refcnt;
-    struct _XDisplayImpl       *open_next;
+    struct _XDisplayImpl       *_Unchecked _Nullable open_next;
 
     /* atoms */
-    char                      **atom_names;
+    char                      **_Unchecked _Nullable atom_names;
     int                         natoms;       /* high-water mark */
     int                         atoms_cap;
-    char                       *atom_buf;     /* names of interned atoms */
+    char                       *_Unchecked _Nullable atom_buf;     /* names of interned atoms */
 
     /* event queue */
-    XEvent                     *queue;
+    XEvent                     *_Unchecked _Nullable queue;
     int                         qcap;
     int                         qhead;
     int                         qcount;
 
     /* error handling */
-    XErrorEvent                *errq;
+    XErrorEvent                *_Unchecked _Nullable errq;
     int                         errq_cap, errq_head, errq_count;
 
     /* keymap */
-    struct xkb_context         *xkb_ctx;
-    struct xkb_keymap          *xkb_keymap;
-    struct xkb_state           *xkb_state;
-    struct xkb_state           *xkb_lookup_state;  /* scratch: key under a given state */
-    struct xkb_keymap          *xkb_lookup_keymap; /* the keymap it was made for */
+    struct xkb_context         *_Unchecked _Nullable xkb_ctx;
+    struct xkb_keymap          *_Unchecked _Nullable xkb_keymap;
+    struct xkb_state           *_Unchecked _Nullable xkb_state;
+    struct xkb_state           *_Unchecked _Nullable xkb_lookup_state;  /* scratch: key under a given state */
+    struct xkb_keymap          *_Unchecked _Nullable xkb_lookup_keymap; /* the keymap it was made for */
     xkb_mod_index_t             xkb_mod_idx[8];    /* cached core modifier indices */
-    struct xkb_keymap          *xkb_mod_keymap;    /* keymap xkb_mod_idx was built for */
+    struct xkb_keymap          *_Unchecked _Nullable xkb_mod_keymap;    /* keymap xkb_mod_idx was built for */
     /* Dead-key / compose sequences (e.g. dead_acute + e -> é). */
-    struct xkb_compose_table   *xkb_compose_table;
-    struct xkb_compose_state   *xkb_compose_state;
-    XModifierKeymap            *modmap;
+    struct xkb_compose_table   *_Unchecked _Nullable xkb_compose_table;
+    struct xkb_compose_state   *_Unchecked _Nullable xkb_compose_state;
+    XModifierKeymap            *_Unchecked _Nullable modmap;
     int                         keymap_inited;
 
     /* input state */
     int                         ptr_x, ptr_y;         /* root coords */
     unsigned int                ptr_state;            /* button/mod mask */
-    MwWindow                   *ptr_window;           /* toplevel under pointer */
-    MwWindow                   *ptr_focus;            /* deepest window */
-    MwWindow                   *kbd_focus;            /* XSetInputFocus target */
+    MwWindow                   *_Unchecked _Nullable ptr_window;           /* toplevel under pointer */
+    MwWindow                   *_Unchecked _Nullable ptr_focus;            /* deepest window */
+    MwWindow                   *_Unchecked _Nullable kbd_focus;            /* XSetInputFocus target */
     bool                        focus_explicit;
     /* Mouse wheel: Wayland reports scroll as axis events, but X clients expect
      * the wheel buttons (4/5, 6/7).  Accumulate per axis and emit one click per
@@ -736,26 +738,26 @@ typedef struct _XDisplayImpl {
      * candidates are unusable there is no way to find the application's
      * toplevel by walking the X hierarchy -- yet that is what a menu has to be
      * anchored to. */
-    MwWindow                   *active_toplevel;
+    MwWindow                   *_Unchecked _Nullable active_toplevel;
     /* The override-redirect menu currently posted, if any.  A menu mapped
      * while another is open is that menu's submenu, and must be nested under
      * it (see mw_popup_anchor). */
-    MwWindow                   *open_menu;
+    MwWindow                   *_Unchecked _Nullable open_menu;
 
-    MwWindow                   *ptr_grab_window;
-    MwWindow                   *implicit_grab;   /* window that got the last button press */
+    MwWindow                   *_Unchecked _Nullable ptr_grab_window;
+    MwWindow                   *_Unchecked _Nullable implicit_grab;   /* window that got the last button press */
     bool                        ptr_grab_owner;
     unsigned int                ptr_grab_mask;
     int                         ptr_grab_mode;
     Cursor                      ptr_grab_cursor;
     bool                        ptr_grab_active;      /* XGrabPointer in effect */
     bool                        ptr_grab_temporary;   /* established by a passive grab */
-    MwBtnGrab                  *btn_grabs;
-    MwKeyGrab                  *key_grabs;
+    MwBtnGrab                  *_Unchecked _Nullable btn_grabs;
+    MwKeyGrab                  *_Unchecked _Nullable key_grabs;
 
-    struct wl_surface          *ptr_wl_surface;
+    struct wl_surface          *_Unchecked _Nullable ptr_wl_surface;
     int                         ptr_surf_x, ptr_surf_y;
-    MwWindow                   *ptr_toplevel;
+    MwWindow                   *_Unchecked _Nullable ptr_toplevel;
     uint32_t                    ptr_enter_serial;
     /* While a menu is open the compositor emits the whole popup chain
      * (main -> parent -> submenu) as a leave/enter burst on every motion, and
@@ -764,9 +766,9 @@ typedef struct _XDisplayImpl {
      * deselecting the item whose submenu was open and popping the submenu
      * down.  Buffer the burst and, once it settles, focus only the deepest
      * popup that was entered (see mw_input_settle). */
-    struct wl_surface          *ptr_defer_surface;
-    MwWindow                   *ptr_defer_top;      /* window entered (surface) */
-    MwWindow                   *ptr_defer_deep;     /* deepest window in it */
+    struct wl_surface          *_Unchecked _Nullable ptr_defer_surface;
+    MwWindow                   *_Unchecked _Nullable ptr_defer_top;      /* window entered (surface) */
+    MwWindow                   *_Unchecked _Nullable ptr_defer_deep;     /* deepest window in it */
     int                         ptr_defer_sx, ptr_defer_sy;
     bool                        ptr_defer_active;
     uint32_t                    last_input_serial;  /* any input serial */
@@ -775,7 +777,7 @@ typedef struct _XDisplayImpl {
     uint32_t                    kbd_group;
     bool                        ctrl_down;
 
-    MwWindow                   *kbd_grab_window;
+    MwWindow                   *_Unchecked _Nullable kbd_grab_window;
     bool                        kbd_grab_owner;
     int                         kbd_grab_mode;
 
@@ -816,28 +818,28 @@ typedef struct _XDisplayImpl {
     } wake;
 
     /* selections */
-    MwSelection                 *selections;
+    MwSelection                 *_Unchecked _Nullable selections;
 
     /* Xlib contexts (XSaveContext/XFindContext) */
-    struct MwContext            *contexts;
+    struct MwContext            *_Unchecked _Nullable contexts;
 
     char                        rr_mode_name[32]; /* XRRModeInfo.name storage */
 
     /* data of the last cookie event taken, until XGetEventData claims it */
-    void                       *cookie_unclaimed;
+    void                       *_Unchecked _Nullable cookie_unclaimed;
 
     /* per-display recursive lock for XInitThreads / XLockDisplay */
     pthread_mutex_t             display_lock;
     bool                        display_lock_inited;
 
     /* the database XGetDefault looks things up in (built on first use) */
-    XrmDatabase                 defaults_db;
+    XrmDatabase                 _Unchecked _Nullable defaults_db;
 
     /* default GC font, shared by every GC created without GCFont */
-    struct MwXFont             *default_font;
+    struct MwXFont             *_Unchecked _Nullable default_font;
 
     /* cut buffers */
-    unsigned char              *cutbuf[8];
+    unsigned char              *_Unchecked _Nullable cutbuf[8];
     size_t                      cutbuf_len[8];
 
     /* Coalescing: when the last damage flush happened, so that a client which
@@ -847,7 +849,7 @@ typedef struct _XDisplayImpl {
 
     /* Toplevels that have ever been damaged, so flushing does not have to scan
      * the whole object table (which the poll paths hit constantly). */
-    struct MwToplevel          *dirty_toplevels;
+    struct MwToplevel          *_Unchecked _Nullable dirty_toplevels;
 
     /* server state */
     bool                        syncing;
@@ -857,30 +859,30 @@ typedef struct _XDisplayImpl {
     unsigned long               serial;
     bool                        owns_display; /* we opened it (vs Xt) */
 
-    struct wl_cursor_theme     *cursor_theme;
+    struct wl_cursor_theme     *_Unchecked _Nullable cursor_theme;
     int                         cursor_theme_size;
-    MwCursor                   *default_cursor;   /* left_ptr fallback */
-    char                       *xcursor_theme;    /* XcursorSetTheme */
+    MwCursor                   *_Unchecked _Nullable default_cursor;   /* left_ptr fallback */
+    char                       *_Unchecked _Nullable xcursor_theme;    /* XcursorSetTheme */
     int                         xcursor_size;     /* XcursorSetDefaultSize */
 
     /* XFIXES (xfixes.c) */
     struct {
-        MwXfixesSel    *sels;
-        MwXfixesRegion *regions;
+        MwXfixesSel    *_Unchecked _Nullable sels;
+        MwXfixesRegion *_Unchecked _Nullable regions;
         int             hide_count;      /* nested XFixesHideCursor */
         int             disconnect_mode;
     } xfixes;
     Cursor                      cursor_shown;   /* last cursor applied */
 
     /* DAMAGE (xdamage.c) */
-    MwDamage                   *damages;
+    MwDamage                   *_Unchecked _Nullable damages;
 
     /* Extensions initialised on this display (XInitExtension, XAddExtension)
      * and their XESetCloseDisplay hooks, run by XCloseDisplay. */
-    struct MwExtension         *extensions;
+    struct MwExtension         *_Unchecked _Nullable extensions;
 
     /* XInput2 event selection: per-window masks set by XISelectEvents. */
-    MwXiSelect                 *xi_selects;
+    MwXiSelect                 *_Unchecked _Nullable xi_selects;
 
     /* X11 session protocol relay (session.c). */
     int                         session_fd;
@@ -894,8 +896,84 @@ typedef struct _XDisplayImpl {
     } cde;
 } XDisplayImpl;
 
+/* Cross-process selection broker state (broker.c).  Defined here so all TUs
+ * agree on the complete type reachable from XDisplayImpl. */
+typedef struct MwXferReq {
+    Atom     selection, target, property;
+    Window   requestor;
+    Time     time;
+    struct MwXferReq *_Unchecked _Nullable next;
+} MwXferReq;
+
+typedef struct MwBroker {
+    XDisplayImpl *_Unchecked _Nullable dp;
+    int      listen_fd;
+    _Atomic int xfer_fd;     /* outbound connection we are waiting on, or -1 */
+    char     dir[192];
+    char     sock_path[224];
+    char     reg_path[224];
+    int      mypid;
+    bool     enabled;
+    char   **_Unchecked _Nullable sets;
+    int      nsets;
+    Atom     proxy_prop;
+    unsigned proxy_seq;   /* makes each serve's property name unique */
+    unsigned xfer_id_seq; /* request ids */
+
+    /* A connection accepted whose request has not fully arrived yet.  Kept
+     * rather than dropped, so the peer's write does not fail. */
+    _Atomic int accept_fd;
+    uint64_t accept_deadline_ms;
+    char     accept_buf[1700];
+    size_t   accept_len;
+
+    /* Conversions waiting for the one in-flight slot.  Only one can be in
+     * flight at a time, but a client may have several outstanding (the colour
+     * server palette and a drag's file list, say); queueing them keeps a
+     * request from being refused just because another was in progress. */
+    MwXferReq *_Unchecked _Nullable xfer_queue;
+
+    /* inbound: we asked a remote owner and are waiting for the reply */
+    struct {
+        bool     active;
+        int      fd;
+        int      retries;
+        unsigned id;         /* request id; replies must echo it */
+        Atom     selection, target, property;
+        Window   requestor;
+        Time     time;
+        uint64_t deadline_ms;
+        char    *_Unchecked _Nullable buf;        /* grows with the reply (hex doubles the data) */
+        size_t   len, cap;
+    } xfer;
+
+    /* outbound: we own the selection and are servicing a remote request */
+    struct {
+        bool           active;
+        int            fd;
+        unsigned       id;   /* echoed back so the peer can match the reply */
+        Atom           selection, target, property;
+        Window         proxy_win;
+        bool           got_prop;
+        Atom           ptype;
+        int            pformat;
+        unsigned long  pnitems;
+        unsigned char *_Unchecked _Nullable pdata;
+        size_t         pnbytes;
+        uint64_t       deadline_ms;
+        /* The reply, once built, goes out as the peer takes it: a peer that
+         * does not read must not block this client. */
+        bool           sending;
+        char          *_Unchecked _Nullable out;
+        size_t         out_len, out_off;
+        bool           motif;  /* a Motif drag's icc conversion: tell dnd.c */
+    } serve;
+    _Atomic int send_fd;     /* the serve fd while sending, or -1 */
+} MwBroker;
+
 #define MWD(d)     ((XDisplayImpl *)(d))
-#define MWSCR(d)   (&MWD(d)->screens[MWD(d)->default_screen])
+#define MWSCR(d)   ((Screen *)mw_forge(&((Screen *__unsafe_indexable)(MWD(d)->screens))[MWD(d)->default_screen]))
+
 
 /* wayland connection lifecycle (wayland/wl.c) */
 int  mw_wl_connect(XDisplayImpl *dp, const char *name);
@@ -1135,7 +1213,7 @@ bool      mw_broker_serve_notify(Display *d, XSelectionEvent *se);
 void      mw_smprop_publish(Display *d, Atom prop, Atom type, int format,
                             const unsigned char *data, unsigned long nitems);
 bool      mw_smprop_lookup(Display *d, Atom prop, Atom *type, int *format,
-                           unsigned long *nitems, unsigned char **data);
+                           unsigned long *nitems, unsigned char *_Unchecked *data);
 bool      mw_smprop_is_shared(Display *d, Atom prop);
 /* Hidden local window standing in for the session manager's window. */
 Window    mw_smprop_proxy_window(Display *d);

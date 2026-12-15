@@ -12,7 +12,7 @@ lib="$1" list="$2"
 # sort and comm must agree on an order whatever the caller's locale.
 export LC_ALL=C
 
-current="$(nm -D --defined-only "$lib" | awk '{print $NF}' | sort -u)"
+current="$(nm -D --defined-only "$lib" | awk '{print $NF}' | grep -v '^__safec_' | sort -u)"
 
 if [ -n "${MW_UPDATE_EXPORTS:-}" ]; then
     printf '%s\n' "$current" > "$list"

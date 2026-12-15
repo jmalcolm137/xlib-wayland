@@ -11,6 +11,7 @@
  * Run under the headless compositor with tests/repeat.input, which holds 'a'
  * for 1.5s.
  */
+#include "mw_safe.h"
 #include <X11/Xlib.h>
 #include <stdio.h>
 #include <sys/select.h>
@@ -18,19 +19,19 @@
 #include <unistd.h>
 
 static long now_ms(void)
-{
+{__unsafe { 
     struct timeval tv;
     gettimeofday(&tv, NULL);
     return tv.tv_sec * 1000L + tv.tv_usec / 1000;
-}
+ }}
 
 int main(void)
-{
-    Display *d = XOpenDisplay(NULL);
+{__unsafe { 
+    Display *__single d = ((Display *__single)(XOpenDisplay(NULL)));
     if (!d) { printf("test_repeat: no display\n"); return 77;  /* skipped: no display */ }
-    int screen = DefaultScreen(d);
-    Window w = XCreateSimpleWindow(d, RootWindow(d, screen), 0, 0, 360, 260, 0,
-                                   BlackPixel(d, screen), WhitePixel(d, screen));
+    int screen = XDefaultScreen(d);
+    Window w = XCreateSimpleWindow(d, XRootWindow(d, screen), 0, 0, 360, 260, 0,
+                                   XBlackPixel(d, screen), XWhitePixel(d, screen));
     XSelectInput(d, w, KeyPressMask | KeyReleaseMask);
     XMapWindow(d, w);
     XFlush(d);
@@ -73,4 +74,4 @@ int main(void)
     printf("FAIL: presses=%d releases=%d max_gap=%ldms\n",
            presses, releases, max_gap);
     return 1;
-}
+ }}

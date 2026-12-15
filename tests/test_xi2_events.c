@@ -5,6 +5,7 @@
  * motion/button/key arrive as XI2 events (GenericEvent cookies), independent of
  * the core event mask.
  */
+#include "mw_safe.h"
 #include <X11/Xlib.h>
 #include <X11/extensions/XInput2.h>
 
@@ -13,9 +14,9 @@
 #include <unistd.h>
 
 int main(void)
-{
+{__unsafe { 
     setbuf(stdout, NULL);
-    Display *d = XOpenDisplay(NULL);
+    Display *__single d = ((Display *__single)(XOpenDisplay(NULL)));
     if (!d) { fprintf(stderr, "test_xi2_events: no display\n"); return 77;  /* skipped: no display */ }
 
     int opcode = 0, evbase = 0, errbase = 0;
@@ -23,13 +24,13 @@ int main(void)
     int maj = 0, min = 0;
     XIQueryVersion(d, &maj, &min);
 
-    Window w = XCreateSimpleWindow(d, DefaultRootWindow(d), 0, 0, 64, 64, 0, 0, 0);
+    Window w = XCreateSimpleWindow(d, XDefaultRootWindow(d), 0, 0, 64, 64, 0, 0, 0);
     XSelectInput(d, w, ExposureMask);
     XMapWindow(d, w);
     for (;;) { XEvent e; XNextEvent(d, &e); if (e.type == Expose) break; }
 
     unsigned char mask[(XI_LASTEVENT + 7) / 8];
-    memset(mask, 0, sizeof mask);
+    mw_memset(mask, 0, sizeof mask);
     XISetMask(mask, XI_Motion);
     XISetMask(mask, XI_ButtonPress);
     XISetMask(mask, XI_ButtonRelease);
@@ -50,17 +51,17 @@ int main(void)
             XNextEvent(d, &e);
             if (e.type != GenericEvent || e.xcookie.extension != opcode)
                 continue;
-            XGenericEventCookie *c = &e.xcookie;
+            XGenericEventCookie *__single c = ((XGenericEventCookie *__single)(&e.xcookie));
             if (!XGetEventData(d, c))
                 continue;
             int et = c->evtype;
             if (et == XI_Enter) {
-                XIEnterEvent *xe = c->data;
+                XIEnterEvent *__single xe = ((XIEnterEvent *__single)(c->data));
                 enter = 1;
                 printf("XI2EV:enter mode=%d detail=%d x=%.0f y=%.0f\n",
                        xe->mode, xe->detail, xe->event_x, xe->event_y);
             } else {
-                XIDeviceEvent *de = c->data;
+                XIDeviceEvent *__single de = ((XIDeviceEvent *__single)(c->data));
                 printf("XI2EV:evtype=%d device=%d detail=%d x=%.0f y=%.0f\n",
                        et, de->deviceid, de->detail, de->event_x, de->event_y);
                 if (et == XI_Motion) motion = 1;
@@ -77,4 +78,4 @@ int main(void)
     printf("XI2EV:RESULT motion=%d button=%d release=%d key=%d enter=%d\n",
            motion, bpress, brelease, kpress, enter);
     return (motion && bpress && kpress) ? 0 : 1;
-}
+ }}

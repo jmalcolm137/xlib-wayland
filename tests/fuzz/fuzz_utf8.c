@@ -1,4 +1,5 @@
 /* fuzz_utf8.c — libFuzzer harness for utf8.h codec. */
+#include "mw_safe.h"
 #include <stddef.h>
 #include <stdint.h>
 

@@ -4,6 +4,7 @@
  * works end to end (create/attach/put), and that Sync and SHAPE report
  * present.  tests/test_xext_compat.c covers the rest of libXext.
  */
+#include "mw_safe.h"
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <X11/extensions/XShm.h>
@@ -17,11 +18,11 @@
 #include <sys/shm.h>
 
 int main(void)
-{
+{__unsafe { 
     setbuf(stdout, NULL);
-    Display *d = XOpenDisplay(NULL);
+    Display *__single d = ((Display *__single)(XOpenDisplay(NULL)));
     if (!d) { fprintf(stderr, "test_xext: no display\n"); return 77;  /* skipped: no display */ }
-    int scr = DefaultScreen(d);
+    int scr = XDefaultScreen(d);
 
     int smaj = 0, smin = 0;
     Bool pixmaps = True;
@@ -35,7 +36,7 @@ int main(void)
 
     Bool shaped = XShapeQueryExtension(d, &eb, &erb);
 
-    Window w = XCreateSimpleWindow(d, RootWindow(d, scr), 0, 0, 64, 64, 0, 0, 0);
+    Window w = XCreateSimpleWindow(d, XRootWindow(d, scr), 0, 0, 64, 64, 0, 0, 0);
     XMapWindow(d, w);
     GC gc = XCreateGC(d, w, 0, NULL);
     XSetForeground(d, gc, 0x00ff0000);
@@ -44,19 +45,19 @@ int main(void)
     int put_ok = 0;
     if (shm) {
         XShmSegmentInfo info;
-        memset(&info, 0, sizeof info);
-        XImage *img = XShmCreateImage(d, DefaultVisual(d, scr), 24, ZPixmap,
-                                      NULL, &info, 16, 16);
+        mw_memset(&info, 0, sizeof info);
+        XImage *__single img = ((XImage *__single)(XShmCreateImage(d, XDefaultVisual(d, scr), 24, ZPixmap,
+                                      NULL, &info, 16, 16)));
         if (img) {
             info.shmid = shmget(IPC_PRIVATE,
                                 (size_t)img->bytes_per_line * img->height,
                                 IPC_CREAT | 0600);
-            info.shmaddr = info.shmid >= 0 ? shmat(info.shmid, NULL, 0)
-                                           : (char *)-1;
+            info.shmaddr = info.shmid >= 0 ? mw_v(shmat(info.shmid, NULL, 0))
+                                           : mw_v(__unsafe_forge_single(void *, (void *)(uintptr_t)-1));
             if (info.shmaddr != (char *)-1) {
                 info.readOnly = False;
                 img->data = info.shmaddr;
-                memset(img->data, 0x7f, (size_t)img->bytes_per_line * img->height);
+                mw_memset(img->data, 0x7f, (size_t)img->bytes_per_line * img->height);
                 XShmAttach(d, &info);
                 /* send_event: a ShmCompletion must follow (clients wait for
                  * it before reusing the segment). */
@@ -79,4 +80,4 @@ int main(void)
     XFreeGC(d, gc);
     XCloseDisplay(d);
     return (shm && put_ok && sync && shaped) ? 0 : 1;
-}
+ }}

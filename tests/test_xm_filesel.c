@@ -10,6 +10,7 @@
  * it, reports every activate callback, and keeps a heartbeat timer running so
  * a wedged main loop is visible as missing ticks.
  */
+#include "mw_safe.h"
 #include <Xm/Xm.h>
 #include <Xm/FileSB.h>
 #include <Xm/DialogS.h>

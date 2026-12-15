@@ -5,6 +5,7 @@
  * their old out-of-bounds access under -Db_sanitize=address.  Needs a
  * compositor (run by `meson test` through tests/with-compositor.sh). */
 #define _GNU_SOURCE
+#include "mw_safe.h"
 #include "internal.h"
 
 #include <X11/XKBlib.h>
@@ -31,25 +32,25 @@
 char *_XGetRequest(Display *d, unsigned char type, size_t len);
 
 static double now_s(void)
-{
+{__unsafe { 
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (double)ts.tv_sec + ts.tv_nsec / 1e9;
-}
+ }}
 
 static unsigned long pixel_at(Display *d, Drawable dr, int x, int y)
-{
-    XImage *im = XGetImage(d, dr, x, y, 1, 1, AllPlanes, ZPixmap);
+{__unsafe { 
+    XImage *__single im = ((XImage *__single)(XGetImage(d, dr, x, y, 1, 1, AllPlanes, ZPixmap)));
     if (!im) return 0xdeadbeef;
     unsigned long v = XGetPixel(im, 0, 0) & 0xffffff;
     XDestroyImage(im);
     return v;
-}
+ }}
 
 /* ------------------------------------------------------------ pure helpers */
 
 static void check_wl_string(void)
-{
+{__unsafe { 
     char out[MW_WL_STRING_MAX];
 
     mw_wl_string(out, sizeof out, "caf\xe9", true);           /* Latin-1 */
@@ -64,17 +65,17 @@ static void check_wl_string(void)
     /* Long titles are cut below libwayland's message limit, and never in the
      * middle of a multi-byte sequence. */
     size_t n = 3000;
-    char *big = malloc(n * 2 + 1);
-    for (size_t i = 0; i < n; i++) memcpy(big + i * 2, "\xc3\xa9", 2);
-    big[n * 2] = 0;
+    char *__single big = mw_v(malloc(n * 2 + 1));
+    for (size_t i = 0; i < n; i++) mw_memcpy(((char *)mw_forge((( (char *__unsafe_indexable)(big)) + (i * 2)))), "\xc3\xa9", 2);
+    ((char *__unsafe_indexable)(big))[n * 2] = 0;
     mw_wl_string(out, sizeof out, big, false);
     size_t len = strlen(out);
     CHECK(len < MW_WL_STRING_MAX && len % 2 == 0 && len > 1000);
     free(big);
-}
+ }}
 
 static void check_owned_files(void)
-{
+{__unsafe { 
     char path[] = "/tmp/opencode-sec-XXXXXX";
     int fd = mkstemp(path);
     CHECK(fd >= 0 && mw_fd_owned_regular(fd));
@@ -87,10 +88,10 @@ static void check_owned_files(void)
     setenv("MW_SEC_TEST", "x", 1);                   /* not setuid: visible */
     CHECK(mw_secure_getenv("MW_SEC_TEST") &&
           strcmp(mw_secure_getenv("MW_SEC_TEST"), "x") == 0);
-}
+ }}
 
 static void check_create_image(Display *d)
-{
+{__unsafe { 
     /* A pitch shorter than a row, an impossible pad or depth, oversized
      * geometry and a negative offset are all refused. */
     CHECK(!XCreateImage(d, NULL, 24, ZPixmap, 0, NULL, 100, 10, 32, 10));
@@ -101,13 +102,13 @@ static void check_create_image(Display *d)
     CHECK(!XCreateImage(d, NULL, 1, XYBitmap, -1, NULL, 8, 8, 8, 0));
     /* An XY row must also hold the leading `offset` bits. */
     CHECK(!XCreateImage(d, NULL, 1, XYBitmap, 32, NULL, 8, 8, 8, 1));
-    XImage *ok = XCreateImage(d, NULL, 1, XYBitmap, 32, NULL, 8, 8, 8, 5);
+    XImage *__single ok = ((XImage *__single)(XCreateImage(d, NULL, 1, XYBitmap, 32, NULL, 8, 8, 8, 5)));
     CHECK(ok != NULL);
     if (ok) XDestroyImage(ok);
 
     /* Pixel accessors ignore coordinates outside the image (ASan). */
-    char *pix = calloc(4 * 4, 4);
-    XImage *im = XCreateImage(d, NULL, 24, ZPixmap, 0, pix, 4, 4, 32, 0);
+    char *__single pix = mw_v(calloc(4 * 4, 4));
+    XImage *__single im = ((XImage *__single)(XCreateImage(d, NULL, 24, ZPixmap, 0, pix, 4, 4, 32, 0)));
     CHECK(im != NULL);
     if (im) {
         XPutPixel(im, 1000, 1000, 0xffffff);
@@ -118,18 +119,18 @@ static void check_create_image(Display *d)
         CHECK((XGetPixel(im, 3, 3) & 0xffffff) == 0x123456);
         XDestroyImage(im);                           /* frees pix */
     }
-}
+ }}
 
 static void write_file(const char *path, const char *text)
-{
-    FILE *f = fopen(path, "w");
+{__unsafe { 
+    FILE *__single f = ((FILE *__single)(fopen(path, "w")));
     if (!f) return;
     fputs(text, f);
     fclose(f);
-}
+ }}
 
 static void check_xrm_files(void)
-{
+{__unsafe { 
     XrmInitialize();
 
     /* A file including itself twice used to expand 2^100 times. */
@@ -142,7 +143,7 @@ static void check_xrm_files(void)
     XrmDatabase db = XrmGetFileDatabase(path);
     CHECK(now_s() - t0 < 5.0);
     CHECK(db != NULL);
-    char *type = NULL;
+    char *__single type = mw_cstr(NULL);
     XrmValue v = { 0, NULL };
     CHECK(db && XrmGetResource(db, "sec.value", "Sec.Value", &type, &v) &&
           v.addr && strcmp(v.addr, "ok") == 0);
@@ -165,28 +166,28 @@ static void check_xrm_files(void)
     snprintf(path, sizeof path, "%s/self.ad", dir);
     unlink(path);
     rmdir(dir);
-}
+ }}
 
 /* -------------------------------------------------------- display-backed */
 
 static void check_error_text(Display *d)
-{
+{__unsafe { 
     char buf[16];
-    memset(buf, 'Z', sizeof buf);
+    mw_memset(buf, 'Z', sizeof buf);
     XGetErrorText(d, BadValue, buf, -1);             /* used to be SIZE_MAX */
     CHECK(buf[0] == 'Z');
     XGetErrorDatabaseText(d, "x", "y", "default", buf, 0);
     CHECK(buf[0] == 'Z');
     XGetErrorText(d, BadValue, buf, sizeof buf);
     CHECK(buf[sizeof buf - 1] == 0 || strlen(buf) < sizeof buf);
-}
+ }}
 
 /* Properties set with the wrong format hold bytes, not longs. */
 static void check_property_formats(Display *d, Window w)
-{
+{__unsafe { 
     unsigned char three[3] = { 1, 2, 3 };
     XChangeProperty(d, w, XA_WM_HINTS, XA_WM_HINTS, 8, PropModeReplace, three, 3);
-    XWMHints *h = XGetWMHints(d, w);
+    XWMHints *__single h = ((XWMHints *__single)(XGetWMHints(d, w)));
     CHECK(h == NULL);
     if (h) XFree(h);
 
@@ -203,7 +204,7 @@ static void check_property_formats(Display *d, Window w)
 
     Atom proto = XInternAtom(d, "WM_PROTOCOLS", False);
     XChangeProperty(d, w, proto, XA_ATOM, 16, PropModeReplace, three, 1);
-    Atom *protos = NULL;
+    Atom *__single protos = ((Atom *__single)(NULL));
     int np = 0;
     CHECK(XGetWMProtocols(d, w, &protos, &np) == 0 && protos == NULL && np == 0);
 
@@ -214,23 +215,23 @@ static void check_property_formats(Display *d, Window w)
     h = XGetWMHints(d, w);
     CHECK(h && (h->flags & InputHint) && h->input == True);
     if (h) XFree(h);
-}
+ }}
 
 /* Taking an event, putting it back and taking it again must hand out the
  * cookie data exactly once (it used to be freed, then claimed, then freed
  * again). */
 static void check_cookie_put_back(Display *d, Window w)
-{
+{__unsafe { 
     XSync(d, False);
     XEvent ev;
     while (XPending(d)) XNextEvent(d, &ev);
 
-    memset(&ev, 0, sizeof ev);
+    mw_memset(&ev, 0, sizeof ev);
     ev.xcookie.type = GenericEvent;
     ev.xcookie.display = d;
     ev.xcookie.extension = 131;
     ev.xcookie.evtype = 1;
-    void *data = calloc(1, 64);
+    void *__single data = ((void *__single)(calloc(1, 64)));
     ev.xcookie.data = data;
     (void)w;
     mw_put_event(d, &ev);
@@ -247,7 +248,7 @@ static void check_cookie_put_back(Display *d, Window w)
     /* Taking another event must not free it again. */
     {
         XEvent cm;
-        memset(&cm, 0, sizeof cm);
+        mw_memset(&cm, 0, sizeof cm);
         cm.xclient.type = ClientMessage;
         cm.xclient.window = w;
         cm.xclient.format = 32;
@@ -255,14 +256,14 @@ static void check_cookie_put_back(Display *d, Window w)
         XNextEvent(d, &cm);
         CHECK(cm.type == ClientMessage);
     }
-}
+ }}
 
 /* XSendEvent must not queue the sender's cookie pointer (the queue would free
  * it), nor read past a struct smaller than XEvent (ASan). */
 static void check_send_event(Display *d, Window w)
-{
+{__unsafe { 
     XEvent ev;
-    memset(&ev, 0, sizeof ev);
+    mw_memset(&ev, 0, sizeof ev);
     ev.xcookie.type = GenericEvent;
     ev.xcookie.extension = 131;
     ev.xcookie.evtype = 1;
@@ -276,20 +277,20 @@ static void check_send_event(Display *d, Window w)
     XEvent drop;
     while (XPending(d)) XNextEvent(d, &drop);          /* would free not_heap */
 
-    XAnyEvent *small = malloc(sizeof *small);
-    memset(small, 0, sizeof *small);
+    XAnyEvent *__single small = ((XAnyEvent *__single)(malloc(sizeof *small)));
+    mw_memset(small, 0, sizeof *small);
     small->type = 120;                                 /* unknown extension */
     small->window = w;
     XSendEvent(d, w, False, 0, (XEvent *)small);
     free(small);
     XSync(d, False);
     while (XPending(d)) XNextEvent(d, &drop);
-}
+ }}
 
 /* Offsets near INT_MAX used to wrap the self-copy clamps into a write far
  * outside the pixmap, and the CopyPlane clip into an out-of-bounds read. */
 static void check_copy_overflow(Display *d, Window root)
-{
+{__unsafe { 
     Pixmap pm = XCreatePixmap(d, root, 64, 64, 24);
     GC gc = XCreateGC(d, pm, 0, NULL);
     XSetForeground(d, gc, 0xff0000);
@@ -322,37 +323,37 @@ static void check_copy_overflow(Display *d, Window root)
     XFreePixmap(d, bm);
     XFreeGC(d, gc);
     XFreePixmap(d, pm);
-}
+ }}
 
 /* XClearArea with a huge width used to wrap past its clamp. */
 static void check_clear_area(Display *d, Window root)
-{
+{__unsafe { 
     Window w = XCreateSimpleWindow(d, root, 0, 0, 20, 20, 0, 0, 0xffffff);
     XClearArea(d, w, 5, 5, UINT_MAX, UINT_MAX, False);
     XClearArea(d, w, INT_MAX, INT_MAX, 10, 10, False);
     XClearArea(d, w, INT_MIN, INT_MIN, UINT_MAX, 10, False);
     XSync(d, False);
     XDestroyWindow(d, w);
-}
+ }}
 
 static void check_clip_rects(Display *d, Window root)
-{
+{__unsafe { 
     GC gc = XCreateGC(d, root, 0, NULL);
     XSetClipRectangles(d, gc, 0, 0, NULL, 5, Unsorted);
     CHECK(gc->nclip == 0);                 /* not 5 uninitialised rectangles */
     XFreeGC(d, gc);
-}
+ }}
 
 /* XkbAlloc* used to report Success without the room asked for. */
 static void check_xkb_alloc(Display *d)
-{
+{__unsafe { 
     XkbDescPtr xkb = XkbGetMap(d, XkbAllClientInfoMask, XkbUseCoreKbd);
     CHECK(xkb != NULL);
     if (!xkb) return;
     CHECK(XkbAllocClientMap(xkb, XkbKeyTypesMask, 8) == Success);
     CHECK(xkb->map && xkb->map->size_types >= 8);
     if (xkb->map && xkb->map->size_types >= 8)
-        memset(&xkb->map->types[7], 0, sizeof xkb->map->types[7]);   /* ASan */
+        mw_memset(((struct _XkbKeyType *)mw_forge(&((struct _XkbKeyType *__unsafe_indexable)(xkb->map->types))[7])), 0, sizeof ((struct _XkbKeyType *__unsafe_indexable)(xkb->map->types))[7]);   /* ASan */
     CHECK(xkb->map->num_types == 2);      /* existing types kept */
 
     CHECK(XkbAllocServerMap(xkb, XkbKeyActionsMask, 4) == Success);
@@ -362,7 +363,7 @@ static void check_xkb_alloc(Display *d)
     CHECK(XkbGetNames(d, XkbKeyNamesMask, xkb) == Success);
     CHECK(xkb->names && xkb->names->keys);
     if (xkb->names && xkb->names->keys)
-        xkb->names->keys[255].name[0] = 'A';
+        ((char *__unsafe_indexable)(((struct _XkbKeyNameRec *__unsafe_indexable)(xkb->names->keys))[255].name))[0] = 'A';
 
     CHECK(XkbAllocCompatMap(xkb, XkbSymInterpMask, 3) == Success);
     CHECK(xkb->compat && xkb->compat->sym_interpret &&
@@ -375,44 +376,44 @@ static void check_xkb_alloc(Display *d)
     CHECK(fresh && fresh->map && fresh->map->key_sym_map &&
           fresh->map->syms && fresh->map->modmap);
     if (fresh) XkbFreeKeyboard(fresh, 0, True);
-}
+ }}
 
 /* Malformed Render requests: a stop count the request cannot hold used to be
  * read straight past the end of it. */
 static void check_render_requests(Display *d, Window root)
-{
+{__unsafe { 
     int op = mw_render_opcode();
     Pixmap pm = XCreatePixmap(d, root, 8, 8, 32);
     Picture pic = XRenderCreatePicture(d, pm,
                       XRenderFindStandardFormat(d, PictStandardARGB32), 0, NULL);
     XSync(d, False);
 
-    xRenderCreateLinearGradientReq *lg = (void *)_XGetRequest(d, (unsigned char)op,
-                                            sz_xRenderCreateLinearGradientReq);
+    xRenderCreateLinearGradientReq *__single lg = ((xRenderCreateLinearGradientReq *__single)((void *)_XGetRequest(d, (unsigned char)op,
+                                            sz_xRenderCreateLinearGradientReq)));
     CHECK(lg != NULL);
     if (lg) {
         lg->renderReqType = X_RenderCreateLinearGradient;
         lg->pid = (CARD32)mw_alloc_id(d);
         lg->nStops = 1u << 20;              /* 12 MiB of stops, none sent */
     }
-    xRenderCreateRadialGradientReq *rg = (void *)_XGetRequest(d, (unsigned char)op,
-                                            sz_xRenderCreateRadialGradientReq);
+    xRenderCreateRadialGradientReq *__single rg = ((xRenderCreateRadialGradientReq *__single)((void *)_XGetRequest(d, (unsigned char)op,
+                                            sz_xRenderCreateRadialGradientReq)));
     if (rg) {
         rg->renderReqType = X_RenderCreateRadialGradient;
         rg->pid = (CARD32)mw_alloc_id(d);
         rg->nStops = 0xffffffffu;
     }
     /* Every value bit set, no values carried. */
-    xRenderChangePictureReq *cp = (void *)_XGetRequest(d, (unsigned char)op,
-                                     sz_xRenderChangePictureReq);
+    xRenderChangePictureReq *__single cp = ((xRenderChangePictureReq *__single)((void *)_XGetRequest(d, (unsigned char)op,
+                                     sz_xRenderChangePictureReq)));
     if (cp) {
         cp->renderReqType = X_RenderChangePicture;
         cp->picture = (CARD32)pic;
         cp->mask = 0xffffffffu;
     }
     /* A filter name longer than the request. */
-    xRenderSetPictureFilterReq *sf = (void *)_XGetRequest(d, (unsigned char)op,
-                                        sz_xRenderSetPictureFilterReq);
+    xRenderSetPictureFilterReq *__single sf = ((xRenderSetPictureFilterReq *__single)((void *)_XGetRequest(d, (unsigned char)op,
+                                        sz_xRenderSetPictureFilterReq)));
     if (sf) {
         sf->renderReqType = X_RenderSetPictureFilter;
         sf->picture = (CARD32)pic;
@@ -427,41 +428,41 @@ static void check_render_requests(Display *d, Window root)
     CHECK(pixel_at(d, pm, 4, 4) == 0x00ff00);
     XRenderFreePicture(d, pic);
     XFreePixmap(d, pm);
-}
+ }}
 
 /* A title larger than libwayland's message buffer used to abort the whole
  * connection (xterm titles are settable by remote output). */
 static void check_long_title(Display *d, Window root)
-{
+{__unsafe { 
     Window w = XCreateSimpleWindow(d, root, 0, 0, 40, 40, 0, 0, 0xffffff);
     XMapWindow(d, w);
     XSync(d, False);
     size_t n = 200000;
-    char *title = malloc(n + 1);
-    memset(title, 'T', n);
-    title[n] = 0;
-    title[10] = (char)0xe9;                   /* Latin-1 in a STRING property */
+    char *__single title = mw_v(malloc(n + 1));
+    mw_memset(title, 'T', n);
+    ((char *__unsafe_indexable)(title))[n] = 0;
+    ((char *__unsafe_indexable)(title))[10] = (char)0xe9;                   /* Latin-1 in a STRING property */
     XStoreName(d, w, title);
     XSync(d, False);
     XSync(d, False);
-    MwWindow *mw = mw_window(d, w);
+    MwWindow *__single mw = ((MwWindow *__single)(mw_window(d, w)));
     CHECK(mw && mw->tl && mw->tl->title &&
           strlen(mw->tl->title) < MW_WL_STRING_MAX);
     CHECK(mw && mw->tl && mw->tl->title &&
-          memcmp(mw->tl->title + 10, "\xc3\xa9", 2) == 0);
+          mw_memcmp(((char *)mw_forge((( (char *__unsafe_indexable)(mw->tl->title)) + (10)))), "\xc3\xa9", 2) == 0);
     free(title);
     XDestroyWindow(d, w);
     XSync(d, False);
-}
+ }}
 
 /* XReparentWindow into a child used to leave popups anchored to the old
  * toplevel pointing at it once it was destroyed. */
 static void check_reparent_popup(Display *d, Window root)
-{
+{__unsafe { 
     Window top = XCreateSimpleWindow(d, root, 0, 0, 100, 100, 0, 0, 0xffffff);
     XMapWindow(d, top);
     XSync(d, False);
-    MwWindow *tw = mw_window(d, top);
+    MwWindow *__single tw = ((MwWindow *__single)(mw_window(d, top)));
     XSetWindowAttributes a;
     a.override_redirect = True;
     Window pop = XCreateWindow(d, root, 10, 10, 30, 30, 0, CopyFromParent,
@@ -469,7 +470,7 @@ static void check_reparent_popup(Display *d, Window root)
                                CWOverrideRedirect, &a);
     XMapWindow(d, pop);
     XSync(d, False);
-    MwWindow *pw = mw_window(d, pop);
+    MwWindow *__single pw = ((MwWindow *__single)(mw_window(d, pop)));
 
     Window holder = XCreateSimpleWindow(d, root, 0, 0, 200, 200, 0, 0, 0);
     XMapWindow(d, holder);
@@ -487,7 +488,7 @@ static void check_reparent_popup(Display *d, Window root)
     XDestroyWindow(d, pop);
     XDestroyWindow(d, holder);
     XSync(d, False);
-}
+ }}
 
 /* The XCB connection is a dead one: no display name is resolved (the old
  * "mw-invalid:0" went to DNS and could reach a remote X server) and no socket
@@ -497,31 +498,31 @@ static int getaddrinfo_calls;
 
 int getaddrinfo(const char *node, const char *service,
                 const struct addrinfo *hints, struct addrinfo **res)
-{
+{__unsafe { 
     (void)node; (void)service; (void)hints;
     getaddrinfo_calls++;
     if (res) *res = NULL;
     return EAI_NONAME;
-}
+ }}
 
 static void check_xcb(Display *d)
-{
-    xcb_connection_t *c = XGetXCBConnection(d);
+{__unsafe { 
+    xcb_connection_t *__single c = ((xcb_connection_t *__single)(XGetXCBConnection(d)));
     CHECK(c != NULL && xcb_connection_has_error(c) != 0);
     CHECK(XGetXCBConnection(d) == c);
     CHECK(getaddrinfo_calls == 0);
-}
+ }}
 
 int main(void)
-{
+{__unsafe { 
     check_wl_string();
     check_owned_files();
     check_xrm_files();
 
-    Display *d = XOpenDisplay(NULL);
+    Display *__single d = ((Display *__single)(XOpenDisplay(NULL)));
     if (!d)
         return mw_no_display();
-    Window root = DefaultRootWindow(d);
+    Window root = XDefaultRootWindow(d);
     Window w = XCreateSimpleWindow(d, root, 0, 0, 50, 50, 0, 0, 0);
 
     check_create_image(d);
@@ -542,4 +543,4 @@ int main(void)
     XCloseDisplay(d);
 
     return mw_test_done();
-}
+ }}

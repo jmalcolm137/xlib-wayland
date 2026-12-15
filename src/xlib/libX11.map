@@ -85,6 +85,11 @@
     mw_xinerama_count;
     mw_xinerama_screen;
 
+    /* Safe C type-identity checks emitted for the bridge entry points.  They
+     * are weak one-byte marker objects; sibling shared libraries reference
+     * them to verify that both sides compiled the same prototype. */
+    __safec_*;
+
   local:
     *;
 };

@@ -1,4 +1,5 @@
 /* fuzz_xcursor.c — libFuzzer harness for the Xcursor binary parser. */
+#include "mw_safe.h"
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>

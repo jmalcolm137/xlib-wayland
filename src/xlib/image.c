@@ -1,4 +1,5 @@
 /* image.c — XImage objects and pixmaps (including bitmaps). */
+#include "mw_safe.h"
 #include "internal.h"
 #include <X11/Xproto.h>
 
@@ -12,91 +13,91 @@
 /* As the server lays images out: XY formats are one bit per pixel per
  * plane, a depth-1 ZPixmap is one bit, deeper ones 8/16/32. */
 static int img_bpp(int depth, int format)
-{
+{__unsafe { 
     if (format == XYBitmap || format == XYPixmap || depth == 1) return 1;
     if (depth <= 8) return 8;
     if (depth <= 16) return 16;
     return 32;
-}
+ }}
 
 /* An XYPixmap holds `depth` bit planes of bytes_per_line * height bytes each,
  * most significant plane first. */
 static bool img_planar(const XImage *img)
-{
+{__unsafe { 
     return img->format == XYPixmap && img->depth > 1;
-}
+ }}
 
 static bool img_in_bounds(const XImage *img, int x, int y)
-{
+{__unsafe { 
     return img && img->data && x >= 0 && y >= 0 &&
            x < img->width && y < img->height;
-}
+ }}
 
 static unsigned long img_get_pixel(XImage *img, int x, int y)
-{
+{__unsafe { 
     if (!img_in_bounds(img, x, y)) return 0;
     long off = (long)y * img->bytes_per_line;
     if (img_planar(img)) {
         size_t plane = (size_t)img->bytes_per_line * img->height;
         unsigned long v = 0;
         for (int p = 0; p < img->depth; p++) {
-            unsigned char b = (unsigned char)img->data[plane * p + off + (x >> 3)];
+            unsigned char b = (unsigned char)((char *__unsafe_indexable)(img->data))[plane * p + off + (x >> 3)];
             v = (v << 1) | ((b >> (x & 7)) & 1);
         }
         return v;
     }
     switch (img->bits_per_pixel) {
-    case 32: return ((uint32_t *)(img->data + off))[x];
-    case 16: return ((uint16_t *)(img->data + off))[x];
-    case 8:  return ((uint8_t  *)(img->data + off))[x];
-    case 1:  return (unsigned long)((img->data[off + (x >> 3)] >> (x & 7)) & 1);
+    case 32: return ((uint32_t *__unsafe_indexable)(((uint32_t *)(((char *)mw_forge((( (char *__unsafe_indexable)(img->data)) + (off))))))))[x];
+    case 16: return ((uint16_t *__unsafe_indexable)(((uint16_t *)(((char *)mw_forge((( (char *__unsafe_indexable)(img->data)) + (off))))))))[x];
+    case 8:  return ((uint8_t *__unsafe_indexable)(((uint8_t  *)(((char *)mw_forge((( (char *__unsafe_indexable)(img->data)) + (off))))))))[x];
+    case 1:  return (unsigned long)((((char *__unsafe_indexable)(img->data))[off + (x >> 3)] >> (x & 7)) & 1);
     default: return 0;
     }
-}
+ }}
 
 static int img_put_pixel(XImage *img, int x, int y, unsigned long v)
-{
+{__unsafe { 
     if (!img_in_bounds(img, x, y)) return 0;
     long off = (long)y * img->bytes_per_line;
     if (img_planar(img)) {
         size_t plane = (size_t)img->bytes_per_line * img->height;
         for (int p = 0; p < img->depth; p++) {
-            char *b = &img->data[plane * p + off + (x >> 3)];
+            char *b = ((char *)mw_forge(&((char *__unsafe_indexable)(img->data))[plane * p + off + (x >> 3)]));
             if ((v >> (img->depth - 1 - p)) & 1) *b |= (char)(1 << (x & 7));
             else                                 *b &= (char)~(1 << (x & 7));
         }
         return 1;
     }
     switch (img->bits_per_pixel) {
-    case 32: ((uint32_t *)(img->data + off))[x] = (uint32_t)v; break;
-    case 16: ((uint16_t *)(img->data + off))[x] = (uint16_t)v; break;
-    case 8:  ((uint8_t  *)(img->data + off))[x] = (uint8_t)v; break;
+    case 32: ((uint32_t *__unsafe_indexable)(((uint32_t *)(((char *)mw_forge((( (char *__unsafe_indexable)(img->data)) + (off))))))))[x] = (uint32_t)v; break;
+    case 16: ((uint16_t *__unsafe_indexable)(((uint16_t *)(((char *)mw_forge((( (char *__unsafe_indexable)(img->data)) + (off))))))))[x] = (uint16_t)v; break;
+    case 8:  ((uint8_t *__unsafe_indexable)(((uint8_t  *)(((char *)mw_forge((( (char *__unsafe_indexable)(img->data)) + (off))))))))[x] = (uint8_t)v; break;
     case 1:
-        if (v & 1) img->data[off + (x >> 3)] |= (char)(1 << (x & 7));
-        else       img->data[off + (x >> 3)] &= (char)~(1 << (x & 7));
+        if (v & 1) ((char *__unsafe_indexable)(img->data))[off + (x >> 3)] |= (char)(1 << (x & 7));
+        else       ((char *__unsafe_indexable)(img->data))[off + (x >> 3)] &= (char)~(1 << (x & 7));
         break;
     default: return 0;
     }
     return 1;
-}
+ }}
 
 static int img_add_pixel(XImage *img, long v)
-{
+{__unsafe { 
     if (!img || !img->data) return 0;
     for (int y = 0; y < img->height; y++)
         for (int x = 0; x < img->width; x++)
             img_put_pixel(img, x, y,
                           (unsigned long)((long)img_get_pixel(img, x, y) + v));
     return 1;
-}
+ }}
 
 static int img_destroy(XImage *img)
-{
+{__unsafe { 
     if (!img) return 0;
     free(img->data);
     free(img);
     return 1;
-}
+ }}
 
 static XImage *img_sub_image(XImage *img, int x, int y, unsigned int w,
                              unsigned int h);
@@ -106,19 +107,19 @@ static XImage *img_create_image(struct _XDisplay *d, Visual *v, unsigned int dep
                                 int bitmap_pad, int bytes_per_line);
 
 static void set_funcs(XImage *img)
-{
+{__unsafe { 
     img->f.create_image = img_create_image;
     img->f.destroy_image = img_destroy;
     img->f.get_pixel = img_get_pixel;
     img->f.put_pixel = img_put_pixel;
     img->f.sub_image = img_sub_image;
     img->f.add_pixel = img_add_pixel;
-}
+ }}
 
 XImage *XCreateImage(Display *d, Visual *visual, unsigned int depth, int format,
                      int offset, char *data, unsigned int width,
                      unsigned int height, int bitmap_pad, int bytes_per_line)
-{
+{__unsafe { 
     /* Reject geometry the pixel accessors cannot address safely: the X
      * protocol caps sizes at 16 bits, depth must be a real pixel depth (the
      * planar path shifts by depth-1), and a pad below one byte would make
@@ -129,7 +130,7 @@ XImage *XCreateImage(Display *d, Visual *visual, unsigned int depth, int format,
         bitmap_pad != 32)
         return NULL;
     if (bytes_per_line < 0 || offset < 0 || offset > 65535) return NULL;
-    XImage *img = calloc(1, sizeof *img);
+    XImage *__single img = ((XImage *__single)(calloc(1, sizeof *img)));
     if (!img) return NULL;
     img->width = (int)width;
     img->height = (int)height;
@@ -141,7 +142,7 @@ XImage *XCreateImage(Display *d, Visual *visual, unsigned int depth, int format,
     img->bitmap_unit = 32;
     img->bitmap_bit_order = LSBFirst;
     img->bitmap_pad = bitmap_pad ? bitmap_pad : 32;
-    Visual *v = visual;
+    Visual *__single v = ((Visual *__single)(visual));
     if (!v && d) v = &MWD(d)->visual;
     img->red_mask = v ? v->red_mask : 0x00ff0000;
     img->green_mask = v ? v->green_mask : 0x0000ff00;
@@ -164,40 +165,40 @@ XImage *XCreateImage(Display *d, Visual *visual, unsigned int depth, int format,
     img->obdata = NULL;
     set_funcs(img);
     return img;
-}
+ }}
 
 /* An image with its own zeroed pixels (XGetImage, XSubImage, MIT-SHM). */
 XImage *mw_create_image_alloc(Display *d, Visual *visual, unsigned int depth,
                               int format, unsigned int width,
                               unsigned int height, int bitmap_pad)
-{
-    XImage *img = XCreateImage(d, visual, depth, format, 0, NULL, width,
-                               height, bitmap_pad, 0);
+{__unsafe { 
+    XImage *__single img = ((XImage *__single)(XCreateImage(d, visual, depth, format, 0, NULL, width,
+                               height, bitmap_pad, 0)));
     if (!img) return NULL;
     size_t planes = (format == XYPixmap && depth > 1) ? depth : 1;
     img->data = calloc((size_t)img->bytes_per_line * (height ? height : 1) * planes, 1);
     if (!img->data) { free(img); return NULL; }
     return img;
-}
+ }}
 
 static XImage *img_create_image(struct _XDisplay *d, Visual *v, unsigned int depth,
                                 int format, int offset, char *data,
                                 unsigned int width, unsigned int height,
                                 int bitmap_pad, int bytes_per_line)
-{
+{__unsafe { 
     return XCreateImage((Display *)d, v, depth, format, offset, data,
                         width, height, bitmap_pad, bytes_per_line);
-}
+ }}
 
 static XImage *img_sub_image(XImage *img, int x, int y, unsigned int w,
                              unsigned int h)
-{
+{__unsafe { 
     /* As in libX11, the result owns a copy of the pixels (callers hand it to
      * XDestroyImage), and the part of the rectangle outside the source is
      * left zero. */
     if (!img) return NULL;
-    XImage *sub = mw_create_image_alloc(NULL, NULL, img->depth, img->format,
-                                        w, h, img->bitmap_pad);
+    XImage *__single sub = ((XImage *__single)(mw_create_image_alloc(NULL, NULL, img->depth, img->format,
+                                        w, h, img->bitmap_pad)));
     if (!sub || !sub->data) { if (sub) img_destroy(sub); return NULL; }
     sub->red_mask = img->red_mask;
     sub->green_mask = img->green_mask;
@@ -210,31 +211,31 @@ static XImage *img_sub_image(XImage *img, int x, int y, unsigned int w,
         for (int c = 0; c < cw; c++)
             img_put_pixel(sub, c, r, img_get_pixel(img, x + c, y + r));
     return sub;
-}
+ }}
 
 /* ---------------------------------------------------------- get/put image */
 
 XImage *XGetImage(Display *d, Drawable dr, int x, int y,
                   unsigned int width, unsigned int height,
                   unsigned long plane_mask, int format)
-{
+{__unsafe { 
     if (width == 0 || height == 0 || width > 32767 || height > 32767)
         return NULL;
     mw_render_drain(d);
     int dw, dh, depth;
-    MwSurface *s = mw_drawable_surface(d, dr, &dw, &dh, &depth);
+    MwSurface *__single s = ((MwSurface *__single)(mw_drawable_surface(d, dr, &dw, &dh, &depth)));
     if (!s) return NULL;
-    Visual *vis = depth >= 32 ? &MWD(d)->visual32 : &MWD(d)->visual;
-    XImage *img = mw_create_image_alloc(d, vis, (unsigned int)depth,
+    Visual *__single vis = ((Visual *__single)(depth >= 32 ? &MWD(d)->visual32 : &MWD(d)->visual));
+    XImage *__single img = ((XImage *__single)(mw_create_image_alloc(d, vis, (unsigned int)depth,
                                         format == XYPixmap ? ZPixmap : format,
-                                        width, height, 32);
+                                        width, height, 32)));
     if (!img) return NULL;
-    uint32_t *tmp = calloc((size_t)width * height, 4);
+    uint32_t *__single tmp = ((uint32_t *__single)(calloc((size_t)width * height, 4)));
     if (!tmp) { XDestroyImage(img); return NULL; }
     mw_surface_get(s, x, y, (int)width, (int)height, tmp, (int)width);
     for (unsigned int j = 0; j < height; j++)
         for (unsigned int i = 0; i < width; i++) {
-            uint32_t px = tmp[(size_t)j * width + i];
+            uint32_t px = ((uint32_t *__unsafe_indexable)(tmp))[(size_t)j * width + i];
             unsigned long out;
             if (depth == 8)       out = (px >> 24) & 0xff;
             else if (depth >= 32) out = px;
@@ -244,7 +245,7 @@ XImage *XGetImage(Display *d, Drawable dr, int x, int y,
         }
     free(tmp);
     return img;
-}
+ }}
 
 /* XGetSubImage is XGetImage blitted into a caller-supplied XImage at
  * (dest_x,dest_y): any part that falls outside the destination is clipped, and
@@ -253,9 +254,9 @@ XImage *XGetSubImage(Display *d, Drawable dr, int x, int y,
                      unsigned int width, unsigned int height,
                      unsigned long plane_mask, int format,
                      XImage *dest_image, int dest_x, int dest_y)
-{
+{__unsafe { 
     if (!dest_image) return NULL;
-    XImage *src = XGetImage(d, dr, x, y, width, height, plane_mask, format);
+    XImage *__single src = ((XImage *__single)(XGetImage(d, dr, x, y, width, height, plane_mask, format)));
     if (!src) return NULL;
     for (unsigned int j = 0; j < height; j++) {
         for (unsigned int i = 0; i < width; i++) {
@@ -269,12 +270,12 @@ XImage *XGetSubImage(Display *d, Drawable dr, int x, int y,
     }
     XDestroyImage(src);
     return dest_image;
-}
+ }}
 
 int XPutImage(Display *d, Drawable dr, GC gc, XImage *img,
               int src_x, int src_y, int dest_x, int dest_y,
               unsigned int width, unsigned int height)
-{
+{__unsafe { 
     if (!img) return 0;
     /* As in libX11, the source rectangle is clipped to the image; a negative
      * source offset moves the destination with it.  Work in long long so the
@@ -306,7 +307,7 @@ int XPutImage(Display *d, Drawable dr, GC gc, XImage *img,
      * icon pixel opaque black.  A 24-bit drawable has no alpha, so those stay
      * opaque. */
     int dw = 0, dh = 0, ddepth = 0;
-    MwSurface *dsurf = mw_drawable_surface(d, dr, &dw, &dh, &ddepth);
+    MwSurface *__single dsurf = ((MwSurface *__single)(mw_drawable_surface(d, dr, &dw, &dh, &ddepth)));
     if (!dsurf) return 0;
     int keep_alpha = (ddepth >= 32);
     int alpha_only = (ddepth == 8);
@@ -328,58 +329,57 @@ int XPutImage(Display *d, Drawable dr, GC gc, XImage *img,
         if (cx + cw > dw) cw = dw - cx;
         if (cy + ch > dh) ch = dh - cy;
         if (cw > 0 && ch > 0) {
-            uint32_t *dst = (uint32_t *)mw_surface_data(dsurf);
+            uint32_t *__single dst = ((uint32_t *__single)((uint32_t *)mw_surface_data(dsurf)));
             int dstride = mw_surface_stride(dsurf) / 4;
             for (int j = 0; j < ch; j++) {
-                const uint32_t *srow = (const uint32_t *)(img->data +
-                                        (size_t)(csy + j) * img->bytes_per_line) + csx;
-                uint32_t *drow = dst + (size_t)(cy + j) * dstride + cx;
+                const uint32_t *__single srow = ((const uint32_t *__single)(((const uint32_t *)mw_forge((( (const uint32_t *__unsafe_indexable)(((const char *__unsafe_indexable)(img->data)) + ((size_t)(csy + j) * img->bytes_per_line))) + (csx))))));
+                uint32_t *__single drow = ((uint32_t *__single)(((uint32_t *)mw_forge((( (uint32_t *__unsafe_indexable)(((uint32_t *)mw_forge((( (uint32_t *__unsafe_indexable)(dst)) + ((size_t)(cy + j) * dstride)))))) + (cx))))));
                 if (keep_alpha) {
-                    memcpy(drow, srow, (size_t)cw * 4);
+                    mw_memcpy(drow, srow, (size_t)cw * 4);
                 } else {
                     for (int i = 0; i < cw; i++)
-                        drow[i] = 0xff000000u | (srow[i] & 0xffffffu);
+                        ((uint32_t *__unsafe_indexable)(drow))[i] = 0xff000000u | (((const uint32_t *__unsafe_indexable)(srow))[i] & 0xffffffu);
                 }
             }
             mw_surface_mark_dirty(dsurf);
         }
-        MwWindow *win = mw_window(d, dr);
+        MwWindow *__single win = ((MwWindow *__single)(mw_window(d, dr)));
         if (win) mw_window_damage_rect(win, dest_x, dest_y, (int)width, (int)height);
         return 1;
     }
 
-    MwSurface *tmp = mw_surface_create((int)width, (int)height);
-    uint32_t *td = tmp ? (uint32_t *)mw_surface_data(tmp) : NULL;
+    MwSurface *__single tmp = ((MwSurface *__single)(mw_surface_create((int)width, (int)height)));
+    uint32_t *__single td = ((uint32_t *__single)(tmp ? (uint32_t *)mw_surface_data(tmp) : NULL));
     if (!td) { mw_surface_destroy(tmp); return 0; }
     int tstride = mw_surface_stride(tmp) / 4;
     for (unsigned int j = 0; j < height; j++)
         for (unsigned int i = 0; i < width; i++) {
             unsigned long px = img_get_pixel(img, src_x + (int)i, src_y + (int)j);
-            td[(size_t)j * tstride + i] = onebit
+            ((uint32_t *__unsafe_indexable)(td))[(size_t)j * tstride + i] = onebit
                 ? (px ? fg : bg)
                 : (alpha_only ? (((uint32_t)px & 0xffu) << 24)
                               : (keep_alpha ? (uint32_t)px
                                             : (0xff000000u | ((uint32_t)px & 0xffffffu))));
         }
     mw_surface_mark_dirty(tmp);
-    MwCanvas *c = mw_canvas_for_drawable(d, dr, gc, NULL, NULL);
+    MwCanvas *__single c = ((MwCanvas *__single)(mw_canvas_for_drawable(d, dr, gc, NULL, NULL)));
     if (c) {
         mw_canvas_put_image(c, tmp, dest_x, dest_y, 0, 0, (int)width, (int)height);
         mw_canvas_end(c);
     }
     mw_surface_destroy(tmp);
-    MwWindow *win = mw_window(d, dr);
+    MwWindow *__single win = ((MwWindow *__single)(mw_window(d, dr)));
     if (win) mw_window_damage_rect(win, dest_x, dest_y, (int)width, (int)height);
     return 1;
-}
+ }}
 
 /* ---------------------------------------------------------------- pixmaps */
 
 Pixmap XCreatePixmap(Display *d, Drawable dr, unsigned int width,
                      unsigned int height, unsigned int depth)
-{
+{__unsafe { 
     (void)dr;
-    MwPixmap *pm = calloc(1, sizeof *pm);
+    MwPixmap *__single pm = ((MwPixmap *__single)(calloc(1, sizeof *pm)));
     if (!pm) { mw_bad_alloc(d, X_CreatePixmap); return None; }
     pm->id = mw_alloc_id(d);
     pm->w = (int)width; pm->h = (int)height;
@@ -394,14 +394,14 @@ Pixmap XCreatePixmap(Display *d, Drawable dr, unsigned int width,
                 (unsigned long)pm->id, width, height, depth,
                 (void *)mw_pixmap(d, pm->id));
     return pm->id;
-}
+ }}
 
 int XFreePixmap(Display *d, Pixmap p)
-{
+{__unsafe { 
     /* Dispatch buffered Render requests that may still target this pixmap
      * while its surface is alive. */
     mw_render_drain(d);
-    MwPixmap *pm = mw_pixmap(d, p);
+    MwPixmap *__single pm = ((MwPixmap *__single)(mw_pixmap(d, p)));
     if (pm) {
         if (pm->surface) mw_surface_destroy(pm->surface);
         if (MWD(d)->damages) mw_xdamage_drawable_gone(d, p);
@@ -409,99 +409,99 @@ int XFreePixmap(Display *d, Pixmap p)
         free(pm);
     }
     return 1;
-}
+ }}
 
 Pixmap XCreateBitmapFromData(Display *d, Drawable dr, _Xconst char *data,
                              unsigned int width, unsigned int height)
-{
+{__unsafe { 
     Pixmap p = XCreatePixmap(d, dr, width, height, 1);
-    MwPixmap *pm = mw_pixmap(d, p);
+    MwPixmap *__single pm = ((MwPixmap *__single)(mw_pixmap(d, p)));
     if (!pm || !pm->surface) return None;
-    uint32_t *dst = (uint32_t *)mw_surface_data(pm->surface);
+    uint32_t *__single dst = ((uint32_t *__single)((uint32_t *)mw_surface_data(pm->surface)));
     int dstride = mw_surface_stride(pm->surface) / 4;
     if (!dst || !data) return p;
     int stride = (int)((width + 7) / 8);
     for (unsigned int y = 0; y < height; y++) {
-        uint32_t *row = dst + (size_t)y * dstride;
-        const unsigned char *src = (const unsigned char *)data + (size_t)y * stride;
+        uint32_t *row = ((uint32_t *)mw_forge((( (uint32_t *__unsafe_indexable)(dst)) + ((size_t)y * dstride))));
+        const unsigned char *src = ((const unsigned char *)mw_forge((( (const unsigned char *__unsafe_indexable)((const unsigned char *)data)) + ((size_t)y * stride))));
         for (unsigned int x = 0; x < width; x++)
-            row[x] = ((src[x >> 3] >> (x & 7)) & 1) ? 0xffffffffu : 0x00000000u;
+            ((uint32_t *__unsafe_indexable)(row))[x] = ((((const unsigned char *__unsafe_indexable)(src))[x >> 3] >> (x & 7)) & 1) ? 0xffffffffu : 0x00000000u;
     }
     mw_surface_mark_dirty(pm->surface);
     return p;
-}
+ }}
 
 Pixmap XCreatePixmapFromBitmapData(Display *d, Drawable dr, char *data,
                                    unsigned int width, unsigned int height,
                                    unsigned long fg, unsigned long bg,
                                    unsigned int depth)
-{
+{__unsafe { 
     Pixmap p = XCreatePixmap(d, dr, width, height, depth);
-    MwPixmap *pm = mw_pixmap(d, p);
+    MwPixmap *__single pm = ((MwPixmap *__single)(mw_pixmap(d, p)));
     if (!pm || !pm->surface) return None;
-    uint32_t *dst = (uint32_t *)mw_surface_data(pm->surface);
+    uint32_t *__single dst = ((uint32_t *__single)((uint32_t *)mw_surface_data(pm->surface)));
     int dstride = mw_surface_stride(pm->surface) / 4;
     if (!dst || !data) return p;
     uint32_t fgpx = 0xff000000u | (uint32_t)(fg & 0xffffffu);
     uint32_t bgpx = 0xff000000u | (uint32_t)(bg & 0xffffffu);
     int stride = (int)((width + 7) / 8);
     for (unsigned int y = 0; y < height; y++) {
-        uint32_t *row = dst + (size_t)y * dstride;
-        const unsigned char *src = (const unsigned char *)data + (size_t)y * stride;
+        uint32_t *row = ((uint32_t *)mw_forge((( (uint32_t *__unsafe_indexable)(dst)) + ((size_t)y * dstride))));
+        const unsigned char *src = ((const unsigned char *)mw_forge((( (const unsigned char *__unsafe_indexable)((const unsigned char *)data)) + ((size_t)y * stride))));
         for (unsigned int x = 0; x < width; x++)
-            row[x] = ((src[x >> 3] >> (x & 7)) & 1) ? fgpx : bgpx;
+            ((uint32_t *__unsafe_indexable)(row))[x] = ((((const unsigned char *__unsafe_indexable)(src))[x >> 3] >> (x & 7)) & 1) ? fgpx : bgpx;
     }
     mw_surface_mark_dirty(pm->surface);
     return p;
-}
+ }}
 
 /* -------------------------------------------------------- XBM file I/O */
 
 static int parse_xbm(_Xconst char *data, int *w, int *h, char **bits_out,
                      int *xhot, int *yhot)
-{
-    const char *p = data;
+{__unsafe { 
+    const char *__single p = mw_cstr(data);
     int bw = 0, bh = 0, nbytes = 0, xh = -1, yh = -1;
     /* find the _width / _height (and optional _x_hot / _y_hot) defines */
-    const char *l = p;
+    const char *__single l = mw_cstr(p);
     while (l && *l) {
-        const char *nl = strchr(l, '\n');
+        const char *__single nl = mw_cstr(strchr(l, '\n'));
         int len = nl ? (int)(nl - l) : (int)strlen(l);
         char line[512];
         int n = len < 511 ? len : 511;
-        memcpy(line, l, n); line[n] = 0;
+        mw_memcpy(line, l, n); ((char *__unsafe_indexable)(line))[n] = 0;
         int v;
         if (sscanf(line, "#define %*s _width %d", &v) == 1 ||
-            (strstr(line, "_width") && sscanf(strstr(line, "_width") + 6, "%d", &v) == 1))
+            (strstr(line, "_width") && sscanf(((char *)mw_forge((( (char *__unsafe_indexable)(strstr(line, "_width"))) + (6)))), "%d", &v) == 1))
             bw = v;
         else if (sscanf(line, "#define %*s _height %d", &v) == 1 ||
-                 (strstr(line, "_height") && sscanf(strstr(line, "_height") + 7, "%d", &v) == 1))
+                 (strstr(line, "_height") && sscanf(((char *)mw_forge((( (char *__unsafe_indexable)(strstr(line, "_height"))) + (7)))), "%d", &v) == 1))
             bh = v;
-        else if (strstr(line, "_x_hot") && sscanf(strstr(line, "_x_hot") + 6, "%d", &v) == 1)
+        else if (strstr(line, "_x_hot") && sscanf(((char *)mw_forge((( (char *__unsafe_indexable)(strstr(line, "_x_hot"))) + (6)))), "%d", &v) == 1)
             xh = v;
-        else if (strstr(line, "_y_hot") && sscanf(strstr(line, "_y_hot") + 6, "%d", &v) == 1)
+        else if (strstr(line, "_y_hot") && sscanf(((char *)mw_forge((( (char *__unsafe_indexable)(strstr(line, "_y_hot"))) + (6)))), "%d", &v) == 1)
             yh = v;
         (void)bits_out; (void)nbytes;
         if (!nl) break;
-        l = nl + 1;
+        l = ((const char *)mw_forge((( (const char *__unsafe_indexable)(nl)) + (1))));
     }
     if (bw <= 0 || bh <= 0 || bw > 32767 || bh > 32767) return -1;
     nbytes = (bw + 7) / 8 * bh;
-    char *bits = calloc((size_t)nbytes, 1);
+    char *__single bits = mw_v(calloc((size_t)nbytes, 1));
     if (!bits) return -1;
     /* collect hex bytes from the braces */
     int idx = 0;
     int in_braces = 0;
-    for (const char *q = data; *q; q++) {
+    for (const char *__single q = mw_cstr(data); *q; ({ const char * __mw_old = (q); (q) = ((const char *)mw_forge((( (const char *__unsafe_indexable)(q)) + (1)))); __mw_old; })) {
         if (*q == '{') { in_braces = 1; continue; }
         if (*q == '}') { in_braces = 0; continue; }
         if (!in_braces) continue;
-        if (q[0] == '0' && (q[1] == 'x' || q[1] == 'X')) {
-            char *end = NULL;
+        if (((const char *__unsafe_indexable)(q))[0] == '0' && (((const char *__unsafe_indexable)(q))[1] == 'x' || ((const char *__unsafe_indexable)(q))[1] == 'X')) {
+            char *__single end = mw_cstr(NULL);
             unsigned long byte = strtoul(q, &end, 16);
-            if (end > q + 2 && idx < nbytes) {
-                bits[idx++] = (char)(byte & 0xffu);
-                q = end - 1;
+            if (end > ((const char *)mw_forge((( (const char *__unsafe_indexable)(q)) + (2)))) && idx < nbytes) {
+                ((char *__unsafe_indexable)(bits))[idx++] = (char)(byte & 0xffu);
+                q = ((char *)mw_forge((( (char *__unsafe_indexable)(end)) - (1))));
             }
         }
     }
@@ -509,13 +509,13 @@ static int parse_xbm(_Xconst char *data, int *w, int *h, char **bits_out,
     if (xhot) *xhot = xh;
     if (yhot) *yhot = yh;
     return 0;
-}
+ }}
 
 int XReadBitmapFileData(_Xconst char *filename, unsigned int *width,
                         unsigned int *height, unsigned char **data,
                         int *x_hot, int *y_hot)
-{
-    FILE *f = fopen(filename, "rb");
+{__unsafe { 
+    FILE *__single f = ((FILE *__single)(fopen(filename, "rb")));
     if (!f) return BitmapOpenFailed;
     if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return BitmapFileInvalid; }
     long sz = ftell(f);
@@ -523,12 +523,12 @@ int XReadBitmapFileData(_Xconst char *filename, unsigned int *width,
      * so a hostile path (/dev/zero, a huge file) cannot exhaust memory. */
     if (sz < 0 || sz > (64L << 20)) { fclose(f); return BitmapFileInvalid; }
     fseek(f, 0, SEEK_SET);
-    char *buf = malloc((size_t)sz + 1);
+    char *__single buf = mw_v(malloc((size_t)sz + 1));
     if (!buf) { fclose(f); return BitmapNoMemory; }
     size_t rd = fread(buf, 1, (size_t)sz, f);
-    buf[rd] = 0;
+    ((char *__unsafe_indexable)(buf))[rd] = 0;
     fclose(f);
-    int w = 0, h = 0, xh = -1, yh = -1; char *bits = NULL;
+    int w = 0, h = 0, xh = -1, yh = -1; char *__single bits = mw_cstr(NULL);
     int r = parse_xbm(buf, &w, &h, &bits, &xh, &yh);
     free(buf);
     if (r != 0) return BitmapFileInvalid;
@@ -537,100 +537,89 @@ int XReadBitmapFileData(_Xconst char *filename, unsigned int *width,
     if (x_hot) *x_hot = xh;
     if (y_hot) *y_hot = yh;
     return BitmapSuccess;
-}
+ }}
 
 int XReadBitmapFile(Display *d, Drawable dr, _Xconst char *filename,
                     unsigned int *width, unsigned int *height, Pixmap *bitmap,
                     int *x_hot, int *y_hot)
-{
-    unsigned char *data = NULL;
+{__unsafe { 
+    unsigned char *__single data = ((unsigned char *__single)(NULL));
     int r = XReadBitmapFileData(filename, width, height, &data, x_hot, y_hot);
     if (r != BitmapSuccess) return r;
     *bitmap = XCreateBitmapFromData(d, dr, (char *)data, *width, *height);
     free(data);
     return BitmapSuccess;
-}
+ }}
 
 int XWriteBitmapFile(Display *d, _Xconst char *filename, Pixmap bitmap,
                      unsigned int width, unsigned int height, int x_hot, int y_hot)
-{
+{__unsafe { 
     (void)d;
-    FILE *f = fopen(filename, "w");
+    FILE *__single f = ((FILE *__single)(fopen(filename, "w")));
     if (!f) return BitmapOpenFailed;
     fprintf(f, "#define image_width %u\n#define image_height %u\n", width, height);
     /* As libX11: the hotspot as defines the reader (any XBM reader) parses. */
     if (x_hot >= 0 && y_hot >= 0)
         fprintf(f, "#define image_x_hot %d\n#define image_y_hot %d\n", x_hot, y_hot);
     fprintf(f, "static unsigned char image_bits[] = {\n");
-    MwPixmap *pm = mw_pixmap(d, bitmap);
+    MwPixmap *__single pm = ((MwPixmap *__single)(mw_pixmap(d, bitmap)));
     int stride = (int)((width + 7) / 8);
-    unsigned char *row = calloc(stride ? stride : 1, 1);
+    unsigned char *__single row = ((unsigned char *__single)(calloc(stride ? stride : 1, 1)));
     if (!row) { fclose(f); return BitmapNoMemory; }
     for (unsigned int y = 0; y < height; y++) {
-        memset(row, 0, stride);
+        mw_memset(row, 0, stride);
         for (unsigned int x = 0; x < width; x++) {
             uint32_t px = 0;
             if (pm && pm->surface) {
-                uint32_t *s = (uint32_t *)mw_surface_data(pm->surface);
+                uint32_t *__single s = ((uint32_t *__single)((uint32_t *)mw_surface_data(pm->surface)));
                 int ss = mw_surface_stride(pm->surface) / 4;
                 if ((int)x < pm->w && (int)y < pm->h)
-                    px = s[(size_t)y * ss + x];
+                    px = ((uint32_t *__unsafe_indexable)(s))[(size_t)y * ss + x];
             }
-            if (px & 0xffffff) row[x >> 3] |= 1 << (x & 7);
+            if (px & 0xffffff) ((unsigned char *__unsafe_indexable)(row))[x >> 3] |= 1 << (x & 7);
         }
-        for (int i = 0; i < stride; i++) fprintf(f, "0x%02x, ", row[i]);
+        for (int i = 0; i < stride; i++) fprintf(f, "0x%02x, ", ((unsigned char *__unsafe_indexable)(row))[i]);
         fprintf(f, "\n");
     }
     free(row);
     fprintf(f, "};\n");
     fclose(f);
     return BitmapSuccess;
-}
+ }}
 
 /* Function entry points for the XImage macros in <X11/Xutil.h>.  Real libX11
  * exports both the macros and these functions; binaries built with -z now or
  * language bindings that look up the symbols bind to them directly. */
-#undef XDestroyImage
-MW_EXPORT int XDestroyImage(XImage *ximage);
-MW_EXPORT int XDestroyImage(XImage *ximage)
-{
+MW_EXPORT int (XDestroyImage)(XImage *ximage)
+{__unsafe { 
     if (!ximage) return 0;
     if (ximage->f.destroy_image) return ximage->f.destroy_image(ximage);
     free(ximage->data);
     free(ximage);
     return 1;
-}
+ }}
 
-#undef XGetPixel
-MW_EXPORT unsigned long XGetPixel(XImage *ximage, int x, int y);
-MW_EXPORT unsigned long XGetPixel(XImage *ximage, int x, int y)
-{
+MW_EXPORT unsigned long (XGetPixel)(XImage *ximage, int x, int y)
+{__unsafe { 
     if (!ximage || !ximage->f.get_pixel) return 0;
     return ximage->f.get_pixel(ximage, x, y);
-}
+ }}
 
-#undef XPutPixel
-MW_EXPORT int XPutPixel(XImage *ximage, int x, int y, unsigned long pixel);
-MW_EXPORT int XPutPixel(XImage *ximage, int x, int y, unsigned long pixel)
-{
+MW_EXPORT int (XPutPixel)(XImage *ximage, int x, int y, unsigned long pixel)
+{__unsafe { 
     if (!ximage || !ximage->f.put_pixel) return 0;
     return ximage->f.put_pixel(ximage, x, y, pixel);
-}
+ }}
 
-#undef XSubImage
-MW_EXPORT XImage *XSubImage(XImage *ximage, int x, int y,
-                            unsigned int width, unsigned int height);
-MW_EXPORT XImage *XSubImage(XImage *ximage, int x, int y,
+MW_EXPORT XImage *(XSubImage)(XImage *ximage, int x, int y,
                             unsigned int width, unsigned int height)
-{
+{__unsafe { 
     if (!ximage || !ximage->f.sub_image) return NULL;
     return ximage->f.sub_image(ximage, x, y, width, height);
-}
+ }}
 
-#undef XAddPixel
-MW_EXPORT int XAddPixel(XImage *ximage, long value);
-MW_EXPORT int XAddPixel(XImage *ximage, long value)
-{
+MW_EXPORT int (XAddPixel)(XImage *ximage, long value)
+{__unsafe { 
     if (!ximage || !ximage->f.add_pixel) return 0;
     return ximage->f.add_pixel(ximage, value);
-}
+ }}

@@ -2,6 +2,7 @@
  * bitmap files, text properties and input-context values.  Needs a
  * compositor (run by `meson test` through tests/with-compositor.sh). */
 #define _GNU_SOURCE
+#include "mw_safe.h"
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <X11/Xatom.h>
@@ -19,8 +20,8 @@
 /* TrueColor: a pixel is its colour, XQueryColor reads it back, and storing
  * into the (read-only) default colormap changes nothing. */
 static void check_colours(Display *d)
-{
-    Colormap cm = DefaultColormap(d, DefaultScreen(d));
+{__unsafe { 
+    Colormap cm = XDefaultColormap(d, XDefaultScreen(d));
     XColor c = { .red = 0x1200, .green = 0x3400, .blue = 0x5600 };
     CHECK(XAllocColor(d, cm, &c));
     XColor q = { .pixel = c.pixel };
@@ -42,12 +43,12 @@ static void check_colours(Display *d)
     CHECK(XParseColor(d, cm, "rgb:ff/80/00", &exact));
     CHECK((exact.red >> 8) == 0xff && (exact.green >> 8) == 0x80);
     CHECK(!XParseColor(d, cm, "not-a-colour-name", &exact));
-}
+ }}
 
 /* XWriteBitmapFile and XReadBitmapFile round-trip a pattern, and
  * XReadBitmapFileData reads the same bits without a display. */
 static void check_bitmap_files(Display *d, Window root)
-{
+{__unsafe { 
     char dir[] = "/tmp/opencode-xbm-XXXXXX", path[256];
     if (!mkdtemp(dir)) { CHECK(!"mkdtemp"); return; }
     snprintf(path, sizeof path, "%s/pat.xbm", dir);
@@ -60,18 +61,18 @@ static void check_bitmap_files(Display *d, Window root)
 
     unsigned int w = 0, h = 0;
     int xh = -1, yh = -1;
-    unsigned char *data = NULL;
+    unsigned char *__single data = ((unsigned char *__single)(NULL));
     CHECK(XReadBitmapFileData(path, &w, &h, &data, &xh, &yh) == BitmapSuccess);
     CHECK(w == 10 && h == 3 && xh == 4 && yh == 1);
-    CHECK(data && data[0] == 0x01 && data[1] == 0x02 && data[2] == 0x02 &&
-          data[4] == 0x04);
+    CHECK(data && ((__typeof__(*(data)) *__unsafe_indexable)(data))[0] == 0x01 && ((__typeof__(*(data)) *__unsafe_indexable)(data))[1] == 0x02 && ((__typeof__(*(data)) *__unsafe_indexable)(data))[2] == 0x02 &&
+          ((__typeof__(*(data)) *__unsafe_indexable)(data))[4] == 0x04);
     if (data) XFree(data);
 
     Pixmap back = None;
     CHECK(XReadBitmapFile(d, root, path, &w, &h, &back, &xh, &yh) == BitmapSuccess);
     CHECK(back != None && w == 10 && h == 3);
     if (back) {
-        XImage *im = XGetImage(d, back, 0, 0, 10, 3, 1, XYPixmap);
+        XImage *__single im = ((XImage *__single)(XGetImage(d, back, 0, 0, 10, 3, 1, XYPixmap)));
         /* Row 0: bits 0 and 9; row 1: bit 1; row 2: bit 2. */
         CHECK(im && XGetPixel(im, 0, 0) && XGetPixel(im, 9, 0) &&
               XGetPixel(im, 1, 1) && XGetPixel(im, 2, 2) && !XGetPixel(im, 1, 0));
@@ -83,7 +84,7 @@ static void check_bitmap_files(Display *d, Window root)
     CHECK(XReadBitmapFileData("/nonexistent/x.xbm", &w, &h, &data, NULL, NULL)
           == BitmapOpenFailed);
     snprintf(path, sizeof path, "%s/bad.xbm", dir);
-    FILE *f = fopen(path, "w");
+    FILE *__single f = ((FILE *__single)(fopen(path, "w")));
     if (f) { fputs("this is not an xbm\n", f); fclose(f); }
     CHECK(XReadBitmapFileData(path, &w, &h, &data, NULL, NULL) == BitmapFileInvalid);
 
@@ -91,23 +92,23 @@ static void check_bitmap_files(Display *d, Window root)
     snprintf(path, sizeof path, "%s/pat.xbm", dir);
     unlink(path);
     rmdir(dir);
-}
+ }}
 
 /* Text properties round-trip through every list API, Latin-1 as STRING and
  * anything else as UTF8_STRING or COMPOUND_TEXT. */
 static void check_text_properties(Display *d)
-{
+{__unsafe { 
     char *latin[] = { "caf\xc3\xa9", "two" };               /* UTF-8 input */
-    char *wide_src = "\xe4\xbd\xa0\xe5\xa5\xbd";            /* 你好 */
+    char *__single wide_src = mw_cstr("\xe4\xbd\xa0\xe5\xa5\xbd");            /* 你好 */
     XTextProperty tp;
-    char **out = NULL;
+    char **__single out = ((char **__single)(NULL));
     int n = 0;
 
     CHECK(Xutf8TextListToTextProperty(d, latin, 2, XStdICCTextStyle, &tp) == Success);
     CHECK(tp.encoding == XA_STRING && tp.format == 8);
-    CHECK(tp.nitems == 8 && tp.value[3] == 0xe9);      /* Latin-1, not UTF-8 */
+    CHECK(tp.nitems == 8 && ((__typeof__(*(tp.value)) *__unsafe_indexable)(tp.value))[3] == 0xe9);      /* Latin-1, not UTF-8 */
     CHECK(Xutf8TextPropertyToTextList(d, &tp, &out, &n) == Success);
-    CHECK(n == 2 && out && strcmp(out[0], latin[0]) == 0 && strcmp(out[1], "two") == 0);
+    CHECK(n == 2 && out && strcmp(((__typeof__(*(out)) *__unsafe_indexable)(out))[0], latin[0]) == 0 && strcmp(((__typeof__(*(out)) *__unsafe_indexable)(out))[1], "two") == 0);
     if (out) XFreeStringList(out);
     XFree(tp.value);
 
@@ -128,7 +129,7 @@ static void check_text_properties(Display *d)
 
     wchar_t w1[] = L"wide \u00e9";
     wchar_t *wl[] = { w1 };
-    wchar_t **wout = NULL;
+    wchar_t **__single wout = ((wchar_t **__single)(NULL));
     CHECK(XwcTextListToTextProperty(d, wl, 1, XStdICCTextStyle, &tp) >= Success);
     CHECK(XwcTextPropertyToTextList(d, &tp, &wout, &n) >= Success);
     CHECK(n == 1 && wout && wcscmp(wout[0], w1) == 0);
@@ -139,14 +140,14 @@ static void check_text_properties(Display *d)
     char *plain[] = { "alpha", "beta" };
     CHECK(XStringListToTextProperty(plain, 2, &tp));
     CHECK(XTextPropertyToStringList(&tp, &out, &n));
-    CHECK(n == 2 && out && strcmp(out[1], "beta") == 0);
+    CHECK(n == 2 && out && strcmp(((__typeof__(*(out)) *__unsafe_indexable)(out))[1], "beta") == 0);
     if (out) XFreeStringList(out);
     XFree(tp.value);
-}
+ }}
 
 /* An input context takes and reports its values. */
 static void check_ic_values(Display *d, Window w)
-{
+{__unsafe { 
     XIM im = XOpenIM(d, NULL, NULL, NULL);
     CHECK(im != NULL);
     if (!im) return;
@@ -161,7 +162,7 @@ static void check_ic_values(Display *d, Window w)
     CHECK(focus == w);
 
     XPoint spot = { 12, 34 };
-    XVaNestedList pre = XVaCreateNestedList(0, XNSpotLocation, &spot, NULL);
+    XVaNestedList __single pre = XVaCreateNestedList(0, XNSpotLocation, &spot, NULL);
     CHECK(XSetICValues(ic, XNPreeditAttributes, pre, NULL) == NULL);
     XFree(pre);
 
@@ -170,14 +171,14 @@ static void check_ic_values(Display *d, Window w)
     CHECK(style == (XIMPreeditNothing | XIMStatusNothing));
 
     /* An unknown attribute is named back, as Xlib does. */
-    char *bad = XSetICValues(ic, "noSuchAttribute", 1, NULL);
+    char *__single bad = mw_cstr(XSetICValues(ic, "noSuchAttribute", 1, NULL));
     CHECK(bad != NULL && strcmp(bad, "noSuchAttribute") == 0);
 
     XSetICFocus(ic);
     XUnsetICFocus(ic);
     XDestroyIC(ic);
     XCloseIM(im);
-}
+ }}
 
 /* libX11-internal, used by XIM servers (ibus-x11); no public header. */
 typedef Bool (*FilterFunc)(Display *, Window, XEvent *, XPointer);
@@ -187,29 +188,29 @@ void _XUnregisterFilter(Display *, Window, FilterFunc, XPointer);
 
 static int filtered;
 static Bool count_filter(Display *d, Window w, XEvent *ev, XPointer data)
-{
+{__unsafe { 
     (void)d; (void)w; (void)ev;
     filtered++;
     return data != NULL;
-}
+ }}
 
 /* Registered filters claim matching events in XFilterEvent; others pass. */
 static void check_filters(Display *d, Window w)
-{
+{__unsafe { 
     XEvent ev = { 0 };
     ev.xkey.type = KeyPress;
     ev.xkey.display = d;
     ev.xkey.window = w;
     CHECK(!XFilterEvent(&ev, None));
 
-    _XRegisterFilterByType(d, w, KeyPress, KeyRelease, count_filter, (XPointer)1);
+    _XRegisterFilterByType(d, w, KeyPress, KeyRelease, count_filter, __unsafe_forge_single(XPointer, (void *)(uintptr_t)1));
     CHECK(XFilterEvent(&ev, None) && filtered == 1);
     ev.xkey.type = ButtonPress;
     CHECK(!XFilterEvent(&ev, None) && filtered == 1);        /* out of range */
     ev.xkey.type = KeyRelease;
     CHECK(XFilterEvent(&ev, w) && filtered == 2);
     CHECK(!XFilterEvent(&ev, w + 1) && filtered == 2);       /* other window */
-    _XUnregisterFilter(d, w, count_filter, (XPointer)1);
+    _XUnregisterFilter(d, w, count_filter, __unsafe_forge_single(XPointer, (void *)(uintptr_t)1));
     CHECK(!XFilterEvent(&ev, None) && filtered == 2);
 
     /* By mask; a filter returning False lets the event through. */
@@ -217,12 +218,12 @@ static void check_filters(Display *d, Window w)
     ev.xexpose.type = Expose;
     CHECK(!XFilterEvent(&ev, None) && filtered == 3);
     _XUnregisterFilter(d, w, count_filter, NULL);
-}
+ }}
 
 /* The repeat rate is the compositor's (wl_keyboard.repeat_info), and setting
  * it changes this client's repeat. */
 static void check_repeat_rate(Display *d)
-{
+{__unsafe { 
     unsigned int delay = 0, interval = 0;
     CHECK(XkbGetAutoRepeatRate(d, XkbUseCoreKbd, &delay, &interval));
     CHECK(delay > 0 && interval > 0);
@@ -236,15 +237,15 @@ static void check_repeat_rate(Display *d)
     CHECK(XkbGetAutoRepeatRate(d, XkbUseCoreKbd, &delay, &interval));
     CHECK(delay == 300 && interval == 40);
     CHECK(!XkbSetAutoRepeatRate(d, XkbUseCoreKbd, 300, 0));
-}
+ }}
 
 int main(void)
-{
+{__unsafe { 
     setlocale(LC_ALL, "C.UTF-8");
-    Display *d = XOpenDisplay(NULL);
+    Display *__single d = ((Display *__single)(XOpenDisplay(NULL)));
     if (!d)
         return mw_no_display();
-    Window root = DefaultRootWindow(d);
+    Window root = XDefaultRootWindow(d);
     Window w = XCreateSimpleWindow(d, root, 0, 0, 50, 50, 0, 0, 0xffffff);
 
     check_colours(d);
@@ -257,4 +258,4 @@ int main(void)
     XDestroyWindow(d, w);
     XCloseDisplay(d);
     return mw_test_done();
-}
+ }}

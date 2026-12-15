@@ -1,6 +1,7 @@
 /* test_conformance_input_draw.c — X11 behavioral conformance tests for XKB,
  * Xmb/Xwc/Xutf8 FontSets, core Drawing/GC pixel semantics, Selections, and
  * Event queue ordering. */
+#include "mw_safe.h"
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <X11/Xatom.h>
@@ -20,7 +21,7 @@ extern Bool XkbTranslateKey(Display *, KeyCode, unsigned int, unsigned int *, Ke
 /* --------------------------------------------------------------------- XKB */
 
 static void check_xkb(Display *d, Window w)
-{
+{__unsafe { 
     int maj = XkbMajorVersion, min = XkbMinorVersion;
     CHECK(XkbLibraryVersion(&maj, &min));
 
@@ -52,7 +53,7 @@ static void check_xkb(Display *d, Window w)
 
     /* State, groups, modifiers, indicators */
     XkbStateRec st;
-    memset(&st, 0, sizeof st);
+    mw_memset(&st, 0, sizeof st);
     CHECK(XkbGetState(d, XkbUseCoreKbd, &st) == Success);
     CHECK(XkbLockGroup(d, XkbUseCoreKbd, 0));
     CHECK(XkbLatchGroup(d, XkbUseCoreKbd, 0));
@@ -103,33 +104,33 @@ static void check_xkb(Display *d, Window w)
     CHECK(XkbSelectEvents(d, XkbUseCoreKbd, XkbStateNotifyMask, XkbStateNotifyMask));
     CHECK(XkbSelectEventDetails(d, XkbUseCoreKbd, XkbStateNotify,
                                 XkbAllStateComponentsMask, XkbAllStateComponentsMask));
-}
+ }}
 
 /* ----------------------------------------------------------- Xmb / Xwc / Xutf8 */
 
 static void check_xmb_fontset(Display *d, Drawable dr, GC gc)
-{
+{__unsafe { 
     setlocale(LC_CTYPE, "");
-    char **missing = NULL;
+    char **__single missing = ((char **__single)(NULL));
     int nmissing = 0;
-    char *defstr = NULL;
+    char *__single defstr = mw_cstr(NULL);
     XFontSet fs = XCreateFontSet(d, "-misc-fixed-medium-r-*-*-14-*-*-*-*-*-*-*,*",
                                  &missing, &nmissing, &defstr);
     CHECK(fs != NULL);
     if (missing) XFreeStringList(missing);
     if (!fs) return;
 
-    XFontStruct **fonts = NULL;
-    char **names = NULL;
+    XFontStruct **__single fonts = ((XFontStruct **__single)(NULL));
+    char **__single names = ((char **__single)(NULL));
     int nf = XFontsOfFontSet(fs, &fonts, &names);
     CHECK(nf >= 1 && fonts != NULL && names != NULL);
     CHECK(XBaseFontNameListOfFontSet(fs) != NULL);
     CHECK(XLocaleOfFontSet(fs) != NULL);
 
-    XFontSetExtents *ext = XExtentsOfFontSet(fs);
+    XFontSetExtents *__single ext = ((XFontSetExtents *__single)(XExtentsOfFontSet(fs)));
     CHECK(ext != NULL && ext->max_logical_extent.height > 0);
 
-    const char *hello = "Hello";
+    const char *__single hello = mw_cstr("Hello");
     int esc_mb = XmbTextEscapement(fs, hello, 5);
     int esc_u8 = Xutf8TextEscapement(fs, hello, 5);
     CHECK(esc_mb > 0 && esc_mb == esc_u8);
@@ -165,23 +166,23 @@ static void check_xmb_fontset(Display *d, Drawable dr, GC gc)
     /* XwcTextListToTextProperty round-trip */
     wchar_t *wlist[] = { (wchar_t *)L"Wide1", (wchar_t *)L"Wide2" };
     XTextProperty tp;
-    memset(&tp, 0, sizeof tp);
+    mw_memset(&tp, 0, sizeof tp);
     CHECK(XwcTextListToTextProperty(d, wlist, 2, XStdICCTextStyle, &tp) == Success);
-    wchar_t **got_w = NULL;
+    wchar_t **__single got_w = ((wchar_t **__single)(NULL));
     int ngot = 0;
     CHECK(XwcTextPropertyToTextList(d, &tp, &got_w, &ngot) == Success);
     CHECK(ngot == 2 && got_w && wcscmp(got_w[0], L"Wide1") == 0 &&
-          wcscmp(got_w[1], L"Wide2") == 0);
+          wcscmp(((__typeof__(*(got_w)) *__unsafe_indexable)(got_w))[1], L"Wide2") == 0);
     if (got_w) XwcFreeStringList(got_w);
     XFree(tp.value);
 
     XFreeFontSet(d, fs);
-}
+ }}
 
 /* ----------------------------------------------------- Drawing & GC pixels */
 
 static void check_drawing_and_gc(Display *d, Window w)
-{
+{__unsafe { 
     Pixmap pm = XCreatePixmap(d, w, 64, 64, 24);
     CHECK(pm != None);
     GC gc = XCreateGC(d, pm, 0, NULL);
@@ -236,7 +237,7 @@ static void check_drawing_and_gc(Display *d, Window w)
     XSetBackground(d, gc, 0x00123456UL);
     XCopyPlane(d, bmp, pm, gc, 0, 0, 4, 2, 50, 0, 1);
 
-    XImage *img = XGetImage(d, pm, 0, 0, 64, 64, AllPlanes, ZPixmap);
+    XImage *__single img = ((XImage *__single)(XGetImage(d, pm, 0, 0, 64, 64, AllPlanes, ZPixmap)));
     CHECK(img != NULL);
     if (img) {
         CHECK((XGetPixel(img, 2, 2) & 0xffffffUL) == 0xff0000UL);
@@ -248,14 +249,14 @@ static void check_drawing_and_gc(Display *d, Window w)
 
     /* XGetGCValues & XCopyGC */
     XGCValues v;
-    memset(&v, 0, sizeof v);
+    mw_memset(&v, 0, sizeof v);
     CHECK(XGetGCValues(d, gc, GCForeground | GCBackground | GCLineWidth, &v) != 0);
     CHECK(v.foreground == 0x00abcdefUL && v.background == 0x00123456UL &&
           v.line_width == 2);
 
     GC gc2 = XCreateGC(d, pm, 0, NULL);
     CHECK(XCopyGC(d, gc, GCForeground | GCLineWidth | GCDashList, gc2) != 0);
-    memset(&v, 0, sizeof v);
+    mw_memset(&v, 0, sizeof v);
     CHECK(XGetGCValues(d, gc2, GCForeground | GCLineWidth, &v) != 0);
     CHECK(v.foreground == 0x00abcdefUL && v.line_width == 2);
 
@@ -268,19 +269,19 @@ static void check_drawing_and_gc(Display *d, Window w)
     XFreePixmap(d, bmp);
     XFreePixmap(d, stip);
     XFreePixmap(d, pm);
-}
+ }}
 
 /* --------------------------------------------------- Selections & Events */
 
 static Bool match_client_msg(Display *d, XEvent *e, XPointer arg)
-{
+{__unsafe { 
     (void)d;
     Atom want = *(Atom *)arg;
     return e->type == ClientMessage && e->xclient.message_type == want;
-}
+ }}
 
 static void check_selections_and_events(Display *d, Window w)
-{
+{__unsafe { 
     /* In-process selection ownership & conversion */
     Atom sel = XInternAtom(d, "MW_CONF_SEL", False);
     Atom tgt = XInternAtom(d, "STRING", False);
@@ -303,8 +304,8 @@ static void check_selections_and_events(Display *d, Window w)
     Atom a1 = XInternAtom(d, "MW_EV_1", False);
     Atom a2 = XInternAtom(d, "MW_EV_2", False);
     XEvent e1, e2;
-    memset(&e1, 0, sizeof e1);
-    memset(&e2, 0, sizeof e2);
+    mw_memset(&e1, 0, sizeof e1);
+    mw_memset(&e2, 0, sizeof e2);
     e1.type = ClientMessage; e1.xclient.window = w; e1.xclient.message_type = a1; e1.xclient.format = 32;
     e2.type = ClientMessage; e2.xclient.window = w; e2.xclient.message_type = a2; e2.xclient.format = 32;
 
@@ -325,13 +326,13 @@ static void check_selections_and_events(Display *d, Window w)
     CHECK(!XCheckIfEvent(d, &found, match_client_msg, (XPointer)&a1));
     CHECK(XCheckIfEvent(d, &found, match_client_msg, (XPointer)&a2));
     CHECK(found.xclient.message_type == a2);
-}
+ }}
 
 int main(void)
-{
-    Display *d = XOpenDisplay(NULL);
+{__unsafe { 
+    Display *__single d = ((Display *__single)(XOpenDisplay(NULL)));
     if (!d) return mw_no_display();
-    Window w = XCreateSimpleWindow(d, DefaultRootWindow(d), 0, 0, 120, 120, 0, 0, 0);
+    Window w = XCreateSimpleWindow(d, XDefaultRootWindow(d), 0, 0, 120, 120, 0, 0, 0);
     Pixmap dr = XCreatePixmap(d, w, 120, 120, 24);
     GC gc = XCreateGC(d, dr, 0, NULL);
 
@@ -345,4 +346,4 @@ int main(void)
     XDestroyWindow(d, w);
     XCloseDisplay(d);
     return mw_test_done();
-}
+ }}

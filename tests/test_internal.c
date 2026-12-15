@@ -3,6 +3,7 @@
  * wire helpers that extension libraries call.  Needs a compositor (run by
  * `meson test` through tests/with-compositor.sh). */
 #define _GNU_SOURCE
+#include "mw_safe.h"
 #include "internal.h"
 #include "wl_protos.h"
 #include "xlibint_decls.h"
@@ -31,31 +32,31 @@
 int _XRead32(Display *d, long *data, long len);
 
 static Bool any_event(Display *d, XEvent *e, XPointer a)
-{ (void)d; (void)e; (void)a; return True; }
+{__unsafe {  (void)d; (void)e; (void)a; return True;  }}
 
 static void drain(Display *d)
-{
+{__unsafe { 
     XEvent ev;
     XSync(d, False);
     while (XCheckIfEvent(d, &ev, any_event, NULL)) {}
-}
+ }}
 
 static void put_client_message(Display *d, Window w, long tag)
-{
+{__unsafe { 
     XEvent ev;
-    memset(&ev, 0, sizeof ev);
+    mw_memset(&ev, 0, sizeof ev);
     ev.xclient.type = ClientMessage;
     ev.xclient.window = w;
     ev.xclient.format = 32;
-    ev.xclient.data.l[0] = tag;
+    ((long *__unsafe_indexable)(ev.xclient.data.l))[0] = tag;
     mw_put_event(d, &ev);
-}
+ }}
 
 static void put_expose(Display *d, Window w, int x, int y, int wd, int ht,
                        int count, Bool send)
-{
+{__unsafe { 
     XEvent ev;
-    memset(&ev, 0, sizeof ev);
+    mw_memset(&ev, 0, sizeof ev);
     ev.xexpose.type = Expose;
     ev.xexpose.window = w;
     ev.xexpose.x = x; ev.xexpose.y = y;
@@ -63,19 +64,19 @@ static void put_expose(Display *d, Window w, int x, int y, int wd, int ht,
     ev.xexpose.count = count;
     ev.xexpose.send_event = send;
     mw_put_event(d, &ev);
-}
+ }}
 
 static Bool is_tag(Display *d, XEvent *e, XPointer a)
-{
+{__unsafe { 
     (void)d;
-    return e->type == ClientMessage && e->xclient.data.l[0] == (long)a;
-}
+    return e->type == ClientMessage && ((long *__unsafe_indexable)(e->xclient.data.l))[0] == (long)a;
+ }}
 
 /* QLength() reads dp->qlen directly; every way of taking an event out of the
  * queue has to keep it equal to the real count. */
 static void check_queue_length(Display *d, Window w)
-{
-    XDisplayImpl *dp = MWD(d);
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     drain(d);
     for (long i = 0; i < 6; i++) put_client_message(d, w, i);
     CHECK(QLength(d) == 6);
@@ -101,21 +102,21 @@ static void check_queue_length(Display *d, Window w)
     CHECK(XCheckMaskEvent(d, ExposureMask, &ev) && ev.type == Expose);
     CHECK(QLength(d) == 1);
     drain(d);
-}
+ }}
 
 /* XPutBackEvent on a full queue: the event goes to the head exactly once. */
 static void check_put_back(Display *d, Window w)
-{
-    XDisplayImpl *dp = MWD(d);
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     drain(d);
     int cap = dp->qcap;
     for (long i = 0; i < cap; i++) put_client_message(d, w, i);
     CHECK(dp->qcount == cap);
     XEvent ev;
-    memset(&ev, 0, sizeof ev);
+    mw_memset(&ev, 0, sizeof ev);
     ev.xclient.type = ClientMessage;
     ev.xclient.window = w;
-    ev.xclient.data.l[0] = -1;
+    ((long *__unsafe_indexable)(ev.xclient.data.l))[0] = -1;
     XPutBackEvent(d, &ev);
     CHECK(dp->qcount == cap + 1 && QLength(d) == cap + 1);
     XNextEvent(d, &ev);
@@ -125,19 +126,19 @@ static void check_put_back(Display *d, Window w)
     bool ordered = true;
     while (XCheckIfEvent(d, &ev, any_event, NULL)) {
         if (ev.type != ClientMessage) continue;
-        if (ev.xclient.data.l[0] == -1) dup++;
-        if (ev.xclient.data.l[0] != last + 1) ordered = false;
-        last = ev.xclient.data.l[0];
+        if (((long *__unsafe_indexable)(ev.xclient.data.l))[0] == -1) dup++;
+        if (((long *__unsafe_indexable)(ev.xclient.data.l))[0] != last + 1) ordered = false;
+        last = ((long *__unsafe_indexable)(ev.xclient.data.l))[0];
         n++;
     }
     CHECK(dup == 0 && n == cap && ordered);
-}
+ }}
 
 /* Expose coalescing must keep every area: the merged event covers the union
  * (bounding box) of what was queued.  Exposes sent by a client are not
  * merged. */
 static void check_expose_coalescing(Display *d, Window w)
-{
+{__unsafe { 
     drain(d);
     put_expose(d, w, 0, 0, 10, 10, 1, False);
     put_expose(d, w, 50, 60, 10, 10, 0, False);   /* disjoint, same size */
@@ -157,12 +158,12 @@ static void check_expose_coalescing(Display *d, Window w)
     n = 0;
     while (XCheckTypedWindowEvent(d, w, Expose, &ev)) n++;
     CHECK(n == 2);
-}
+ }}
 
 /* A parent selecting SubstructureNotify gets its own copy of a child's
  * ConfigureNotify (event = parent); it must not be merged into the child's. */
 static void check_configure_notify(Display *d, Window root)
-{
+{__unsafe { 
     Window p = XCreateSimpleWindow(d, root, 0, 0, 100, 100, 0, 0, 0);
     Window c = XCreateSimpleWindow(d, p, 0, 0, 10, 10, 0, 0, 0);
     XSelectInput(d, p, SubstructureNotifyMask);
@@ -181,10 +182,10 @@ static void check_configure_notify(Display *d, Window root)
     CHECK(to_parent == 1 && to_child == 1);
     XDestroyWindow(d, p);
     drain(d);
-}
+ }}
 
 static void check_window_tree(Display *d, Window root)
-{
+{__unsafe { 
     /* Destroying the root is a no-op in X. */
     XDestroyWindow(d, root);
     CHECK(mw_window(d, root) != NULL);
@@ -223,7 +224,7 @@ static void check_window_tree(Display *d, Window root)
 
     /* A popup anchored to a window must not keep pointing at it. */
     Window menu = XCreateSimpleWindow(d, root, 0, 0, 10, 10, 0, 0, 0);
-    MwWindow *mw = mw_window(d, menu);
+    MwWindow *__single mw = ((MwWindow *__single)(mw_window(d, menu)));
     mw->popup_parent = mw_window(d, p);
 
     XDestroyWindow(d, p);
@@ -231,11 +232,11 @@ static void check_window_tree(Display *d, Window root)
     CHECK(mw->popup_parent == NULL);
     XDestroyWindow(d, menu);
     drain(d);
-}
+ }}
 
 /* XSetInputFocus reports the change with FocusOut / FocusIn. */
 static void check_focus_events(Display *d, Window root)
-{
+{__unsafe { 
     Window top = XCreateSimpleWindow(d, root, 0, 0, 100, 100, 0, 0, 0);
     Window a = XCreateSimpleWindow(d, top, 0, 0, 10, 10, 0, 0, 0);
     Window b = XCreateSimpleWindow(d, top, 20, 0, 10, 10, 0, 0, 0);
@@ -254,16 +255,16 @@ static void check_focus_events(Display *d, Window root)
     CHECK(f == b);
     XDestroyWindow(d, top);
     drain(d);
-}
+ }}
 
 /* _XRead32's length is in wire bytes (libXi/libXrandr pass nCrtcs << 2); the
  * buffer holds len/4 longs.  It used to write len longs. */
 static void check_read32(Display *d)
-{
-    XDisplayImpl *dp = MWD(d);
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     uint32_t wire[3] = { 1, 0xfffffffeu, 0x12345678 };
     dp->xi2_data = malloc(sizeof wire);
-    memcpy(dp->xi2_data, wire, sizeof wire);
+    mw_memcpy(dp->xi2_data, wire, sizeof wire);
     dp->xi2_data_len = sizeof wire;
     dp->xi2_data_off = 0;
     long out[5] = { 0, 0, 0, 0x5a5a, 0x5a5a };
@@ -271,46 +272,46 @@ static void check_read32(Display *d)
     CHECK(out[0] == 1 && out[1] == -2 && out[2] == 0x12345678);
     CHECK(out[3] == 0x5a5a && out[4] == 0x5a5a);
     CHECK(dp->xi2_data == NULL);
-}
+ }}
 
 /* XISelectEvents' window is a CARD32 on the wire. */
 static void check_xi2_select(Display *d, Window w)
-{
+{__unsafe { 
     unsigned char req[20];
-    memset(req, 0xee, sizeof req);           /* garbage around the fields */
-    req[0] = 131;                            /* MW_XI_OPCODE */
-    req[1] = 46;                             /* X_XISelectEvents */
+    mw_memset(req, 0xee, sizeof req);           /* garbage around the fields */
+    ((unsigned char *__unsafe_indexable)(req))[0] = 131;                            /* MW_XI_OPCODE */
+    ((unsigned char *__unsafe_indexable)(req))[1] = 46;                             /* X_XISelectEvents */
     uint32_t w32 = (uint32_t)w;
-    memcpy(req + 4, &w32, 4);
+    mw_memcpy(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(req)) + (4)))), &w32, 4);
     unsigned short num = 1, dev = 0, words = 1;
-    memcpy(req + 8, &num, 2);
-    memcpy(req + 12, &dev, 2);
-    memcpy(req + 14, &words, 2);
-    memset(req + 16, 0, 4);
-    req[16] = 1u << 4;                       /* XI_ButtonPress = 4 */
+    mw_memcpy(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(req)) + (8)))), &num, 2);
+    mw_memcpy(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(req)) + (12)))), &dev, 2);
+    mw_memcpy(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(req)) + (14)))), &words, 2);
+    mw_memset(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(req)) + (16)))), 0, 4);
+    ((unsigned char *__unsafe_indexable)(req))[16] = 1u << 4;                       /* XI_ButtonPress = 4 */
     mw_xi2_request(d, req, sizeof req);
     CHECK(mw_xi2_selected(d, w, 4));
     CHECK(!mw_xi2_selected(d, w, 5));
-}
+ }}
 
 static void check_buttons(void)
-{
+{__unsafe { 
     CHECK(mw_wl_button_to_x(0x110) == 1);    /* BTN_LEFT */
     CHECK(mw_wl_button_to_x(0x112) == 2);    /* BTN_MIDDLE */
     CHECK(mw_wl_button_to_x(0x111) == 3);    /* BTN_RIGHT */
     CHECK(mw_wl_button_to_x(0x113) == 8);    /* BTN_SIDE: past the wheel */
     CHECK(mw_wl_button_to_x(0x114) == 9);    /* BTN_EXTRA */
     CHECK(mw_wl_button_to_x(0x100) == 0);    /* BTN_0: not a mouse button */
-}
+ }}
 
 static int keymap_fd(const char *layout)
-{
-    struct xkb_context *ctx = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
+{__unsafe { 
+    struct xkb_context *__single ctx = ((struct xkb_context *__single)(xkb_context_new(XKB_CONTEXT_NO_FLAGS)));
     struct xkb_rule_names names = { .rules = "evdev", .model = "pc105",
                                     .layout = layout };
-    struct xkb_keymap *km = xkb_keymap_new_from_names(ctx, &names, 0);
+    struct xkb_keymap *__single km = ((struct xkb_keymap *__single)(xkb_keymap_new_from_names(ctx, &names, 0)));
     if (!km) { xkb_context_unref(ctx); return -1; }
-    char *str = xkb_keymap_get_as_string(km, XKB_KEYMAP_FORMAT_TEXT_V1);
+    char *__single str = mw_cstr(xkb_keymap_get_as_string(km, XKB_KEYMAP_FORMAT_TEXT_V1));
     int fd = memfd_create("mw-keymap", MFD_CLOEXEC);
     size_t len = strlen(str) + 1;
     if (fd >= 0 && write(fd, str, len) != (ssize_t)len) { close(fd); fd = -1; }
@@ -318,16 +319,16 @@ static int keymap_fd(const char *layout)
     xkb_keymap_unref(km);
     xkb_context_unref(ctx);
     return fd;
-}
+ }}
 
 static void check_keymap(Display *d, Window w)
-{
-    XDisplayImpl *dp = MWD(d);
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
 
     /* A keymap that fails to compile leaves the working one in place (it used
      * to leave xkb_state pointing at the freed keymap). */
-    struct xkb_keymap *before = dp->xkb_keymap;
-    struct xkb_state *before_state = dp->xkb_state;
+    struct xkb_keymap *__single before = ((struct xkb_keymap *__single)(dp->xkb_keymap));
+    struct xkb_state *__single before_state = ((struct xkb_state *__single)(dp->xkb_state));
     int bad = memfd_create("mw-bad-keymap", MFD_CLOEXEC);
     const char junk[] = "this is not a keymap";
     CHECK(write(bad, junk, sizeof junk) == (ssize_t)sizeof junk);
@@ -345,13 +346,13 @@ static void check_keymap(Display *d, Window w)
 
     /* The modifier map follows the new keymap (it used to keep the one built
      * from the default keymap at XOpenDisplay). */
-    XModifierKeymap *mm = XGetModifierMapping(d);
+    XModifierKeymap *__single mm = ((XModifierKeymap *__single)(XGetModifierMapping(d)));
     CHECK(mm != NULL);
     if (mm) {
         KeyCode ctrl = XKeysymToKeycode(d, XK_Control_L);
         bool found = false;
         for (int i = 0; i < mm->max_keypermod; i++)
-            if (mm->modifiermap[ControlMapIndex * mm->max_keypermod + i] == ctrl)
+            if (((KeyCode *__unsafe_indexable)(mm->modifiermap))[ControlMapIndex * mm->max_keypermod + i] == ctrl)
                 found = true;
         CHECK(found);
         XFreeModifiermap(mm);
@@ -361,7 +362,7 @@ static void check_keymap(Display *d, Window w)
     CHECK(kc != 0);
     if (kc) {
         XKeyEvent ke;
-        memset(&ke, 0, sizeof ke);
+        mw_memset(&ke, 0, sizeof ke);
         ke.type = KeyPress; ke.display = d; ke.window = w; ke.keycode = kc;
         char buf[8]; KeySym ks; Status st;
         /* XLookupString is Latin-1 ... */
@@ -386,10 +387,10 @@ static void check_keymap(Display *d, Window w)
         CHECK(xkb->max_key_code == 255 && xkb->min_key_code >= 8);
         XkbFreeKeyboard(xkb, 0, True);
     }
-}
+ }}
 
 static void check_input_matching(Display *d, Window w)
-{
+{__unsafe { 
     /* Passive grab modifiers: exact key modifiers, locks ignored. */
     CHECK(mw_grab_mods_match(ControlMask, ControlMask));
     CHECK(!mw_grab_mods_match(ControlMask, 0));
@@ -409,9 +410,9 @@ static void check_input_matching(Display *d, Window w)
 
     /* Grabbing the same combination twice keeps one entry, and ungrabbing
      * honours the modifiers. */
-    XDisplayImpl *dp = MWD(d);
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     int before = 0;
-    for (MwBtnGrab *g = dp->btn_grabs; g; g = g->next) before++;
+    for (MwBtnGrab *__single g = ((MwBtnGrab *__single)(dp->btn_grabs)); g; g = g->next) before++;
     XGrabButton(d, Button1, ControlMask, w, False, ButtonPressMask,
                 GrabModeAsync, GrabModeAsync, None, None);
     XGrabButton(d, Button1, ControlMask, w, False, ButtonPressMask,
@@ -419,30 +420,30 @@ static void check_input_matching(Display *d, Window w)
     XGrabButton(d, Button1, ShiftMask, w, False, ButtonPressMask,
                 GrabModeAsync, GrabModeAsync, None, None);
     int n = 0;
-    for (MwBtnGrab *g = dp->btn_grabs; g; g = g->next) n++;
+    for (MwBtnGrab *__single g = ((MwBtnGrab *__single)(dp->btn_grabs)); g; g = g->next) n++;
     CHECK(n == before + 2);
     XUngrabButton(d, Button1, ShiftMask, w);
     n = 0;
     bool ctrl_left = false;
-    for (MwBtnGrab *g = dp->btn_grabs; g; g = g->next) {
+    for (MwBtnGrab *__single g = ((MwBtnGrab *__single)(dp->btn_grabs)); g; g = g->next) {
         n++;
         if (g->window == w && g->modifiers == ControlMask) ctrl_left = true;
     }
     CHECK(n == before + 1 && ctrl_left);
     XUngrabButton(d, AnyButton, AnyModifier, w);
     n = 0;
-    for (MwBtnGrab *g = dp->btn_grabs; g; g = g->next) n++;
+    for (MwBtnGrab *__single g = ((MwBtnGrab *__single)(dp->btn_grabs)); g; g = g->next) n++;
     CHECK(n == before);
-}
+ }}
 
 /* Event propagation: the first ancestor that selected the event, unless a
  * window on the way blocks it with do_not_propagate_mask. */
 static void check_propagation(Display *d, Window root)
-{
+{__unsafe { 
     Window top = XCreateSimpleWindow(d, root, 0, 0, 100, 100, 0, 0, 0);
     Window mid = XCreateSimpleWindow(d, top, 10, 10, 80, 80, 0, 0, 0);
     Window leaf = XCreateSimpleWindow(d, mid, 5, 5, 20, 20, 0, 0, 0);
-    MwWindow *t = mw_window(d, top), *m = mw_window(d, mid), *l = mw_window(d, leaf);
+    MwWindow *__single t = ((MwWindow *__single)(mw_window(d, top))), *m = mw_window(d, mid), *l = mw_window(d, leaf);
     XSelectInput(d, top, ButtonPressMask | KeyPressMask);
     XSelectInput(d, mid, Button1MotionMask);
     Window sub = 1;
@@ -462,29 +463,29 @@ static void check_propagation(Display *d, Window root)
     CHECK(mw_propagate(l, KeyPressMask, 0, &sub) == t);
     XDestroyWindow(d, top);
     drain(d);
-}
+ }}
 
 typedef struct { int type; Window w; int detail; Window sub; } Cross;
 
 static int collect_crossings(Display *d, Cross *out, int max)
-{
+{__unsafe { 
     int n = 0;
     XEvent ev;
     while (n < max && XCheckIfEvent(d, &ev, any_event, NULL)) {
         if (ev.type != EnterNotify && ev.type != LeaveNotify) continue;
-        out[n].type = ev.type;
-        out[n].w = ev.xcrossing.window;
-        out[n].detail = ev.xcrossing.detail;
-        out[n].sub = ev.xcrossing.subwindow;
+        ((Cross *__unsafe_indexable)(out))[n].type = ev.type;
+        ((Cross *__unsafe_indexable)(out))[n].w = ev.xcrossing.window;
+        ((Cross *__unsafe_indexable)(out))[n].detail = ev.xcrossing.detail;
+        ((Cross *__unsafe_indexable)(out))[n].sub = ev.xcrossing.subwindow;
         n++;
     }
     return n;
-}
+ }}
 
 /* Crossing events go to the windows that selected them, never to an
  * ancestor by propagation, with X's details for the windows in between. */
 static void check_crossings(Display *d, Window root)
-{
+{__unsafe { 
     Window top = XCreateSimpleWindow(d, root, 0, 0, 100, 100, 0, 0, 0);
     Window a = XCreateSimpleWindow(d, top, 0, 0, 40, 40, 0, 0, 0);
     Window a1 = XCreateSimpleWindow(d, a, 5, 5, 10, 10, 0, 0, 0);
@@ -494,7 +495,7 @@ static void check_crossings(Display *d, Window root)
     XSelectInput(d, a, cm);
     XSelectInput(d, a1, cm);
     /* b does not select crossings: nothing may reach top on its behalf. */
-    MwWindow *T = mw_window(d, top), *A = mw_window(d, a),
+    MwWindow *__single T = ((MwWindow *__single)(mw_window(d, top))), *A = mw_window(d, a),
              *A1 = mw_window(d, a1), *B = mw_window(d, b);
     mw_pointer_move_to(d, A);
     drain(d);
@@ -533,14 +534,14 @@ static void check_crossings(Display *d, Window root)
      * virtual crossing of the windows in between (an XI2-selecting ancestor
      * used to receive them all). */
     unsigned char req[20];
-    memset(req, 0, sizeof req);
-    req[0] = 131; req[1] = 46;
+    mw_memset(req, 0, sizeof req);
+    ((unsigned char *__unsafe_indexable)(req))[0] = 131; ((unsigned char *__unsafe_indexable)(req))[1] = 46;
     uint32_t w32 = (uint32_t)top;
-    memcpy(req + 4, &w32, 4);
+    mw_memcpy(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(req)) + (4)))), &w32, 4);
     unsigned short one = 1;
-    memcpy(req + 8, &one, 2);
-    memcpy(req + 14, &one, 2);
-    req[16] = 1u << 7;                        /* XI_Enter */
+    mw_memcpy(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(req)) + (8)))), &one, 2);
+    mw_memcpy(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(req)) + (14)))), &one, 2);
+    ((unsigned char *__unsafe_indexable)(req))[16] = 1u << 7;                        /* XI_Enter */
     mw_xi2_request(d, req, sizeof req);
     mw_pointer_move_to(d, NULL);
     drain(d);
@@ -556,10 +557,10 @@ static void check_crossings(Display *d, Window root)
     mw_pointer_move_to(d, NULL);
     XDestroyWindow(d, top);
     drain(d);
-}
+ }}
 
 static void check_xim(Display *d, Window w)
-{
+{__unsafe { 
     XIM im = XOpenIM(d, NULL, NULL, NULL);
     CHECK(im != NULL);
     if (!im) return;
@@ -572,7 +573,7 @@ static void check_xim(Display *d, Window w)
      * applied as values, overwriting the IC with the caller's pointers. */
     XIMStyle style = 0;
     Window client = 0;
-    XVaNestedList nl = XVaCreateNestedList(0, XNInputStyle, &style,
+    XVaNestedList __single nl = XVaCreateNestedList(0, XNInputStyle, &style,
                                            XNClientWindow, &client, NULL);
     CHECK(XGetICValues(ic, XNVaNestedList, nl, NULL) == NULL);
     XFree(nl);
@@ -589,7 +590,7 @@ static void check_xim(Display *d, Window w)
     XSetICFocus(ic);
     XSetInputFocus(d, w, RevertToParent, CurrentTime);
     drain(d);
-    const struct zwp_text_input_v3_listener *l = mw_xim_text_input_listener();
+    const struct zwp_text_input_v3_listener *__single l = ((const struct zwp_text_input_v3_listener *__single)(mw_xim_text_input_listener()));
     KeyCode bs = XKeysymToKeycode(d, XK_BackSpace);
     XEvent ev;
     char buf[64];
@@ -600,7 +601,7 @@ static void check_xim(Display *d, Window w)
     l->done(d, NULL, 1);
     CHECK(XCheckTypedWindowEvent(d, w, KeyPress, &ev) && ev.xkey.keycode == 0);
     int n = Xutf8LookupString(ic, &ev.xkey, buf, sizeof buf, &ks, &st);
-    CHECK(n == 3 && memcmp(buf, "h\xc3\xa9", 3) == 0);
+    CHECK(n == 3 && mw_memcmp(buf, "h\xc3\xa9", 3) == 0);
     drain(d);
     /* Replace the é (2 bytes, one character) with e. */
     l->commit_string(d, NULL, "e");
@@ -628,40 +629,40 @@ static void check_xim(Display *d, Window w)
     /* Closing the IM destroys its ICs and detaches text input. */
     XCloseIM(im);
     CHECK(MWD(d)->text_input_ic == NULL);
-}
+ }}
 
 /* Reloading the cursor theme (XcursorSetDefaultSize/SetTheme, which GDK
  * calls on an XSETTINGS change) frees the old theme's wl_cursors; existing
  * cursors must be re-resolved, not left pointing into it. */
 static void check_cursor_reload(Display *d)
-{
-    XDisplayImpl *dp = MWD(d);
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     Cursor c = XCreateFontCursor(d, XC_xterm);
-    MwCursor *mc = mw_cursor(d, c);
+    MwCursor *__single mc = ((MwCursor *__single)(mw_cursor(d, c)));
     CHECK(mc != NULL);
     mw_cursor_size_set(d, 32);
     if (mc) {
-        struct wl_cursor *now = dp->cursor_theme
-            ? wl_cursor_theme_get_cursor(dp->cursor_theme, "xterm") : NULL;
+        struct wl_cursor *__single now = ((struct wl_cursor *__single)(dp->cursor_theme
+            ? wl_cursor_theme_get_cursor(dp->cursor_theme, "xterm") : NULL));
         CHECK(mc->wl == now);
     }
     XFreeCursor(d, c);
     mw_cursor_size_set(d, 24);
-}
+ }}
 
 /* A runtime output-scale change must reallocate the toplevel's buffers
  * before the next frame wraps them at the new scale (AddressSanitizer
  * catches the overflow if it does not). */
 static void check_scale_change(Display *d, Window root)
-{
-    XDisplayImpl *dp = MWD(d);
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     Window w = XCreateSimpleWindow(d, root, 0, 0, 120, 80, 0, 0, 0xffffff);
     XSelectInput(d, w, ExposureMask);
     XMapWindow(d, w);
     XEvent ev;
     for (int i = 0; i < 50 && !XCheckTypedWindowEvent(d, w, Expose, &ev); i++)
         XSync(d, False);
-    MwWindow *mw = mw_window(d, w);
+    MwWindow *__single mw = ((MwWindow *__single)(mw_window(d, w)));
     CHECK(mw && mw->tl);
     GC gc = XCreateGC(d, w, 0, NULL);
     XFillRectangle(d, w, gc, 0, 0, 120, 80);
@@ -682,25 +683,25 @@ static void check_scale_change(Display *d, Window root)
     XFreeGC(d, gc);
     XDestroyWindow(d, w);
     drain(d);
-}
+ }}
 
 /* Writing to a Wayland peer's pipe: a closed reader must not kill the
  * client with SIGPIPE, and a reader that never reads must not hang it. */
 static void check_write_all(void)
-{
+{__unsafe { 
     int p[2];
     CHECK(pipe(p) == 0);
-    close(p[0]);
+    close(((int *__unsafe_indexable)(p))[0]);
     char buf[16] = "hello";
     CHECK(mw_write_all(p[1], buf, sizeof buf, 1000) == -1);   /* still alive */
     sigset_t pend;
     sigpending(&pend);
     CHECK(!sigismember(&pend, SIGPIPE));     /* consumed, not left pending */
-    close(p[1]);
+    close(((int *__unsafe_indexable)(p))[1]);
 
     CHECK(pipe(p) == 0);
     size_t big = 1 << 20;                    /* far more than a pipe holds */
-    char *data = calloc(1, big);
+    char *__single data = mw_v(calloc(1, big));
     struct timespec t0, t1;
     clock_gettime(CLOCK_MONOTONIC, &t0);
     CHECK(mw_write_all(p[1], data, big, 200) == -1);
@@ -709,44 +710,44 @@ static void check_write_all(void)
     CHECK(ms < 2000);
     /* The descriptor's blocking mode is left as it was. */
     CHECK(!(fcntl(p[1], F_GETFL) & O_NONBLOCK));
-    close(p[0]); close(p[1]);
+    close(((int *__unsafe_indexable)(p))[0]); close(((int *__unsafe_indexable)(p))[1]);
 
     CHECK(pipe(p) == 0);
     CHECK(mw_write_all(p[1], "abc", 3, 1000) == 0);
     char r[4] = { 0 };
     CHECK(read(p[0], r, 3) == 3 && !strcmp(r, "abc"));
-    close(p[0]); close(p[1]);
+    close(((int *__unsafe_indexable)(p))[0]); close(((int *__unsafe_indexable)(p))[1]);
     free(data);
-}
+ }}
 
 static bool conn_ready(Display *d, int ms)
-{
+{__unsafe { 
     struct pollfd pfd = { .fd = ConnectionNumber(d), .events = POLLIN };
     return poll(&pfd, 1, ms) == 1;
-}
+ }}
 
 /* Let compositor traffic settle so the fd starts out quiet. */
 static bool settle(Display *d)
-{
+{__unsafe { 
     for (int i = 0; i < 20; i++) {
         XSync(d, False);
         mw_wakeup_drain(MWD(d));
         if (!conn_ready(d, 50)) return true;
     }
     return false;
-}
+ }}
 
 /* The fd Xt selects on (ConnectionNumber) must wake for a paste's data and
  * for a transfer's timeout -- and a ready fd nobody reads must be signalled
  * once, not in a loop. */
 static void check_wakeup(Display *d)
-{
-    XDisplayImpl *dp = MWD(d);
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (!dp->wake.running) { NOTE("no wakeup multiplexer"); return; }
     CHECK(dp->fd == dp->wake.epfd);
     int p[2];
     CHECK(pipe(p) == 0);
-    mw_wakeup_watch(dp, p[0], -1, 0);
+    mw_wakeup_watch(dp, ((int *__unsafe_indexable)(p))[0], -1, 0);
     CHECK(settle(d));
     CHECK(write(p[1], "x", 1) == 1);
     CHECK(conn_ready(d, 1000));
@@ -762,28 +763,28 @@ static void check_wakeup(Display *d)
     CHECK(!conn_ready(d, 30));
 
     /* Closing a watched fd before unwatching must remain clean. */
-    mw_wakeup_watch(dp, p[0], -1, 0);
-    close(p[0]); close(p[1]);
+    mw_wakeup_watch(dp, ((int *__unsafe_indexable)(p))[0], -1, 0);
+    close(((int *__unsafe_indexable)(p))[0]); close(((int *__unsafe_indexable)(p))[1]);
     CHECK(!conn_ready(d, 30));
     mw_wakeup_watch(dp, -1, -1, 0);
-}
+ }}
 
 /* A serve to a peer that has not read yet is queued and written as the pipe
  * drains -- on the event loop, so a reader in the same thread (a drag
  * between two of our own windows) gets everything, without a stall. */
 static void check_async_serve(Display *d)
-{
-    XDisplayImpl *dp = MWD(d);
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     int p[2];
     CHECK(pipe(p) == 0);
-    fcntl(p[0], F_SETFL, O_NONBLOCK);
+    fcntl(((int *__unsafe_indexable)(p))[0], F_SETFL, O_NONBLOCK);
     size_t total = 1 << 20;
-    unsigned char *data = malloc(total);
-    for (size_t i = 0; i < total; i++) data[i] = (unsigned char)(i * 7);
-    MwClipServe *sv = &dp->clip_serve;
+    unsigned char *__single data = ((unsigned char *__single)(malloc(total)));
+    for (size_t i = 0; i < total; i++) ((unsigned char *__unsafe_indexable)(data))[i] = (unsigned char)(i * 7);
+    MwClipServe *__single sv = ((MwClipServe *__single)(&dp->clip_serve));
     CHECK(!sv->active);
     sv->active = true;
-    sv->fd = p[1];
+    sv->fd = ((int *__unsafe_indexable)(p))[1];
     sv->pend = data;
     sv->pend_len = total;
     sv->pend_off = 0;
@@ -795,51 +796,51 @@ static void check_async_serve(Display *d)
     while (got < total && mw_now() - t0 < 3000) {
         mw_clipboard_handle_ready(d);              /* writes what fits */
         ssize_t n;
-        while ((n = read(p[0], buf, sizeof buf)) > 0) {
+        while ((n = read(((int *__unsafe_indexable)(p))[0], buf, sizeof buf)) > 0) {
             for (ssize_t i = 0; i < n; i++)
-                if (buf[i] != (unsigned char)((got + (size_t)i) * 7)) same = false;
+                if (((unsigned char *__unsafe_indexable)(buf))[i] != (unsigned char)((got + (size_t)i) * 7)) same = false;
             got += (size_t)n;
         }
     }
     CHECK(got == total && same);
     CHECK(mw_now() - t0 < 2000);
     CHECK(!sv->active && sv->pend == NULL);       /* finished, fd closed */
-    close(p[0]);
-}
+    close(((int *__unsafe_indexable)(p))[0]);
+ }}
 
 /* With SIGPIPE blocked by the application, the EPIPE's SIGPIPE stays
  * pending for it, as a plain write would leave it. */
 static void check_sigpipe_blocked(void)
-{
+{__unsafe { 
     sigset_t set, old;
     sigemptyset(&set);
     sigaddset(&set, SIGPIPE);
     pthread_sigmask(SIG_BLOCK, &set, &old);
     int p[2];
     CHECK(pipe(p) == 0);
-    close(p[0]);
+    close(((int *__unsafe_indexable)(p))[0]);
     CHECK(mw_write_some(p[1], "x", 1) == -1);
     sigset_t pend;
     sigpending(&pend);
     CHECK(sigismember(&pend, SIGPIPE));
     struct timespec zero = { 0, 0 };
     sigtimedwait(&set, NULL, &zero);
-    close(p[1]);
+    close(((int *__unsafe_indexable)(p))[1]);
     pthread_sigmask(SIG_SETMASK, &old, NULL);
-}
+ }}
 
 static void write_text(const char *path, const char *text)
-{
-    FILE *f = fopen(path, "w");
+{__unsafe { 
+    FILE *__single f = ((FILE *__single)(fopen(path, "w")));
     if (f) { fputs(text, f); fclose(f); }
-}
+ }}
 
 /* The shared property store is input from other processes: malformed
  * records are rejected (a wrapped size used to overflow the reader), values
  * are served on the root only, with the usual offset/length/type rules, and
  * an append republishes the whole property. */
 static void check_shared_store(Display *d, Window w)
-{
+{__unsafe { 
     char dir[256], path[300];
     CHECK(mw_runtime_dir(dir, sizeof dir));
     snprintf(path, sizeof path, "%s/smprops", dir);
@@ -849,11 +850,11 @@ static void check_shared_store(Display *d, Window w)
         "MW_SHARED_ODD\tSTRING\t7\t3\t616263\n"
         "MW_SHARED_SHORT\tSTRING\t8\t5\t616263\n"
         "MW_SHARED_OK\tSTRING\t8\t5\t68656c6c6f\n");
-    Window root = DefaultRootWindow(d);
-    Atom at; int af; unsigned long ni, ba; unsigned char *data = NULL;
+    Window root = XDefaultRootWindow(d);
+    Atom at; int af; unsigned long ni, ba; unsigned char *__single data = ((unsigned char *__single)(NULL));
     const char *bad[] = { "MW_SHARED_BIG", "MW_SHARED_ODD", "MW_SHARED_SHORT" };
     for (int i = 0; i < 3; i++) {
-        XGetWindowProperty(d, root, XInternAtom(d, bad[i], False), 0, 100, False,
+        XGetWindowProperty(d, root, XInternAtom(d, ((const char * *__unsafe_indexable)(bad))[i], False), 0, 100, False,
                            AnyPropertyType, &at, &af, &ni, &ba, &data);
         CHECK(at == None && ni == 0 && data == NULL);
         XFree(data); data = NULL;
@@ -861,7 +862,7 @@ static void check_shared_store(Display *d, Window w)
     Atom ok = XInternAtom(d, "MW_SHARED_OK", False);
     XGetWindowProperty(d, root, ok, 0, 100, False, AnyPropertyType,
                        &at, &af, &ni, &ba, &data);
-    CHECK(at == XA_STRING && ni == 5 && data && !memcmp(data, "hello", 5));
+    CHECK(at == XA_STRING && ni == 5 && data && !mw_memcmp(data, "hello", 5));
     XFree(data); data = NULL;
     /* offset/length and type apply as to a local property */
     XGetWindowProperty(d, root, ok, 1, 1, False, AnyPropertyType,
@@ -882,9 +883,9 @@ static void check_shared_store(Display *d, Window w)
                     (const unsigned char *)"ab", 2);
     XChangeProperty(d, root, ap, XA_STRING, 8, PropModeAppend,
                     (const unsigned char *)"cd", 2);
-    FILE *f = fopen(path, "r");
+    FILE *__single f = ((FILE *__single)(fopen(path, "r")));
     char buf[4096] = "";
-    if (f) { size_t n = fread(buf, 1, sizeof buf - 1, f); buf[n] = 0; fclose(f); }
+    if (f) { size_t n = fread(buf, 1, sizeof buf - 1, f); ((char *__unsafe_indexable)(buf))[n] = 0; fclose(f); }
     CHECK(strstr(buf, "MW_SHARED_APPEND\tSTRING\t8\t4\t61626364") != NULL);
     unsetenv("XLIB_WAYLAND_SHARE_PROPERTIES");
     unlink(path);
@@ -894,53 +895,53 @@ static void check_shared_store(Display *d, Window w)
     CHECK(!mw_runtime_dir(dir, sizeof dir));
     chmod(dir, 0700);
     CHECK(mw_runtime_dir(dir, sizeof dir));
-}
+ }}
 
 /* Extension event numbers are distinct and below 128 (bit 7 of a type is
  * the send_event flag). */
 static void check_extension_numbers(void)
-{
+{__unsafe { 
     int ev[] = { MW_XFIXES_EVENT_BASE, MW_XFIXES_EVENT_BASE + 1,
                  MW_XDAMAGE_EVENT_BASE, MW_XSHM_EVENT_BASE,
                  MW_XSYNC_EVENT_BASE, MW_XSYNC_EVENT_BASE + 1,
                  64 /* SHAPE */, 90, 91 /* RANDR */ };
-    int n = (int)(sizeof ev / sizeof ev[0]);
+    int n = (int)(sizeof ev / sizeof ((int *__unsafe_indexable)(ev))[0]);
     for (int i = 0; i < n; i++) {
         CHECK(ev[i] >= LASTEvent && ev[i] < 128);
         for (int j = i + 1; j < n; j++) CHECK(ev[i] != ev[j]);
         CHECK(ev[i] < 70 || ev[i] > 86);      /* XInput's range */
     }
     CHECK(MW_XDAMAGE_ERROR_BASE != MW_XSYNC_ERROR_BASE);
-}
+ }}
 
-static bool dp_compose(Display *d) { return MWD(d)->xkb_compose_state != NULL; }
+static bool dp_compose(Display *d) {__unsafe {  return MWD(d)->xkb_compose_state != NULL;  }}
 
 static void load_layout(Display *d, const char *layout)
-{
+{__unsafe { 
     int fd = keymap_fd(layout);
     if (fd < 0) return;
     off_t size = lseek(fd, 0, SEEK_END);
     mw_keymap_init_fd(d, fd, (uint32_t)size, WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1);
     close(fd);
-}
+ }}
 
 static int lookup(Display *d, Window w, KeyCode kc, unsigned int state, int type,
                   char *buf, int n, KeySym *ks)
-{
+{__unsafe { 
     XKeyEvent ke;
-    memset(&ke, 0, sizeof ke);
+    mw_memset(&ke, 0, sizeof ke);
     ke.type = type; ke.display = d; ke.window = w; ke.keycode = kc;
     ke.state = state;
     ke.serial = ++MWD(d)->serial;
     int r = XLookupString(&ke, buf, n, ks, NULL);
-    if (r >= 0 && r < n) buf[r] = 0;
+    if (r >= 0 && r < n) ((char *__unsafe_indexable)(buf))[r] = 0;
     return r;
-}
+ }}
 
 /* The keysym comes from the key's type and the full modifier state, as on
  * X: Caps Lock, Num Lock and AltGr choose levels too (only Shift did). */
 static void check_key_levels(Display *d, Window w)
-{
+{__unsafe { 
     char buf[16];
     KeySym ks;
     load_layout(d, "us");
@@ -963,8 +964,8 @@ static void check_key_levels(Display *d, Window w)
     /* The core keysym table has the AltGr level where Xorg puts it:
      * G1L1 G1L2 G2L1 G2L2 G1L3 ... */
     int per = 0;
-    KeySym *map = XGetKeyboardMapping(d, q, 1, &per);
-    CHECK(map && per >= 6 && map[0] == XK_q && map[1] == XK_Q && map[4] == XK_at);
+    KeySym *__single map = ((KeySym *__single)(XGetKeyboardMapping(d, q, 1, &per)));
+    CHECK(map && per >= 6 && ((__typeof__(*(map)) *__unsafe_indexable)(map))[0] == XK_q && ((__typeof__(*(map)) *__unsafe_indexable)(map))[1] == XK_Q && ((__typeof__(*(map)) *__unsafe_indexable)(map))[4] == XK_at);
     XFree(map);
     /* The deprecated entry point is still part of the ABI clients use. */
 #pragma GCC diagnostic push
@@ -1000,10 +1001,10 @@ static void check_key_levels(Display *d, Window w)
         NOTE("no compose table; skipping the compose check");
     }
     load_layout(d, "us");
-}
+ }}
 
 static void check_case_and_modifiers(void)
-{
+{__unsafe { 
     KeySym lo, up;
     XConvertCase(XK_agrave, &lo, &up);
     CHECK(lo == XK_agrave && up == XK_Agrave);
@@ -1013,7 +1014,7 @@ static void check_case_and_modifiers(void)
     CHECK(up == 0x1000100);
     /* XSetLocaleModifiers: NULL queries, "" takes $XMODIFIERS. */
     setenv("XMODIFIERS", "@im=test", 1);
-    char *m = XSetLocaleModifiers("");
+    char *__single m = mw_cstr(XSetLocaleModifiers(""));
     CHECK(m && strstr(m, "im=test"));
     m = XSetLocaleModifiers(NULL);
     CHECK(m && strstr(m, "im=test"));
@@ -1022,13 +1023,13 @@ static void check_case_and_modifiers(void)
     m = XSetLocaleModifiers(NULL);
     CHECK(m && strstr(m, "im=other"));
     unsetenv("XMODIFIERS");
-}
+ }}
 
 /* A raster-op shape is rasterised a band at a time: a line across a huge
  * (HiDPI) drawable used to allocate a coverage mask of its whole bounding
  * box -- tens of megabytes for one rubber-band diagonal. */
 static void check_rop_bands(Display *d, Window root)
-{
+{__unsafe { 
     Pixmap pm = XCreatePixmap(d, root, 3000, 2000, 24);
     GC gc = XCreateGC(d, pm, 0, NULL);
     XSetForeground(d, gc, 0x123456);
@@ -1040,7 +1041,7 @@ static void check_rop_bands(Display *d, Window root)
     CHECK(mw_rop_mask_peak > 0 && mw_rop_mask_peak <= 3000u * 128u);
     /* Every row of the line is drawn (no gaps at band edges), and drawing
      * it again restores everything. */
-    XImage *im = XGetImage(d, pm, 0, 0, 3000, 2000, AllPlanes, ZPixmap);
+    XImage *__single im = ((XImage *__single)(XGetImage(d, pm, 0, 0, 3000, 2000, AllPlanes, ZPixmap)));
     int rows = 0;
     for (int y = 0; im && y < 2000; y++) {
         int hit = 0;
@@ -1060,14 +1061,14 @@ static void check_rop_bands(Display *d, Window root)
     if (im) XDestroyImage(im);
     XFreeGC(d, gc);
     XFreePixmap(d, pm);
-}
+ }}
 
 static int last_error;
-static int on_error(Display *d, XErrorEvent *e) { (void)d; last_error = e->error_code; return 0; }
+static int on_error(Display *d, XErrorEvent *e) {__unsafe {  (void)d; last_error = e->error_code; return 0;  }}
 
 static void check_core_odds(Display *d, Window root)
-{
-    XDisplayImpl *dp = MWD(d);
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     Window top = XCreateSimpleWindow(d, root, 0, 0, 100, 100, 0, 0, 0);
     Window kid = XCreateSimpleWindow(d, top, 10, 10, 20, 20, 0, 0, 0);
     drain(d);
@@ -1077,7 +1078,7 @@ static void check_core_odds(Display *d, Window root)
     XSetInputFocus(d, kid, RevertToParent, CurrentTime);
     drain(d);
     XEvent ev;
-    memset(&ev, 0, sizeof ev);
+    mw_memset(&ev, 0, sizeof ev);
     ev.xclient.type = ClientMessage;
     ev.xclient.format = 32;
     ev.xclient.window = 0;
@@ -1091,10 +1092,10 @@ static void check_core_odds(Display *d, Window root)
     CHECK(XCheckTypedEvent(d, ClientMessage, &got));
     /* Callers pass the specific event structure, smaller than an XEvent;
      * only that much is read (ASan caught a whole-XEvent copy). */
-    XClientMessageEvent *small = malloc(sizeof *small);
-    memset(small, 0, sizeof *small);
+    XClientMessageEvent *__single small = ((XClientMessageEvent *__single)(malloc(sizeof *small)));
+    mw_memset(small, 0, sizeof *small);
     small->type = ClientMessage; small->format = 32; small->window = top;
-    small->data.l[0] = 42;
+    ((long *__unsafe_indexable)(small->data.l))[0] = 42;
     CHECK(XSendEvent(d, top, False, NoEventMask, (XEvent *)small));
     CHECK(XCheckTypedEvent(d, ClientMessage, &got) && got.xclient.data.l[0] == 42);
     free(small);
@@ -1137,33 +1138,33 @@ static void check_core_odds(Display *d, Window root)
     XSetErrorHandler(old);
     XDestroyWindow(d, top);
     drain(d);
-}
+ }}
 
 static void check_round6(Display *d)
-{
+{__unsafe { 
     /* O(1) backward-shift mw_unregister stress test. */
     enum { N = 1024 };
     XID ids[N];
     int dummy[N];
     for (int i = 0; i < N; i++) {
-        ids[i] = mw_alloc_id(d);
-        dummy[i] = i;
-        mw_register(d, ids[i], MW_OBJ_COLORMAP, &dummy[i]);
+        ((XID *__unsafe_indexable)(ids))[i] = mw_alloc_id(d);
+        ((int *__unsafe_indexable)(dummy))[i] = i;
+        mw_register(d, ((XID *__unsafe_indexable)(ids))[i], MW_OBJ_COLORMAP, ((int *)mw_forge(&((int *__unsafe_indexable)(dummy))[i])));
     }
     for (int i = 0; i < N; i += 2)
-        mw_unregister(d, ids[i]);
+        mw_unregister(d, ((XID *__unsafe_indexable)(ids))[i]);
     for (int i = 0; i < N; i++) {
-        void *p = mw_lookup(d, ids[i], MW_OBJ_COLORMAP);
+        void *__single p = mw_lookup(d, ((XID *__unsafe_indexable)(ids))[i], MW_OBJ_COLORMAP);
         if ((i & 1) == 0) CHECK(p == NULL);
         else              CHECK(p == &dummy[i]);
     }
     for (int i = 1; i < N; i += 2)
-        mw_unregister(d, ids[i]);
+        mw_unregister(d, ((XID *__unsafe_indexable)(ids))[i]);
 
     /* _XDeqAsyncHandler must unlink the node (prevents stack UAF). */
     extern int _XDeqAsyncHandler(Display *, void *);
-    struct { void *next; void *fn; void *data; } h1 = { NULL, NULL, NULL };
-    struct { void *next; void *fn; void *data; } h2 = { &h1, NULL, NULL };
+    struct { void *_Unchecked _Nullable next; void *_Unchecked _Nullable fn; void *_Unchecked _Nullable data; } h1 = { NULL, NULL, NULL };
+    struct { void *_Unchecked _Nullable next; void *_Unchecked _Nullable fn; void *_Unchecked _Nullable data; } h2 = { &h1, NULL, NULL };
     MWD(d)->async_handlers = &h2;
     CHECK(_XDeqAsyncHandler(d, &h1) == 1);
     CHECK(MWD(d)->async_handlers == &h2 && h2.next == NULL);
@@ -1173,45 +1174,45 @@ static void check_round6(Display *d)
     /* XGetIMValues single-allocation packing (verified by LSan). */
     XIM im = XOpenIM(d, NULL, NULL, NULL);
     if (im) {
-        XIMStyles *st = NULL;
+        XIMStyles *__single st = ((XIMStyles *__single)(NULL));
         CHECK(XGetIMValues(im, XNQueryInputStyle, &st, NULL) == NULL && st != NULL);
         XFree(st);
         CHECK(XLocaleOfIM(im) != NULL);
         XCloseIM(im);
     }
-}
+ }}
 
 /* The helper runs as separate processes that append to `path`: read it until
  * every string in `want` is there (or 2 s pass), rather than sleeping a fixed
  * time and hoping they have all run. */
 static void read_log_until(const char *path, char *buf, size_t n,
                            const char *const *want)
-{
+{__unsafe { 
     for (int tries = 0; tries < 200; tries++) {
-        buf[0] = 0;
-        FILE *f = fopen(path, "r");
+        ((char *__unsafe_indexable)(buf))[0] = 0;
+        FILE *__single f = ((FILE *__single)(fopen(path, "r")));
         if (f) {
             size_t got = fread(buf, 1, n - 1, f);
-            buf[got] = 0;
+            ((char *__unsafe_indexable)(buf))[got] = 0;
             fclose(f);
         }
         bool all = true;
-        for (const char *const *w = want; *w; w++)
+        for (const char *const *__single w = ((const char *const *__single)(want)); *w; ({ const char *const * __mw_old = (w); (w) = ((const char *const *)mw_forge((( (const char *const *__unsafe_indexable)(w)) + (1)))); __mw_old; }))
             if (!strstr(buf, *w)) { all = false; break; }
         if (all) return;
         usleep(10 * 1000);
     }
-}
+ }}
 
 static void check_motif_hints(Display *d, Window root)
-{
+{__unsafe { 
     char dir[] = "/tmp/mw-mwm-XXXXXX";
     if (!mkdtemp(dir)) { CHECK(0); return; }
 
     char helper[256], logf[256];
     snprintf(helper, sizeof helper, "%s/helper.sh", dir);
     snprintf(logf, sizeof logf, "%s/calls.log", dir);
-    FILE *f = fopen(helper, "w");
+    FILE *__single f = ((FILE *__single)(fopen(helper, "w")));
     if (!f) { rmdir(dir); CHECK(0); return; }
     fprintf(f, "#!/bin/sh\nprintf '%%s\\n' \"$*\" >> '%s'\n", logf);
     fclose(f);
@@ -1229,7 +1230,7 @@ static void check_motif_hints(Display *d, Window root)
                     (unsigned char *)hints1, 5);
     XMapWindow(d, w);
     XSync(d, False);
-    MwWindow *mw = mw_window(d, w);
+    MwWindow *__single mw = ((MwWindow *__single)(mw_window(d, w)));
     CHECK(mw && mw->tl && !mw->tl->undecorated);
     mw_apply_motif_functions(d, mw);
 
@@ -1273,16 +1274,16 @@ static void check_motif_hints(Display *d, Window root)
     unlink(logf);
     unlink(helper);
     rmdir(dir);
-}
+ }}
 
 static Bool expose_for(Display *d, XEvent *e, XPointer a)
-{ (void)d; return e->type == Expose && e->xexpose.window == *(Window *)a; }
+{__unsafe {  (void)d; return e->type == Expose && e->xexpose.window == *(Window *)a;  }}
 
 /* As on X: a window mapped inside an unmapped parent is not viewable and gets
  * no Expose; mapping the parent exposes it.  (Exposing it at its own map, and
  * not at the parent's, left Motif-style menu items unpainted.) */
 static void check_expose_on_viewable(Display *d, Window root)
-{
+{__unsafe { 
     Window top = XCreateSimpleWindow(d, root, 0, 0, 120, 120, 0, 0, 0xffffff);
     XMapWindow(d, top);
     Window parent = XCreateSimpleWindow(d, top, 10, 10, 80, 80, 0, 0, 0xffffff);
@@ -1298,18 +1299,18 @@ static void check_expose_on_viewable(Display *d, Window root)
     CHECK(XCheckIfEvent(d, &ev, expose_for, (XPointer)&child));
     XDestroyWindow(d, top);
     drain(d);
-}
+ }}
 
 static Bool key_event(Display *d, XEvent *e, XPointer a)
-{ (void)d; (void)a; return e->type == KeyPress; }
+{__unsafe {  (void)d; (void)a; return e->type == KeyPress;  }}
 
 /* A passive key grab activates on the focus window or an ancestor of it --
  * or on a descendant of the focus window that contains the pointer, which is
  * how Motif's menu accelerators (grabbed on the XmMainWindow, with the focus
  * on the shell) receive Ctrl+Z. */
 static void check_key_grab_inside_focus(Display *d, Window root)
-{
-    XDisplayImpl *dp = MWD(d);
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     Window shell = XCreateSimpleWindow(d, root, 0, 0, 200, 200, 0, 0, 0xffffff);
     Window mainw = XCreateSimpleWindow(d, shell, 0, 0, 200, 200, 0, 0, 0xffffff);
     Window text = XCreateSimpleWindow(d, mainw, 10, 10, 100, 30, 0, 0, 0xffffff);
@@ -1323,7 +1324,7 @@ static void check_key_grab_inside_focus(Display *d, Window root)
     KeyCode kc = XKeysymToKeycode(d, XK_z);
     XGrabKey(d, kc, AnyModifier, mainw, True, GrabModeAsync, GrabModeAsync);
 
-    MwWindow *save_kbd = dp->kbd_focus, *save_ptr = dp->ptr_focus;
+    MwWindow *__single save_kbd = ((MwWindow *__single)(dp->kbd_focus)), *save_ptr = dp->ptr_focus;
     XEvent ev;
     dp->kbd_focus = mw_window(d, shell);
     dp->ptr_focus = mw_window(d, text);          /* pointer over the text */
@@ -1343,20 +1344,20 @@ static void check_key_grab_inside_focus(Display *d, Window root)
     XUngrabKey(d, kc, AnyModifier, mainw);
     XDestroyWindow(d, shell);
     drain(d);
-}
+ }}
 
 static void check_phase4_consolidation(Display *d, Window root)
-{
+{__unsafe { 
     /* Shared UTF-8 helpers (utf8.h). */
     unsigned char ub[16];
     size_t n = 0;
-    n += mw_utf8_put(ub + n, 'A');
-    n += mw_utf8_put(ub + n, 0x00E9u);    /* é */
-    n += mw_utf8_put(ub + n, 0x20ACu);    /* € */
-    n += mw_utf8_put(ub + n, 0x1F600u);   /* 😀 */
-    n += mw_utf8_put(ub + n, 0xD800u);    /* surrogate -> U+FFFD */
+    n += mw_utf8_put(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(ub)) + (n)))), 'A');
+    n += mw_utf8_put(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(ub)) + (n)))), 0x00E9u);    /* é */
+    n += mw_utf8_put(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(ub)) + (n)))), 0x20ACu);    /* € */
+    n += mw_utf8_put(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(ub)) + (n)))), 0x1F600u);   /* 😀 */
+    n += mw_utf8_put(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(ub)) + (n)))), 0xD800u);    /* surrogate -> U+FFFD */
     CHECK(n == 1 + 2 + 3 + 4 + 3);
-    const unsigned char *p = ub, *end = ub + n;
+    const unsigned char *__single p = ((const unsigned char *__single)(ub)), *end = ((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(ub)) + (n))));
     CHECK(mw_utf8_next(&p, end) == 'A');
     CHECK(mw_utf8_next(&p, end) == 0x00E9u);
     CHECK(mw_utf8_next(&p, end) == 0x20ACu);
@@ -1371,10 +1372,10 @@ static void check_phase4_consolidation(Display *d, Window root)
     mw_hex_encode(raw, 3, hx);
     CHECK(strcmp(hx, "0abcef") == 0);
     CHECK(mw_hex_decode(hx, dec, sizeof dec) == 3);
-    CHECK(memcmp(dec, raw, 3) == 0);
+    CHECK(mw_memcmp(dec, raw, 3) == 0);
 
     /* Shared array growth helper. */
-    int *arr = NULL;
+    int *__single arr = ((int *__single)(NULL));
     size_t cap = 0;
     CHECK(MW_GROW(arr, cap, 5) && cap >= 5 && arr != NULL);
     CHECK(MW_GROW(arr, cap, 40) && cap >= 40);
@@ -1385,15 +1386,15 @@ static void check_phase4_consolidation(Display *d, Window root)
     XChangeProperty(d, root, pa, XA_STRING, 8, PropModeReplace,
                     (const unsigned char *)"ok", 2);
     unsigned long ni = 0;
-    unsigned char *pv = mw_prop_get(d, root, pa, XA_STRING, 8, &ni);
-    CHECK(pv != NULL && ni == 2 && memcmp(pv, "ok", 2) == 0);
+    unsigned char *__single pv = ((unsigned char *__single)(mw_prop_get(d, root, pa, XA_STRING, 8, &ni)));
+    CHECK(pv != NULL && ni == 2 && mw_memcmp(pv, "ok", 2) == 0);
     XFree(pv);
     CHECK(mw_prop_get(d, root, pa, XA_STRING, 32, &ni) == NULL);
     XDeleteProperty(d, root, pa);
 
     /* Extension list lookup. */
     XExtData e1 = { 10, NULL, NULL, NULL }, e2 = { 20, NULL, NULL, NULL };
-    XExtData *elist = NULL;
+    XExtData *__single elist = ((XExtData *__single)(NULL));
     XAddToExtensionList(&elist, &e1);
     XAddToExtensionList(&elist, &e2);
     CHECK(XFindOnExtensionList(&elist, 10) == &e1);
@@ -1409,14 +1410,14 @@ static void check_phase4_consolidation(Display *d, Window root)
     CHECK(last_error == BadWindow);
 
     last_error = 0;
-    Atom at; int af; unsigned long ba; unsigned char *data = NULL;
+    Atom at; int af; unsigned long ba; unsigned char *__single data = ((unsigned char *__single)(NULL));
     CHECK(XGetWindowProperty(d, (Window)0xdeadbeefUL, pa, 0, 1, False,
                              AnyPropertyType, &at, &af, &ni, &ba, &data) == BadWindow);
     XSync(d, False);
     CHECK(last_error == BadWindow);
 
     last_error = 0;
-    Window rr = None, pr = None, *ch = NULL; unsigned int nc = 0;
+    Window rr = None, pr = None, *__single ch = NULL; unsigned int nc = 0;
     CHECK(XQueryTree(d, (Window)0xdeadbeefUL, &rr, &pr, &ch, &nc) == 0);
     XSync(d, False);
     CHECK(last_error == BadWindow);
@@ -1444,18 +1445,18 @@ static void check_phase4_consolidation(Display *d, Window root)
     XrmQuark q2 = XrmStringToQuark("mw_phase4_quark");
     CHECK(q1 != NULLQUARK && q1 == q2);
     CHECK(strcmp(XrmQuarkToString(q1), "mw_phase4_quark") == 0);
-}
+ }}
 
 typedef struct {
-    Display *d;
+    Display *_Unchecked _Nullable d;
     int      id;
     int      ok;
 } ThreadTestArg;
 
 static void *thread_stress_fn(void *arg)
-{
-    ThreadTestArg *a = arg;
-    Colormap cmap = DefaultColormap(a->d, DefaultScreen(a->d));
+{__unsafe { 
+    ThreadTestArg *__single a = ((ThreadTestArg *__single)(arg));
+    Colormap cmap = XDefaultColormap(a->d, XDefaultScreen(a->d));
     int ok = 1;
     for (int i = 0; i < 200; i++) {
         XLockDisplay(a->d);
@@ -1473,17 +1474,17 @@ static void *thread_stress_fn(void *arg)
     }
     a->ok = ok;
     return NULL;
-}
+ }}
 
 static void check_hardening_coverage(Display *d, Window root)
-{
+{__unsafe { 
     /* 1. CDE workspace state file + synthetic WM window + EWMH _NET_SUPPORTED. */
     char ws_path[256];
     snprintf(ws_path, sizeof ws_path, "%s/mw-test-wsm-XXXXXX", mw_tmpdir());
     int wfd = mkstemp(ws_path);
     CHECK(wfd >= 0);
     if (wfd >= 0) {
-        const char *ws_data = "names=alpha,beta,gamma\ncurrent=1\n";
+        const char *__single ws_data = mw_cstr("names=alpha,beta,gamma\ncurrent=1\n");
         CHECK(write(wfd, ws_data, strlen(ws_data)) == (ssize_t)strlen(ws_data));
         close(wfd);
         MwSavedEnv env_wsm;
@@ -1492,14 +1493,14 @@ static void check_hardening_coverage(Display *d, Window root)
         Atom mwm_info = XInternAtom(d, "_MOTIF_WM_INFO", False);
         Atom type = None; int fmt = 0;
         unsigned long n = 0, after = 0;
-        unsigned char *data = NULL;
+        unsigned char *__single data = ((unsigned char *__single)(NULL));
         CHECK(XGetWindowProperty(d, root, mwm_info, 0, 2, False, AnyPropertyType,
                                  &type, &fmt, &n, &after, &data) == Success);
         CHECK(data != NULL && fmt == 32 && n >= 2);
         Window wm_win = None;
         if (data && n >= 2) {
-            long *vals = (long *)data;
-            wm_win = (Window)vals[1];
+            long *__single vals = ((long *__single)((long *)data));
+            wm_win = (Window)((long *__unsafe_indexable)(vals))[1];
         }
         XFree(data);
         CHECK(wm_win != None);
@@ -1531,7 +1532,7 @@ static void check_hardening_coverage(Display *d, Window root)
                                  &type, &fmt, &n, &after, &data) == Success);
         bool has_name = false, has_state = false;
         for (unsigned long i = 0; data && i < n; i++) {
-            Atom a = (Atom)((long *)data)[i];
+            Atom a = (Atom)((long *__unsafe_indexable)(((long *)data)))[i];
             if (a == net_name) has_name = true;
             if (a == net_state) has_state = true;
         }
@@ -1548,7 +1549,7 @@ static void check_hardening_coverage(Display *d, Window root)
     int xfd = mkstemp(xs_path);
     CHECK(xfd >= 0);
     if (xfd >= 0) {
-        const char *xs_data = "Net/ThemeName = TestTheme\nXft/DPI = 98304\n";
+        const char *__single xs_data = mw_cstr("Net/ThemeName = TestTheme\nXft/DPI = 98304\n");
         CHECK(write(xfd, xs_data, strlen(xs_data)) == (ssize_t)strlen(xs_data));
         close(xfd);
         MwSavedEnv env_xs;
@@ -1563,24 +1564,24 @@ static void check_hardening_coverage(Display *d, Window root)
         if (owner != None) {
             Atom type = None; int fmt = 0;
             unsigned long n = 0, after = 0;
-            unsigned char *data = NULL;
+            unsigned char *__single data = ((unsigned char *__single)(NULL));
             CHECK(XGetWindowProperty(d, owner, xs_prop, 0, 1024, False, AnyPropertyType,
                                      &type, &fmt, &n, &after, &data) == Success);
             CHECK(data != NULL && fmt == 8 && n > 20);
             uint32_t xs_serial = 0, xs_count = 0;
             if (data && n >= 12) {
-                memcpy(&xs_serial, data + 4, 4);
-                memcpy(&xs_count, data + 8, 4);
+                mw_memcpy(&xs_serial, ((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(data)) + (4)))), 4);
+                mw_memcpy(&xs_count, ((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(data)) + (8)))), 4);
             }
             CHECK(xs_serial >= 1 && xs_count == 2);
             bool has_theme = false, has_dpi = false;
             uint32_t want_dpi = 98304u;
             for (unsigned long i = 0; data && i + 9 <= n; i++) {
-                if (memcmp(data + i, "TestTheme", 9) == 0) has_theme = true;
+                if (mw_memcmp(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(data)) + (i)))), "TestTheme", 9) == 0) has_theme = true;
             }
             for (unsigned long i = 12; data && i + 4 <= n; i++) {
                 uint32_t v = 0;
-                memcpy(&v, data + i, 4);
+                mw_memcpy(&v, ((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(data)) + (i)))), 4);
                 if (v == want_dpi) { has_dpi = true; break; }
             }
             CHECK(has_theme && has_dpi);
@@ -1597,9 +1598,9 @@ static void check_hardening_coverage(Display *d, Window root)
         Atom a = XInternAtom(d, "MW_TEST_SM_FOO", False);
         const unsigned char val[] = "hello";
         mw_smprop_publish(d, a, XA_STRING, 8, val, 5);
-        Atom st = None; int sf = 0; unsigned long sn = 0; unsigned char *sd = NULL;
+        Atom st = None; int sf = 0; unsigned long sn = 0; unsigned char *__single sd = ((unsigned char *__single)(NULL));
         CHECK(mw_smprop_lookup(d, a, &st, &sf, &sn, &sd));
-        CHECK(st == XA_STRING && sf == 8 && sn == 5 && sd && memcmp(sd, "hello", 5) == 0);
+        CHECK(st == XA_STRING && sf == 8 && sn == 5 && sd && mw_memcmp(sd, "hello", 5) == 0);
         free(sd);
         mw_env_restore(&env_sm);
     }
@@ -1610,13 +1611,13 @@ static void check_hardening_coverage(Display *d, Window root)
     int rfd = mkstemp(xr_path);
     CHECK(rfd >= 0);
     if (rfd >= 0) {
-        const char *xr_data = "MwTestApp.greeting: value42\n";
+        const char *__single xr_data = mw_cstr("MwTestApp.greeting: value42\n");
         CHECK(write(rfd, xr_data, strlen(xr_data)) == (ssize_t)strlen(xr_data));
         close(rfd);
         MwSavedEnv env_xr;
         mw_env_set(&env_xr, "XENVIRONMENT", xr_path);
         mw_load_resources(d);
-        const char *rms = XResourceManagerString(d);
+        const char *__single rms = mw_cstr(XResourceManagerString(d));
         CHECK(rms != NULL && strstr(rms, "value42") != NULL);
         mw_env_restore(&env_xr);
         unlink(xr_path);
@@ -1625,7 +1626,7 @@ static void check_hardening_coverage(Display *d, Window root)
     /* 5. UTF-8 helper: valid multibyte + overlong rejection. */
     {
         const unsigned char e_acute[] = { 0xc3, 0xa9 };
-        const unsigned char *p = e_acute;
+        const unsigned char *__single p = ((const unsigned char *__single)(e_acute));
         CHECK(mw_utf8_next(&p, e_acute + 2) == 0xe9 && p == e_acute + 2);
         const unsigned char euro[] = { 0xe2, 0x82, 0xac };
         p = euro;
@@ -1670,21 +1671,21 @@ static void check_hardening_coverage(Display *d, Window root)
         pthread_t th[4];
         ThreadTestArg args[4];
         for (int i = 0; i < 4; i++) {
-            args[i].d = d;
-            args[i].id = i;
-            args[i].ok = 0;
+            ((ThreadTestArg *__unsafe_indexable)(args))[i].d = d;
+            ((ThreadTestArg *__unsafe_indexable)(args))[i].id = i;
+            ((ThreadTestArg *__unsafe_indexable)(args))[i].ok = 0;
             CHECK(pthread_create(&th[i], NULL, thread_stress_fn, &args[i]) == 0);
         }
         for (int i = 0; i < 4; i++) {
-            pthread_join(th[i], NULL);
+            pthread_join(((pthread_t *__unsafe_indexable)(th))[i], NULL);
             CHECK(args[i].ok == 1);
         }
     }
-}
+ }}
 
 static void check_xlibint_and_dnd(Display *d, Window root)
-{
-    XDisplayImpl *dp = MWD(d);
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
 
     /* Xlib wire helpers: _XAllocID, _XAllocIDs, _XAllocScratch,
      * _XSetLastRequestRead, _XGetHostname, _XReadPad, _XEatData* */
@@ -1693,7 +1694,7 @@ static void check_xlibint_and_dnd(Display *d, Window root)
     _XAllocIDs(d, ids, 3);
     CHECK(id0 != None && ids[0] != None && ids[1] != ids[0] && ids[2] != ids[1]);
 
-    char *sc = _XAllocScratch(d, 64);
+    char *__single sc = mw_cstr(_XAllocScratch(d, 64));
     CHECK(sc != NULL);
     CHECK(_XAllocScratch(d, (256UL << 20) + 1) == NULL);
 
@@ -1711,21 +1712,21 @@ static void check_xlibint_and_dnd(Display *d, Window root)
         'H', 'I', 'J', 'K',    /* 4 bytes to eat via _XEatData(4) */
         'Z', 'Z', 'Z', 'Z'     /* trailing sentinel */
     };
-    unsigned char *fake_reply = malloc(sizeof fake_src);
-    memcpy(fake_reply, fake_src, sizeof fake_src);
+    unsigned char *__single fake_reply = ((unsigned char *__single)(malloc(sizeof fake_src)));
+    mw_memcpy(fake_reply, fake_src, sizeof fake_src);
     dp->xi2_data = fake_reply;
     dp->xi2_data_len = sizeof fake_src;
     dp->xi2_data_off = 0;
     char out3[4] = { 0 };
     _XReadPad(d, out3, 3);
-    CHECK(memcmp(out3, "ABC", 3) == 0 && dp->xi2_data_off == 4);
+    CHECK(mw_memcmp(out3, "ABC", 3) == 0 && dp->xi2_data_off == 4);
     _XEatDataWords(d, 1);
     CHECK(dp->xi2_data_off == 8);
     _XEatData(d, 4);
     CHECK(dp->xi2_data_off == 12);
     char tail[4] = { 0 };
     _XRead(d, tail, 4);
-    CHECK(memcmp(tail, "ZZZZ", 4) == 0 && dp->xi2_data == NULL);
+    CHECK(mw_memcmp(tail, "ZZZZ", 4) == 0 && dp->xi2_data == NULL);
 
     /* Motif DnD bridge (dnd.c): register a Motif drop site and drive
      * enter -> motion -> drop -> leave without requiring libXm. */
@@ -1735,7 +1736,7 @@ static void check_xlibint_and_dnd(Display *d, Window root)
     Atom recv_info = XInternAtom(d, "_MOTIF_DRAG_RECEIVER_INFO", False);
     unsigned char rinfo[16] = { 'l', 0, 5 /* DYNAMIC */, 0 };
     XChangeProperty(d, site, recv_info, recv_info, 8, PropModeReplace, rinfo, 16);
-    MwWindow *sw = mw_window(d, site);
+    MwWindow *__single sw = ((MwWindow *__single)(mw_window(d, site)));
     if (sw && sw->tl && sw->tl->surface) {
         XSync(d, True); /* clear prior events */
         dp->drag_window = site;
@@ -1756,20 +1757,20 @@ static void check_xlibint_and_dnd(Display *d, Window root)
         CHECK(got_msgs >= 2);
     }
     XDestroyWindow(d, site);
-}
+ }}
 
 int main(void)
-{
+{__unsafe { 
     check_write_all();
     check_case_and_modifiers();
     check_extension_numbers();
     check_sigpipe_blocked();
     check_buttons();
 
-    Display *d = XOpenDisplay(NULL);
+    Display *__single d = ((Display *__single)(XOpenDisplay(NULL)));
     if (!d)
         return mw_no_display();
-    Window root = DefaultRootWindow(d);
+    Window root = XDefaultRootWindow(d);
     Window w = XCreateSimpleWindow(d, root, 0, 0, 50, 50, 0, 0, 0);
 
     check_queue_length(d, w);
@@ -1805,4 +1806,4 @@ int main(void)
     XCloseDisplay(d);
 
     return mw_test_done();
-}
+ }}

@@ -1,4 +1,5 @@
 /* fuzz_xrm.c — libFuzzer harness for XrmGetStringDatabase & lookup. */
+#include "mw_safe.h"
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -11,7 +12,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 {
     char *s = malloc(size + 1);
     if (!s) return 0;
-    memcpy(s, data, size);
+    mw_memcpy(s, data, size);
     s[size] = '\0';
     XrmInitialize();
     XrmDatabase db = XrmGetStringDatabase(s);

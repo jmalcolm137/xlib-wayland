@@ -1,4 +1,5 @@
 /* hc_script.c — scripted input parser, wait gates and event replay. */
+#include "mw_safe.h"
 #include "hc.h"
 #include "mw_parse.h"
 
@@ -7,16 +8,16 @@
 /* ------------------------------------------------------------------ */
 
 static uint32_t parse_press_state(const char *s)
-{
+{__unsafe { 
 	if (!s)
 		return 0;
 	if (!strcasecmp(s, "press") || !strcmp(s, "1") || !strcasecmp(s, "pressed"))
 		return WL_POINTER_BUTTON_STATE_PRESSED;
 	return WL_POINTER_BUTTON_STATE_RELEASED;
-}
+ }}
 
 static uint32_t parse_button_code(const char *s)
-{
+{__unsafe { 
 	if (!s)
 		return 0;
 	if (!strcasecmp(s, "left") || !strcasecmp(s, "btn_left"))
@@ -30,14 +31,14 @@ static uint32_t parse_button_code(const char *s)
 	if (!strcasecmp(s, "forward") || !strcasecmp(s, "btn_extra"))
 		return 0x115;
 	return (uint32_t)strtoul(s, NULL, 0);
-}
+ }}
 
 /* Parse the --input script.  Returns 0, or -1 after reporting the first
  * unreadable file, unknown command or malformed line: a script that silently
  * dropped a step would make its test fail later for a reason nobody can see. */
 int parse_script(struct mw_compositor *comp, const char *path)
-{
-	FILE *fp = fopen(path, "r");
+{__unsafe { 
+	FILE *__single fp = ((FILE *__single)(fopen(path, "r")));
 	char line[256];
 	int cap = 16;
 	int lineno = 0;
@@ -63,7 +64,7 @@ int parse_script(struct mw_compositor *comp, const char *path)
 	} while (0)
 
 	while (fgets(line, sizeof line, fp)) {
-		char *save = NULL, *tok, *hash = strchr(line, '#');
+		char *__single save = mw_cstr(NULL), *tok, *hash = strchr(line, '#');
 		struct mw_action a;
 
 		lineno++;
@@ -74,18 +75,18 @@ int parse_script(struct mw_compositor *comp, const char *path)
 			continue;
 
 		if (!strcmp(tok, "sleep")) {
-			char *ms = strtok_r(NULL, " \t\r\n", &save);
+			char *__single ms = mw_cstr(strtok_r(NULL, " \t\r\n", &save));
 			pending_delay = ms ? mw_parse_int(ms) : 100;
 			continue;
 		}
 
-		memset(&a, 0, sizeof a);
+		mw_memset(&a, 0, sizeof a);
 		a.delay_ms = pending_delay >= 0 ? pending_delay : SCRIPT_STEP_MS;
 		pending_delay = -1;
 
 		if (!strcmp(tok, "motion")) {
-			char *x = strtok_r(NULL, " \t\r\n", &save);
-			char *y = strtok_r(NULL, " \t\r\n", &save);
+			char *__single x = mw_cstr(strtok_r(NULL, " \t\r\n", &save));
+			char *__single y = mw_cstr(strtok_r(NULL, " \t\r\n", &save));
 			if (!x || !y)
 				BAD_LINE("expected X Y");
 			a.kind = ACT_MOTION;
@@ -93,8 +94,8 @@ int parse_script(struct mw_compositor *comp, const char *path)
 			a.y = mw_parse_int(y);
 			a.has_xy = 1;
 		} else if (!strcmp(tok, "outside")) {
-			char *x = strtok_r(NULL, " \t\r\n", &save);
-			char *y = strtok_r(NULL, " \t\r\n", &save);
+			char *__single x = mw_cstr(strtok_r(NULL, " \t\r\n", &save));
+			char *__single y = mw_cstr(strtok_r(NULL, " \t\r\n", &save));
 			if (!x || !y)
 				BAD_LINE("expected X Y");
 			a.kind = ACT_OUTSIDE;
@@ -102,16 +103,16 @@ int parse_script(struct mw_compositor *comp, const char *path)
 			a.y = mw_parse_int(y);
 			a.has_xy = 1;
 		} else if (!strcmp(tok, "button")) {
-			char *st = strtok_r(NULL, " \t\r\n", &save);
-			char *btn = strtok_r(NULL, " \t\r\n", &save);
+			char *__single st = mw_cstr(strtok_r(NULL, " \t\r\n", &save));
+			char *__single btn = mw_cstr(strtok_r(NULL, " \t\r\n", &save));
 			if (!st || !btn)
 				BAD_LINE("expected press|release BUTTON");
 			a.kind = ACT_BUTTON;
 			a.state = parse_press_state(st);
 			a.code = parse_button_code(btn);
 		} else if (!strcmp(tok, "key")) {
-			char *st = strtok_r(NULL, " \t\r\n", &save);
-			char *code = strtok_r(NULL, " \t\r\n", &save);
+			char *__single st = mw_cstr(strtok_r(NULL, " \t\r\n", &save));
+			char *__single code = mw_cstr(strtok_r(NULL, " \t\r\n", &save));
 			if (!st || !code)
 				BAD_LINE("expected press|release KEYCODE");
 			a.kind = ACT_KEY;
@@ -120,8 +121,8 @@ int parse_script(struct mw_compositor *comp, const char *path)
 		} else if (!strcmp(tok, "axis")) {
 			/* axis vertical|horizontal NOTCHES: a wheel detent, positive
 			 * meaning down/right, as a compositor would deliver it. */
-			char *ax = strtok_r(NULL, " \t\r\n", &save);
-			char *n = strtok_r(NULL, " \t\r\n", &save);
+			char *__single ax = mw_cstr(strtok_r(NULL, " \t\r\n", &save));
+			char *__single n = mw_cstr(strtok_r(NULL, " \t\r\n", &save));
 			if (!ax || !n)
 				BAD_LINE("expected vertical|horizontal NOTCHES");
 			a.kind = ACT_AXIS;
@@ -130,8 +131,8 @@ int parse_script(struct mw_compositor *comp, const char *path)
 			a.value = mw_parse_int(n);
 		} else if (!strcmp(tok, "touch")) {
 			/* A complete tap: down, a small motion, up. */
-			char *x = strtok_r(NULL, " \t\r\n", &save);
-			char *y = strtok_r(NULL, " \t\r\n", &save);
+			char *__single x = mw_cstr(strtok_r(NULL, " \t\r\n", &save));
+			char *__single y = mw_cstr(strtok_r(NULL, " \t\r\n", &save));
 			if (!x || !y)
 				BAD_LINE("expected X Y");
 			a.kind = ACT_TOUCH;
@@ -147,8 +148,8 @@ int parse_script(struct mw_compositor *comp, const char *path)
 			a.kind = ACT_POPUPDONE;
 		} else if (!strcmp(tok, "resize")) {
 			/* Compositor-driven resize of the focused toplevel. */
-			char *x = strtok_r(NULL, " \t\r\n", &save);
-			char *y = strtok_r(NULL, " \t\r\n", &save);
+			char *__single x = mw_cstr(strtok_r(NULL, " \t\r\n", &save));
+			char *__single y = mw_cstr(strtok_r(NULL, " \t\r\n", &save));
 			if (!x || !y)
 				BAD_LINE("expected X Y");
 			a.kind = ACT_RESIZE;
@@ -159,8 +160,8 @@ int parse_script(struct mw_compositor *comp, const char *path)
 			/* Like "resize", but the configure carries
 			 * XDG_TOPLEVEL_STATE_RESIZING: an interactive resize is in
 			 * progress (a later plain "resize" ends it). */
-			char *x = strtok_r(NULL, " \t\r\n", &save);
-			char *y = strtok_r(NULL, " \t\r\n", &save);
+			char *__single x = mw_cstr(strtok_r(NULL, " \t\r\n", &save));
+			char *__single y = mw_cstr(strtok_r(NULL, " \t\r\n", &save));
 			if (!x || !y)
 				BAD_LINE("expected X Y");
 			a.kind = ACT_RESIZE;
@@ -171,7 +172,7 @@ int parse_script(struct mw_compositor *comp, const char *path)
 		} else if (!strcmp(tok, "mark")) {
 			/* mark TEXT: print "HC: mark TEXT" on stderr when the script
 			 * gets here, so a test can start a peer at that point. */
-			char *text = strtok_r(NULL, "\r\n", &save);
+			char *__single text = mw_cstr(strtok_r(NULL, "\r\n", &save));
 			if (!text)
 				BAD_LINE("expected mark TEXT");
 			a.kind = ACT_MARK;
@@ -182,8 +183,8 @@ int parse_script(struct mw_compositor *comp, const char *path)
 			 * previous step), or fail the run when it never does.
 			 * wait popup|nopopup waits for a state instead: a menu
 			 * that is up (or down) already counts. */
-			char *what = strtok_r(NULL, " \t\r\n", &save);
-			char *ms = strtok_r(NULL, " \t\r\n", &save);
+			char *__single what = mw_cstr(strtok_r(NULL, " \t\r\n", &save));
+			char *__single ms = mw_cstr(strtok_r(NULL, " \t\r\n", &save));
 			if (!what)
 				BAD_LINE("expected mapped|unmapped|configure|commit|popup|nopopup");
 			a.kind = ACT_WAIT;
@@ -209,7 +210,7 @@ int parse_script(struct mw_compositor *comp, const char *path)
 		}
 
 		if (comp->action_count == cap) {
-			struct mw_action *grown;
+			struct mw_action *__single grown;
 			cap *= 2;
 			grown = realloc(comp->actions,
 					(size_t)cap * sizeof *comp->actions);
@@ -217,17 +218,17 @@ int parse_script(struct mw_compositor *comp, const char *path)
 				BAD_LINE("out of memory");
 			comp->actions = grown;
 		}
-		comp->actions[comp->action_count++] = a;
+		((struct mw_action *__unsafe_indexable)(comp->actions))[comp->action_count++] = a;
 	}
 #undef BAD_LINE
 	fclose(fp);
 	return 0;
-}
+ }}
 
 static struct mw_device *pointer_for_surface(struct mw_compositor *comp,
 					     struct mw_surface *surface)
-{
-	struct mw_device *dev;
+{__unsafe { 
+	struct mw_device *__single dev;
 
 	if (surface)
 		dev = device_for_client(&comp->pointers,
@@ -235,12 +236,12 @@ static struct mw_device *pointer_for_surface(struct mw_compositor *comp,
 	else
 		dev = NULL;
 	return dev ? dev : first_device(&comp->pointers);
-}
+ }}
 
 static struct mw_device *touch_for_surface(struct mw_compositor *comp,
 					   struct mw_surface *surface)
-{
-	struct mw_device *dev;
+{__unsafe { 
+	struct mw_device *__single dev;
 
 	if (surface)
 		dev = device_for_client(&comp->touches,
@@ -248,12 +249,12 @@ static struct mw_device *touch_for_surface(struct mw_compositor *comp,
 	else
 		dev = NULL;
 	return dev ? dev : first_device(&comp->touches);
-}
+ }}
 
 static struct mw_device *keyboard_for_surface(struct mw_compositor *comp,
 					      struct mw_surface *surface)
-{
-	struct mw_device *dev;
+{__unsafe { 
+	struct mw_device *__single dev;
 
 	if (surface)
 		dev = device_for_client(&comp->keyboards,
@@ -261,20 +262,20 @@ static struct mw_device *keyboard_for_surface(struct mw_compositor *comp,
 	else
 		dev = NULL;
 	return dev ? dev : first_device(&comp->keyboards);
-}
+ }}
 
 static void pointer_enter(struct mw_device *dev, struct mw_surface *surface,
 			  int x, int y)
-{
+{__unsafe { 
 	uint32_t serial = wl_display_next_serial(surface->comp->display);
 	wl_pointer_send_enter(dev->resource, serial, surface->resource,
 			      wl_fixed_from_int(x), wl_fixed_from_int(y));
 	dev->entered = 1;
 	dev->enter_serial = serial;
-}
+ }}
 
 void pointer_leave(struct mw_device *dev, struct mw_surface *surface)
-{
+{__unsafe { 
 	if (!dev || !surface) return;
 	wl_pointer_send_leave(dev->resource,
 			      wl_display_next_serial(surface->comp->display),
@@ -282,22 +283,22 @@ void pointer_leave(struct mw_device *dev, struct mw_surface *surface)
 	dev->entered = 0;
 	dev->entered_surface = NULL;
 	dev->enter_serial = 0;
-}
+ }}
 
 /* Move pointer focus to `surface`, sending leave/enter as a compositor does
  * when the pointer crosses between surfaces (e.g. into an open popup). */
 static void pointer_focus(struct mw_device *dev, struct mw_surface *surface,
 			  int x, int y)
-{
+{__unsafe { 
 	if (!dev || !surface) return;
 	if (dev->entered_surface == surface) return;
 	if (dev->entered_surface) pointer_leave(dev, dev->entered_surface);
 	pointer_enter(dev, surface, x, y);
 	dev->entered_surface = surface;
-}
+ }}
 
 static void keyboard_enter(struct mw_device *dev, struct mw_surface *surface)
-{
+{__unsafe { 
 	struct wl_array keys;
 	uint32_t serial = wl_display_next_serial(surface->comp->display);
 
@@ -308,14 +309,14 @@ static void keyboard_enter(struct mw_device *dev, struct mw_surface *surface)
 				   wl_display_next_serial(surface->comp->display),
 				   0, 0, 0, 0);
 	dev->entered = 1;
-}
+ }}
 
 void execute_action(struct mw_compositor *comp, struct mw_action *a)
-{
+{__unsafe { 
 	/* The open popup, if any, keeps the focus; otherwise the most recently
 	 * mapped ordinary toplevel is the active window. */
-	struct mw_surface *surface = comp->popup_surface ?
-		comp->popup_surface : fallback_toplevel(comp, NULL);
+	struct mw_surface *__single surface = ((struct mw_surface *__single)(comp->popup_surface ?
+		comp->popup_surface : fallback_toplevel(comp, NULL)));
 	if (hc_trace)
 		fprintf(stderr, "HC: action kind=%d surface=%p %dx%d\n",
 			a->kind, (void*)surface, surface ? surface->buf_w : 0,
@@ -323,7 +324,7 @@ void execute_action(struct mw_compositor *comp, struct mw_action *a)
 
 	switch (a->kind) {
 	case ACT_MOTION: {
-		struct mw_device *dev = pointer_for_surface(comp, surface);
+		struct mw_device *__single dev = ((struct mw_device *__single)(pointer_for_surface(comp, surface)));
 		if (!dev || !surface)
 			return;
 		comp->ptr_x = a->x;
@@ -345,7 +346,7 @@ void execute_action(struct mw_compositor *comp, struct mw_action *a)
 		break;
 	}
 	case ACT_OUTSIDE: {
-		struct mw_device *dev = pointer_for_surface(comp, surface);
+		struct mw_device *__single dev = ((struct mw_device *__single)(pointer_for_surface(comp, surface)));
 		if (dev && dev->entered && dev->entered_surface &&
 		    dev->entered_surface->resource) {
 			wl_pointer_send_leave(dev->resource,
@@ -361,7 +362,7 @@ void execute_action(struct mw_compositor *comp, struct mw_action *a)
 		break;
 	}
 	case ACT_BUTTON: {
-		struct mw_device *dev = pointer_for_surface(comp, surface);
+		struct mw_device *__single dev = ((struct mw_device *__single)(pointer_for_surface(comp, surface)));
 		int bx, by;
 
 		if (!dev || !surface)
@@ -380,7 +381,7 @@ void execute_action(struct mw_compositor *comp, struct mw_action *a)
 		     a->x < 0 || a->y < 0 ||
 		     a->x >= comp->popup_surface->buf_w ||
 		     a->y >= comp->popup_surface->buf_h)) {
-			struct mw_xdg_surface *pxdg = comp->popup_surface->xdg_surface;
+			struct mw_xdg_surface *__single pxdg = ((struct mw_xdg_surface *__single)(comp->popup_surface->xdg_surface));
 			if (pxdg && pxdg->popup) {
 				xdg_popup_send_popup_done(pxdg->popup->resource);
 				comp->popup_surface = NULL;
@@ -401,7 +402,7 @@ void execute_action(struct mw_compositor *comp, struct mw_action *a)
 		break;
 	}
 	case ACT_KEY: {
-		struct mw_device *dev = keyboard_for_surface(comp, surface);
+		struct mw_device *__single dev = ((struct mw_device *__single)(keyboard_for_surface(comp, surface)));
 		if (!dev || !surface)
 			return;
 		/* Follow the input target: when the active window or popup
@@ -423,13 +424,13 @@ void execute_action(struct mw_compositor *comp, struct mw_action *a)
 		break;
 	}
 	case ACT_FRAME: {
-		struct mw_device *dev = pointer_for_surface(comp, surface);
+		struct mw_device *__single dev = ((struct mw_device *__single)(pointer_for_surface(comp, surface)));
 		if (dev)
 			wl_pointer_send_frame(dev->resource);
 		break;
 	}
 	case ACT_AXIS: {
-		struct mw_device *dev = pointer_for_surface(comp, surface);
+		struct mw_device *__single dev = ((struct mw_device *__single)(pointer_for_surface(comp, surface)));
 		int ver;
 		if (!dev || !surface)
 			return;
@@ -453,7 +454,7 @@ void execute_action(struct mw_compositor *comp, struct mw_action *a)
 		break;
 	}
 	case ACT_TOUCH: {
-		struct mw_device *dev = touch_for_surface(comp, surface);
+		struct mw_device *__single dev = ((struct mw_device *__single)(touch_for_surface(comp, surface)));
 		uint32_t serial, t;
 		if (!dev || !surface)
 			return;
@@ -485,12 +486,12 @@ void execute_action(struct mw_compositor *comp, struct mw_action *a)
 		/* A compositor-driven resize: send a fresh xdg_toplevel.configure
 		 * carrying the new size, then the xdg_surface.configure that
 		 * completes it.  Only a toplevel can be resized this way. */
-		struct mw_xdg_surface *xdg = surface ? surface->xdg_surface : NULL;
+		struct mw_xdg_surface *__single xdg = ((struct mw_xdg_surface *__single)(surface ? surface->xdg_surface : NULL));
 		if (xdg && xdg->toplevel) {
 			struct wl_array states;
 			wl_array_init(&states);
 			if (a->resizing) {
-				uint32_t *s = wl_array_add(&states, sizeof(uint32_t));
+				uint32_t *__single s = ((uint32_t *__single)(wl_array_add(&states, sizeof(uint32_t))));
 				if (s)
 					*s = XDG_TOPLEVEL_STATE_RESIZING;
 			}
@@ -505,7 +506,7 @@ void execute_action(struct mw_compositor *comp, struct mw_action *a)
 	}
 	case ACT_POPUPDONE:
 		if (comp->popup_surface) {
-			struct mw_xdg_surface *pxdg = comp->popup_surface->xdg_surface;
+			struct mw_xdg_surface *__single pxdg = ((struct mw_xdg_surface *__single)(comp->popup_surface->xdg_surface));
 			if (pxdg && pxdg->popup)
 				xdg_popup_send_popup_done(pxdg->popup->resource);
 			comp->popup_surface = NULL;
@@ -513,19 +514,19 @@ void execute_action(struct mw_compositor *comp, struct mw_action *a)
 		}
 		break;
 	}
-}
+ }}
 
 static int popup_mapped(struct mw_compositor *comp)
-{
-	struct mw_surface *s;
-	wl_list_for_each(s, &comp->surfaces, link)
+{__unsafe { 
+	struct mw_surface *__single s;
+	MW_WL_LIST_FOR_EACH(s, &comp->surfaces, link)
 		if (s->is_popup && s->mapped)
 			return 1;
 	return 0;
-}
+ }}
 
 static int wait_met(struct mw_compositor *comp, const struct mw_action *a)
-{
+{__unsafe { 
 	switch (a->code) {
 	case WAIT_POPUP:     return popup_mapped(comp);
 	case WAIT_NOPOPUP:   return !popup_mapped(comp);
@@ -535,35 +536,35 @@ static int wait_met(struct mw_compositor *comp, const struct mw_action *a)
 	case WAIT_COMMIT:    return comp->n_commits > comp->snap_commits;
 	}
 	return 1;
-}
+ }}
 
 static const char *wait_name(uint32_t code)
-{
+{__unsafe { 
 	static const char *const names[] = {
 		"mapped", "unmapped", "configure", "commit", "popup", "nopopup"
 	};
-	return code < sizeof names / sizeof names[0] ? names[code] : "?";
-}
+	return code < sizeof names / sizeof ((const char *const *__unsafe_indexable)(names))[0] ? ((const char *const *__unsafe_indexable)(names))[code] : "?";
+ }}
 
 static void snapshot_counters(struct mw_compositor *comp)
-{
+{__unsafe { 
 	comp->snap_mapped = comp->n_mapped;
 	comp->snap_unmapped = comp->n_unmapped;
 	comp->snap_configured = comp->n_configured;
 	comp->snap_commits = comp->n_commits;
-}
+ }}
 
 int script_timer_func(void *data)
-{
-	struct mw_compositor *comp = data;
-	struct mw_action *a;
+{__unsafe { 
+	struct mw_compositor *__single comp = ((struct mw_compositor *__single)(data));
+	struct mw_action *__single a;
 
 	if (comp->captured)
 		return 0;
 	if (comp->action_index >= comp->action_count)
 		return 0;
 
-	a = &comp->actions[comp->action_index];
+	a = ((struct mw_action *)mw_forge(&((struct mw_action *__unsafe_indexable)(comp->actions))[comp->action_index]));
 	if (a->kind == ACT_WAIT) {
 		if (!comp->wait_start_ms)
 			comp->wait_start_ms = now_ms();
@@ -586,7 +587,7 @@ int script_timer_func(void *data)
 		comp->wait_start_ms = 0;
 		comp->action_index++;
 	} else {
-		execute_action(comp, &comp->actions[comp->action_index++]);
+		execute_action(comp, __unsafe_forge_single(struct mw_action *, &((struct mw_action *__unsafe_indexable)(comp->actions))[comp->action_index++]));
 	}
 	/* A following wait counts only what the client does from here on. */
 	snapshot_counters(comp);
@@ -594,16 +595,16 @@ int script_timer_func(void *data)
 	if (comp->captured)
 		return 0;
 	if (comp->action_index < comp->action_count) {
-		int delay = comp->actions[comp->action_index].delay_ms;
+		int delay = ((struct mw_action *__unsafe_indexable)(comp->actions))[comp->action_index].delay_ms;
 		if (delay <= 0)
 			delay = SCRIPT_STEP_MS;
 		wl_event_source_timer_update(comp->script_timer, delay);
 	}
 	return 0;
-}
+ }}
 
 static void start_script(struct mw_compositor *comp)
-{
+{__unsafe { 
 	int delay;
 
 	if (comp->script_started || comp->action_count == 0)
@@ -615,11 +616,11 @@ static void start_script(struct mw_compositor *comp)
 	comp->snap_configured = comp->snap_commits = 0;
 	if (hc_trace)
 		fprintf(stderr, "HC: script start\n");
-	delay = comp->actions[0].delay_ms;
+	delay = ((struct mw_action *__unsafe_indexable)(comp->actions))[0].delay_ms;
 	if (delay <= 0)
 		delay = SCRIPT_STEP_MS;
 	wl_event_source_timer_update(comp->script_timer, delay);
-}
+ }}
 
 /* Is there anything an input action could be delivered to?  Delivering motion or
  * a button to no surface is a silent no-op, so a script that starts before the
@@ -628,14 +629,14 @@ static void start_script(struct mw_compositor *comp)
  * its first few hundred milliseconds in Xrm, the font list and the colormap
  * before it maps anything) needs the script to wait for the window. */
 static int script_has_target(struct mw_compositor *comp)
-{
+{__unsafe { 
 	return comp->popup_surface != NULL ||
 	       fallback_toplevel(comp, NULL) != NULL;
-}
+ }}
 
 int script_gate_func(void *data)
-{
-	struct mw_compositor *comp = data;
+{__unsafe { 
+	struct mw_compositor *__single comp = ((struct mw_compositor *__single)(data));
 
 	/* Wait for a window to exist before delivering input, but not forever:
 	 * a client that maps late still gets its script, and one that never
@@ -647,13 +648,13 @@ int script_gate_func(void *data)
 		wl_event_source_timer_update(comp->script_gate,
 					     SCRIPT_GATE_POLL_MS);
 	return 0;
-}
+ }}
 
 /* Called when a surface becomes visible: start the script right away instead of
  * waiting for the next poll, so the first action lands as soon as possible. */
 void script_gate_kick(struct mw_compositor *comp)
-{
+{__unsafe { 
 	if (!comp->script_started && comp->script_gate)
 		script_gate_func(comp);
-}
+ }}
 

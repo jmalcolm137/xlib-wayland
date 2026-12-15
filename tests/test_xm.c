@@ -1,6 +1,7 @@
 /* test_xm.c — a Motif (Xm) application: validates the full
  * Xlib -> Xt -> Xm stack running on the Wayland shim.
  */
+#include "mw_safe.h"
 #include <Xm/Xm.h>
 #include <Xm/Form.h>
 #include <Xm/Label.h>

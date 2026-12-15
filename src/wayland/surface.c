@@ -6,6 +6,7 @@
  * content below it.
  */
 #define _GNU_SOURCE
+#include "mw_safe.h"
 #include "internal.h"
 #include <stdatomic.h>
 #include "wl_protos.h"
@@ -20,11 +21,9 @@
 #include <fcntl.h>
 #include <errno.h>
 
-extern char **environ;
-
-static uint32_t proxy_version(void *p) {
+static uint32_t proxy_version(void *p) {__unsafe { 
     return p ? wl_proxy_get_version((struct wl_proxy *)p) : 0;
-}
+ }}
 
 static int buffer_create(MwToplevel *tl, int w, int h);
 
@@ -44,9 +43,9 @@ static const struct xdg_toplevel_listener toplevel_listener = {
 };
 
 static void xs_configure(void *data, struct xdg_surface *xs, uint32_t serial)
-{
-    MwToplevel *tl = data;
-    Display *d = tl->win->d;
+{__unsafe { 
+    MwToplevel *__single tl = ((MwToplevel *__single)(data));
+    Display *__single d = tl->win->d;
     /* xdg-shell wants the ack in the commit that applies the configure, and
      * only the newest pending configure is acked (so a burst of configures
      * that arrives before we repaint is acked once).  Acking here -- in the
@@ -95,16 +94,16 @@ static void xs_configure(void *data, struct xdg_surface *xs, uint32_t serial)
     mw_toplevel_damage(tl);
     mw_toplevel_render(tl);
     (void)d;
-}
+ }}
 
 static const struct xdg_surface_listener xdg_surface_listener = {
     .configure = xs_configure,
 };
 
 static void buf_release(void *data, struct wl_buffer *b)
-{
+{__unsafe { 
     (void)b;
-    MwBuf *buf = data;
+    MwBuf *__single buf = ((MwBuf *__single)(data));
     buf->busy = false;
     if (MW_TRACE()) fprintf(stderr, "MW: buffer release idx=%d\n", buf->idx);
     /* Paint pending damage through the capped path.  Rendering here directly
@@ -114,7 +113,7 @@ static void buf_release(void *data, struct wl_buffer *b)
      * or two after a resize ended. */
     if (buf->tl && buf->tl->dirty && buf->tl->win->d)
         mw_flush_damage_deferred(buf->tl->win->d);
-}
+ }}
 
 static const struct wl_buffer_listener buffer_listener = {
     .release = buf_release,
@@ -130,9 +129,9 @@ static void mw_toplevel_request_frame(MwToplevel *tl);
  * big repaint (which a resize triggers) made the client composite and upload a
  * whole window hundreds of times a second. */
 static void frame_done(void *data, struct wl_callback *cb, uint32_t t)
-{
+{__unsafe { 
     (void)t;
-    MwToplevel *tl = data;
+    MwToplevel *__single tl = ((MwToplevel *__single)(data));
     wl_callback_destroy(cb);
     tl->frame_cb = NULL;
     /* The compositor calls this at most once per refresh, so it is already the
@@ -141,24 +140,24 @@ static void frame_done(void *data, struct wl_callback *cb, uint32_t t)
      * ended a frame short on a real compositor, while the headless test passed
      * purely because its buffer-release timing did not hit the window. */
     if (tl->dirty && tl->win && tl->win->d) mw_toplevel_render(tl);
-}
+ }}
 
 static const struct wl_callback_listener frame_listener = {
     .done = frame_done,
 };
 
 static void mw_toplevel_request_frame(MwToplevel *tl)
-{
+{__unsafe { 
     if (!tl || tl->frame_cb || !tl->surface) return;
     tl->frame_cb = wl_surface_frame(tl->surface);
     if (tl->frame_cb)
         wl_callback_add_listener(tl->frame_cb, &frame_listener, tl);
-}
+ }}
 
 /* --------------------------------------------------------------- buffers */
 
 static void buf_free(MwBuf *b)
-{
+{__unsafe { 
     if (b->buffer) { wl_buffer_destroy(b->buffer); b->buffer = NULL; }
     if (b->pool)   { wl_shm_pool_destroy(b->pool);   b->pool = NULL; }
     if (b->frame)  { mw_surface_destroy(b->frame);   b->frame = NULL; }
@@ -166,18 +165,18 @@ static void buf_free(MwBuf *b)
     b->size = 0;
     b->frame_w = b->frame_h = b->frame_scale = 0;
     b->busy = false;
-}
+ }}
 
 static void buffer_destroy(MwToplevel *tl)
-{
-    buf_free(&tl->bufs[0]);
-    buf_free(&tl->bufs[1]);
-}
+{__unsafe { 
+    buf_free(((MwBuf *)mw_forge(&((MwBuf *__unsafe_indexable)(tl->bufs))[0])));
+    buf_free(((MwBuf *)mw_forge(&((MwBuf *__unsafe_indexable)(tl->bufs))[1])));
+ }}
 
 static int buf_alloc(MwBuf *b, MwToplevel *tl, int idx,
                      int pw, int ph, int scale)
-{
-    XDisplayImpl *dp = MWD(tl->win->d);
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(tl->win->d)));
     if (pw <= 0 || ph <= 0 || pw > 32768 || ph > 32768) return -1;
     uint64_t size64 = (uint64_t)pw * 4u * (uint64_t)ph;
     if (size64 > (uint64_t)INT32_MAX) return -1;
@@ -187,13 +186,13 @@ static int buf_alloc(MwBuf *b, MwToplevel *tl, int idx,
     int fd = memfd_create("motif-wl-shm", MFD_CLOEXEC);
     if (fd < 0) return -1;
     if (ftruncate(fd, (off_t)size) < 0) { close(fd); return -1; }
-    void *data = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    void *__single data = ((void *__single)(mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0)));
     if (data == MAP_FAILED) { close(fd); return -1; }
-    struct wl_shm_pool *pool = wl_shm_create_pool(dp->wl_shm, fd, (int32_t)size);
+    struct wl_shm_pool *__single pool = ((struct wl_shm_pool *__single)(wl_shm_create_pool(dp->wl_shm, fd, (int32_t)size)));
     close(fd);
     if (!pool) { munmap(data, size); return -1; }
-    struct wl_buffer *buf = wl_shm_pool_create_buffer(pool, 0, pw, ph, stride,
-                                                      WL_SHM_FORMAT_ARGB8888);
+    struct wl_buffer *__single buf = ((struct wl_buffer *__single)(wl_shm_pool_create_buffer(pool, 0, pw, ph, stride,
+                                                      WL_SHM_FORMAT_ARGB8888)));
     if (!buf) {
         wl_shm_pool_destroy(pool);
         munmap(data, size);
@@ -212,7 +211,7 @@ static int buf_alloc(MwBuf *b, MwToplevel *tl, int idx,
     wl_buffer_add_listener(buf, &buffer_listener, b);
     (void)scale;
     return 0;
-}
+ }}
 
 /* Buffer allocation granularity.  With wp_viewporter the buffers are allocated
  * at a rounded-up size and the used area is cropped per frame, so a resize
@@ -221,9 +220,9 @@ static int buf_alloc(MwBuf *b, MwToplevel *tl, int idx,
 #define MW_BUF_QUANTUM 128
 
 static int buffer_create(MwToplevel *tl, int w, int h)
-{
+{__unsafe { 
     if (w <= 0 || h <= 0) return -1;
-    XDisplayImpl *dp = MWD(tl->win->d);
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(tl->win->d)));
     if (!dp->wl_shm) return -1;
 
     int sc = mw_display_scale(tl->win->d);
@@ -231,12 +230,12 @@ static int buffer_create(MwToplevel *tl, int w, int h)
     if (w > 32767 / sc || h > 32767 / sc) return -1;
     int pw = w * sc, ph = h * sc;
 
-    bool want_crop = dp->viewporter && !getenv("MW_NOVIEWPORT");
+    bool want_crop = dp->viewporter && !mw_getenv("MW_NOVIEWPORT");
     if (!tl->viewport && want_crop && tl->surface)
         tl->viewport = wp_viewporter_get_viewport(dp->viewporter, tl->surface);
     bool crop = tl->viewport != NULL;
 
-    bool keep = crop && tl->bufs[0].buffer && tl->buf_scale == sc &&
+    bool keep = crop && ((MwBuf *__unsafe_indexable)(tl->bufs))[0].buffer && tl->buf_scale == sc &&
                 tl->cap_w >= pw && tl->cap_h >= ph;
     if (keep && (tl->cap_w > MW_BUF_QUANTUM || tl->cap_h > MW_BUF_QUANTUM) &&
         (size_t)pw * (size_t)ph * 4 < (size_t)tl->cap_w * (size_t)tl->cap_h) {
@@ -250,9 +249,9 @@ static int buffer_create(MwToplevel *tl, int w, int h)
             ch = (ph + MW_BUF_QUANTUM - 1) / MW_BUF_QUANTUM * MW_BUF_QUANTUM;
         }
         buffer_destroy(tl);
-        if (buf_alloc(&tl->bufs[0], tl, 0, cw, ch, sc) != 0) return -1;
-        if (buf_alloc(&tl->bufs[1], tl, 1, cw, ch, sc) != 0) {
-            buf_free(&tl->bufs[0]);
+        if (buf_alloc(((MwBuf *)mw_forge(&((MwBuf *__unsafe_indexable)(tl->bufs))[0])), tl, 0, cw, ch, sc) != 0) return -1;
+        if (buf_alloc(((MwBuf *)mw_forge(&((MwBuf *__unsafe_indexable)(tl->bufs))[1])), tl, 1, cw, ch, sc) != 0) {
+            buf_free(((MwBuf *)mw_forge(&((MwBuf *__unsafe_indexable)(tl->bufs))[0])));
             return -1;
         }
         tl->cap_w = cw;
@@ -270,27 +269,27 @@ static int buffer_create(MwToplevel *tl, int w, int h)
         wp_viewport_set_destination(tl->viewport, w, h);
     }
     return 0;
-}
+ }}
 
 /* ------------------------------------------------------------- popups */
 
 static void popup_configure(void *data, struct xdg_popup *p, int32_t x, int32_t y,
                             int32_t w, int32_t h)
-{
+{__unsafe { 
     (void)p;
-    MwToplevel *tl = data;
+    MwToplevel *__single tl = ((MwToplevel *__single)(data));
     if (MW_TRACE())
         fprintf(stderr, "MW: popup configure placed x=%d y=%d %dx%d\n", x, y, w, h);
     if (w > 0) tl->req_w = w > 32767 ? 32767 : w;
     if (h > 0) tl->req_h = h > 32767 ? 32767 : h;
     mw_toplevel_damage(tl);
-}
+ }}
 
 static void popup_done(void *data, struct xdg_popup *p)
-{
+{__unsafe { 
     (void)p;
-    MwToplevel *tl = data;
-    Display *d = tl->win->d;
+    MwToplevel *__single tl = ((MwToplevel *__single)(data));
+    Display *__single d = tl->win->d;
     if (MW_TRACE())
         fprintf(stderr, "MW: popup_done 0x%lx (dismissed)\n", tl->win->id);
 
@@ -306,10 +305,10 @@ static void popup_done(void *data, struct xdg_popup *p)
     /* The compositor's popup grab is gone; a modeled XGrabPointer on this
      * popup would otherwise strand the next press on the hidden window. */
     if (d) mw_pointer_drop_grab(d, tl->win);
-}
+ }}
 
 static void popup_repositioned(void *data, struct xdg_popup *p, uint32_t token)
-{ (void)data; (void)p; (void)token; }
+{__unsafe {  (void)data; (void)p; (void)token;  }}
 
 static const struct xdg_popup_listener popup_listener = {
     .configure = popup_configure,
@@ -332,9 +331,9 @@ static const struct xdg_popup_listener popup_listener = {
  * an XForms form shown with FL_NOBORDER, say.  A client whose only window is
  * borderless still needs its menus anchored to something. */
 static bool mw_anchorable(MwWindow *w)
-{
+{__unsafe { 
     return w && w->tl && w->tl->xdg_surface && !w->tl->is_popup;
-}
+ }}
 
 /* Resolve the toplevel that an override-redirect window (a Motif menu shell, say)
  * should be anchored to, or NULL if there is nothing to anchor to yet.  Tries, in
@@ -347,10 +346,10 @@ static bool mw_anchorable(MwWindow *w)
  *
  * Popups are skipped and the search continues, see mw_anchorable(). */
 MwWindow *mw_popup_anchor(MwWindow *win)
-{
+{__unsafe { 
     if (!win || !win->override_redirect) return NULL;
-    Display *d = win->d;
-    XDisplayImpl *dp = MWD(d);
+    Display *__single d = win->d;
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
 
     /* A menu mapped while another menu is already open is that menu's
      * submenu, and has to be a *child popup* of it.  Anchoring it to the
@@ -358,13 +357,13 @@ MwWindow *mw_popup_anchor(MwWindow *win)
      * not nest: moving the pointer into the submenu leaves the parent menu's
      * popup subtree, and the compositor dismisses the parent out from under
      * the selection. */
-    MwWindow *open = dp->open_menu;
+    MwWindow *__single open = ((MwWindow *__single)(dp->open_menu));
     if (open && open != win && open->mapped && open->tl &&
         open->tl->is_popup && open->tl->xdg_surface &&
         !open->tl->popup_dismissed)
         return open;
 
-    MwWindow *cand = dp->ptr_toplevel;
+    MwWindow *__single cand = ((MwWindow *__single)(dp->ptr_toplevel));
 
     if (!mw_anchorable(cand)) cand = dp->kbd_focus;
     while (cand && !mw_anchorable(cand)) cand = cand->parent;
@@ -376,20 +375,20 @@ MwWindow *mw_popup_anchor(MwWindow *win)
     }
     if (!mw_anchorable(cand)) return NULL;
     return cand;
-}
+ }}
 
 void mw_toplevel_create(MwWindow *win)
-{
+{__unsafe { 
     if (win->tl) return;
-    Display *d = win->d;
-    XDisplayImpl *dp = MWD(d);
-    MwToplevel *tl = calloc(1, sizeof *tl);
+    Display *__single d = win->d;
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
+    MwToplevel *__single tl = ((MwToplevel *__single)(calloc(1, sizeof *tl)));
     if (!tl) return;
     tl->win = win;
     win->tl = tl;
     pixman_region32_init(&tl->damage);
-    pixman_region32_init(&tl->buf_damage[0]);
-    pixman_region32_init(&tl->buf_damage[1]);
+    pixman_region32_init(((pixman_region32_t *)mw_forge(&((pixman_region32_t *__unsafe_indexable)(tl->buf_damage))[0])));
+    pixman_region32_init(((pixman_region32_t *)mw_forge(&((pixman_region32_t *__unsafe_indexable)(tl->buf_damage))[1])));
     tl->damage_full = true;
 
     int w = win->w > 0 ? win->w : 640;
@@ -400,7 +399,7 @@ void mw_toplevel_create(MwWindow *win)
      * places it where the application asked and routes input to it.  With
      * nothing to anchor to it becomes an undecorated xdg_toplevel instead --
      * mw_map_window() only lets a visible window this far. */
-    MwWindow *ptl = mw_popup_anchor(win);
+    MwWindow *__single ptl = ((MwWindow *__single)(mw_popup_anchor(win)));
     if (win->override_redirect && !ptl && MW_TRACE())
         fprintf(stderr, "MW: 0x%lx is override-redirect with no toplevel to "
                 "anchor to: undecorated toplevel\n", win->id);
@@ -483,11 +482,11 @@ void mw_toplevel_create(MwWindow *win)
     {
         XClassHint ch = { NULL, NULL };
         char sub_id[160];
-        const char *app_id = "org.motif.wayland";
+        const char *__single app_id = mw_cstr("org.motif.wayland");
         if (XGetClassHint(d, win->id, &ch) && ch.res_name) {
-            if (ch.res_name[0])
+            if (((char *__unsafe_indexable)(ch.res_name))[0])
                 app_id = ch.res_name;
-            else if (ch.res_class && ch.res_class[0])
+            else if (ch.res_class && ((char *__unsafe_indexable)(ch.res_class))[0])
                 app_id = ch.res_class;
         }
         if (ch.res_class && strcmp(ch.res_class, "Dtwm") == 0) {
@@ -495,8 +494,8 @@ void mw_toplevel_create(MwWindow *win)
                 app_id = "FrontPanel";
             } else {
                 snprintf(sub_id, sizeof sub_id, "FrontPanelSubpanel-%s",
-                         (ch.res_name && ch.res_name[0]) ? ch.res_name : "sub");
-                for (char *p = sub_id; *p; p++)
+                         (ch.res_name && ((char *__unsafe_indexable)(ch.res_name))[0]) ? ch.res_name : "sub");
+                for (char *__single p = mw_cstr(sub_id); *p; ({ char * __mw_old = (p); (p) = ((char *)mw_forge((( (char *__unsafe_indexable)(p)) + (1)))); __mw_old; }))
                     if (*p == ' ' || *p == '\t')
                         *p = '-';
                 app_id = sub_id;
@@ -506,18 +505,18 @@ void mw_toplevel_create(MwWindow *win)
         mw_wl_string(wl_str, sizeof wl_str, app_id, false);
         xdg_toplevel_set_app_id(tl->xdg_toplevel, wl_str);
         free(tl->app_id);
-        tl->app_id = strdup(wl_str);
+        tl->app_id = mw_strdup(wl_str);
         XFree(ch.res_name);
         XFree(ch.res_class);
 
-        char *name = NULL;
-        const char *tname = "Motif";
-        if (XFetchName(d, win->id, &name) && name && name[0])
+        char *__single name = mw_cstr(NULL);
+        const char *__single tname = mw_cstr("Motif");
+        if (XFetchName(d, win->id, &name) && name && ((char *__unsafe_indexable)(name))[0])
             tname = name;
         mw_wl_string(wl_str, sizeof wl_str, tname, false);
         xdg_toplevel_set_title(tl->xdg_toplevel, wl_str);
         free(tl->title);
-        tl->title = strdup(wl_str);
+        tl->title = mw_strdup(wl_str);
         XFree(name);
     }
 
@@ -534,7 +533,7 @@ void mw_toplevel_create(MwWindow *win)
     {
         Window tf = None;
         if (XGetTransientForHint(d, win->id, &tf) && tf != None) {
-            MwWindow *pw = mw_window(d, tf);
+            MwWindow *__single pw = ((MwWindow *__single)(mw_window(d, tf)));
             while (pw && !pw->tl && pw->parent) pw = pw->parent;
             if (pw && pw->tl && pw->tl->xdg_toplevel)
                 xdg_toplevel_set_parent(tl->xdg_toplevel, pw->tl->xdg_toplevel);
@@ -547,7 +546,7 @@ void mw_toplevel_create(MwWindow *win)
      * resized to anything the user dragged. */
     {
         XSizeHints sh;
-        memset(&sh, 0, sizeof sh);
+        mw_memset(&sh, 0, sizeof sh);
         long supplied = 0;
         if (XGetWMNormalHints(d, win->id, &sh, &supplied)) {
             if (sh.flags & PMinSize)
@@ -600,15 +599,15 @@ void mw_toplevel_create(MwWindow *win)
     if (MW_TRACE())
         fprintf(stderr, "MW: toplevel created for 0x%lx %dx%d%s\n", win->id, w, h,
                 tl->csd ? " (csd)" : "");
-}
+ }}
 
 void mw_toplevel_destroy(MwToplevel *tl)
-{
+{__unsafe { 
     if (!tl) return;
     if (tl->win && tl->win->d) {
         mw_input_unobserve_toplevel(tl->win->d, tl);
-        XDisplayImpl *dp = MWD(tl->win->d);
-        MwToplevel **pp = &dp->dirty_toplevels;
+        XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(tl->win->d)));
+        MwToplevel **__single pp = ((MwToplevel **__single)(&dp->dirty_toplevels));
         while (*pp) {
             if (*pp == tl) { *pp = tl->dirty_next; tl->in_dirty_list = false; break; }
             pp = &(*pp)->dirty_next;
@@ -618,8 +617,8 @@ void mw_toplevel_destroy(MwToplevel *tl)
     if (tl->frame_cb) { wl_callback_destroy(tl->frame_cb); tl->frame_cb = NULL; }
     buffer_destroy(tl);
     pixman_region32_fini(&tl->damage);
-    pixman_region32_fini(&tl->buf_damage[0]);
-    pixman_region32_fini(&tl->buf_damage[1]);
+    pixman_region32_fini(((pixman_region32_t *)mw_forge(&((pixman_region32_t *__unsafe_indexable)(tl->buf_damage))[0])));
+    pixman_region32_fini(((pixman_region32_t *)mw_forge(&((pixman_region32_t *__unsafe_indexable)(tl->buf_damage))[1])));
     if (tl->viewport) wp_viewport_destroy(tl->viewport);
     if (tl->deco) zxdg_toplevel_decoration_v1_destroy(tl->deco);
     if (tl->xdg_popup) xdg_popup_destroy(tl->xdg_popup);
@@ -632,10 +631,10 @@ void mw_toplevel_destroy(MwToplevel *tl)
     free(tl->title);
     free(tl->app_id);
     free(tl);
-}
+ }}
 
 void mw_toplevel_set_size(MwToplevel *tl, int w, int h)
-{
+{__unsafe { 
     if (!tl) return;
     tl->req_w = w;
     tl->req_h = h + tl->tb_h;
@@ -643,7 +642,7 @@ void mw_toplevel_set_size(MwToplevel *tl, int w, int h)
         buffer_create(tl, w, h + tl->tb_h);
         mw_toplevel_damage(tl);
     }
-}
+ }}
 
 /* ---- EWMH _NET_WM_STATE (we are the window manager) ----
  *
@@ -657,24 +656,24 @@ void mw_toplevel_set_size(MwToplevel *tl, int w, int h)
  * gdk_window_get_state()/get_fullscreen() and to update the application's UI,
  * and it watches the property for changes. */
 static void toplevel_sync_net_wm_state(Display *d, MwWindow *win)
-{
+{__unsafe { 
     Atom state = mw_intern_atom(d, "_NET_WM_STATE", True);
     if (!state || !win->tl) return;
     unsigned long atoms[3];
     int n = 0;
     if (win->tl->fullscreen)
-        atoms[n++] = mw_intern_atom(d, "_NET_WM_STATE_FULLSCREEN", True);
+        ((unsigned long *__unsafe_indexable)(atoms))[n++] = mw_intern_atom(d, "_NET_WM_STATE_FULLSCREEN", True);
     if (win->tl->maximized) {
-        atoms[n++] = mw_intern_atom(d, "_NET_WM_STATE_MAXIMIZED_VERT", True);
-        atoms[n++] = mw_intern_atom(d, "_NET_WM_STATE_MAXIMIZED_HORZ", True);
+        ((unsigned long *__unsafe_indexable)(atoms))[n++] = mw_intern_atom(d, "_NET_WM_STATE_MAXIMIZED_VERT", True);
+        ((unsigned long *__unsafe_indexable)(atoms))[n++] = mw_intern_atom(d, "_NET_WM_STATE_MAXIMIZED_HORZ", True);
     }
     XChangeProperty(d, win->id, state, XA_ATOM, 32, PropModeReplace,
                     n ? (unsigned char *)atoms : NULL, n);
-}
+ }}
 
 void mw_toplevel_set_fullscreen(Display *d, MwWindow *win, bool on)
-{
-    MwToplevel *tl = win ? win->tl : NULL;
+{__unsafe { 
+    MwToplevel *__single tl = win ? win->tl : NULL;
     if (!tl || tl->is_popup || win->override_redirect) return;
     if (tl->fullscreen == on) return;
 
@@ -710,18 +709,18 @@ void mw_toplevel_set_fullscreen(Display *d, MwWindow *win, bool on)
     if (MW_TRACE())
         fprintf(stderr, "MW: fullscreen %d win=0x%lx %dx%d csd=%d\n",
                 on, win->id, win->w, win->h, tl->csd);
-}
+ }}
 
 void mw_wm_net_wm_state(Display *d, XClientMessageEvent *cm)
-{
-    MwWindow *win = mw_window(d, cm->window);
+{__unsafe { 
+    MwWindow *__single win = ((MwWindow *__single)(mw_window(d, cm->window)));
     if (!win || !win->tl || win->tl->is_popup) return;
     Atom fs = mw_intern_atom(d, "_NET_WM_STATE_FULLSCREEN", True);
     Atom mv = mw_intern_atom(d, "_NET_WM_STATE_MAXIMIZED_VERT", True);
     Atom mh = mw_intern_atom(d, "_NET_WM_STATE_MAXIMIZED_HORZ", True);
-    long action = cm->data.l[0];              /* 0 remove, 1 add, 2 toggle */
+    long action = ((long *__unsafe_indexable)(cm->data.l))[0];              /* 0 remove, 1 add, 2 toggle */
     for (int i = 0; i < 2; i++) {
-        Atom a = (Atom)cm->data.l[1 + i];
+        Atom a = (Atom)((long *__unsafe_indexable)(cm->data.l))[1 + i];
         if (!a) continue;
         if (a == fs) {
             bool on = (action == 1) || (action == 2 && !win->tl->fullscreen);
@@ -734,7 +733,7 @@ void mw_wm_net_wm_state(Display *d, XClientMessageEvent *cm)
             mw_toplevel_set_maximized(d, win, on);
         }
     }
-}
+ }}
 
 /* EWMH _NET_WM_MOVERESIZE: the client asks the window manager to run an
  * interactive move or resize.  A client-side-decorated Firefox drags itself
@@ -742,18 +741,18 @@ void mw_wm_net_wm_state(Display *d, XClientMessageEvent *cm)
  * into an xdg-shell move/resize on the toplevel, with the serial of the press
  * that started the drag. */
 void mw_wm_moveresize(Display *d, XClientMessageEvent *cm)
-{
-    XDisplayImpl *dp = MWD(d);
-    MwWindow *win = mw_window(d, cm->window);
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
+    MwWindow *__single win = ((MwWindow *__single)(mw_window(d, cm->window)));
     if (!win || !win->tl) win = dp->active_toplevel;
-    MwToplevel *tl = win ? win->tl : NULL;
+    MwToplevel *__single tl = win ? win->tl : NULL;
     if (!tl || tl->is_popup || win->override_redirect ||
         !tl->xdg_toplevel || !dp->wl_seat)
         return;
     uint32_t serial = dp->last_press_serial ? dp->last_press_serial
                                             : dp->last_input_serial;
     if (!serial) return;
-    long direction = cm->data.l[2];
+    long direction = ((long *__unsafe_indexable)(cm->data.l))[2];
     if (direction == 8) {                 /* _NET_WM_MOVERESIZE_MOVE */
         if (!mw_motif_no_move(d, win->id))
             xdg_toplevel_move(tl->xdg_toplevel, dp->wl_seat, serial);
@@ -771,7 +770,7 @@ void mw_wm_moveresize(Display *d, XClientMessageEvent *cm)
             XDG_TOPLEVEL_RESIZE_EDGE_LEFT,
         };
         xdg_toplevel_resize(tl->xdg_toplevel, dp->wl_seat, serial,
-                            edges[direction]);
+                            ((const uint32_t *__unsafe_indexable)(edges))[direction]);
     } else {
         return;
     }
@@ -779,14 +778,14 @@ void mw_wm_moveresize(Display *d, XClientMessageEvent *cm)
         fprintf(stderr, "MW: moveresize win=0x%lx dir=%ld serial=%u\n",
                 win->id, direction, serial);
     if (dp->wl_display) wl_display_flush(dp->wl_display);
-}
+ }}
 
 /* Maximize has no client-side geometry of its own: xdg_toplevel_set_maximized
  * lets the compositor size the window (keeping its decorations), and its
  * configure resizes the X window.  We only track the state and mirror it. */
 void mw_toplevel_set_maximized(Display *d, MwWindow *win, bool on)
-{
-    MwToplevel *tl = win ? win->tl : NULL;
+{__unsafe { 
+    MwToplevel *__single tl = win ? win->tl : NULL;
     if (!tl || tl->is_popup || win->override_redirect) return;
     if (tl->maximized == on) return;
     tl->maximized = on;
@@ -797,10 +796,10 @@ void mw_toplevel_set_maximized(Display *d, MwWindow *win, bool on)
     toplevel_sync_net_wm_state(d, win);
     if (MW_TRACE())
         fprintf(stderr, "MW: maximize %d win=0x%lx\n", on, win->id);
-}
+ }}
 
 void mw_toplevel_map(MwToplevel *tl)
-{
+{__unsafe { 
     if (!tl) return;
     if (MW_TRACE())
         fprintf(stderr, "MW: map id=0x%lx %dx%d override=%d csd=%d\n",
@@ -815,7 +814,7 @@ void mw_toplevel_map(MwToplevel *tl)
         /* xdg_popup.grab gives the popup the implicit pointer grab so it
          * receives input and dismisses on outside clicks.  KWin enforces
          * this; without it the menu is inert. */
-        XDisplayImpl *dp = MWD(tl->win->d);
+        XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(tl->win->d)));
         uint32_t serial = dp->last_press_serial ? dp->last_press_serial
                                                 : dp->last_input_serial;
         if (tl->xdg_popup && dp->wl_seat && serial) {   /* grab: since v1 */
@@ -830,10 +829,10 @@ void mw_toplevel_map(MwToplevel *tl)
      * raise "attached a buffer before configure event". */
     wl_surface_commit(tl->surface);
     if (tl->win->d) wl_display_flush(MWD(tl->win->d)->wl_display);
-}
+ }}
 
 void mw_toplevel_unmap(MwToplevel *tl)
-{
+{__unsafe { 
     if (!tl) return;
     tl->mapped = false;
     /* A popup is rebuilt for the next posting rather than re-used.  A popup
@@ -855,73 +854,73 @@ void mw_toplevel_unmap(MwToplevel *tl)
     tl->dirty = false;
     wl_surface_attach(tl->surface, NULL, 0, 0);
     wl_surface_commit(tl->surface);
-    Display *d = tl->win->d;
+    Display *__single d = tl->win->d;
     if (d) {
         MWD(d)->last_flush_ms = (uint64_t)mw_now();
         if (MWD(d)->wl_display) wl_display_flush(MWD(d)->wl_display);
     }
-}
+ }}
 
 static void toplevel_mark_dirty_list(MwToplevel *tl)
-{
+{__unsafe { 
     tl->dirty = true;
-    Display *d = tl->win->d;
+    Display *__single d = tl->win->d;
     if (!d) return;
-    XDisplayImpl *dp = MWD(d);
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (tl->in_dirty_list) return;
     tl->in_dirty_list = true;
     tl->dirty_next = dp->dirty_toplevels;
     dp->dirty_toplevels = tl;
-}
+ }}
 
 void mw_toplevel_damage(MwToplevel *tl)
-{
+{__unsafe { 
     if (!tl) return;
     tl->damage_full = true;
     toplevel_mark_dirty_list(tl);
-}
+ }}
 
 void mw_toplevel_damage_rect(MwToplevel *tl, int x, int y, int w, int h)
-{
+{__unsafe { 
     if (!tl || w <= 0 || h <= 0) return;
     if (!tl->damage_full) {
         pixman_region32_union_rect(&tl->damage, &tl->damage, x, y,
                                    (unsigned)w, (unsigned)h);
-        pixman_region32_union_rect(&tl->buf_damage[0], &tl->buf_damage[0], x, y,
+        pixman_region32_union_rect(((pixman_region32_t *)mw_forge(&((pixman_region32_t *__unsafe_indexable)(tl->buf_damage))[0])), ((pixman_region32_t *)mw_forge(&((pixman_region32_t *__unsafe_indexable)(tl->buf_damage))[0])), x, y,
                                    (unsigned)w, (unsigned)h);
-        pixman_region32_union_rect(&tl->buf_damage[1], &tl->buf_damage[1], x, y,
+        pixman_region32_union_rect(((pixman_region32_t *)mw_forge(&((pixman_region32_t *__unsafe_indexable)(tl->buf_damage))[1])), ((pixman_region32_t *)mw_forge(&((pixman_region32_t *__unsafe_indexable)(tl->buf_damage))[1])), x, y,
                                    (unsigned)w, (unsigned)h);
         if (pixman_region32_n_rects(&tl->damage) > 16) {
-            pixman_box32_t *e = pixman_region32_extents(&tl->damage);
+            pixman_box32_t *__single e = ((pixman_box32_t *__single)(pixman_region32_extents(&tl->damage)));
             pixman_region32_reset(&tl->damage, e);
         }
         for (int i = 0; i < 2; i++) {
-            if (pixman_region32_n_rects(&tl->buf_damage[i]) > 16) {
-                pixman_box32_t *e = pixman_region32_extents(&tl->buf_damage[i]);
-                pixman_region32_reset(&tl->buf_damage[i], e);
+            if (pixman_region32_n_rects(((pixman_region32_t *)mw_forge(&((pixman_region32_t *__unsafe_indexable)(tl->buf_damage))[i]))) > 16) {
+                pixman_box32_t *e = pixman_region32_extents(((pixman_region32_t *)mw_forge(&((pixman_region32_t *__unsafe_indexable)(tl->buf_damage))[i])));
+                pixman_region32_reset(((pixman_region32_t *)mw_forge(&((pixman_region32_t *__unsafe_indexable)(tl->buf_damage))[i])), e);
             }
         }
     }
     toplevel_mark_dirty_list(tl);
-}
+ }}
 
 void mw_toplevel_reposition(MwToplevel *tl)
-{
+{__unsafe { 
     if (!tl || !tl->is_popup || !tl->xdg_popup || !tl->parent_tl) return;
     /* reposition is only legal on a configured, acked popup. */
     if (!tl->configured) return;
-    MwToplevel *ptl = tl->parent_tl->tl;
+    MwToplevel *__single ptl = ((MwToplevel *__single)(tl->parent_tl->tl));
     if (!ptl) return;
-    Display *d = tl->win->d;
+    Display *__single d = tl->win->d;
     if (!d) return;
-    XDisplayImpl *dp = MWD(d);
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     int rx = 0, ry = 0, tx = 0, ty = 0;
     mw_window_origin(tl->win, &rx, &ry);
     mw_window_origin(tl->parent_tl, &tx, &ty);
     int relx = rx - tx;
     int rely = ry - ty;
     if (rely < 0) rely = 0;
-    struct xdg_positioner *pos = xdg_wm_base_create_positioner(dp->wm_base);
+    struct xdg_positioner *__single pos = ((struct xdg_positioner *__single)(xdg_wm_base_create_positioner(dp->wm_base)));
     if (!pos) return;
     int pw = tl->win->w > 0 ? tl->win->w : 1;
     int ph = tl->win->h > 0 ? tl->win->h : 1;
@@ -938,28 +937,28 @@ void mw_toplevel_reposition(MwToplevel *tl)
     xdg_positioner_destroy(pos);
     if (MW_TRACE())
         fprintf(stderr, "MW: popup reposition 0x%lx rel=(%d,%d)\n", tl->win->id, relx, rely);
-}
+ }}
 
 int mw_toplevel_content_offset(MwToplevel *tl)
-{
+{__unsafe { 
     return (tl && tl->csd && !tl->is_popup) ? tl->tb_h : 0;
-}
+ }}
 
 void mw_toplevel_close(MwToplevel *tl)
-{
+{__unsafe { 
     if (!tl) return;
-    Display *d = tl->win->d;
+    Display *__single d = tl->win->d;
     if (!d) return;
     Atom wmproto = mw_intern_atom(d, "WM_PROTOCOLS", True);
     Atom delwin = mw_intern_atom(d, "WM_DELETE_WINDOW", True);
-    MwProp *p = mw_get_prop(d, tl->win, wmproto);
+    MwProp *__single p = ((MwProp *__single)(mw_get_prop(d, tl->win, wmproto)));
     bool supports = false;
     if (p && p->format == 32 && p->data) {
         /* mw_get_prop keeps format-32 values packed as 32-bit words, while
          * Atom is a 64-bit unsigned long, so read each item out explicitly. */
         for (unsigned long i = 0; i < p->nitems; i++) {
             uint32_t v;
-            memcpy(&v, p->data + i * 4, 4);
+            mw_memcpy(&v, ((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(p->data)) + (i * 4)))), 4);
             if ((Atom)v == delwin) supports = true;
         }
     }
@@ -968,13 +967,13 @@ void mw_toplevel_close(MwToplevel *tl)
                                (long)mw_now(), 0, 0, 0);
     else
         mw_unmap_window(d, tl->win);
-}
+ }}
 
 /* ------------------------------------------------------------- compositor */
 
 static void composite_rec(MwCanvas *c, MwToplevel *tl, MwWindow *win,
                           int ox, int oy, pixman_region32_t *dmg)
-{
+{__unsafe { 
     if (!win || !win->mapped) return;
     if (dmg) {
         pixman_box32_t box = { ox, oy, ox + win->w, oy + win->h };
@@ -989,19 +988,19 @@ static void composite_rec(MwCanvas *c, MwToplevel *tl, MwWindow *win,
 
     if (win->has_shape) {
         int n = 0;
-        pixman_box32_t *b = pixman_region32_rectangles(&win->shape, &n);
+        pixman_box32_t *__single b = ((pixman_box32_t *__single)(pixman_region32_rectangles(&win->shape, &n)));
         if (n == 0) {
             mw_canvas_restore(c);
             return;
         }
         XRectangle stack_r[16];
-        XRectangle *r = n <= 16 ? stack_r : malloc((size_t)n * sizeof *r);
+        XRectangle *__single r = ((XRectangle *__single)(n <= 16 ? stack_r : malloc((size_t)n * sizeof *r)));
         if (r) {
             for (int i = 0; i < n; i++) {
-                r[i].x = (short)b[i].x1;
-                r[i].y = (short)b[i].y1;
-                r[i].width  = (unsigned short)(b[i].x2 - b[i].x1);
-                r[i].height = (unsigned short)(b[i].y2 - b[i].y1);
+                ((XRectangle *__unsafe_indexable)(r))[i].x = (short)((pixman_box32_t *__unsafe_indexable)(b))[i].x1;
+                ((XRectangle *__unsafe_indexable)(r))[i].y = (short)((pixman_box32_t *__unsafe_indexable)(b))[i].y1;
+                ((XRectangle *__unsafe_indexable)(r))[i].width  = (unsigned short)(((pixman_box32_t *__unsafe_indexable)(b))[i].x2 - ((pixman_box32_t *__unsafe_indexable)(b))[i].x1);
+                ((XRectangle *__unsafe_indexable)(r))[i].height = (unsigned short)(((pixman_box32_t *__unsafe_indexable)(b))[i].y2 - ((pixman_box32_t *__unsafe_indexable)(b))[i].y1);
             }
             mw_canvas_clip_rects_intersect(c, r, n, ox, oy);
             if (r != stack_r) free(r);
@@ -1042,7 +1041,7 @@ static void composite_rec(MwCanvas *c, MwToplevel *tl, MwWindow *win,
         }
     }
 
-    for (MwWindow *ch = win->children; ch; ch = ch->next_sib) {
+    for (MwWindow *__single ch = ((MwWindow *__single)(win->children)); ch; ch = ch->next_sib) {
         /* A child promoted to its own Wayland surface (popup/toplevel) is
          * presented by the compositor, not composited onto the parent. */
         if (ch->tl) continue;
@@ -1062,17 +1061,17 @@ static void composite_rec(MwCanvas *c, MwToplevel *tl, MwWindow *win,
     }
 
     mw_canvas_restore(c);
-}
+ }}
 
 static void toplevel_render_one(MwToplevel *tl)
-{
+{__unsafe { 
     if (!tl || !tl->mapped) return;
     if (!tl->configured) { tl->dirty = true; return; }
 
     /* The output scale can change at runtime (the window moved to another
      * monitor, or the compositor's scale changed): buffers made for the old
      * scale are too small to wrap at the new one. */
-    if (tl->bufs[0].buffer && tl->buf_scale != mw_display_scale(tl->win->d))
+    if (((MwBuf *__unsafe_indexable)(tl->bufs))[0].buffer && tl->buf_scale != mw_display_scale(tl->win->d))
         if (buffer_create(tl, tl->width, tl->height) != 0) return;
     int w = tl->width, h = tl->height;
     int tb = tl->tb_h;
@@ -1080,7 +1079,7 @@ static void toplevel_render_one(MwToplevel *tl)
     /* Double buffering: draw into a buffer the compositor is not reading. */
     int idx = -1;
     for (int i = 0; i < 2; i++)
-        if (!tl->bufs[i].busy && tl->bufs[i].buffer) { idx = i; break; }
+        if (!((MwBuf *__unsafe_indexable)(tl->bufs))[i].busy && ((MwBuf *__unsafe_indexable)(tl->bufs))[i].buffer) { idx = i; break; }
     if (idx < 0) {
         uint64_t now = (uint64_t)mw_now();
         if (tl->last_commit_ms && now - tl->last_commit_ms < 200) {
@@ -1089,12 +1088,12 @@ static void toplevel_render_one(MwToplevel *tl)
         }
         idx = (tl->last_idx + 1) & 1;
         if (MW_TRACE()) fprintf(stderr, "MW: buffer REUSE (stalled) -> %d\n", idx);
-        if (!tl->bufs[idx].buffer) return;
+        if (!((MwBuf *__unsafe_indexable)(tl->bufs))[idx].buffer) return;
     }
 
     /* Cache the MwSurface wrapper on MwBuf across frames of the same size/scale. */
     int sc = mw_display_scale(tl->win->d);
-    MwBuf *buf = &tl->bufs[idx];
+    MwBuf *buf = ((MwBuf *)mw_forge(&((MwBuf *__unsafe_indexable)(tl->bufs))[idx]));
     if (!buf->frame || buf->frame_w != w || buf->frame_h != h ||
         buf->frame_scale != sc) {
         if (buf->frame) mw_surface_destroy(buf->frame);
@@ -1120,17 +1119,17 @@ static void toplevel_render_one(MwToplevel *tl)
         pixman_region32_reset(&render_dmg, &full_box);
         pixman_region32_reset(&submit_dmg, &full_box);
         /* The other buffer will also need a full repaint next time it is used. */
-        pixman_region32_reset(&tl->buf_damage[1 - idx], &full_box);
+        pixman_region32_reset(((pixman_region32_t *)mw_forge(&((pixman_region32_t *__unsafe_indexable)(tl->buf_damage))[1 - idx])), &full_box);
         tl->damage_full = false;
     } else {
-        pixman_region32_copy(&render_dmg, &tl->buf_damage[idx]);
+        pixman_region32_copy(&render_dmg, ((pixman_region32_t *)mw_forge(&((pixman_region32_t *__unsafe_indexable)(tl->buf_damage))[idx])));
         pixman_region32_intersect_rect(&render_dmg, &render_dmg, 0, 0,
                                        (unsigned)w, (unsigned)h);
         pixman_region32_copy(&submit_dmg, &tl->damage);
         pixman_region32_intersect_rect(&submit_dmg, &submit_dmg, 0, 0,
                                        (unsigned)w, (unsigned)h);
     }
-    pixman_region32_clear(&tl->buf_damage[idx]);
+    pixman_region32_clear(((pixman_region32_t *)mw_forge(&((pixman_region32_t *__unsafe_indexable)(tl->buf_damage))[idx])));
     pixman_region32_clear(&tl->damage);
 
     uint32_t bg;
@@ -1142,25 +1141,25 @@ static void toplevel_render_one(MwToplevel *tl)
         bg = 0xff000000u | (uint32_t)(tl->win->background_pixel & 0xffffff);
 
     int nd = 0;
-    pixman_box32_t *db = pixman_region32_rectangles(&render_dmg, &nd);
+    pixman_box32_t *__single db = ((pixman_box32_t *__single)(pixman_region32_rectangles(&render_dmg, &nd)));
     if (full) {
         mw_surface_clear(tl->frame, bg);
-        MwCanvas *c = mw_canvas_begin(tl->frame, NULL, 0, 0, 0);
+        MwCanvas *__single c = ((MwCanvas *__single)(mw_canvas_begin(tl->frame, NULL, 0, 0, 0)));
         if (c) {
             composite_rec(c, tl, tl->win, 0, tb, NULL);
             mw_canvas_end(c);
         }
     } else if (nd > 0) {
         XRectangle stack_r[16];
-        XRectangle *r = nd <= 16 ? stack_r : malloc((size_t)nd * sizeof *r);
+        XRectangle *__single r = ((XRectangle *__single)(nd <= 16 ? stack_r : malloc((size_t)nd * sizeof *r)));
         if (r) {
             for (int i = 0; i < nd; i++) {
-                r[i].x = (short)db[i].x1;
-                r[i].y = (short)db[i].y1;
-                r[i].width  = (unsigned short)(db[i].x2 - db[i].x1);
-                r[i].height = (unsigned short)(db[i].y2 - db[i].y1);
+                ((XRectangle *__unsafe_indexable)(r))[i].x = (short)((pixman_box32_t *__unsafe_indexable)(db))[i].x1;
+                ((XRectangle *__unsafe_indexable)(r))[i].y = (short)((pixman_box32_t *__unsafe_indexable)(db))[i].y1;
+                ((XRectangle *__unsafe_indexable)(r))[i].width  = (unsigned short)(((pixman_box32_t *__unsafe_indexable)(db))[i].x2 - ((pixman_box32_t *__unsafe_indexable)(db))[i].x1);
+                ((XRectangle *__unsafe_indexable)(r))[i].height = (unsigned short)(((pixman_box32_t *__unsafe_indexable)(db))[i].y2 - ((pixman_box32_t *__unsafe_indexable)(db))[i].y1);
             }
-            MwCanvas *c = mw_canvas_begin(tl->frame, r, nd, 0, 0);
+            MwCanvas *__single c = ((MwCanvas *__single)(mw_canvas_begin(tl->frame, r, nd, 0, 0)));
             if (c) {
                 mw_set_operator(c, GXcopy);
                 mw_set_source_argb(c, bg);
@@ -1186,7 +1185,7 @@ static void toplevel_render_one(MwToplevel *tl)
     static _Atomic int dump_n;
     if (MW_TRACE_DUMP() && !tl->is_popup) {
         char rdir[200];
-        const char *dir = mw_secure_getenv("MW_DUMP_DIR");
+        const char *__single dir = mw_cstr(mw_secure_getenv("MW_DUMP_DIR"));
         if (!dir || !*dir)
             dir = mw_runtime_dir(rdir, sizeof rdir) ? rdir : NULL;
         if (dir && *dir) {
@@ -1213,16 +1212,16 @@ static void toplevel_render_one(MwToplevel *tl)
 
     uint32_t sv = proxy_version(tl->surface);
     if (sv >= 3) wl_surface_set_buffer_scale(tl->surface, sc);
-    wl_surface_attach(tl->surface, tl->bufs[idx].buffer, 0, 0);
+    wl_surface_attach(tl->surface, ((MwBuf *__unsafe_indexable)(tl->bufs))[idx].buffer, 0, 0);
     int ns = 0;
-    pixman_box32_t *sb = pixman_region32_rectangles(&submit_dmg, &ns);
+    pixman_box32_t *__single sb = ((pixman_box32_t *__single)(pixman_region32_rectangles(&submit_dmg, &ns)));
     if (ns == 0) {
         if (sv >= 4) wl_surface_damage_buffer(tl->surface, 0, 0, w * sc, h * sc);
         else         wl_surface_damage(tl->surface, 0, 0, w, h);
     } else {
         for (int i = 0; i < ns; i++) {
-            int dx = sb[i].x1, dy = sb[i].y1;
-            int dw = sb[i].x2 - sb[i].x1, dh = sb[i].y2 - sb[i].y1;
+            int dx = ((pixman_box32_t *__unsafe_indexable)(sb))[i].x1, dy = ((pixman_box32_t *__unsafe_indexable)(sb))[i].y1;
+            int dw = ((pixman_box32_t *__unsafe_indexable)(sb))[i].x2 - ((pixman_box32_t *__unsafe_indexable)(sb))[i].x1, dh = ((pixman_box32_t *__unsafe_indexable)(sb))[i].y2 - ((pixman_box32_t *__unsafe_indexable)(sb))[i].y1;
             if (sv >= 4) wl_surface_damage_buffer(tl->surface, dx * sc, dy * sc,
                                                   dw * sc, dh * sc);
             else         wl_surface_damage(tl->surface, dx, dy, dw, dh);
@@ -1234,48 +1233,48 @@ static void toplevel_render_one(MwToplevel *tl)
     pixman_region32_fini(&submit_dmg);
 
     uint64_t now = (uint64_t)mw_now();
-    tl->bufs[idx].busy = true;
+    ((MwBuf *__unsafe_indexable)(tl->bufs))[idx].busy = true;
     tl->last_idx = idx;
     tl->last_commit_ms = now;
     tl->last_flush_ms = now;
     tl->dirty = false;
     tl->frame = NULL;
 
-    Display *d = tl->win->d;
+    Display *__single d = tl->win->d;
     if (d) MWD(d)->last_flush_ms = now;
-}
+ }}
 
 void mw_toplevel_render(MwToplevel *tl)
-{
+{__unsafe { 
     if (!tl || !tl->win) return;
     toplevel_render_one(tl);
-    Display *d = tl->win->d;
+    Display *__single d = tl->win->d;
     if (d && MWD(d)->wl_display) wl_display_flush(MWD(d)->wl_display);
-}
+ }}
 
 void mw_flush_damage(Display *d)
-{
-    XDisplayImpl *dp = MWD(d);
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     bool flushed = false;
-    for (MwToplevel *tl = dp->dirty_toplevels; tl; tl = tl->dirty_next) {
+    for (MwToplevel *__single tl = ((MwToplevel *__single)(dp->dirty_toplevels)); tl; tl = tl->dirty_next) {
         if (tl->dirty) {
             toplevel_render_one(tl);
             flushed = true;
         }
     }
     if (flushed && dp->wl_display) wl_display_flush(dp->wl_display);
-}
+ }}
 
 void mw_flush_damage_deferred(Display *d)
-{
-    XDisplayImpl *dp = MWD(d);
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (!dp->table) return;
     uint64_t now = (uint64_t)mw_now();
     uint64_t frame_ms = (dp->output_refresh_mhz > 0)
         ? (uint64_t)MW_MAX(4, 1000000 / dp->output_refresh_mhz)
         : 16u;
     bool flushed = false;
-    for (MwToplevel *tl = dp->dirty_toplevels; tl; tl = tl->dirty_next) {
+    for (MwToplevel *__single tl = ((MwToplevel *__single)(dp->dirty_toplevels)); tl; tl = tl->dirty_next) {
         if (!tl->dirty) continue;
         if (tl->last_flush_ms && now - tl->last_flush_ms < frame_ms) {
             /* Too soon to composite this toplevel again.  If no frame callback
@@ -1291,24 +1290,25 @@ void mw_flush_damage_deferred(Display *d)
         flushed = true;
     }
     if (flushed && dp->wl_display) wl_display_flush(dp->wl_display);
-}
+ }}
 
 /* ------------------------------------------------------------- listeners */
 
 static void tl_configure(void *data, struct xdg_toplevel *t, int32_t w, int32_t h,
                          struct wl_array *states)
-{
+{__unsafe { 
     (void)t;
-    MwToplevel *tl = data;
+    MwToplevel *__single tl = ((MwToplevel *__single)(data));
     /* Track the states the compositor reports (a maximize from the window
      * chrome does not go through the client's X request) and mirror them into
      * the window's _NET_WM_STATE property, which is what GDK and the
      * application read. */
     bool maximized = false, fullscreen = false;
-    uint32_t *s;
-    wl_array_for_each(s, states) {
-        if (*s == XDG_TOPLEVEL_STATE_MAXIMIZED)  maximized = true;
-        else if (*s == XDG_TOPLEVEL_STATE_FULLSCREEN) fullscreen = true;
+    const uint32_t *__unsafe_indexable sdata = (const uint32_t *__unsafe_indexable)(states)->data;
+    for (size_t si = 0; si + sizeof(uint32_t) <= (states)->size; si += sizeof(uint32_t)) {
+        uint32_t s = sdata[si / sizeof(uint32_t)];
+        if (s == XDG_TOPLEVEL_STATE_MAXIMIZED)  maximized = true;
+        else if (s == XDG_TOPLEVEL_STATE_FULLSCREEN) fullscreen = true;
     }
     if (w > 0) tl->req_w = w > 32767 ? 32767 : w;
     if (h > 0) tl->req_h = h > 32767 ? 32767 : h;
@@ -1323,19 +1323,19 @@ static void tl_configure(void *data, struct xdg_toplevel *t, int32_t w, int32_t 
     if (!tl->motif_functions_sent && tl->win)
         mw_apply_motif_functions(tl->win->d, tl->win);
     mw_toplevel_damage(tl);
-}
+ }}
 
 static void tl_close(void *data, struct xdg_toplevel *t)
-{
+{__unsafe { 
     (void)t;
-    MwToplevel *tl = (MwToplevel *)data;
+    MwToplevel *__single tl = ((MwToplevel *__single)((MwToplevel *)data));
     if (tl && tl->win && mw_motif_no_close(tl->win->d, tl->win->id))
         return;   /* the client disabled the close function */
     mw_toplevel_close(tl);
-}
+ }}
 
 static void tl_configure_bounds(void *data, struct xdg_toplevel *t,
                                 int32_t w, int32_t h)
-{ (void)data; (void)t; (void)w; (void)h; }
+{__unsafe {  (void)data; (void)t; (void)w; (void)h;  }}
 static void tl_wm_capabilities(void *data, struct xdg_toplevel *t, struct wl_array *c)
-{ (void)data; (void)t; (void)c; }
+{__unsafe {  (void)data; (void)t; (void)c;  }}

@@ -12,6 +12,7 @@
  * itself at the spot, so this client registers no callbacks, stays alive until
  * the compositor captures a frame, and the runner checks the pixels.
  */
+#include "mw_safe.h"
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 
@@ -20,48 +21,48 @@
 #include <string.h>
 #include <unistd.h>
 
-static XIC ic;
+static XIC _Nullable ic;
 static int got_start, got_draw, got_done, got_caret;
 
 static void preedit_start(XIM im, XPointer cd, XPointer call)
-{
+{__unsafe { 
     (void)im; (void)cd; (void)call;
     got_start = 1;
     printf("XIM:PREEDIT-START\n");
     fflush(stdout);
-}
+ }}
 
 static void preedit_done(XIM im, XPointer cd, XPointer call)
-{
+{__unsafe { 
     (void)im; (void)cd; (void)call;
     got_done = 1;
     printf("XIM:PREEDIT-DONE\n");
     fflush(stdout);
-}
+ }}
 
 static void preedit_draw(XIM im, XPointer cd, XPointer call)
-{
+{__unsafe { 
     (void)im; (void)cd;
-    XIMPreeditDrawCallbackStruct *d = (XIMPreeditDrawCallbackStruct *)call;
+    XIMPreeditDrawCallbackStruct *__single d = ((XIMPreeditDrawCallbackStruct *__single)((XIMPreeditDrawCallbackStruct *)call));
     if (d->text && d->text->string.multi_byte)
         printf("XIM:PREEDIT-DRAW %s\n", d->text->string.multi_byte);
     else
         printf("XIM:PREEDIT-DRAW -\n");
     fflush(stdout);
     got_draw = 1;
-}
+ }}
 
 static void preedit_caret(XIM im, XPointer cd, XPointer call)
-{
+{__unsafe { 
     (void)im; (void)cd; (void)call;
     got_caret = 1;
-}
+ }}
 
 static Window make_window(Display *d)
-{
-    int scr = DefaultScreen(d);
-    Window w = XCreateSimpleWindow(d, RootWindow(d, scr), 0, 0, 200, 80, 0,
-                                   BlackPixel(d, scr), WhitePixel(d, scr));
+{__unsafe { 
+    int scr = XDefaultScreen(d);
+    Window w = XCreateSimpleWindow(d, XRootWindow(d, scr), 0, 0, 200, 80, 0,
+                                   XBlackPixel(d, scr), XWhitePixel(d, scr));
     XSelectInput(d, w, KeyPressMask | ExposureMask | StructureNotifyMask);
     XMapWindow(d, w);
     /* Paint once so the toplevel has a buffer and the compositor considers it
@@ -69,17 +70,17 @@ static Window make_window(Display *d)
     XClearWindow(d, w);
     XSync(d, False);
     return w;
-}
+ }}
 
 static int run_position(Display *d)
-{
+{__unsafe { 
     Window w = make_window(d);
     XIM im = XOpenIM(d, NULL, NULL, NULL);
     if (!im) { printf("XIM:NO-IM\n"); return 1; }
 
     /* The spot is in the client window; the overlay lands there. */
     XPoint spot = { 20, 40 };
-    XVaNestedList pa = XVaCreateNestedList(0, XNSpotLocation, &spot, NULL);
+    XVaNestedList __single pa = XVaCreateNestedList(0, XNSpotLocation, &spot, NULL);
     ic = XCreateIC(im, XNInputStyle, XIMPreeditPosition | XIMStatusNothing,
                    XNClientWindow, w, XNFocusWindow, w,
                    XNPreeditAttributes, pa, NULL);
@@ -97,10 +98,10 @@ static int run_position(Display *d)
         usleep(20000);
     }
     return 0;
-}
+ }}
 
 static int run_callbacks(Display *d)
-{
+{__unsafe { 
     Window w = make_window(d);
     XIM im = XOpenIM(d, NULL, NULL, NULL);
     if (!im) { printf("XIM:NO-IM\n"); return 1; }
@@ -109,7 +110,7 @@ static int run_callbacks(Display *d)
     XIMCallback cb_done  = { (XPointer)NULL, (XIMProc)preedit_done };
     XIMCallback cb_draw  = { (XPointer)NULL, (XIMProc)preedit_draw };
     XIMCallback cb_caret = { (XPointer)NULL, (XIMProc)preedit_caret };
-    XVaNestedList pa = XVaCreateNestedList(0,
+    XVaNestedList __single pa = XVaCreateNestedList(0,
         XNPreeditStartCallback, &cb_start,
         XNPreeditDrawCallback,  &cb_draw,
         XNPreeditCaretCallback, &cb_caret,
@@ -140,7 +141,7 @@ static int run_callbacks(Display *d)
             Status st;
             int n = XmbLookupString(ic, &ev.xkey, buf, sizeof buf, &ks, &st);
             if (n > 0 && (st == XLookupChars || st == XLookupBoth)) {
-                buf[n] = 0;
+                ((char *__unsafe_indexable)(buf))[n] = 0;
                 printf("XIM:COMMIT %s\n", buf);
                 fflush(stdout);
                 commits++;
@@ -153,13 +154,13 @@ static int run_callbacks(Display *d)
     printf("XIM:RESULT start=%d draw=%d done=%d caret=%d commits=%d\n",
            got_start, got_draw, got_done, got_caret, commits);
     return (got_start && got_draw && got_done && commits > 0) ? 0 : 1;
-}
+ }}
 
 int main(int argc, char **argv)
-{
-    Display *d = XOpenDisplay(NULL);
+{__unsafe { 
+    Display *__single d = ((Display *__single)(XOpenDisplay(NULL)));
     if (!d) { printf("XIM:NO-DISPLAY\n"); return 77;  /* skipped: no display */ }
-    if (argc > 1 && strcmp(argv[1], "position") == 0)
+    if (argc > 1 && strcmp(((char * *__unsafe_indexable)(argv))[1], "position") == 0)
         return run_position(d);
     return run_callbacks(d);
-}
+ }}

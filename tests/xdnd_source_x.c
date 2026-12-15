@@ -5,6 +5,7 @@
  * events it sees.  The shim should notice the selection ownership, query the
  * targets, and start a Wayland drag.
  */
+#include "mw_safe.h"
 #include <X11/Xlib.h>
 #include <X11/Xatom.h>
 
@@ -13,25 +14,25 @@
 #include <stdlib.h>
 #include <unistd.h>
 
-static Atom A(Display *d, const char *n) { return XInternAtom(d, n, False); }
+static Atom A(Display *d, const char *n) {__unsafe {  return XInternAtom(d, n, False);  }}
 
 int main(void)
-{
+{__unsafe { 
     setbuf(stdout, NULL);
-    Display *d = XOpenDisplay(NULL);
+    Display *__single d = ((Display *__single)(XOpenDisplay(NULL)));
     if (!d) { fprintf(stderr, "xdnd_source_x: no display\n"); return 77;  /* skipped: no display */ }
-    int scr = DefaultScreen(d);
-    Window w = XCreateSimpleWindow(d, RootWindow(d, scr), 0, 0, 300, 200, 0, 0, 0);
+    int scr = XDefaultScreen(d);
+    Window w = XCreateSimpleWindow(d, XRootWindow(d, scr), 0, 0, 300, 200, 0, 0, 0);
     XSelectInput(d, w, ExposureMask | StructureNotifyMask);
     XMapWindow(d, w);
     XClearWindow(d, w);
     XFlush(d);
 
     long types[4];
-    types[0] = A(d, "text/uri-list");
-    types[1] = A(d, "text/plain;charset=utf-8");
-    types[2] = A(d, "UTF8_STRING");
-    types[3] = A(d, "STRING");
+    ((long *__unsafe_indexable)(types))[0] = A(d, "text/uri-list");
+    ((long *__unsafe_indexable)(types))[1] = A(d, "text/plain;charset=utf-8");
+    ((long *__unsafe_indexable)(types))[2] = A(d, "UTF8_STRING");
+    ((long *__unsafe_indexable)(types))[3] = A(d, "STRING");
     XChangeProperty(d, w, A(d, "XdndTypeList"), XA_ATOM, 32, PropModeReplace,
                     (const unsigned char *)types, 4);
 
@@ -39,7 +40,7 @@ int main(void)
     XFlush(d);
     printf("SRC:DRAG %lu\n", (unsigned long)w);
 
-    const char *payload = "file:///tmp/from-x";
+    const char *__single payload = mw_cstr("file:///tmp/from-x");
     for (;;) {
         XEvent e;
         XNextEvent(d, &e);
@@ -61,7 +62,7 @@ int main(void)
                                 (int)strlen(payload));
             }
             XSelectionEvent se;
-            memset(&se, 0, sizeof se);
+            mw_memset(&se, 0, sizeof se);
             se.type = SelectionNotify;
             se.display = d;
             se.requestor = e.xselectionrequest.requestor;
@@ -73,4 +74,4 @@ int main(void)
             XFlush(d);
         }
     }
-}
+ }}

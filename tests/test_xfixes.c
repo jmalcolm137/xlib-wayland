@@ -7,6 +7,7 @@
  * images and names, hide/show, window shape regions, region expansion,
  * pointer barriers and the client disconnect mode.
  */
+#include "mw_safe.h"
 #include <X11/Xlib.h>
 #include <X11/Xatom.h>
 #include <X11/cursorfont.h>
@@ -22,26 +23,26 @@
 
 static int region_is(Display *d, XserverRegion r, short x, short y,
                      unsigned short w, unsigned short h)
-{
+{__unsafe { 
     int n = -1;
-    XRectangle *rects = XFixesFetchRegion(d, r, &n);
-    int ok = n == 1 && rects[0].x == x && rects[0].y == y &&
-             rects[0].width == w && rects[0].height == h;
+    XRectangle *__single rects = ((XRectangle *__single)(XFixesFetchRegion(d, r, &n)));
+    int ok = n == 1 && ((XRectangle *__unsafe_indexable)(rects))[0].x == x && ((XRectangle *__unsafe_indexable)(rects))[0].y == y &&
+             ((XRectangle *__unsafe_indexable)(rects))[0].width == w && ((XRectangle *__unsafe_indexable)(rects))[0].height == h;
     XFree(rects);
     return ok;
-}
+ }}
 
 int main(void)
-{
-    Display *d = XOpenDisplay(NULL);
+{__unsafe { 
+    Display *__single d = ((Display *__single)(XOpenDisplay(NULL)));
     if (!d)
         return mw_no_display();
 
     int base = 0, eb = 0;
     CHECK(XFixesQueryExtension(d, &base, &eb));
 
-    int scr = DefaultScreen(d);
-    Window w = XCreateSimpleWindow(d, RootWindow(d, scr), 0, 0, 100, 100, 0, 0, 0);
+    int scr = XDefaultScreen(d);
+    Window w = XCreateSimpleWindow(d, XRootWindow(d, scr), 0, 0, 100, 100, 0, 0, 0);
     XSelectInput(d, w, StructureNotifyMask);
     XMapWindow(d, w);
     XFlush(d);
@@ -61,7 +62,7 @@ int main(void)
             XEvent e;
             XNextEvent(d, &e);
             if (e.type == base) {
-                XFixesSelectionNotifyEvent *sn = (XFixesSelectionNotifyEvent *)&e;
+                XFixesSelectionNotifyEvent *__single sn = ((XFixesSelectionNotifyEvent *__single)((XFixesSelectionNotifyEvent *)&e));
                 got = sn->selection == sel && sn->owner == w;
                 NOTE("XFIXES:GOT sel=%lu owner=0x%lx subtype=%d",
                      (unsigned long)sn->selection, (unsigned long)sn->owner,
@@ -73,7 +74,7 @@ int main(void)
     CHECK(got);
 
     /* Xcursor: settings, a themed cursor by shape, and an image cursor. */
-    char *theme = XcursorGetTheme(d);
+    char *__single theme = mw_cstr(XcursorGetTheme(d));
     free(theme);
     XcursorSetDefaultSize(d, 32);
     XcursorSetTheme(d, "Adwaita");
@@ -81,10 +82,10 @@ int main(void)
     Cursor shape = XcursorShapeLoadCursor(d, XC_left_ptr);
     CHECK(shape != None);
 
-    XcursorImage *img = XcursorImageCreate(4, 3);
+    XcursorImage *__single img = ((XcursorImage *__single)(XcursorImageCreate(4, 3)));
     Cursor image = None;
     if (img) {
-        for (int i = 0; i < 12; i++) img->pixels[i] = 0xff003000u + (unsigned)i;
+        for (int i = 0; i < 12; i++) ((XcursorPixel *__unsafe_indexable)(img->pixels))[i] = 0xff003000u + (unsigned)i;
         img->xhot = 1; img->yhot = 2;
         image = XcursorImageLoadCursor(d, img);
         XcursorImageDestroy(img);
@@ -95,16 +96,16 @@ int main(void)
 
     /* XFixesGetCursorImage reports the cursor last defined, pixels and all. */
     XDefineCursor(d, w, image);
-    XFixesCursorImage *ci = XFixesGetCursorImage(d);
+    XFixesCursorImage *__single ci = ((XFixesCursorImage *__single)(XFixesGetCursorImage(d)));
     CHECK(ci && ci->width == 4 && ci->height == 3 && ci->xhot == 1 && ci->yhot == 2);
-    CHECK(ci && ci->pixels[0] == 0xff003000ul && ci->pixels[11] == 0xff00300bul);
+    CHECK(ci && ((__typeof__(*(ci->pixels)) *__unsafe_indexable)(ci->pixels))[0] == 0xff003000ul && ((__typeof__(*(ci->pixels)) *__unsafe_indexable)(ci->pixels))[11] == 0xff00300bul);
     CHECK(ci && ci->cursor_serial == image);
     XFree(ci);
 
     /* Names: set and read back; a theme cursor carries its theme name. */
     XFixesSetCursorName(d, image, "mw-test-cursor");
     Atom atom = None;
-    const char *name = XFixesGetCursorName(d, image, &atom);
+    const char *__single name = mw_cstr(XFixesGetCursorName(d, image, &atom));
     CHECK(name && !strcmp(name, "mw-test-cursor") &&
           atom == XInternAtom(d, "mw-test-cursor", True));
     free((void *)name);
@@ -119,7 +120,7 @@ int main(void)
         CHECK(ci->name && !strcmp(ci->name, "left_ptr"));
         unsigned long opaque = 0;
         for (int i = 0; i < ci->width * ci->height; i++)
-            if (ci->pixels[i] >> 24) opaque++;
+            if (((unsigned long *__unsafe_indexable)(ci->pixels))[i] >> 24) opaque++;
         CHECK(opaque > 0);
         XFree(ci);
     } else {
@@ -155,7 +156,7 @@ int main(void)
                        &wc, &hc);
     CHECK(bshaped && xb == 15 && yb == 15 && wb == 30 && hb == 20);
     int n = 0, ordering;
-    XRectangle *sh = XShapeGetRectangles(d, w, ShapeBounding, &n, &ordering);
+    XRectangle *__single sh = ((XRectangle *__single)(XShapeGetRectangles(d, w, ShapeBounding, &n, &ordering)));
     CHECK(n == 1 && sh && sh[0].x == 15 && sh[0].width == 30);
     XFree(sh);
     XserverRegion wr = XFixesCreateRegionFromWindow(d, w, WindowRegionBounding);
@@ -195,4 +196,4 @@ int main(void)
     XSync(d, False);
     XCloseDisplay(d);
     return mw_test_done();
-}
+ }}

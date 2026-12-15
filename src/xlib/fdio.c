@@ -2,6 +2,7 @@
  * clipboard pipe, a broker socket) without the peer being able to kill or
  * hang the X client. */
 #define _GNU_SOURCE
+#include "mw_safe.h"
 #include "internal.h"
 
 #include <errno.h>
@@ -18,11 +19,11 @@
 #include <sys/socket.h>
 
 static uint64_t mono_ms(void)
-{
+{__unsafe { 
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
-}
+ }}
 
 /* Write all `len` bytes to `fd`.
  *  - SIGPIPE is blocked for the write, and one it raised is consumed, so a
@@ -33,9 +34,9 @@ static uint64_t mono_ms(void)
  *  - EINTR and short writes are retried.
  * Returns 0 when everything was written, -1 otherwise. */
 int mw_write_all(int fd, const void *buf, size_t len, int timeout_ms)
-{
+{__unsafe { 
     if (fd < 0) return -1;
-    const char *p = buf;
+    const char *__single p = mw_cstr(buf);
     int fl = fcntl(fd, F_GETFL);
     if (fl >= 0 && !(fl & O_NONBLOCK)) fcntl(fd, F_SETFL, fl | O_NONBLOCK);
 
@@ -49,7 +50,7 @@ int mw_write_all(int fd, const void *buf, size_t len, int timeout_ms)
     bool epipe = false;
     while (len > 0) {
         ssize_t n = write(fd, p, len);
-        if (n > 0) { p += n; len -= (size_t)n; continue; }
+        if (n > 0) { (p = ((const char *)mw_forge((( (const char *__unsafe_indexable)(p)) + (n))))); len -= (size_t)n; continue; }
         if (n < 0 && errno == EINTR) continue;
         if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
             uint64_t now = mono_ms();
@@ -75,13 +76,13 @@ int mw_write_all(int fd, const void *buf, size_t len, int timeout_ms)
     pthread_sigmask(SIG_SETMASK, &old, NULL);
     if (fl >= 0 && !(fl & O_NONBLOCK)) fcntl(fd, F_SETFL, fl);
     return rc;
-}
+ }}
 
 /* One non-blocking write attempt, with the same SIGPIPE handling: the number
  * of bytes written (0 when the peer is not ready), or -1 on an error such as
  * the peer having gone away. */
 ssize_t mw_write_some(int fd, const void *buf, size_t len)
-{
+{__unsafe { 
     if (fd < 0) return -1;
     if (len == 0) return 0;
     int fl = fcntl(fd, F_GETFL);
@@ -101,7 +102,7 @@ ssize_t mw_write_some(int fd, const void *buf, size_t len)
     if (fl >= 0 && !(fl & O_NONBLOCK)) fcntl(fd, F_SETFL, fl);
     if (n < 0) return (err == EAGAIN || err == EWOULDBLOCK) ? 0 : -1;
     return n;
-}
+ }}
 
 /* The directory for the files and sockets shim processes share:
  * $XDG_RUNTIME_DIR/xlib-wayland, or /tmp/xlib-wayland-<uid> without one.
@@ -110,12 +111,12 @@ ssize_t mw_write_some(int fd, const void *buf, size_t len)
  * created first by another user, who would then own (or symlink) the files
  * in it.  False when there is no safe directory. */
 bool mw_runtime_dir(char *buf, size_t n)
-{
-    const char *rt = mw_secure_getenv("XDG_RUNTIME_DIR");
+{__unsafe { 
+    const char *__single rt = mw_cstr(mw_secure_getenv("XDG_RUNTIME_DIR"));
     int w;
     /* The XDG spec requires an absolute path; a relative one would resolve
      * against whatever directory the client happens to run in. */
-    if (rt && *rt && rt[0] != '/') return false;
+    if (rt && *rt && ((const char *__unsafe_indexable)(rt))[0] != '/') return false;
     if (rt && *rt) w = snprintf(buf, n, "%s/xlib-wayland", rt);
     else           w = snprintf(buf, n, "/tmp/xlib-wayland-%u", (unsigned)getuid());
     if (w < 0 || (size_t)w >= n) return false;
@@ -125,17 +126,17 @@ bool mw_runtime_dir(char *buf, size_t n)
         st.st_uid != getuid() || (st.st_mode & 077) != 0)
         return false;
     return true;
-}
+ }}
 
 bool mw_fd_owned_regular(int fd)
-{
+{__unsafe { 
     struct stat st;
     return fd >= 0 && fstat(fd, &st) == 0 && S_ISREG(st.st_mode) &&
            st.st_uid == getuid();
-}
+ }}
 
 int mw_state_open(const char *path, int flags, int lock_op)
-{
+{__unsafe { 
     if (!path || !*path) return -1;
     int fd = open(path, flags | O_NOFOLLOW | O_CLOEXEC, 0600);
     if (fd < 0) return -1;
@@ -151,15 +152,15 @@ int mw_state_open(const char *path, int flags, int lock_op)
         }
     }
     return fd;
-}
+ }}
 
 char *mw_state_read(int fd, size_t max_bytes, size_t *out_len)
-{
+{__unsafe { 
     if (out_len) *out_len = 0;
     if (fd < 0) return NULL;
     size_t cap = 4096;
     if (max_bytes && cap > max_bytes) cap = max_bytes;
-    char *buf = malloc(cap + 1);
+    char *__single buf = mw_v(malloc(cap + 1));
     if (!buf) return NULL;
     size_t n = 0;
     for (;;) {
@@ -167,37 +168,37 @@ char *mw_state_read(int fd, size_t max_bytes, size_t *out_len)
         if (n == cap) {
             size_t ncap = cap * 2;
             if (max_bytes && ncap > max_bytes) ncap = max_bytes;
-            char *nb = realloc(buf, ncap + 1);
+            char *__single nb = mw_v(realloc(buf, ncap + 1));
             if (!nb) { free(buf); return NULL; }
             buf = nb;
             cap = ncap;
         }
         size_t want = cap - n;
-        ssize_t r = read(fd, buf + n, want);
+        ssize_t r = read(fd, ((char *)mw_forge((( (char *__unsafe_indexable)(buf)) + (n)))), want);
         if (r > 0) { n += (size_t)r; continue; }
         if (r == 0) break;
         if (errno == EINTR) continue;
         free(buf);
         return NULL;
     }
-    buf[n] = '\0';
+    ((char *__unsafe_indexable)(buf))[n] = '\0';
     if (out_len) *out_len = n;
     return buf;
-}
+ }}
 
 /* The runtime directory is 0700, but a socket path is still reachable by
  * anyone who can traverse to it (a misconfigured or shared XDG_RUNTIME_DIR,
  * a /tmp fallback).  Only talk to processes of the same user. */
 bool mw_peer_is_self(int fd)
-{
+{__unsafe { 
     struct ucred cred;
     socklen_t clen = sizeof cred;
     return fd >= 0 &&
            getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &cred, &clen) == 0 &&
            clen == sizeof cred && cred.uid == getuid();
-}
+ }}
 
 const char *mw_secure_getenv(const char *name)
-{
+{__unsafe { 
     return secure_getenv(name);
-}
+ }}

@@ -2,6 +2,7 @@
  * in Xorg, over libX11's window shape), the extension error handler, the
  * Generic Event Extension query, and the obsolete extensions, which must all
  * report themselves absent.  Needs a compositor (run by `meson test`). */
+#include "mw_safe.h"
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <X11/Xproto.h>
@@ -25,16 +26,16 @@ static int handler_calls;
 static char handler_ext[64], handler_reason[64];
 
 static int ext_handler(Display *d, _Xconst char *ext, _Xconst char *reason)
-{
+{__unsafe { 
     (void)d;
     handler_calls++;
     strncpy(handler_ext, ext, sizeof handler_ext - 1);
     strncpy(handler_reason, reason, sizeof handler_reason - 1);
     return 0;
-}
+ }}
 
 static void check_shape(Display *d, Window w)
-{
+{__unsafe { 
     int ev = 0, err = 0, maj = 0, min = 0;
     CHECK(XShapeQueryExtension(d, &ev, &err));
     CHECK(XShapeQueryVersion(d, &maj, &min) && maj == 1);
@@ -42,8 +43,8 @@ static void check_shape(Display *d, Window w)
     XRectangle r[2] = { { 0, 0, 10, 10 }, { 20, 0, 10, 10 } };
     XShapeCombineRectangles(d, w, ShapeBounding, 0, 0, r, 2, ShapeSet, Unsorted);
     int n = 0, ord = 0;
-    XRectangle *got = XShapeGetRectangles(d, w, ShapeBounding, &n, &ord);
-    CHECK(got && n == 2 && got[1].x == 20 && got[1].width == 10);
+    XRectangle *__single got = ((XRectangle *__single)(XShapeGetRectangles(d, w, ShapeBounding, &n, &ord)));
+    CHECK(got && n == 2 && ((__typeof__(*(got)) *__unsafe_indexable)(got))[1].x == 20 && ((__typeof__(*(got)) *__unsafe_indexable)(got))[1].width == 10);
     XFree(got);
 
     XShapeOffsetShape(d, w, ShapeBounding, 5, 0);
@@ -77,7 +78,7 @@ static void check_shape(Display *d, Window w)
     got = XShapeGetRectangles(d, w, ShapeBounding, &n, &ord);
     CHECK(got && n == 2 &&
           got[0].x == 10 && got[0].y == 20 && got[0].width == 4 && got[0].height == 2 &&
-          got[1].x == 14 && got[1].y == 22 && got[1].width == 2 && got[1].height == 2);
+          ((__typeof__(*(got)) *__unsafe_indexable)(got))[1].x == 14 && ((__typeof__(*(got)) *__unsafe_indexable)(got))[1].y == 22 && ((__typeof__(*(got)) *__unsafe_indexable)(got))[1].width == 2 && ((__typeof__(*(got)) *__unsafe_indexable)(got))[1].height == 2);
     XFree(got);
     XFreePixmap(d, mask);
 
@@ -85,10 +86,10 @@ static void check_shape(Display *d, Window w)
     XShapeCombineMask(d, w, ShapeBounding, 0, 0, None, ShapeSet);
     CHECK(XShapeQueryExtents(d, w, &bs, &xb, &yb, &wb, &hb, &cs, &xc, &yc, &wc, &hc));
     CHECK(!bs && wb == 50);
-}
+ }}
 
 static void check_extutil(Display *d)
-{
+{__unsafe { 
     /* XMissingExtension goes through the handler, which can be replaced and
      * restored; passing NULL reinstates the default. */
     XextErrorHandler old = XSetExtensionErrorHandler(ext_handler);
@@ -106,10 +107,10 @@ static void check_extutil(Display *d)
 
     int prio = -1;
     CHECK(XSyncGetPriority(d, None, &prio) && prio == 0);
-}
+ }}
 
 static void check_obsolete(Display *d, Window w)
-{
+{__unsafe { 
     int a = 1, b = 1, c = 1;
     CHECK(!XmbufQueryExtension(d, &a, &b));
     Multibuffer bufs[2];
@@ -119,7 +120,7 @@ static void check_obsolete(Display *d, Window w)
     XAppGroup g = 1;
     CHECK(!XagCreateNonembeddedApplicationGroup(d, &g) && g == None);
     CHECK(!XcupQueryVersion(d, &a, &b));
-    XColor *cols = (XColor *)1;
+    XColor *__single cols = (XColor *)mw_v(__unsafe_forge_single(void *, (void *)(uintptr_t)1));
     CHECK(!XcupGetReservedColormapEntries(d, 0, &cols, &a) && !cols && a == 0);
     CHECK(!XeviQueryExtension(d));
     CHECK(!XLbxQueryExtension(d, &a, &b, &c));
@@ -127,14 +128,14 @@ static void check_obsolete(Display *d, Window w)
     unsigned long sz = 1;
     CHECK(XTestQueryInputSize(d, &sz) == -1);
     CHECK(XTestFlush(d) == -1);
-}
+ }}
 
 int main(void)
-{
-    Display *d = XOpenDisplay(NULL);
+{__unsafe { 
+    Display *__single d = ((Display *__single)(XOpenDisplay(NULL)));
     if (!d)
         return mw_no_display();
-    Window w = XCreateSimpleWindow(d, DefaultRootWindow(d), 0, 0, 50, 40, 0, 0, 0);
+    Window w = XCreateSimpleWindow(d, XDefaultRootWindow(d), 0, 0, 50, 40, 0, 0, 0);
 
     check_shape(d, w);
     check_extutil(d);
@@ -143,4 +144,4 @@ int main(void)
     XDestroyWindow(d, w);
     XCloseDisplay(d);
     return mw_test_done();
-}
+ }}

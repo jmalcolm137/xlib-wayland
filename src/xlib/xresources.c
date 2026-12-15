@@ -6,6 +6,7 @@
  * server and no xrdb, nothing populates it, so applications lose all their
  * resource-driven configuration.  We synthesise it from the usual files.
  */
+#include "mw_safe.h"
 #include "internal.h"
 
 #include <stdio.h>
@@ -18,14 +19,14 @@
 /* Append n bytes, then a newline unless they already end with one. */
 static void append_str(char **buf, size_t *len, size_t *cap,
                        const char *s, size_t n)
-{
+{__unsafe { 
     if (n > SIZE_MAX - 2 || *len > SIZE_MAX - n - 2) return;
     if (!MW_GROW(*buf, *cap, *len + n + 2)) return;
-    memcpy(*buf + *len, s, n);
+    mw_memcpy(((char *)mw_forge((( (char *__unsafe_indexable)(*buf)) + (*len)))), s, n);
     *len += n;
-    if (n == 0 || s[n - 1] != '\n') (*buf)[(*len)++] = '\n';
-    (*buf)[*len] = 0;
-}
+    if (n == 0 || ((const char *__unsafe_indexable)(s))[n - 1] != '\n') ((char *__unsafe_indexable)((*buf)))[(*len)++] = '\n';
+    ((char *__unsafe_indexable)((*buf)))[*len] = 0;
+ }}
 
 /* A resource file goes in as it is.  Reading it line by line and adding a
  * newline to each (fgets keeps its own) turned "...\\<newline>" into a
@@ -34,68 +35,68 @@ static void append_str(char **buf, size_t *len, size_t *cap,
 #define XRES_FILE_MAX ((size_t)4 << 20)
 
 static void append_file(char **buf, size_t *len, size_t *cap, const char *path)
-{
+{__unsafe { 
     if (!path || !*path) return;
-    FILE *f = fopen(path, "r");
+    FILE *__single f = ((FILE *__single)(fopen(path, "r")));
     if (!f) return;
     struct stat st;
     if (fstat(fileno(f), &st) != 0 || !S_ISREG(st.st_mode)) {
         fclose(f);
         return;
     }
-    char *text = NULL;
+    char *__single text = mw_cstr(NULL);
     size_t tl = 0, tc = 0;
     for (;;) {
         if (tl >= XRES_FILE_MAX) break;
         if (tl + 65536 > tc) {
             size_t nc = tc ? tc * 2 : 65536;
             if (nc > XRES_FILE_MAX) nc = XRES_FILE_MAX;
-            char *nt = realloc(text, nc);
+            char *__single nt = mw_v(realloc(text, nc));
             if (!nt) { free(text); fclose(f); return; }
             text = nt;
             tc = nc;
         }
-        size_t n = fread(text + tl, 1, tc - tl, f);
+        size_t n = fread(((char *)mw_forge((( (char *__unsafe_indexable)(text)) + (tl)))), 1, tc - tl, f);
         if (n == 0) break;
         tl += n;
     }
     fclose(f);
     if (text && tl) append_str(buf, len, cap, text, tl);
     free(text);
-}
+ }}
 
 static void append_dir(char **buf, size_t *len, size_t *cap, const char *dir)
-{
+{__unsafe { 
     if (!dir) return;
     struct stat st;
     if (stat(dir, &st) != 0) return;
     if (S_ISREG(st.st_mode)) { append_file(buf, len, cap, dir); return; }
     if (!S_ISDIR(st.st_mode)) return;
-    struct dirent **list = NULL;
+    struct dirent **__single list = ((struct dirent **__single)(NULL));
     int n = scandir(dir, &list, NULL, alphasort);
     if (n < 0) return;
     char path[PATH_MAX];
     for (int i = 0; i < n; i++) {
-        if (list[i]->d_name[0] != '.') {
-            snprintf(path, sizeof path, "%s/%s", dir, list[i]->d_name);
+        if (((char *__unsafe_indexable)(((struct dirent * *__unsafe_indexable)(list))[i]->d_name))[0] != '.') {
+            snprintf(path, sizeof path, "%s/%s", dir, ((struct dirent * *__unsafe_indexable)(list))[i]->d_name);
             struct stat es;
             if (stat(path, &es) == 0 && S_ISREG(es.st_mode))
                 append_file(buf, len, cap, path);
         }
-        free(list[i]);
+        free(((struct dirent * *__unsafe_indexable)(list))[i]);
     }
     free(list);
-}
+ }}
 
 void mw_load_resources(Display *d)
-{
-    XDisplayImpl *dp = MWD(d);
-    char *buf = NULL;
+{__unsafe { 
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
+    char *__single buf = mw_cstr(NULL);
     size_t len = 0, cap = 0;
 
     char path[PATH_MAX];
-    const char *home = getenv("HOME");
-    const char *xenv = mw_secure_getenv("XENVIRONMENT");
+    const char *__single home = mw_cstr(mw_getenv("HOME"));
+    const char *__single xenv = mw_cstr(mw_secure_getenv("XENVIRONMENT"));
 
     /* System-wide defaults first, then per-user (later entries win on
      * conflicting resources in Xrm's last-write-wins model). */
@@ -122,7 +123,7 @@ void mw_load_resources(Display *d)
      * the user's generic files. */
     append_file(&buf, &len, &cap, "/etc/xlib-wayland/Xresources");
     append_dir(&buf, &len, &cap, "/usr/share/xlib-wayland/Xresources");
-    const char *xdg = getenv("XDG_CONFIG_HOME");
+    const char *__single xdg = mw_cstr(mw_getenv("XDG_CONFIG_HOME"));
     if (xdg && *xdg) {
         snprintf(path, sizeof path, "%s/xlib-wayland/Xresources", xdg);
         append_file(&buf, &len, &cap, path);
@@ -131,7 +132,7 @@ void mw_load_resources(Display *d)
         append_file(&buf, &len, &cap, path);
     }
 
-    if (!buf) { buf = strdup(""); len = 0; cap = 1; }
+    if (!buf) { buf = mw_strdup(""); len = 0; cap = 1; }
 
     /* The session manager's colour server (dtsession) publishes the CDE palette
      * as RESOURCE_MANAGER.  Every client here runs its own X server, so that
@@ -144,7 +145,7 @@ void mw_load_resources(Display *d)
         Atom st = None;
         int sf = 0;
         unsigned long sn = 0;
-        unsigned char *sd = NULL;
+        unsigned char *__single sd = ((unsigned char *__single)(NULL));
         if (mw_smprop_lookup(d, rm, &st, &sf, &sn, &sd)) {
             if (sd && sn > 0)
                 append_str(&buf, &len, &cap, (const char *)sd, (size_t)sn);
@@ -162,4 +163,4 @@ void mw_load_resources(Display *d)
         mw_set_prop(d, mw_window(d, root), ra, XA_STRING, 8,
                     (const unsigned char *)buf, (unsigned long)len);
     }
-}
+ }}
