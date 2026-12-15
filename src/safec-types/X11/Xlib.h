@@ -164,4 +164,11 @@ GC _Nullable XCreateGC(Display *dpy, Drawable d, unsigned long valuemask,
                        XGCValues *values);
 Atom XInternAtom(Display *dpy, _Xconst char *__null_terminated atom_name,
                  Bool only_if_exists);
+int XStoreBytes(Display *dpy, _Xconst char *__null_terminated _Nullable bytes,
+                int nbytes);
+int XStoreBuffer(Display *dpy, _Xconst char *__null_terminated _Nullable bytes,
+                 int nbytes, int buffer);
+char *_Nullable XFetchBytes(Display *dpy, int *_Nullable nbytes);
+char *_Nullable XFetchBuffer(Display *dpy, int *_Nullable nbytes, int buffer);
+int XRotateBuffers(Display *dpy, int rotate);
 #endif

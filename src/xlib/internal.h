@@ -297,7 +297,7 @@ struct MwSelection {
     Atom            selection;
     Window          owner;
     Time            time;
-    struct MwSelection *_Unchecked _Nullable next;
+    struct MwSelection *_Nullable next;
 };
 
 /* ------------------------------------------------- Wayland clipboard bridge */
@@ -824,7 +824,7 @@ typedef struct _XDisplay {
     } wake;
 
     /* selections */
-    MwSelection                 *_Unchecked _Nullable selections;
+    MwSelection                 *_Nullable selections;
 
     /* Xlib contexts (XSaveContext/XFindContext) */
     struct MwContext            *_Nullable contexts;
@@ -845,7 +845,7 @@ typedef struct _XDisplay {
     struct MwXFont             *_Unchecked _Nullable default_font;
 
     /* cut buffers */
-    unsigned char              *_Unchecked _Nullable cutbuf[8];
+    unsigned char              *_Nullable cutbuf[8];
     size_t                      cutbuf_len[8];
 
     /* Coalescing: when the last damage flush happened, so that a client which
