@@ -11,7 +11,7 @@
   59 src/xlib/atom.c
   27 src/xlib/broker.c
   11 src/xlib/cde.c
-  27 src/xlib/color.c
+   2 src/xlib/color.c
    8 src/xlib/compat.c
    1 src/xlib/context.c
   27 src/xlib/cursor.c

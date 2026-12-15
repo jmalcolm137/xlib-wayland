@@ -10,51 +10,58 @@
 
 /* ------------------------------------------------------------- colormaps */
 
+/* Object-table registration is type-erased through void *; keep the cast
+ * from MwColormap * at this audited boundary. */
+__unsafe static void color_register(Display *d, XID id, MwColormap *cm)
+{
+    mw_register(d, id, MW_OBJ_COLORMAP, cm);
+}
+
 Colormap XCreateColormap(Display *d, Window w, Visual *visual, int alloc)
-{__unsafe { 
+{ 
     (void)w; (void)alloc;
     MwColormap *__single cm = ((MwColormap *__single)(calloc(1, sizeof *cm)));
     if (!cm) return None;
     cm->id = mw_alloc_id(d);
     cm->screen = MWSCR(d);
     cm->visual = visual ? visual : &MWD(d)->visual;
-    mw_register(d, cm->id, MW_OBJ_COLORMAP, cm);
+    color_register(d, cm->id, cm);
     return cm->id;
- }}
+ }
 
 int XFreeColormap(Display *d, Colormap cmap)
-{__unsafe { 
+{ 
     MwColormap *__single cm = ((MwColormap *__single)(mw_colormap(d, cmap)));
     if (cm) { mw_unregister(d, cmap); free(cm); }
     return 1;
- }}
+ }
 
 Colormap XCopyColormapAndFree(Display *d, Colormap cmap)
-{__unsafe { 
+{ 
     MwColormap *__single cm = ((MwColormap *__single)(mw_colormap(d, cmap)));
     return XCreateColormap(d, MWSCR(d)->root,
                            cm ? cm->visual : &MWD(d)->visual, AllocNone);
- }}
+ }
 
-int XInstallColormap(Display *d, Colormap cmap) {__unsafe {  (void)d; (void)cmap; return 1;  }}
-int XUninstallColormap(Display *d, Colormap cmap) {__unsafe {  (void)d; (void)cmap; return 1;  }}
+int XInstallColormap(Display *d, Colormap cmap) {  (void)d; (void)cmap; return 1;  }
+int XUninstallColormap(Display *d, Colormap cmap) {  (void)d; (void)cmap; return 1;  }
 
-Colormap *XListInstalledColormaps(Display *d, Window w, int *nret)
-{__unsafe { 
+Colormap *_Nullable XListInstalledColormaps(Display *d, Window w, int *_Nullable nret)
+{
     (void)w;
-    Colormap *__single cmaps = ((Colormap *__single)(malloc(sizeof(Colormap))));
+    Colormap *__bidi_indexable cmaps = malloc(sizeof(Colormap));
     if (!cmaps) { if (nret) *nret = 0; return NULL; }
-    ((Colormap *__unsafe_indexable)(cmaps))[0] = MWSCR(d)->cmap;
+    cmaps[0] = MWSCR(d)->cmap;
     if (nret) *nret = 1;
     return cmaps;
- }}
+ }
 
 /* ---------------------------------------------------------------- colours */
 
-static unsigned short c8to16(unsigned int v) {__unsafe {  return (unsigned short)(v * 257);  }}
+static unsigned short c8to16(unsigned int v) {  return (unsigned short)(v * 257);  }
 
 int XQueryColor(Display *d, Colormap cmap, XColor *def)
-{__unsafe { 
+{ 
     (void)d; (void)cmap;
     unsigned long px = def->pixel;
     def->red   = c8to16((px >> 16) & 0xff);
@@ -62,31 +69,32 @@ int XQueryColor(Display *d, Colormap cmap, XColor *def)
     def->blue  = c8to16(px & 0xff);
     def->flags = DoRed | DoGreen | DoBlue;
     return 1;
- }}
+ }
 
-int XQueryColors(Display *d, Colormap cmap, XColor *defs, int ncolors)
-{__unsafe { 
-    for (int i = 0; i < ncolors; i++) XQueryColor(d, cmap, ((XColor *)mw_forge(&((XColor *__unsafe_indexable)(defs))[i])));
+int XQueryColors(Display *d, Colormap cmap,
+                XColor *__counted_by_or_null(ncolors) defs, int ncolors)
+{
+    for (int i = 0; i < ncolors; i++) XQueryColor(d, cmap, &defs[i]);
     return 1;
- }}
+ }
 
-int XStoreColor(Display *d, Colormap cmap, XColor *c) {__unsafe {  (void)d; (void)cmap; (void)c; return 1;  }}
-int XStoreColors(Display *d, Colormap cmap, XColor *c, int n) {__unsafe {  (void)d; (void)cmap; (void)c; (void)n; return 1;  }}
+int XStoreColor(Display *d, Colormap cmap, XColor *c) {  (void)d; (void)cmap; (void)c; return 1;  }
+int XStoreColors(Display *d, Colormap cmap, XColor *c, int n) {  (void)d; (void)cmap; (void)c; (void)n; return 1;  }
 
 int XAllocColor(Display *d, Colormap cmap, XColor *def)
-{__unsafe { 
+{ 
     (void)d; (void)cmap;
     def->pixel = ((unsigned long)(def->red   >> 8) << 16)
                | ((unsigned long)(def->green >> 8) <<  8)
                | ((unsigned long)(def->blue  >> 8));
     def->flags = DoRed | DoGreen | DoBlue;
     return 1;
- }}
+ }
 
 int XAllocColorCells(Display *d, Colormap cmap, Bool contig,
                      unsigned long *planes, unsigned int nplanes,
                      unsigned long *pixels, unsigned int ncolors)
-{__unsafe { 
+{ 
     /* The only visuals are TrueColor, whose colormaps are read-only: a real
      * server fails this, and clients fall back to XAllocColor.  Claiming
      * success handed out pixels 0, 1, 2 ... that XStoreColor cannot change,
@@ -94,62 +102,69 @@ int XAllocColorCells(Display *d, Colormap cmap, Bool contig,
     (void)d; (void)cmap; (void)contig; (void)planes; (void)nplanes;
     (void)pixels; (void)ncolors;
     return 0;
- }}
+ }
 
 int XFreeColors(Display *d, Colormap cmap, unsigned long *pixels,
                 int npixels, unsigned long planes)
-{__unsafe {  (void)d; (void)cmap; (void)pixels; (void)npixels; (void)planes; return 1;  }}
+{  (void)d; (void)cmap; (void)pixels; (void)npixels; (void)planes; return 1;  }
 
 /* ----------------------------------------------------------- rgb.txt names */
 
-typedef struct { char *_Unchecked _Nullable name; unsigned char r, g, b; } NamedColor;
+typedef struct { char *__null_terminated _Nullable name; unsigned char r, g, b; } NamedColor;
 static NamedColor *_Nullable g_named;
 static int g_nnamed;
 
 /* The standard X11 colour database (rgb.txt), embedded at build time because
  * it is not installed on all systems. */
-static const struct { const char *_Unchecked _Nullable n; int r, g, b; } rgb_table[] = {
+static const struct { const char *__null_terminated n; int r, g, b; } rgb_table[] = {
 #include "rgb_table.h"
 };
 
 static pthread_once_t rgb_once = PTHREAD_ONCE_INIT;
 
 static void load_rgb_once(void)
-{__unsafe { 
-    const char *paths[] = { "/usr/share/X11/rgb.txt", "/etc/X11/rgb.txt", NULL };
-    FILE *__single f = ((FILE *__single)(NULL));
-    for (int i = 0; ((const char * *__unsafe_indexable)(paths))[i]; i++) { f = fopen(((const char * *__unsafe_indexable)(paths))[i], "r"); if (f) break; }
+{
+    static const char *const paths[] = { "/usr/share/X11/rgb.txt",
+                                         "/etc/X11/rgb.txt", NULL };
+    FILE *__single f = NULL;
+    for (int i = 0; paths[i]; i++) {
+        f = fopen(paths[i], "r");
+        if (f) break;
+    }
     if (!f) { g_nnamed = -1; return; }
     char line[256];
     int cap = 1024;
-    g_named = calloc(cap, sizeof(NamedColor));
-    if (!g_named) { fclose(f); g_nnamed = -1; return; }
+    NamedColor *__bidi_indexable named = calloc((size_t)cap, sizeof *named);
+    if (!named) { fclose(f); g_nnamed = -1; return; }
+    int n = 0;
     while (fgets(line, sizeof line, f)) {
-        if (((char *__unsafe_indexable)(line))[0] == '!' || ((char *__unsafe_indexable)(line))[0] == '#') continue;
+        if (line[0] == '!' || line[0] == '#') continue;
         int r, g, b;
         char name[200];
         if (sscanf(line, "%d %d %d %199[^\n]", &r, &g, &b, name) == 4) {
-            char *__single p = mw_cstr(name);
-            while (*p == ' ' || *p == '\t') ({ char * __mw_old = (p); (p) = ((char *)mw_forge((( (char *__unsafe_indexable)(p)) + (1)))); __mw_old; });
-            if (g_nnamed >= cap) break;
-            ((NamedColor *__unsafe_indexable)(g_named))[g_nnamed].name = mw_strdup(p);
-            ((NamedColor *__unsafe_indexable)(g_named))[g_nnamed].r = (unsigned char)r;
-            ((NamedColor *__unsafe_indexable)(g_named))[g_nnamed].g = (unsigned char)g;
-            ((NamedColor *__unsafe_indexable)(g_named))[g_nnamed].b = (unsigned char)b;
-            g_nnamed++;
+            size_t k = 0;
+            while (name[k] == ' ' || name[k] == '\t') k++;
+            if (n >= cap) break;
+            named[n].name = strndup(name + k, sizeof name - k);
+            named[n].r = (unsigned char)r;
+            named[n].g = (unsigned char)g;
+            named[n].b = (unsigned char)b;
+            n++;
         }
     }
     fclose(f);
- }}
+    g_named = named;
+    g_nnamed = n;
+ }
 
 static void load_rgb(void)
-{__unsafe { 
+{ 
     pthread_once(&rgb_once, load_rgb_once);
- }}
+ }
 
 static int lookup_named(const char *spec, int *r, int *g, int *b)
-{__unsafe { 
-    static const struct { const char *_Unchecked _Nullable n; int r, g, b; } builtin[] = {
+{ 
+    static const struct { const char *__null_terminated n; int r, g, b; } builtin[] = {
         {"white",255,255,255},{"black",0,0,0},{"red",255,0,0},{"green",0,255,0},
         {"blue",0,0,255},{"yellow",255,255,0},{"cyan",0,255,255},
         {"magenta",255,0,255},{"gray",190,190,190},{"grey",190,190,190},
@@ -187,48 +202,56 @@ static int lookup_named(const char *spec, int *r, int *g, int *b)
             return 1;
         }
     load_rgb();
-    for (int i = 0; i < g_nnamed; i++)
-        if (strcasecmp(((NamedColor *__unsafe_indexable)(g_named))[i].name, spec) == 0) {
-            *r = ((NamedColor *__unsafe_indexable)(g_named))[i].r; *g = ((NamedColor *__unsafe_indexable)(g_named))[i].g; *b = ((NamedColor *__unsafe_indexable)(g_named))[i].b;
-            return 1;
+    NamedColor *__bidi_indexable named = g_named;
+    if (named && named[0].name) {
+        for (int i = 0; i < g_nnamed; i++) {
+            if (named[i].name && strcasecmp(named[i].name, spec) == 0) {
+                *r = named[i].r; *g = named[i].g; *b = named[i].b;
+                return 1;
+            }
         }
+    }
     return 0;
- }}
+ }
 
 static int hexval(int c)
-{__unsafe { 
+{ 
     if (c >= '0' && c <= '9') return c - '0';
     if (c >= 'a' && c <= 'f') return c - 'a' + 10;
     if (c >= 'A' && c <= 'F') return c - 'A' + 10;
     return -1;
- }}
+ }
 
-static int parse_rgb_spec(const char *spec, unsigned short out[3])
-{__unsafe { 
-    const char *p = ((const char *)mw_forge((( (const char *__unsafe_indexable)(spec)) + (4))));   /* past "rgb:" */
+static int parse_rgb_spec(const char *spec, unsigned short *__counted_by(3) out)
+{
+    const char *__bidi_indexable p = __null_terminated_to_indexable(spec);
+    size_t pos = 4;   /* past "rgb:" */
     for (int i = 0; i < 3; i++) {
-        while (*p == ' ' || *p == '\t') ({ const char * __mw_old = (p); (p) = ((const char *)mw_forge((( (const char *__unsafe_indexable)(p)) + (1)))); __mw_old; });
+        while (p[pos] == ' ' || p[pos] == '\t') pos++;
         unsigned long v = 0;
         int n = 0;
-        while (isxdigit((unsigned char)*p) && n < 5) {
-            v = v * 16 + (unsigned)hexval((unsigned char)*p);
-            ({ const char * __mw_old = (p); (p) = ((const char *)mw_forge((( (const char *__unsafe_indexable)(p)) + (1)))); __mw_old; }); n++;
+        while (isxdigit((unsigned char)p[pos]) && n < 5) {
+            v = v * 16 + (unsigned)hexval((unsigned char)p[pos]);
+            pos++;
+            n++;
         }
         if (n < 1 || n > 4) return 0;
         /* rgb: components are scaled to 16 bits (rgb:f/0/0 is full red),
          * unlike the legacy # form, which is left-justified. */
-        ((unsigned short *__unsafe_indexable)(out))[i] = (unsigned short)((v * 0xffffu) / ((1u << (4 * n)) - 1));
+        out[i] = (unsigned short)((v * 0xffffu) / ((1u << (4 * n)) - 1));
         if (i < 2) {
-            while (*p == ' ' || *p == '\t') ({ const char * __mw_old = (p); (p) = ((const char *)mw_forge((( (const char *__unsafe_indexable)(p)) + (1)))); __mw_old; });
-            if (*p != '/') return 0;
-            ({ const char * __mw_old = (p); (p) = ((const char *)mw_forge((( (const char *__unsafe_indexable)(p)) + (1)))); __mw_old; });
+            while (p[pos] == ' ' || p[pos] == '\t') pos++;
+            if (p[pos] != '/') return 0;
+            pos++;
         }
     }
     return 1;
- }}
+ }
 
-static int parse_rgbi_spec(const char *spec, unsigned short out[3])
-{__unsafe { 
+/* The float triplet parser relies on strtof's raw end pointer and the
+ * X11 float rounding rules; keep this small legacy conversion audited. */
+__unsafe static int parse_rgbi_spec(const char *spec, unsigned short out[3])
+{ 
     const char *p = ((const char *)mw_forge((( (const char *__unsafe_indexable)(spec)) + (5))));   /* past "rgbi:" */
     float f[3];
     for (int i = 0; i < 3; i++) {
@@ -244,37 +267,38 @@ static int parse_rgbi_spec(const char *spec, unsigned short out[3])
         ((unsigned short *__unsafe_indexable)(out))[i] = (unsigned short)(((float *__unsafe_indexable)(f))[i] * 65535.0f + 0.5f);
     }
     return 1;
- }}
+ }
 
 int XParseColor(Display *d, Colormap cmap, _Xconst char *spec, XColor *def)
-{__unsafe { 
+{
     (void)d; (void)cmap;
     if (!spec) return 0;
+    const char *__bidi_indexable sp = __null_terminated_to_indexable(spec);
     int r = 0, g = 0, b = 0;
-    if (((const char *__unsafe_indexable)(spec))[0] == '#') {
-        int n = (int)strlen(((const char *)mw_forge((( (const char *__unsafe_indexable)(spec)) + (1)))));
+    if (sp[0] == '#') {
+        size_t n = strlen(spec + 1);
         if (n % 3) return 0;
-        int per = n / 3;
+        size_t per = n / 3;
         if (per < 1 || per > 4) return 0;
         unsigned v[3] = {0,0,0};
-        for (int i = 0; i < n; i++) {
-            int h = hexval(((const char *__unsafe_indexable)(spec))[1 + i]);
+        for (size_t i = 0; i < n; i++) {
+            int h = hexval((unsigned char)sp[1 + i]);
             if (h < 0) return 0;
-            ((unsigned int *__unsafe_indexable)(v))[i / per] = (((unsigned int *__unsafe_indexable)(v))[i / per] << 4) | (unsigned)h;
+            v[i / per] = (v[i / per] << 4) | (unsigned)h;
         }
         /* libX11 left-justifies each component: "#f00" is red 0xf000,
          * "#ff0000" 0xff00. */
-        int shift = 16 - 4 * per;
-        def->red = (unsigned short)(((unsigned int *__unsafe_indexable)(v))[0] << shift);
-        def->green = (unsigned short)(((unsigned int *__unsafe_indexable)(v))[1] << shift);
-        def->blue = (unsigned short)(((unsigned int *__unsafe_indexable)(v))[2] << shift);
+        int shift = 16 - 4 * (int)per;
+        def->red = (unsigned short)(v[0] << shift);
+        def->green = (unsigned short)(v[1] << shift);
+        def->blue = (unsigned short)(v[2] << shift);
         def->flags = DoRed | DoGreen | DoBlue;
         return 1;
     }
     if (strncasecmp(spec, "rgb:", 4) == 0) {
         unsigned short v[3];
         if (parse_rgb_spec(spec, v)) {
-            def->red = ((unsigned short *__unsafe_indexable)(v))[0]; def->green = ((unsigned short *__unsafe_indexable)(v))[1]; def->blue = ((unsigned short *__unsafe_indexable)(v))[2];
+            def->red = v[0]; def->green = v[1]; def->blue = v[2];
             def->flags = DoRed | DoGreen | DoBlue;
             return 1;
         }
@@ -282,7 +306,7 @@ int XParseColor(Display *d, Colormap cmap, _Xconst char *spec, XColor *def)
     if (strncasecmp(spec, "rgbi:", 5) == 0) {
         unsigned short v[3];
         if (parse_rgbi_spec(spec, v)) {
-            def->red = ((unsigned short *__unsafe_indexable)(v))[0]; def->green = ((unsigned short *__unsafe_indexable)(v))[1]; def->blue = ((unsigned short *__unsafe_indexable)(v))[2];
+            def->red = v[0]; def->green = v[1]; def->blue = v[2];
             def->flags = DoRed | DoGreen | DoBlue;
             return 1;
         }
@@ -296,45 +320,45 @@ int XParseColor(Display *d, Colormap cmap, _Xconst char *spec, XColor *def)
     if (strcasecmp(spec, "black") == 0) { def->red=def->green=def->blue=0; def->flags=7; return 1; }
     if (strcasecmp(spec, "white") == 0) { def->red=def->green=def->blue=65535; def->flags=7; return 1; }
     return 0;
- }}
+ }
 
 int XLookupColor(Display *d, Colormap cmap, _Xconst char *spec, XColor *exact,
                  XColor *screen)
-{__unsafe { 
+{ 
     if (!XParseColor(d, cmap, spec, exact)) return 0;
     *screen = *exact;
     screen->pixel = ((unsigned long)(exact->red >> 8) << 16)
                   | ((unsigned long)(exact->green >> 8) << 8)
                   | (unsigned long)(exact->blue >> 8);
     return 1;
- }}
+ }
 
 int XAllocNamedColor(Display *d, Colormap cmap, _Xconst char *spec,
                      XColor *screen, XColor *exact)
-{__unsafe { 
+{ 
     if (!XLookupColor(d, cmap, spec, exact, screen)) return 0;
     exact->pixel = screen->pixel;         /* libX11 sets it in both */
     return 1;
- }}
+ }
 
 /* --------------------------------------------------------------- visuals */
 
-XVisualInfo *XGetVisualInfo(Display *d, long vinfo_mask, XVisualInfo *vinfo,
-                            int *nitems)
-{__unsafe { 
+XVisualInfo *_Nullable XGetVisualInfo(Display *d, long vinfo_mask, XVisualInfo *vinfo,
+                                      int *nitems)
+{
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     Visual *vs[2] = { &dp->visual, &dp->visual32 };
     int vdepths[2] = { 24, 32 };
-    XVisualInfo *__single out = ((XVisualInfo *__single)(calloc(2, sizeof *out)));
+    XVisualInfo *__bidi_indexable out = calloc(2, sizeof *out);
     if (!out) { *nitems = 0; return NULL; }
     int n = 0;
     for (int i = 0; i < 2; i++) {
-        Visual *v = ((Visual * *__unsafe_indexable)(vs))[i];
+        Visual *v = vs[i];
         if ((vinfo_mask & VisualIDMask) && vinfo->visualid != v->visualid)
             continue;
         if ((vinfo_mask & VisualScreenMask) && vinfo->screen != 0)
             continue;
-        if ((vinfo_mask & VisualDepthMask) && vinfo->depth != ((int *__unsafe_indexable)(vdepths))[i])
+        if ((vinfo_mask & VisualDepthMask) && vinfo->depth != vdepths[i])
             continue;
         if ((vinfo_mask & VisualClassMask) && vinfo->class != v->class)
             continue;
@@ -348,26 +372,26 @@ XVisualInfo *XGetVisualInfo(Display *d, long vinfo_mask, XVisualInfo *vinfo,
             continue;
         if ((vinfo_mask & VisualBitsPerRGBMask) && vinfo->bits_per_rgb != 8)
             continue;
-        ((XVisualInfo *__unsafe_indexable)(out))[n].visual = v;
-        ((XVisualInfo *__unsafe_indexable)(out))[n].visualid = v->visualid;
-        ((XVisualInfo *__unsafe_indexable)(out))[n].screen = 0;
-        ((XVisualInfo *__unsafe_indexable)(out))[n].depth = ((int *__unsafe_indexable)(vdepths))[i];
-        ((XVisualInfo *__unsafe_indexable)(out))[n].class = v->class;
-        ((XVisualInfo *__unsafe_indexable)(out))[n].red_mask = v->red_mask;
-        ((XVisualInfo *__unsafe_indexable)(out))[n].green_mask = v->green_mask;
-        ((XVisualInfo *__unsafe_indexable)(out))[n].blue_mask = v->blue_mask;
-        ((XVisualInfo *__unsafe_indexable)(out))[n].colormap_size = 256;
-        ((XVisualInfo *__unsafe_indexable)(out))[n].bits_per_rgb = 8;
+        out[n].visual = v;
+        out[n].visualid = v->visualid;
+        out[n].screen = 0;
+        out[n].depth = vdepths[i];
+        out[n].class = v->class;
+        out[n].red_mask = v->red_mask;
+        out[n].green_mask = v->green_mask;
+        out[n].blue_mask = v->blue_mask;
+        out[n].colormap_size = 256;
+        out[n].bits_per_rgb = 8;
         n++;
     }
     if (!n) { free(out); out = NULL; }
     *nitems = n;
     return out;
- }}
+ }
 
 Status XMatchVisualInfo(Display *d, int screen, int depth, int class,
                         XVisualInfo *vinfo)
-{__unsafe { 
+{ 
     (void)screen;
     if (class != TrueColor) return 0;     /* 0 is StaticGray, not "any" */
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
@@ -375,7 +399,7 @@ Status XMatchVisualInfo(Display *d, int screen, int depth, int class,
     if (depth == 24) v = &dp->visual;
     else if (depth == 32) v = &dp->visual32;
     else return 0;
-    mw_memset(vinfo, 0, sizeof *vinfo);
+    memset(vinfo, 0, sizeof *vinfo);
     vinfo->visual = v;
     vinfo->visualid = v->visualid;
     vinfo->depth = depth;
@@ -386,24 +410,24 @@ Status XMatchVisualInfo(Display *d, int screen, int depth, int class,
     vinfo->bits_per_rgb = 8;
     vinfo->colormap_size = 256;
     return 1;
- }}
+ }
 
-int *XListDepths(Display *d, int scr, int *count)
-{__unsafe { 
+int *_Nullable XListDepths(Display *d, int scr, int *count)
+{
     (void)d; (void)scr;
-    int *__single a = ((int *__single)(malloc(2 * sizeof(int))));
+    int *__bidi_indexable a = malloc(2 * sizeof(int));
     if (!a) { *count = 0; return NULL; }
-    ((int *__unsafe_indexable)(a))[0] = 24; ((int *__unsafe_indexable)(a))[1] = 32; *count = 2;
+    a[0] = 24; a[1] = 32; *count = 2;
     return a;
- }}
+ }
 
-XPixmapFormatValues *XListPixmapFormats(Display *d, int *count)
-{__unsafe { 
+XPixmapFormatValues *_Nullable XListPixmapFormats(Display *d, int *count)
+{
     (void)d;
-    XPixmapFormatValues *__single a = ((XPixmapFormatValues *__single)(malloc(2 * sizeof(XPixmapFormatValues))));
+    XPixmapFormatValues *__bidi_indexable a = malloc(2 * sizeof(XPixmapFormatValues));
     if (!a) { *count = 0; return NULL; }
-    ((XPixmapFormatValues *__unsafe_indexable)(a))[0].depth = 24; ((XPixmapFormatValues *__unsafe_indexable)(a))[0].bits_per_pixel = 32; ((XPixmapFormatValues *__unsafe_indexable)(a))[0].scanline_pad = 32;
-    ((XPixmapFormatValues *__unsafe_indexable)(a))[1].depth = 32; ((XPixmapFormatValues *__unsafe_indexable)(a))[1].bits_per_pixel = 32; ((XPixmapFormatValues *__unsafe_indexable)(a))[1].scanline_pad = 32;
+    a[0].depth = 24; a[0].bits_per_pixel = 32; a[0].scanline_pad = 32;
+    a[1].depth = 32; a[1].bits_per_pixel = 32; a[1].scanline_pad = 32;
     *count = 2;
     return a;
- }}
+ }

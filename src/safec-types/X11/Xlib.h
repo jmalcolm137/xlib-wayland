@@ -135,4 +135,9 @@ char *_Nullable XGetDefault(Display *d, _Xconst char *prog,
                             _Xconst char *__null_terminated name);
 Status XFetchName(Display *d, Window w, char *_Nullable *name);
 int XSetIconName(Display *dpy, Window w, _Xconst char *__null_terminated icon_name);
+Colormap *_Nullable XListInstalledColormaps(Display *d, Window w, int *_Nullable nret);
+int XQueryColors(Display *d, Colormap cmap,
+                 XColor *__counted_by_or_null(ncolors) defs, int ncolors);
+int *_Nullable XListDepths(Display *d, int scr, int *count);
+XPixmapFormatValues *_Nullable XListPixmapFormats(Display *d, int *count);
 #endif

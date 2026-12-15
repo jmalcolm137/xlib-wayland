@@ -25,4 +25,6 @@ void XSetWMProperties(Display *dpy, Window w, XTextProperty *_Nullable window_na
                       XWMHints *_Nullable wm_hints,
                       XClassHint *_Nullable class_hints);
 XIconSize *_Nullable XAllocIconSize(void);
+XVisualInfo *_Nullable XGetVisualInfo(Display *d, long vinfo_mask,
+                                      XVisualInfo *vinfo, int *nitems);
 #endif
