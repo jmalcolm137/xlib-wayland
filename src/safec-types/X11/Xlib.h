@@ -127,4 +127,12 @@ void XwcDrawText(Display *d, Drawable dr, GC gc, int x, int y,
                  XwcTextItem *__counted_by_or_null(nitems) items, int nitems);
 void Xutf8DrawText(Display *d, Drawable dr, GC gc, int x, int y,
                    XmbTextItem *__counted_by_or_null(nitems) items, int nitems);
+XTimeCoord *_Nullable XGetMotionEvents(Display *dpy, Window w, Time start,
+                                        Time stop, int *nevents);
+XHostAddress *_Nullable XListHosts(Display *dpy, int *nhosts, Bool *state);
+char *_Nullable Xpermalloc(unsigned int size);
+char *_Nullable XGetDefault(Display *d, _Xconst char *prog,
+                            _Xconst char *__null_terminated name);
+Status XFetchName(Display *d, Window w, char *_Nullable *name);
+int XSetIconName(Display *dpy, Window w, _Xconst char *__null_terminated icon_name);
 #endif

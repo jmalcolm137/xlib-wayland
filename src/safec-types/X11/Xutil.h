@@ -16,4 +16,13 @@ int XSubtractRegion(Region sra, Region srb, Region dr);
 int XUnionRegion(Region srca, Region srcb, Region dr);
 int XIntersectRegion(Region srca, Region srcb, Region dr);
 int XOffsetRegion(Region r, int dx, int dy);
+void XSetWMNormalHints(Display *dpy, Window w, XSizeHints *hints);
+void XSetWMName(Display *dpy, Window w, XTextProperty *text_prop);
+void XSetWMIconName(Display *dpy, Window w, XTextProperty *text_prop);
+void XSetWMProperties(Display *dpy, Window w, XTextProperty *_Nullable window_name,
+                      XTextProperty *_Nullable icon_name,
+                      char **argv, int argc, XSizeHints *_Nullable normal_hints,
+                      XWMHints *_Nullable wm_hints,
+                      XClassHint *_Nullable class_hints);
+XIconSize *_Nullable XAllocIconSize(void);
 #endif

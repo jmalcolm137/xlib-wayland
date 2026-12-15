@@ -303,8 +303,9 @@ MwProp *mw_get_prop(Display *d, MwWindow *win, Atom a)
     return NULL;
  }}
 
-unsigned char *mw_prop_get(Display *d, Window w, Atom prop, Atom req_type,
-                           int expected_fmt, unsigned long *nitems_out)
+unsigned char *_Nullable mw_prop_get(Display *d, Window w, Atom prop,
+                                     Atom req_type, int expected_fmt,
+                                     unsigned long *_Nullable nitems_out)
 {__unsafe { 
     if (nitems_out) *nitems_out = 0;
     Atom actual_type = None;

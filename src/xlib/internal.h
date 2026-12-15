@@ -1265,8 +1265,9 @@ MwProp   *mw_get_prop(Display *d, MwWindow *win, Atom a);
 /* Fetch a window property via XGetWindowProperty, validating req_type (unless
  * AnyPropertyType) and expected_fmt (unless 0).  Returns heap buffer (free
  * with XFree) or NULL on absence/mismatch. */
-unsigned char *mw_prop_get(Display *d, Window w, Atom prop, Atom req_type,
-                           int expected_fmt, unsigned long *nitems_out);
+unsigned char *_Nullable mw_prop_get(Display *d, Window w, Atom prop,
+                                     Atom req_type, int expected_fmt,
+                                     unsigned long *_Nullable nitems_out);
 int       mw_set_prop(Display *d, MwWindow *win, Atom a, Atom type, int format,
                       const unsigned char *data, unsigned long nitems);
 int       mw_del_prop(Display *d, MwWindow *win, Atom a);

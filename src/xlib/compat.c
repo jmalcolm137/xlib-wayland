@@ -8,10 +8,12 @@
 #include <unistd.h>
 #include <ctype.h>
 
+/* The XStandardColormap / XIconSize property adapters reinterpret raw
+ * 32-bit property long arrays, so they stay in audited unsafe blocks. */
 /* ----------------------------------------------------- selection input */
 
 int XSelectInput(Display *d, Window w, long event_mask)
-{__unsafe { 
+{ 
     MwWindow *__single win = ((MwWindow *__single)(mw_window(d, w)));
     if (!win) return 0;
     if (MW_TRACE())
@@ -19,10 +21,10 @@ int XSelectInput(Display *d, Window w, long event_mask)
     win->event_mask = event_mask;
     win->all_event_masks |= event_mask;
     return 1;
- }}
+ }
 
 int XSetNormalHints(Display *d, Window w, XSizeHints *hints)
-{__unsafe {  XSetWMNormalHints(d, w, hints); return 1;  }}
+{  XSetWMNormalHints(d, w, hints); return 1;  }
 
 void XSetRGBColormaps(Display *d, Window w, XStandardColormap *cmaps, int count,
                       Atom property)
@@ -45,6 +47,9 @@ Status XGetRGBColormaps(Display *d, Window w, XStandardColormap **cmaps,
     return 1;
  }}
 
+/* Text property conversion reads/writes the raw NUL-separated XTextProperty
+ * value blob and its caller-supplied string list pointers; keep these
+ * conversions at an audited boundary. */
 /* ------------------------------------------------------- text properties */
 
 /* The STRING-encoding pair.  Unlike the Xmb... variants these take no
@@ -125,7 +130,7 @@ void XmbSetWMProperties(Display *d, Window w, _Xconst char *window_name,
                           _Xconst char *icon_name, char **argv, int argc,
                           XSizeHints *normal_hints, XWMHints *wm_hints,
                           XClassHint *class_hints)
-{__unsafe { 
+{ 
     if (window_name) {
         XTextProperty tp;
         tp.value = (unsigned char *)mw_cstr(window_name);
@@ -135,26 +140,28 @@ void XmbSetWMProperties(Display *d, Window w, _Xconst char *window_name,
     }
     XSetWMProperties(d, w, NULL, NULL, argv, argc, normal_hints, wm_hints, class_hints);
     if (icon_name) XSetIconName(d, w, icon_name);
- }}
+ }
 
 void Xutf8SetWMProperties(Display *d, Window w, _Xconst char *wn,
                             _Xconst char *in, char **argv, int argc,
                             XSizeHints *nh, XWMHints *wh, XClassHint *ch)
-{__unsafe {  XmbSetWMProperties(d, w, wn, in, argv, argc, nh, wh, ch);  }}
+{  XmbSetWMProperties(d, w, wn, in, argv, argc, nh, wh, ch);  }
 
 /* --------------------------------------------------------------- names */
 
-Status XFetchName(Display *d, Window w, char **name)
-{__unsafe { 
-    unsigned char *__single data = ((unsigned char *__single)(mw_prop_get(d, w, XA_WM_NAME, AnyPropertyType, 0, NULL)));
+Status XFetchName(Display *d, Window w, char *_Nullable *name)
+{ 
+    unsigned char *__single _Nullable data = mw_prop_get(d, w, XA_WM_NAME, AnyPropertyType, 0, NULL);
     if (!data) {
         *name = NULL; return 0;
     }
     *name = (char *)data;
     return 1;
- }}
+ }
 
 /* ----------------------------------------------------------- Xrm default */
+/* Resource lookups cross XrmValue's untyped void *data field and the
+ * display's unchecked xdefaults string; keep this adapter audited. */
 
 /* As in libX11: an Xrm lookup of "program.name" / "Program.Name" in the
  * display's resource database, so loose bindings (*name) and wildcards
@@ -170,15 +177,15 @@ char *XGetDefault(Display *d, _Xconst char *prog, _Xconst char *name)
         dp->defaults_db = XrmGetStringDatabase(dp->xdefaults ? dp->xdefaults : "");
         if (!dp->defaults_db) return NULL;
     }
-    const char *__single base = mw_cstr(strrchr(prog, '/'));
-    base = base ? ((const char *)mw_forge((( (const char *__unsafe_indexable)(base)) + (1)))) : mw_cstr(prog);
+    const char *slash = strrchr(prog, '/');
+    const char *base = slash ? slash + 1 : prog;
     XrmQuark names[3], classes[3];
-    ((XrmQuark *__unsafe_indexable)(names))[0] = XrmStringToQuark(base);
-    ((XrmQuark *__unsafe_indexable)(names))[1] = XrmStringToQuark(name);
-    ((XrmQuark *__unsafe_indexable)(names))[2] = NULLQUARK;
-    ((XrmQuark *__unsafe_indexable)(classes))[0] = XrmStringToQuark("Program");
-    ((XrmQuark *__unsafe_indexable)(classes))[1] = XrmStringToQuark("Name");
-    ((XrmQuark *__unsafe_indexable)(classes))[2] = NULLQUARK;
+    names[0] = XrmStringToQuark(base);
+    names[1] = XrmStringToQuark(name);
+    names[2] = NULLQUARK;
+    classes[0] = XrmStringToQuark("Program");
+    classes[1] = XrmStringToQuark("Name");
+    classes[2] = NULLQUARK;
     XrmRepresentation type;
     XrmValue v;
     if (XrmQGetResource(dp->defaults_db, names, classes, &type, &v) && v.addr)
@@ -189,102 +196,102 @@ char *XGetDefault(Display *d, _Xconst char *prog, _Xconst char *name)
 /* ------------------------------------------------------- keyboard/pointer */
 
 int XChangeKeyboardControl(Display *d, unsigned long mask, XKeyboardControl *v)
-{__unsafe { 
+{ 
     /* Only auto-repeat has a meaning here; the rest (key click, bell, LEDs)
      * has no Wayland equivalent, so accept it silently. */
     if ((mask & KBAutoRepeatMode) && v)
         mw_keyboard_set_autorepeat(d, v->auto_repeat_mode);
     return 1;
- }}
+ }
 
 int XGetKeyboardControl(Display *d, XKeyboardState *s)
-{__unsafe { 
-    mw_memset(s, 0, sizeof *s);
+{ 
+    memset(s, 0, sizeof *s);
     s->bell_percent = 50;
     s->global_auto_repeat = mw_keyboard_autorepeat_mode(d);
-    mw_memset(s->auto_repeats, 0xff, sizeof s->auto_repeats);
+    memset(s->auto_repeats, 0xff, sizeof s->auto_repeats);
     return 1;
- }}
+ }
 
 int XQueryKeymap(Display *d, char keys[32])
-{__unsafe { 
+{ 
     (void)d;
-    mw_memset(keys, 0, 32);
+    memset(keys, 0, 32);
     return 1;
- }}
+ }
 
-int XAutoRepeatOn(Display *d) {__unsafe {  mw_keyboard_set_autorepeat(d, AutoRepeatModeOn); return 1;  }}
-int XAutoRepeatOff(Display *d) {__unsafe {  mw_keyboard_set_autorepeat(d, AutoRepeatModeOff); return 1;  }}
+int XAutoRepeatOn(Display *d) {  mw_keyboard_set_autorepeat(d, AutoRepeatModeOn); return 1;  }
+int XAutoRepeatOff(Display *d) {  mw_keyboard_set_autorepeat(d, AutoRepeatModeOff); return 1;  }
 
 XTimeCoord *XGetMotionEvents(Display *d, Window w, Time start, Time stop,
                              int *nevents)
-{__unsafe { 
+{ 
     (void)d; (void)w; (void)start; (void)stop;
     if (nevents) *nevents = 0;
     return NULL;
- }}
+ }
 
 int XQueryBestSize(Display *d, int class, Drawable dr, unsigned int width,
                    unsigned int height, unsigned int *w, unsigned int *h)
-{__unsafe {  (void)d; (void)class; (void)dr; if (w) *w = width; if (h) *h = height; return 1;  }}
+{  (void)d; (void)class; (void)dr; if (w) *w = width; if (h) *h = height; return 1;  }
 
 int XQueryBestTile(Display *d, Drawable dr, unsigned int width,
                    unsigned int height, unsigned int *w, unsigned int *h)
-{__unsafe {  return XQueryBestSize(d, 0, dr, width, height, w, h);  }}
+{  return XQueryBestSize(d, 0, dr, width, height, w, h);  }
 
 int XQueryBestStipple(Display *d, Drawable dr, unsigned int width,
                       unsigned int height, unsigned int *w, unsigned int *h)
-{__unsafe {  return XQueryBestSize(d, 0, dr, width, height, w, h);  }}
+{  return XQueryBestSize(d, 0, dr, width, height, w, h);  }
 
 int XSetScreenSaver(Display *d, int timeout, int interval, int prefer_blank,
                     int allow_exposures)
-{__unsafe {  (void)d; (void)timeout; (void)interval; (void)prefer_blank; (void)allow_exposures; return 1;  }}
+{  (void)d; (void)timeout; (void)interval; (void)prefer_blank; (void)allow_exposures; return 1;  }
 
 int XGetScreenSaver(Display *d, int *timeout, int *interval, int *prefer_blank,
                     int *allow_exposures)
-{__unsafe { 
+{ 
     (void)d;
     if (timeout) *timeout = 600;
     if (interval) *interval = 600;
     if (prefer_blank) *prefer_blank = PreferBlanking;
     if (allow_exposures) *allow_exposures = AllowExposures;
     return 1;
- }}
+ }
 
-int XForceScreenSaver(Display *d, int mode) {__unsafe {  (void)d; (void)mode; return 1;  }}
-int XActivateScreenSaver(Display *d) {__unsafe {  (void)d; return 1;  }}
-int XResetScreenSaver(Display *d) {__unsafe {  (void)d; return 1;  }}
+int XForceScreenSaver(Display *d, int mode) {  (void)d; (void)mode; return 1;  }
+int XActivateScreenSaver(Display *d) {  (void)d; return 1;  }
+int XResetScreenSaver(Display *d) {  (void)d; return 1;  }
 
-int XNoOp(Display *d) {__unsafe {  (void)d; return 1;  }}
+int XNoOp(Display *d) {  (void)d; return 1;  }
 
 int (*XSetAfterFunction(Display *d, int (*proc)(Display *)))(Display *)
-{__unsafe { 
+{ 
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     int (*old)(Display *) = dp->after_fn;
     dp->after_fn = proc;
     return old;
- }}
+ }
 
 int XAllocColorPlanes(Display *d, Colormap cmap, Bool contig, unsigned long *pixels,
                       int ncolors, int nreds, int ngreens, int nblues,
                       unsigned long *rmask, unsigned long *gmask, unsigned long *bmask)
-{__unsafe { 
+{ 
     (void)d; (void)cmap; (void)contig; (void)pixels; (void)ncolors;
     (void)nreds; (void)ngreens; (void)nblues;
     if (rmask) *rmask = 0x00ff0000;
     if (gmask) *gmask = 0x0000ff00;
     if (bmask) *bmask = 0x000000ff;
     return 1;
- }}
+ }
 
 int XStoreNamedColor(Display *d, Colormap cmap, _Xconst char *color,
                      unsigned long pixel, int flags)
-{__unsafe { 
+{ 
     (void)d; (void)cmap; (void)color; (void)pixel; (void)flags;
     return 1;
- }}
+ }
 
-XIconSize *XAllocIconSize(void) {__unsafe {  return calloc(1, sizeof(XIconSize));  }}
+XIconSize *XAllocIconSize(void) {  return calloc(1, sizeof(XIconSize));  }
 
 int XSetIconSizes(Display *d, Window w, XIconSize *size_list, int count)
 {__unsafe { 
@@ -336,32 +343,32 @@ int XGetIconSizes(Display *d, Window w, XIconSize **size_list, int *count)
     return 1;
  }}
 
-int XSetAccessControl(Display *d, int mode) {__unsafe {  (void)d; (void)mode; return 1;  }}
-int XAddHost(Display *d, XHostAddress *h) {__unsafe {  (void)d; (void)h; return 1;  }}
-int XRemoveHost(Display *d, XHostAddress *h) {__unsafe {  (void)d; (void)h; return 1;  }}
-int XEnableAccessControl(Display *d) {__unsafe {  (void)d; return 1;  }}
-int XDisableAccessControl(Display *d) {__unsafe {  (void)d; return 1;  }}
+int XSetAccessControl(Display *d, int mode) {  (void)d; (void)mode; return 1;  }
+int XAddHost(Display *d, XHostAddress *h) {  (void)d; (void)h; return 1;  }
+int XRemoveHost(Display *d, XHostAddress *h) {  (void)d; (void)h; return 1;  }
+int XEnableAccessControl(Display *d) {  (void)d; return 1;  }
+int XDisableAccessControl(Display *d) {  (void)d; return 1;  }
 XHostAddress *XListHosts(Display *d, int *nhosts, Bool *state)
-{__unsafe {  (void)d; if (nhosts) *nhosts = 0; if (state) *state = True; return NULL;  }}
+{  (void)d; if (nhosts) *nhosts = 0; if (state) *state = True; return NULL;  }
 
-int XAddToSaveSet(Display *d, Window w) {__unsafe {  (void)d; (void)w; return 1;  }}
-int XRemoveFromSaveSet(Display *d, Window w) {__unsafe {  (void)d; (void)w; return 1;  }}
-int XChangeSaveSet(Display *d, Window w, int mode) {__unsafe {  (void)d; (void)w; (void)mode; return 1;  }}
+int XAddToSaveSet(Display *d, Window w) {  (void)d; (void)w; return 1;  }
+int XRemoveFromSaveSet(Display *d, Window w) {  (void)d; (void)w; return 1;  }
+int XChangeSaveSet(Display *d, Window w, int mode) {  (void)d; (void)w; (void)mode; return 1;  }
 
-unsigned long XAllPlanes(void) {__unsafe {  return ~0UL;  }}
+unsigned long XAllPlanes(void) {  return ~0UL;  }
 
 void XSetAuthorization(char *name, int namelen, char *data, int datalen)
-{__unsafe { 
+{ 
     (void)name; (void)namelen; (void)data; (void)datalen;
- }}
+ }
 
 void XSetIOErrorExitHandler(Display *d, XIOErrorExitHandler handler,
                             void *user_data)
-{__unsafe { 
+{ 
     (void)d; (void)handler; (void)user_data;
- }}
+ }
 
 char *Xpermalloc(unsigned int size)
-{__unsafe { 
+{ 
     return malloc(size ? size : 1);
- }}
+ }
