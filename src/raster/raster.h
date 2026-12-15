@@ -60,7 +60,7 @@ void mw_surface_flush(MwSurface *s);
 
 /* Begin drawing.  Pushes a saved state and installs the given clip (in
  * surface coordinates).  Region is copied by the backend. */
-MwCanvas *mw_canvas_begin(MwSurface *s, const XRectangle *clip, int nclip,
+MwCanvas *mw_canvas_begin(MwSurface *s, const XRectangle *_Nullable clip, int nclip,
                           int clip_x_origin, int clip_y_origin);
 void mw_canvas_end(MwCanvas *c);
 
@@ -68,7 +68,7 @@ void mw_canvas_end(MwCanvas *c);
 void mw_set_operator(MwCanvas *c, int gx_function);
 void mw_set_source_argb(MwCanvas *c, uint32_t argb);
 void mw_set_line(MwCanvas *c, int width, int line_style, int cap, int join,
-                 int dash_offset, const char *dashes, int ndash);
+                 int dash_offset, const char *_Nullable dashes, int ndash);
 void mw_set_fill(MwCanvas *c, int fill_style, int fill_rule, int arc_mode);
 /* The GC plane mask: only these bits of the destination change. */
 void mw_set_plane_mask(MwCanvas *c, unsigned long plane_mask);
@@ -159,7 +159,7 @@ void mw_set_font(MwCanvas *c, MwFont *f);
 /* Draw UTF-8 text at baseline (x,y). */
 /* The largest raster-op coverage mask allocated so far, in bytes (tests). */
 extern _Atomic size_t mw_rop_mask_peak;
-void mw_show_utf8(MwCanvas *c, MwFont *f, const char *s, int len, int x, int y);
+void mw_show_utf8(MwCanvas *c, MwFont *f, const char *s _Noescape, int len, int x, int y);
 
 /* Draw a run of FreeType glyph indices at explicit baselines.  `glyphs` are
  * indices from the same face as mw_font_char_index(); `xs`/`ys` are length n.

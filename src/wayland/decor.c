@@ -33,15 +33,23 @@
 #define MWM_DECOR_MINIMIZE    (1u << 5)
 #define MWM_DECOR_MAXIMIZE    (1u << 6)
 
+static uint32_t motif_prop_word(const MwProp *p, size_t index)
+{
+    size_t off = index * sizeof(uint32_t);
+    uint32_t v = 0;
+    if (!p->data || off + sizeof v > p->nbytes) return 0;
+    memcpy(&v, p->data + off, sizeof v);
+    return v;
+}
+
 static bool mw_motif_decorations(Display *d, Window id, uint32_t *present)
-{__unsafe { 
-    MwProp *__single p = ((MwProp *__single)(mw_get_prop(d, mw_window(d, id),
-                            mw_intern_atom(d, "_MOTIF_WM_HINTS", False))));
+{
+    MwProp *p = mw_get_prop(d, mw_window(d, id),
+                            mw_intern_atom(d, "_MOTIF_WM_HINTS", False));
     if (!p || p->format != 32 || p->nitems < 3 || !p->data)
         return false;
-    uint32_t flags, decorations;
-    mw_memcpy(&flags, p->data, 4);
-    mw_memcpy(&decorations, ((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(p->data)) + (8)))), 4);
+    uint32_t flags = motif_prop_word(p, 0);
+    uint32_t decorations = motif_prop_word(p, 2);
     if (!(flags & MWM_HINTS_DECORATIONS))
         return false;
     if (decorations == 0) {
@@ -50,65 +58,64 @@ static bool mw_motif_decorations(Display *d, Window id, uint32_t *present)
     }
     *present = (decorations & MWM_DECOR_ALL) ? ~decorations : decorations;
     return true;
- }}
+}
 
 /* True if the client asked for a window with neither border nor titlebar via
  * _MOTIF_WM_HINTS (e.g. decorations == 0, or MWM_DECOR_ALL removing both). */
 bool mw_motif_undecorated(Display *d, Window id)
-{__unsafe { 
+{
     uint32_t present;
     return mw_motif_decorations(d, id, &present) &&
            !(present & (MWM_DECOR_BORDER | MWM_DECOR_TITLE));
- }}
+}
 
 /* Decode the functions the client allows, from _MOTIF_WM_HINTS.  Motif's
  * MWM_FUNC_ALL means the listed bits are the functions to *remove*; without it
  * the bits are the functions that are *present*.  Returns false when the
  * property is absent or says nothing about functions. */
 static bool mw_motif_functions(Display *d, Window id, uint32_t *present)
-{__unsafe { 
-    MwProp *__single p = ((MwProp *__single)(mw_get_prop(d, mw_window(d, id),
-                            mw_intern_atom(d, "_MOTIF_WM_HINTS", False))));
+{
+    MwProp *p = mw_get_prop(d, mw_window(d, id),
+                            mw_intern_atom(d, "_MOTIF_WM_HINTS", False));
     if (!p || p->format != 32 || p->nitems < 2 || !p->data)
         return false;
-    uint32_t flags, functions;
-    mw_memcpy(&flags, p->data, 4);
-    mw_memcpy(&functions, ((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(p->data)) + (4)))), 4);
+    uint32_t flags = motif_prop_word(p, 0);
+    uint32_t functions = motif_prop_word(p, 1);
     if (!(flags & MWM_HINTS_FUNCTIONS) || functions == 0)
         return false;
     *present = (functions & MWM_FUNC_ALL) ? ~functions : functions;
     return true;
- }}
+}
 
 bool mw_motif_no_resize(Display *d, Window id)
-{__unsafe { 
+{
     uint32_t present;
     return mw_motif_functions(d, id, &present) && !(present & MWM_FUNC_RESIZE);
- }}
+}
 
 bool mw_motif_no_move(Display *d, Window id)
-{__unsafe { 
+{
     uint32_t present;
     return mw_motif_functions(d, id, &present) && !(present & MWM_FUNC_MOVE);
- }}
+}
 
 /* Close is the one function the client owns under Wayland: the compositor asks
  * with xdg_toplevel.close and the client acts.  If the client disabled it, the
  * window manager's close button must not close the window, so ignore it. */
 bool mw_motif_no_close(Display *d, Window id)
-{__unsafe { 
+{
     uint32_t present;
     return mw_motif_functions(d, id, &present) && !(present & MWM_FUNC_CLOSE);
- }}
+}
 
 /* Keep Wayland-side min/max size and decoration mode in sync with
  * _MOTIF_WM_HINTS, and forward optional profile hints through cde.c. */
 void mw_apply_motif_functions(Display *d, MwWindow *win)
-{__unsafe { 
+{
     if (!win || !win->tl || !win->tl->xdg_toplevel || win->override_redirect)
         return;
 
-    MwToplevel *__single tl = win->tl;
+    MwToplevel *tl = win->tl;
     uint32_t fn = 0, dec = 0;
     bool has_fn = mw_motif_functions(d, win->id, &fn);
     bool has_dec = mw_motif_decorations(d, win->id, &dec);
@@ -155,13 +162,20 @@ void mw_apply_motif_functions(Display *d, MwWindow *win)
     mw_cde_apply_motif_profiles(win->id, tl->title, tl->app_id, mask,
                                 &tl->motif_functions_sent,
                                 &tl->motif_profiles_mask);
- }}
+}
+
+/* Wayland listener callbacks pass the user data as void *. */
+static MwToplevel *tl_from_data(void *data)
+{__unsafe {
+    return (MwToplevel *)data;
+}}
 
 static void deco_configure(void *data, struct zxdg_toplevel_decoration_v1 *d,
                            uint32_t mode)
-{__unsafe { 
+{
     (void)d;
-    MwToplevel *__single tl = ((MwToplevel *__single)(data));
+    MwToplevel *tl = tl_from_data(data);
+    if (!tl->win) return;
     if (MW_TRACE())
         fprintf(stderr, "MW: deco configure 0x%lx mode=%u (undecorated=%d)\n",
                 tl->win ? tl->win->id : 0, mode, tl->undecorated);
@@ -174,7 +188,7 @@ static void deco_configure(void *data, struct zxdg_toplevel_decoration_v1 *d,
         mw_toplevel_damage(tl);
         if (tl->configured) mw_toplevel_render(tl);
     }
- }}
+}
 
 const struct zxdg_toplevel_decoration_v1_listener mw_deco_listener = {
     .configure = deco_configure,
@@ -184,18 +198,19 @@ const struct zxdg_toplevel_decoration_v1_listener mw_deco_listener = {
 /* ------------------------------------------------------- client-side deco */
 
 void mw_decor_draw_titlebar(MwToplevel *tl)
-{__unsafe { 
+{
     if (!tl->csd || !tl->frame) return;
-    Display *__single d = tl->win->d;
-    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(d ? MWD(d) : NULL));
-    MwFont *__single font = ((MwFont *__single)(dp ? dp->csd_font : NULL));
+    if (!tl->win) return;
+    Display *d = tl->win->d;
+    XDisplayImpl *dp = d ? MWD(d) : NULL;
+    MwFont *font = dp ? dp->csd_font : NULL;
     if (!font && dp) {
         font = mw_font_create("sans", 13);
         dp->csd_font = font;
     }
 
     int w = tl->width;
-    MwCanvas *__single c = ((MwCanvas *__single)(mw_canvas_begin(tl->frame, NULL, 0, 0, 0)));
+    MwCanvas *c = mw_canvas_begin(tl->frame, NULL, 0, 0, 0);
     if (!c) return;
     mw_set_operator(c, GXcopy);
     /* titlebar background */
@@ -219,16 +234,20 @@ void mw_decor_draw_titlebar(MwToplevel *tl)
     mw_segments(c, xs, 2);
     mw_stroke_path(c);
     /* title text */
-    const char *__single title = mw_cstr("Motif");
+    char title[64];
+    snprintf(title, sizeof title, "%s", "Motif");
     int title_len = 5;
     Atom wmname = d ? mw_intern_atom(d, "WM_NAME", True) : None;
-    MwProp *__single p = ((MwProp *__single)((d && wmname) ? mw_get_prop(d, tl->win, wmname) : NULL));
+    MwProp *p = (d && wmname) ? mw_get_prop(d, tl->win, wmname) : NULL;
     if (p && p->data && p->format == 8) {
-        title = (const char *)p->data;
-        title_len = (int)strnlen(title, p->nbytes);
+        size_t n = strnlen((const char *)p->data, p->nbytes);
+        if (n >= sizeof title) n = sizeof title - 1;
+        memcpy(title, p->data, n);
+        title[n] = 0;
+        title_len = (int)n;
     }
     mw_set_source_argb(c, 0xffe8e8e8);
     if (font) mw_show_utf8(c, font, title, title_len, 8, tl->tb_h - 7);
     mw_canvas_end(c);
- }}
+}
 

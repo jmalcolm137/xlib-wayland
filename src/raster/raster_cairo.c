@@ -1395,7 +1395,7 @@ static void show_glyph_array(MwCanvas *c, cairo_glyph_t *g, int n)
     cairo_set_fill_rule(c->cr, fr);
  }}
 
-void mw_show_utf8(MwCanvas *c, MwFont *f, const char *s, int len, int x, int y)
+void mw_show_utf8(MwCanvas *c, MwFont *f, const char *s _Noescape, int len, int x, int y)
 {__unsafe { 
     if (!c || !f || !s) return;
 

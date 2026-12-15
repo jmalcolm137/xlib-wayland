@@ -130,9 +130,9 @@ typedef struct MwProp {
     Atom              type;
     int               format;
     unsigned long     nitems;
-    unsigned char    *_Unchecked _Nullable data;
+    unsigned char    *__counted_by(nbytes) _Nullable data;
     size_t            nbytes;
-    struct MwProp    *_Unchecked _Nullable next;
+    struct MwProp    *_Nullable next;
 } MwProp;
 
 typedef struct MwWindow     MwWindow;
@@ -491,8 +491,8 @@ struct MwToplevel {
     bool                   fs_csd;           /* decoration state to restore */
     bool                   undecorated;      /* client asked for no decorations
                                               * (_MOTIF_WM_HINTS decorations=0) */
-    char                  *_Unchecked _Nullable title;            /* last title sent to the compositor */
-    char                  *_Unchecked _Nullable app_id;           /* app_id sent to the compositor */
+    char                  *__null_terminated _Nullable title;  /* last title sent to the compositor */
+    char                  *__null_terminated _Nullable app_id; /* app_id sent to the compositor */
     bool                   motif_functions_sent; /* _MOTIF_WM_HINTS relayed */
     uint32_t               motif_profiles_mask;  /* last relayed profile mask */
 };
