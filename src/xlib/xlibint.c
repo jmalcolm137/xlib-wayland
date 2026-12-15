@@ -9,6 +9,7 @@
  * ecosystem implementation with our own symbols.
  */
 #include "internal.h"
+#include <stdatomic.h>
 #include "xlibint_decls.h"
 
 #include <stdint.h>
@@ -443,11 +444,11 @@ void *XESetWireToEventCookie(Display *d, int ext, void *p) { (void)d; (void)ext;
  * XLockDisplay() / XUnlockDisplay().
  */
 
-static int g_threads_enabled = 0;
+static _Atomic int g_threads_enabled;
 
 Status XInitThreads(void)
 {
-    __atomic_store_n(&g_threads_enabled, 1, __ATOMIC_RELEASE);
+    atomic_store_explicit(&g_threads_enabled, 1, memory_order_release);
     return 1;
 }
 
@@ -455,7 +456,7 @@ Status XFreeThreads(void) { return 1; }
 
 void XLockDisplay(Display *d)
 {
-    if (!d || !__atomic_load_n(&g_threads_enabled, __ATOMIC_ACQUIRE)) return;
+    if (!d || !atomic_load_explicit(&g_threads_enabled, memory_order_acquire)) return;
     XDisplayImpl *dp = MWD(d);
     if (dp->display_lock_inited)
         pthread_mutex_lock(&dp->display_lock);
@@ -463,7 +464,7 @@ void XLockDisplay(Display *d)
 
 void XUnlockDisplay(Display *d)
 {
-    if (!d || !__atomic_load_n(&g_threads_enabled, __ATOMIC_ACQUIRE)) return;
+    if (!d || !atomic_load_explicit(&g_threads_enabled, memory_order_acquire)) return;
     XDisplayImpl *dp = MWD(d);
     if (dp->display_lock_inited)
         pthread_mutex_unlock(&dp->display_lock);

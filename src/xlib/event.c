@@ -1,5 +1,6 @@
 /* event.c — XEvent queue, event retrieval, error delivery, synthetic events. */
 #include "internal.h"
+#include <stdatomic.h>
 #include <X11/extensions/XShm.h>
 #include <X11/extensions/sync.h>
 #include <X11/extensions/shape.h>
@@ -13,24 +14,24 @@
 
 /* ------------------------------------------------------------ error handlers */
 
-static XErrorHandler   g_error_handler;
-static XIOErrorHandler g_io_handler;
+static _Atomic(XErrorHandler)   g_error_handler;
+static _Atomic(XIOErrorHandler) g_io_handler;
 
 void mw_set_error_handler(XErrorHandler h)
 {
-    __atomic_store_n(&g_error_handler, h, __ATOMIC_RELEASE);
+    atomic_store_explicit(&g_error_handler, h, memory_order_release);
 }
 XErrorHandler mw_error_handler(void)
 {
-    return __atomic_load_n(&g_error_handler, __ATOMIC_ACQUIRE);
+    return atomic_load_explicit(&g_error_handler, memory_order_acquire);
 }
 void mw_set_io_error_handler(XIOErrorHandler h)
 {
-    __atomic_store_n(&g_io_handler, h, __ATOMIC_RELEASE);
+    atomic_store_explicit(&g_io_handler, h, memory_order_release);
 }
 XIOErrorHandler mw_io_error_handler_get(void)
 {
-    return __atomic_load_n(&g_io_handler, __ATOMIC_ACQUIRE);
+    return atomic_load_explicit(&g_io_handler, memory_order_acquire);
 }
 
 int mw_io_error(Display *d, const char *reason)
@@ -228,16 +229,16 @@ void mw_put_event(Display *d, XEvent *ev)
     if (ev->type == PropertyNotify && ev->xproperty.state == PropertyNewValue &&
         dp->clip_window != None && ev->xproperty.window == dp->clip_window)
         mw_clipboard_incr_notify(d, ev->xproperty.atom);
-    static long evtotal;
-    static long evcount[64];
+    static _Atomic long evtotal;
+    static _Atomic long evcount[64];
     if (MW_TRACE()) {
         if ((unsigned)ev->xany.type < 64)
-            __atomic_fetch_add(&evcount[ev->xany.type], 1, __ATOMIC_RELAXED);
-        long tot = __atomic_add_fetch(&evtotal, 1, __ATOMIC_RELAXED);
+            atomic_fetch_add_explicit(&evcount[ev->xany.type], 1, memory_order_relaxed);
+        long tot = atomic_fetch_add_explicit(&evtotal, 1, memory_order_relaxed) + 1;
         if (tot % 20000 == 0) {
             fprintf(stderr, "MW: events total=%ld:", tot);
             for (int i = 0; i < 64; i++) {
-                long c = __atomic_exchange_n(&evcount[i], 0, __ATOMIC_RELAXED);
+                long c = atomic_exchange_explicit(&evcount[i], 0, memory_order_relaxed);
                 if (c) fprintf(stderr, " t%d=%ld", i, c);
             }
             fprintf(stderr, "\n");

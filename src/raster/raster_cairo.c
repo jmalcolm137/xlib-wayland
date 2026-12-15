@@ -3,6 +3,7 @@
  * This is the only translation unit that includes cairo.  Anything Skia (or
  * another backend) would need to reimplement is confined to this file.
  */
+#include <stdatomic.h>
 #include "raster.h"
 #include "trace.h"
 
@@ -204,7 +205,7 @@ static uint32_t rop_px(int gx, uint32_t s, uint32_t d)
     }
 }
 
-size_t mw_rop_mask_peak;
+_Atomic size_t mw_rop_mask_peak;
 
 static bool canvas_uses_rop(const MwCanvas *c)
 {
@@ -291,10 +292,10 @@ static void path_coverage_bands(MwCanvas *c, bool stroke, rop_band_fn fn, void *
     if (cairo_surface_status(m) != CAIRO_STATUS_SUCCESS) goto out;
     {
         size_t bytes = (size_t)cairo_image_surface_get_stride(m) * (size_t)bh_max;
-        size_t cur = __atomic_load_n(&mw_rop_mask_peak, __ATOMIC_RELAXED);
+        size_t cur = atomic_load_explicit(&mw_rop_mask_peak, memory_order_relaxed);
         while (bytes > cur &&
-               !__atomic_compare_exchange_n(&mw_rop_mask_peak, &cur, bytes,
-                                            true, __ATOMIC_RELAXED, __ATOMIC_RELAXED))
+               !atomic_compare_exchange_weak_explicit(&mw_rop_mask_peak, &cur, bytes,
+                                                      memory_order_relaxed, memory_order_relaxed))
             ;
     }
     cairo_surface_set_device_scale(m, sc, sc);

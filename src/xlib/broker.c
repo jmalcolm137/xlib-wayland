@@ -61,7 +61,7 @@ typedef struct MwXferReq {
 typedef struct MwBroker {
     XDisplayImpl *dp;
     int      listen_fd;
-    int      xfer_fd;        /* outbound connection we are waiting on, or -1 */
+    _Atomic int xfer_fd;     /* outbound connection we are waiting on, or -1 */
     char     dir[192];
     char     sock_path[224];
     char     reg_path[224];
@@ -75,7 +75,7 @@ typedef struct MwBroker {
 
     /* A connection accepted whose request has not fully arrived yet.  Kept
      * rather than dropped, so the peer's write does not fail. */
-    int      accept_fd;
+    _Atomic int accept_fd;
     uint64_t accept_deadline_ms;
     char     accept_buf[1700];
     size_t   accept_len;
@@ -121,7 +121,7 @@ typedef struct MwBroker {
         size_t         out_len, out_off;
         bool           motif;  /* a Motif drag's icc conversion: tell dnd.c */
     } serve;
-    int      send_fd;        /* __atomic: the serve fd while sending, or -1 */
+    _Atomic int send_fd;     /* the serve fd while sending, or -1 */
 } MwBroker;
 
 /* ------------------------------------------------------------------ utils */
@@ -422,7 +422,7 @@ static bool xfer_start(Display *d, Atom selection, Atom target, Atom property,
 
     b->xfer.active = true;
     b->xfer.fd = fd;
-    __atomic_store_n(&b->xfer_fd, fd, __ATOMIC_SEQ_CST);
+    atomic_store_explicit(&b->xfer_fd, fd, memory_order_seq_cst);
     b->xfer.retries = 0;
     b->xfer.id = id;
     b->xfer.selection = selection;
@@ -513,7 +513,7 @@ static void serve_close(Display *d)
 {
     MwBroker *b = MWD(d)->broker;
     bool motif = b->serve.motif;
-    __atomic_store_n(&b->send_fd, -1, __ATOMIC_SEQ_CST);
+    atomic_store_explicit(&b->send_fd, -1, memory_order_seq_cst);
     if (b->serve.fd >= 0) close(b->serve.fd);
     b->serve.fd = -1;
     b->serve.active = false;
@@ -552,7 +552,7 @@ static void serve_send(Display *d)
         serve_close(d);
         return;
     }
-    __atomic_store_n(&b->send_fd, b->serve.fd, __ATOMIC_SEQ_CST);
+    atomic_store_explicit(&b->send_fd, b->serve.fd, memory_order_seq_cst);
     broker_rearm(b);
     mw_io_update_wake(d);
 }
@@ -673,7 +673,7 @@ static void serve_read(Display *d)
     }
 
     if (!complete) {
-        __atomic_store_n(&b->accept_fd, -1, __ATOMIC_SEQ_CST);
+        atomic_store_explicit(&b->accept_fd, -1, memory_order_seq_cst);
         b->accept_len = 0;
         close(fd);
         return;
@@ -683,7 +683,7 @@ static void serve_read(Display *d)
     unsigned id = 0;
     if (b->accept_buf[0] != 'C' || b->accept_buf[1] != ' ' ||
         sscanf(b->accept_buf + 2, "%u %511s %511s %511s", &id, hs, ht, hp) != 4) {
-        __atomic_store_n(&b->accept_fd, -1, __ATOMIC_SEQ_CST);
+        atomic_store_explicit(&b->accept_fd, -1, memory_order_seq_cst);
         b->accept_len = 0;
         close(fd);
         return;
@@ -710,7 +710,7 @@ static void serve_read(Display *d)
         char msg[1600];
         int l = snprintf(msg, sizeof msg, "R %u %s %s %s\n", id, hs, ht, hp);
         if (l > 0 && (size_t)l < sizeof msg) mw_write_all(fd, msg, (size_t)l, 1000);
-        __atomic_store_n(&b->accept_fd, -1, __ATOMIC_SEQ_CST);
+        atomic_store_explicit(&b->accept_fd, -1, memory_order_seq_cst);
         b->accept_len = 0;
         close(fd);
         return;
@@ -734,7 +734,7 @@ static void serve_read(Display *d)
     b->serve.active = true;
     b->serve.fd = fd;
     b->serve.id = id;
-    __atomic_store_n(&b->accept_fd, -1, __ATOMIC_SEQ_CST); /* ownership moved to serve */
+    atomic_store_explicit(&b->accept_fd, -1, memory_order_seq_cst); /* ownership moved to serve */
     b->accept_len = 0;
     b->serve.selection = sel;
     b->serve.target = tgt;
@@ -848,7 +848,7 @@ static void xfer_read(Display *d)
             /* Clear xfer_fd before closing so broker_thread cannot poll a
              * reused descriptor. */
             int dead_fd = b->xfer.fd;
-            __atomic_store_n(&b->xfer_fd, -1, __ATOMIC_SEQ_CST); b->xfer.fd = -1; b->xfer.active = false;
+            atomic_store_explicit(&b->xfer_fd, -1, memory_order_seq_cst); b->xfer.fd = -1; b->xfer.active = false;
             if (dead_fd >= 0) close(dead_fd);
             mw_send_selection_notify(d, b->xfer.requestor, b->xfer.selection,
                                      b->xfer.target, None, b->xfer.time);
@@ -941,7 +941,7 @@ static void xfer_read(Display *d)
     TR("xfer reply %c ok=%d sel=%lu target=%lu\n", buf[0], ok,
        (unsigned long)sel, (unsigned long)tgt);
     int dead_fd = b->xfer.fd;
-    __atomic_store_n(&b->xfer_fd, -1, __ATOMIC_SEQ_CST);
+    atomic_store_explicit(&b->xfer_fd, -1, memory_order_seq_cst);
     b->xfer.fd = -1;
     b->xfer.active = false;
     if (dead_fd >= 0) close(dead_fd);

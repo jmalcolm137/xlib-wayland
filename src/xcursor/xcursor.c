@@ -10,6 +10,7 @@
  * frame (XcursorSupportsAnim is false).
  */
 #pragma GCC visibility push(default)
+#include <stdatomic.h>
 #include <X11/Xcursor/Xcursor.h>
 #include <X11/Xlib.h>
 #pragma GCC visibility pop
@@ -809,7 +810,7 @@ XcursorImages *XcursorShapeLoadImages(unsigned int shape, const char *theme,
 
 /* ---------------------------------------------------------- settings */
 
-static XcursorBool resizable, theme_core;
+static _Atomic XcursorBool resizable, theme_core;
 
 XcursorBool XcursorSupportsARGB(Display *dpy)
 {
@@ -837,14 +838,14 @@ int XcursorGetDefaultSize(Display *dpy)
 XcursorBool XcursorSetResizable(Display *dpy, XcursorBool flag)
 {
     (void)dpy;
-    __atomic_store_n(&resizable, flag ? XcursorTrue : XcursorFalse, __ATOMIC_RELEASE);
+    atomic_store_explicit(&resizable, flag ? XcursorTrue : XcursorFalse, memory_order_release);
     return XcursorTrue;
 }
 
 XcursorBool XcursorGetResizable(Display *dpy)
 {
     (void)dpy;
-    return __atomic_load_n(&resizable, __ATOMIC_ACQUIRE);
+    return atomic_load_explicit(&resizable, memory_order_acquire);
 }
 
 XcursorBool XcursorSetTheme(Display *dpy, const char *theme)
@@ -863,14 +864,14 @@ char *XcursorGetTheme(Display *dpy)
 XcursorBool XcursorSetThemeCore(Display *dpy, XcursorBool flag)
 {
     (void)dpy;
-    __atomic_store_n(&theme_core, flag ? XcursorTrue : XcursorFalse, __ATOMIC_RELEASE);
+    atomic_store_explicit(&theme_core, flag ? XcursorTrue : XcursorFalse, memory_order_release);
     return XcursorTrue;
 }
 
 XcursorBool XcursorGetThemeCore(Display *dpy)
 {
     (void)dpy;
-    return __atomic_load_n(&theme_core, __ATOMIC_ACQUIRE);
+    return atomic_load_explicit(&theme_core, memory_order_acquire);
 }
 
 /* ------------------------------------------- Xlib cursor hook entry points */

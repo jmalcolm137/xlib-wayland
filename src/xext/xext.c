@@ -11,6 +11,7 @@
  * and would refuse to run (XMissingExtension) if it returned NULL.
  */
 #pragma GCC visibility push(default)
+#include <stdatomic.h>
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <X11/extensions/Xext.h>
@@ -123,17 +124,17 @@ static int default_extension_error(Display *dpy, _Xconst char *ext_name,
     return 0;
 }
 
-static XextErrorHandler extension_error = default_extension_error;
+static _Atomic(XextErrorHandler) extension_error = default_extension_error;
 
 XextErrorHandler XSetExtensionErrorHandler(XextErrorHandler handler)
 {
     XextErrorHandler next = handler ? handler : default_extension_error;
-    return __atomic_exchange_n(&extension_error, next, __ATOMIC_ACQ_REL);
+    return atomic_exchange_explicit(&extension_error, next, memory_order_acq_rel);
 }
 
 int XMissingExtension(Display *dpy, _Xconst char *ext_name)
 {
-    XextErrorHandler fn = __atomic_load_n(&extension_error, __ATOMIC_ACQUIRE);
+    XextErrorHandler fn = atomic_load_explicit(&extension_error, memory_order_acquire);
     return fn(dpy, ext_name ? ext_name : X_EXTENSION_UNKNOWN,
               X_EXTENSION_MISSING);
 }

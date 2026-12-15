@@ -1,5 +1,6 @@
 /* extension.c — unified X extension registry, query, and request/reply dispatch. */
 #include "internal.h"
+#include <stdatomic.h>
 #include "xlibint_decls.h"
 
 #include <stdio.h>
@@ -76,9 +77,9 @@ bool mw_ext_dispatch_request(Display *d, const unsigned char *req, size_t len,
         if (ext->request) ext->request(d, req, len, seq);
         return true;
     }
-    static unsigned char warned[256];
-    if (MW_TRACE() && !warned[req[0]]) {
-        warned[req[0]] = 1;
+    static _Atomic unsigned char warned[256];
+    if (MW_TRACE() &&
+        !atomic_exchange_explicit(&warned[req[0]], 1, memory_order_relaxed)) {
         fprintf(stderr, "MW: unknown request opcode %u (minor %u, len %zu)\n",
                 req[0], req[1], len);
     }
@@ -151,8 +152,8 @@ XExtCodes *XInitExtension(Display *d, _Xconst char *name)
     int major, first_event, first_error;
     if (!XQueryExtension(d, name, &major, &first_event, &first_error))
         return NULL;
-    static int next_extension = 1;   /* XAddExtension uses 128 and up */
-    XExtCodes *e = ext_record(d, __atomic_fetch_add(&next_extension, 1, __ATOMIC_RELAXED));
+    static _Atomic int next_extension = 1;   /* XAddExtension uses 128 and up */
+    XExtCodes *e = ext_record(d, (int)atomic_fetch_add_explicit(&next_extension, 1, memory_order_relaxed));
     if (!e) return NULL;
     e->major_opcode = major;
     e->first_event = first_event;
@@ -184,8 +185,8 @@ int XFreeExtensionList(char **list)
 
 XExtCodes *XAddExtension(Display *d)
 {
-    static int next_extension = 128;
-    return ext_record(d, __atomic_fetch_add(&next_extension, 1, __ATOMIC_RELAXED));
+    static _Atomic int next_extension = 128;
+    return ext_record(d, (int)atomic_fetch_add_explicit(&next_extension, 1, memory_order_relaxed));
 }
 
 XExtData **XEHeadOfExtensionList(XEDataObject object)

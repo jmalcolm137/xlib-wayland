@@ -1,6 +1,7 @@
 /* util.c — shared internal utilities (cached trace flags, monotonic clock,
  * hex codec, selection-notify helper). */
 #include "internal.h"
+#include <stdatomic.h>
 
 #include <stdlib.h>
 #include <string.h>
@@ -8,13 +9,13 @@
 
 /* ---------------------------------------------------------- trace flags */
 
-static unsigned int g_trace_flags;
-static int g_trace_inited;
+static _Atomic unsigned int g_trace_flags;
+static _Atomic int g_trace_inited;
 
 unsigned int mw_trace_flags(void)
 {
-    if (__atomic_load_n(&g_trace_inited, __ATOMIC_ACQUIRE))
-        return __atomic_load_n(&g_trace_flags, __ATOMIC_RELAXED);
+    if (atomic_load_explicit(&g_trace_inited, memory_order_acquire))
+        return atomic_load_explicit(&g_trace_flags, memory_order_relaxed);
     unsigned int f = 0;
     if (getenv("MW_TRACE"))        f |= MW_TF_TRACE;
     if (getenv("MW_TRACE_RENDER")) f |= MW_TF_RENDER;
@@ -24,8 +25,8 @@ unsigned int mw_trace_flags(void)
     const char *gate = getenv("MW_RENDER");
     if (gate && (gate[0] == '0' || gate[0] == 'n' || gate[0] == 'N'))
         f |= MW_TF_NO_RENDER;
-    __atomic_store_n(&g_trace_flags, f, __ATOMIC_RELAXED);
-    __atomic_store_n(&g_trace_inited, 1, __ATOMIC_RELEASE);
+    atomic_store_explicit(&g_trace_flags, f, memory_order_relaxed);
+    atomic_store_explicit(&g_trace_inited, 1, memory_order_release);
     return f;
 }
 
