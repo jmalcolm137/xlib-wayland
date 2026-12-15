@@ -22,27 +22,34 @@ int   mw_xft_ascent      (const void *font);
 int   mw_xft_descent     (const void *font);
 int   mw_xft_max_advance (const void *font);
 int   mw_xft_char_width  (const void *font, unsigned int ucs4);
-int   mw_xft_text_width  (const void *font, const char *utf8, int len);
+int   mw_xft_text_width  (const void *font,
+                          const char *__sized_by(len) utf8, int len);
 unsigned int mw_xft_char_index(const void *font, unsigned int ucs4);
 void *mw_xft_face        (const void *font);
 
 /* Draw UTF-8 text at baseline (x,y) in the given ARGB colour, clipped to
  * `clip` (nclip rectangles, already in drawable coordinates) when non-NULL. */
 void  mw_xft_draw_utf8(Display *dpy, Drawable dr, void *font, int x, int y,
-                       const char *utf8, int len, unsigned int argb,
-                       const XRectangle *clip, int nclip);
+                       const char *__sized_by(len) utf8, int len,
+                       unsigned int argb,
+                       const XRectangle *__counted_by_or_null(nclip) _Nullable clip,
+                       int nclip);
 
 /* Draw a run of FreeType glyph indices (from the same face as
  * mw_xft_char_index) at explicit baselines xs/ys. */
 void  mw_xft_draw_glyphs(Display *dpy, Drawable dr, void *font,
-                         const unsigned int *glyphs, const int *xs,
-                         const int *ys, int n, unsigned int argb,
-                         const XRectangle *clip, int nclip);
+                         const unsigned int *__counted_by(n) glyphs,
+                         const int *__counted_by(n) xs,
+                         const int *__counted_by(n) ys, int n,
+                         unsigned int argb,
+                         const XRectangle *__counted_by_or_null(nclip) _Nullable clip,
+                         int nclip);
 
 /* Fill a rectangle in the given ARGB colour, with the same clip handling. */
 void  mw_xft_fill_rect(Display *dpy, Drawable dr, int x, int y,
                        unsigned int w, unsigned int h, unsigned int argb,
-                       const XRectangle *clip, int nclip);
+                       const XRectangle *__counted_by_or_null(nclip) _Nullable clip,
+                       int nclip);
 
 /* Render-level helpers (for the Xft*Render entry points): process any pending
  * Render requests (the shim drains them lazily, but these entry points look the

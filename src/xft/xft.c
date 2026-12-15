@@ -18,11 +18,13 @@
  */
 #pragma GCC visibility push(default)
 #include "mw_safe.h"
+#include <fontconfig/fontconfig.h>
 #include <X11/Xft/Xft.h>
 #include <X11/extensions/Xrender.h>
 #pragma GCC visibility pop
 
 #include <stdarg.h>
+#include <stdbool.h>
 #include "fc_vap.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -33,7 +35,7 @@
 #include "utf8.h"
 
 struct _XftDraw {
-    Display    *_Unchecked _Nullable dpy;
+    Display    *_Unchecked dpy;
     Drawable    drawable;
     Visual     *_Unchecked _Nullable visual;      /* for the Render picture format, or NULL */
     Colormap    colormap;
@@ -48,12 +50,48 @@ struct _XftDraw {
 /* The public XftFont is the first member so an XftFont* can be cast to this. */
 typedef struct {
     XftFont pub;
-    void   *_Unchecked _Nullable raster;
+    void   *_Unchecked raster;
     int     ref;
 } MwXftFont;
 
+/* XftFont is the first member of MwXftFont; the public Xft API only exposes
+ * XftFont*, so this ABI prefix cast recovers our wrapper. */
+__unsafe static MwXftFont *mw_xft_impl(XftFont *pub)
+{
+    return (MwXftFont *)pub;
+}
+
+/* The raster bridge exposes its FT_Face as void * to keep the public bridge
+ * header freetype-free; recover the typed face at this boundary. */
+__unsafe static FT_Face xft_face(XftFont *pub)
+{
+    return (FT_Face)mw_xft_face(mw_xft_impl(pub)->raster);
+}
+
+/* FreeType is reached here only to advance a glyph; the bundled types file
+ * covers library init only, so keep this single call at an audited boundary. */
+__unsafe static int xft_load_glyph(FT_Face face, FT_UInt glyph)
+{
+    return FT_Load_Glyph(face, glyph, FT_LOAD_NO_HINTING | FT_LOAD_NO_BITMAP);
+}
+
+/* Xft's character-width entry points accept an untyped string pointer plus a
+ * width; this recovers a plain byte view for the UTF-8 paths. */
+__unsafe static const char *__sized_by(len) xft_cbytes(const void *p, int len)
+{
+    (void)len;
+    return (const char *)p;
+}
+
+/* Fontconfig returns allocated C strings but its public header does not
+ * declare the terminator attribute; restore it for the checked copy loop. */
+__unsafe static const FcChar8 *__null_terminated xft_fcstr(const FcChar8 *s)
+{
+    return __unsafe_forge_null_terminated(const FcChar8 *, s);
+}
+
 static unsigned xft_argb(const XftColor *c)
-{__unsafe { 
+{ 
     unsigned a = c->color.alpha >> 8;
     unsigned r = c->color.red   >> 8;
     unsigned g = c->color.green >> 8;
@@ -66,18 +104,21 @@ static unsigned xft_argb(const XftColor *c)
         b = (unsigned)px & 0xff;
     }
     return (a << 24) | (r << 16) | (g << 8) | b;
- }}
+ }
 
 /* ------------------------------------------------ character conversion */
 
 static int utf8_put(unsigned int c, char *o)
-{__unsafe { 
+{ 
     return (int)mw_utf8_put((unsigned char *)o, c);
- }}
+ }
 
-/* Convert 8/16/32-bit characters to UTF-8.  The 8-bit form is Latin-1. */
-static char *to_utf8(const void *s, int len, int bits, int *out_len)
-{__unsafe { 
+/* Convert 8/16/32-bit characters to UTF-8.  The 8-bit form is Latin-1.
+ * The Xft ABI passes an untyped character pointer and a separate width, so
+ * byte/word access by `bits` is the audited boundary for this codec. */
+__unsafe static char *_Nullable to_utf8(const void *s, int len, int bits,
+                                         int *out_len)
+{ 
     *out_len = 0;
     if (len < 0 || len > INT_MAX / 4 - 1) return NULL;
     if (bits == 8) {
@@ -99,12 +140,15 @@ static char *to_utf8(const void *s, int len, int bits, int *out_len)
     }
     ((char *__unsafe_indexable)(o))[n] = 0; *out_len = n;
     return o;
- }}
+ }
 
-/* UTF-16 of len bytes to UCS-4; NULL on malformed input. */
-static FcChar32 *utf16_to_ucs4(const FcChar8 *s, FcEndian endian, int len,
-                               int *n)
-{__unsafe { 
+/* UTF-16 of len bytes to UCS-4; NULL on malformed input.  fontconfig reports
+ * the consumed byte count and writes through an untyped conversion pointer,
+ * so this small codec boundary is kept audited. */
+__unsafe static FcChar32 *_Nullable utf16_to_ucs4(const FcChar8 *s,
+                                                   FcEndian endian, int len,
+                                                   int *n)
+{ 
     *n = 0;
     if (!s || len < 0) return NULL;
     FcChar32 *__single u = ((FcChar32 *__single)(malloc(((size_t)len / 2 + 1) * sizeof *u)));
@@ -117,25 +161,25 @@ static FcChar32 *utf16_to_ucs4(const FcChar8 *s, FcEndian endian, int len,
         len -= used;
     }
     return u;
- }}
+ }
 
-static char *utf16_to_utf8(const FcChar8 *s, FcEndian endian, int len,
-                           int *out_len)
-{__unsafe { 
-    int n;
-    FcChar32 *__single u = ((FcChar32 *__single)(utf16_to_ucs4(s, endian, len, &n)));
+static char *_Nullable utf16_to_utf8(const FcChar8 *s, FcEndian endian,
+                                      int len, int *out_len)
+{
+    int n = 0;
+    FcChar32 *__single _Nullable u = utf16_to_ucs4(s, endian, len, &n);
     *out_len = 0;
     if (!u) return NULL;
-    char *__single o = mw_cstr(to_utf8(u, n, 32, out_len));
+    char *__single _Nullable o = to_utf8(u, n, 32, out_len);
     free(u);
     return o;
- }}
+}
 
 /* ------------------------------------------------------------- draws */
 
-XftDraw *XftDrawCreate(Display *dpy, Drawable drawable, Visual *visual,
+XftDraw *_Nullable XftDrawCreate(Display *dpy, Drawable drawable, Visual *visual,
                        Colormap colormap)
-{__unsafe { 
+{ 
     XftDraw *__single d = ((XftDraw *__single)(calloc(1, sizeof *d)));
     if (d) {
         d->dpy = dpy;
@@ -145,42 +189,42 @@ XftDraw *XftDrawCreate(Display *dpy, Drawable drawable, Visual *visual,
         d->subwindow_mode = ClipByChildren;
     }
     return d;
- }}
+ }
 
-XftDraw *XftDrawCreateBitmap(Display *dpy, Pixmap bitmap)
-{__unsafe {  return XftDrawCreate(dpy, bitmap, NULL, None);  }}
+XftDraw *_Nullable XftDrawCreateBitmap(Display *dpy, Pixmap bitmap)
+{  return XftDrawCreate(dpy, bitmap, NULL, None);  }
 
-XftDraw *XftDrawCreateAlpha(Display *dpy, Pixmap pixmap, int depth)
-{__unsafe { 
+XftDraw *_Nullable XftDrawCreateAlpha(Display *dpy, Pixmap pixmap, int depth)
+{ 
     (void)depth;
     return XftDrawCreate(dpy, pixmap, NULL, None);
- }}
+ }
 
 static void drop_pictures(XftDraw *draw)
-{__unsafe { 
+{ 
     if (draw->picture)     XRenderFreePicture(draw->dpy, draw->picture);
     if (draw->src_picture) XRenderFreePicture(draw->dpy, draw->src_picture);
     draw->picture = draw->src_picture = None;
- }}
+ }
 
 /* The cached pictures name the old drawable; the clip carries over. */
 void XftDrawChange(XftDraw *draw, Drawable drawable)
-{__unsafe { 
+{ 
     if (!draw) return;
     if (draw->picture) {
         XRenderFreePicture(draw->dpy, draw->picture);
         draw->picture = None;
     }
     draw->drawable = drawable;
- }}
+ }
 
-Display *XftDrawDisplay(XftDraw *draw) {__unsafe {  return draw ? draw->dpy : NULL;  }}
-Drawable XftDrawDrawable(XftDraw *draw) {__unsafe {  return draw ? draw->drawable : None;  }}
-Colormap XftDrawColormap(XftDraw *draw) {__unsafe {  return draw ? draw->colormap : None;  }}
-Visual *XftDrawVisual(XftDraw *draw) {__unsafe {  return draw ? draw->visual : NULL;  }}
+Display *_Nullable XftDrawDisplay(XftDraw *draw) {  return draw ? draw->dpy : NULL;  }
+Drawable XftDrawDrawable(XftDraw *draw) {  return draw ? draw->drawable : None;  }
+Colormap XftDrawColormap(XftDraw *draw) {  return draw ? draw->colormap : None;  }
+Visual *_Nullable XftDrawVisual(XftDraw *draw) {  return draw ? draw->visual : NULL;  }
 
 void XftDrawSetSubwindowMode(XftDraw *draw, int mode)
-{__unsafe { 
+{ 
     if (!draw || mode == draw->subwindow_mode) return;
     draw->subwindow_mode = mode;
     if (draw->picture) {
@@ -188,26 +232,26 @@ void XftDrawSetSubwindowMode(XftDraw *draw, int mode)
         pa.subwindow_mode = mode;
         XRenderChangePicture(draw->dpy, draw->picture, CPSubwindowMode, &pa);
     }
- }}
+ }
 
 void XftDrawDestroy(XftDraw *draw)
-{__unsafe { 
+{ 
     if (!draw) return;
     drop_pictures(draw);
     free(draw->clip);
     free(draw);
- }}
+ }
 
 void XftDrawRect(XftDraw *draw, _Xconst XftColor *color, int x, int y,
                  unsigned int width, unsigned int height)
-{__unsafe { 
+{ 
     if (!draw || !color) return;
     mw_xft_fill_rect(draw->dpy, draw->drawable, x, y, width, height,
                      xft_argb(color), draw->clip, draw->nclip);
- }}
+ }
 
 Bool XftDrawSetClip(XftDraw *draw, Region r)
-{__unsafe { 
+{ 
     if (!draw) return False;
     free(draw->clip);
     draw->clip = NULL;
@@ -217,77 +261,87 @@ Bool XftDrawSetClip(XftDraw *draw, Region r)
      * ask for portably.  Motif clips to single rectangles in practice. */
     XRectangle box;
     XClipBox(r, &box);
-    draw->clip = malloc(sizeof box);
-    if (!draw->clip) return False;
-    ((XRectangle *__unsafe_indexable)(draw->clip))[0] = box;
+    XRectangle *__bidi_indexable clip = malloc(sizeof box);
+    if (!clip) return False;
+    clip[0] = box;
+    draw->clip = clip;
     draw->nclip = 1;
     return True;
- }}
+ }
 
 Bool XftDrawSetClipRectangles(XftDraw *draw, int xOrigin, int yOrigin,
-                              _Xconst XRectangle *rects, int n)
-{__unsafe { 
+                              _Xconst XRectangle *__counted_by_or_null(n) rects,
+                              int n)
+{ 
     if (!draw) return False;
     free(draw->clip);
     draw->clip = NULL;
     draw->nclip = 0;
     if (!rects || n <= 0) return True;
-    draw->clip = malloc(sizeof(XRectangle) * (size_t)n);
-    if (!draw->clip) return False;
+    XRectangle *__bidi_indexable clip = malloc(sizeof(XRectangle) * (size_t)n);
+    if (!clip) return False;
     for (int i = 0; i < n; i++) {
-        ((XRectangle *__unsafe_indexable)(draw->clip))[i] = ((const XRectangle *__unsafe_indexable)(rects))[i];
-        ((XRectangle *__unsafe_indexable)(draw->clip))[i].x = (short)(((XRectangle *__unsafe_indexable)(draw->clip))[i].x + xOrigin);
-        ((XRectangle *__unsafe_indexable)(draw->clip))[i].y = (short)(((XRectangle *__unsafe_indexable)(draw->clip))[i].y + yOrigin);
+        clip[i] = rects[i];
+        clip[i].x = (short)(clip[i].x + xOrigin);
+        clip[i].y = (short)(clip[i].y + yOrigin);
     }
+    draw->clip = clip;
     draw->nclip = n;
     return True;
- }}
+ }
 
 static void draw_string(XftDraw *draw, _Xconst XftColor *color, XftFont *pub,
                         int x, int y, const void *s, int len, int bits)
-{__unsafe { 
+{
     if (!draw || !color || !pub || len <= 0) return;
-    const char *__single u = mw_cstr(s);
     int n = len;
-    char *__single conv = mw_cstr(NULL);
-    if (bits) { conv = to_utf8(s, len, bits, &n); if (!conv) return; u = conv; }
-    mw_xft_draw_utf8(draw->dpy, draw->drawable, ((MwXftFont *)pub)->raster,
-                     x, y, u, n, xft_argb(color), draw->clip, draw->nclip);
+    char *__single _Nullable conv = NULL;
+    if (bits) {
+        conv = to_utf8(s, len, bits, &n);
+        if (!conv) return;
+        mw_xft_draw_utf8(draw->dpy, draw->drawable, mw_xft_impl(pub)->raster,
+                         x, y, xft_cbytes(conv, n), n, xft_argb(color),
+                         draw->clip, draw->nclip);
+    } else {
+        mw_xft_draw_utf8(draw->dpy, draw->drawable, mw_xft_impl(pub)->raster,
+                         x, y, xft_cbytes(s, len), len, xft_argb(color),
+                         draw->clip, draw->nclip);
+    }
     free(conv);
- }}
+ }
 
 void XftDrawString8(XftDraw *draw, _Xconst XftColor *color, XftFont *pub,
                     int x, int y, _Xconst XftChar8 *string, int len)
-{__unsafe {  draw_string(draw, color, pub, x, y, string, len, 8);  }}
+{  draw_string(draw, color, pub, x, y, string, len, 8);  }
 
 void XftDrawString16(XftDraw *draw, _Xconst XftColor *color, XftFont *pub,
                      int x, int y, _Xconst XftChar16 *string, int len)
-{__unsafe {  draw_string(draw, color, pub, x, y, string, len, 16);  }}
+{  draw_string(draw, color, pub, x, y, string, len, 16);  }
 
 void XftDrawString32(XftDraw *draw, _Xconst XftColor *color, XftFont *pub,
                      int x, int y, _Xconst XftChar32 *string, int len)
-{__unsafe {  draw_string(draw, color, pub, x, y, string, len, 32);  }}
+{  draw_string(draw, color, pub, x, y, string, len, 32);  }
 
 void XftDrawStringUtf8(XftDraw *draw, _Xconst XftColor *color, XftFont *pub,
                        int x, int y, _Xconst FcChar8 *string, int len)
-{__unsafe {  draw_string(draw, color, pub, x, y, string, len, 0);  }}
+{  draw_string(draw, color, pub, x, y, string, len, 0);  }
 
 void XftDrawStringUtf16(XftDraw *draw, _Xconst XftColor *color, XftFont *pub,
                         int x, int y, _Xconst FcChar8 *string, FcEndian endian,
                         int len)
-{__unsafe { 
-    int n;
-    char *__single u = mw_cstr(utf16_to_utf8(string, endian, len, &n));
+{ 
+    int n = 0;
+    char *__single _Nullable u = utf16_to_utf8(string, endian, len, &n);
     if (!u) return;
     draw_string(draw, color, pub, x, y, u, n, 0);
     free(u);
- }}
+ }
 
 /* ---------------------------------------------------------------- fonts */
 
-FcPattern *XftFontMatch(Display *dpy, int screen, _Xconst FcPattern *pattern,
+FcPattern *_Nullable XftFontMatch(Display *dpy, int screen, _Xconst FcPattern *pattern,
                         FcResult *result)
-{__unsafe { 
+{ 
     (void)dpy; (void)screen;
     FcPattern *__single p = ((FcPattern *__single)(pattern ? FcPatternDuplicate(pattern) : FcPatternCreate()));
     if (!p) { if (result) *result = FcResultNoMatch; return NULL; }
@@ -296,10 +350,10 @@ FcPattern *XftFontMatch(Display *dpy, int screen, _Xconst FcPattern *pattern,
     FcPattern *__single match = ((FcPattern *__single)(FcFontMatch(NULL, p, result)));
     FcPatternDestroy(p);
     return match;
- }}
+ }
 
-XftFont *XftFontOpenPattern(Display *dpy, FcPattern *pattern)
-{__unsafe { 
+XftFont *_Nullable XftFontOpenPattern(Display *dpy, FcPattern *pattern)
+{ 
     (void)dpy;
     if (mw_getenv("MW_TRACE")) {
         FcChar8 *__single fam = ((FcChar8 *__single)(NULL)); double px = 0;
@@ -316,8 +370,9 @@ XftFont *XftFontOpenPattern(Display *dpy, FcPattern *pattern)
     MwXftFont *__single f = ((MwXftFont *__single)(calloc(1, sizeof *f)));
     if (!f) return NULL;
     f->ref = 1;
-    f->raster = mw_xft_font_open(pattern, px > 0 ? (int)(px + 0.5) : 0, 1);
-    if (!f->raster) { free(f); return NULL; }
+    void *__single raster = mw_xft_font_open(pattern, px > 0 ? (int)(px + 0.5) : 0, 1);
+    if (!raster) { free(f); return NULL; }
+    f->raster = raster;
     f->pub.ascent  = mw_xft_ascent(f->raster);
     f->pub.descent = mw_xft_descent(f->raster);
     f->pub.height  = f->pub.ascent + f->pub.descent;
@@ -325,28 +380,28 @@ XftFont *XftFontOpenPattern(Display *dpy, FcPattern *pattern)
     f->pub.charset = NULL;
     f->pub.pattern = pattern;      /* Xft takes ownership of the pattern */
     return &f->pub;
- }}
+ }
 
 void XftFontClose(Display *dpy, XftFont *pub)
-{__unsafe { 
+{ 
     (void)dpy;
     if (!pub) return;
-    MwXftFont *__single f = ((MwXftFont *__single)((MwXftFont *)pub));
+    MwXftFont *__single f = ((MwXftFont *__single)mw_xft_impl(pub));
     if (--f->ref > 0) return;
     mw_xft_font_close(f->raster);
     if (pub->pattern) FcPatternDestroy(pub->pattern);
     free(f);
- }}
+ }
 
-XftFont *XftFontCopy(Display *dpy, XftFont *pub)
-{__unsafe { 
+XftFont *_Nullable XftFontCopy(Display *dpy, XftFont *pub)
+{ 
     (void)dpy;
-    if (pub) ((MwXftFont *)pub)->ref++;
+    if (pub) mw_xft_impl(pub)->ref++;
     return pub;
- }}
+ }
 
-XftFont *XftFontOpenName(Display *dpy, int screen, _Xconst char *name)
-{__unsafe { 
+XftFont *_Nullable XftFontOpenName(Display *dpy, int screen, _Xconst char *name)
+{ 
     FcPattern *__single pat = ((FcPattern *__single)(FcNameParse((const FcChar8 *)name)));
     if (!pat) return NULL;
     FcResult res;
@@ -357,10 +412,10 @@ XftFont *XftFontOpenName(Display *dpy, int screen, _Xconst char *name)
     XftFont *__single font = ((XftFont *__single)(XftFontOpenPattern(dpy, match)));
     if (!font) FcPatternDestroy(match);
     return font;
- }}
+ }
 
-XftFont *XftFontOpen(Display *dpy, int screen, ...)
-{__unsafe { 
+XftFont *_Nullable XftFontOpen(Display *dpy, int screen, ...)
+{ 
     va_list ap;
     va_start(ap, screen);
     FcPattern *__single pat = ((FcPattern *__single)(FcPatternVaBuild(NULL, ap)));
@@ -374,10 +429,10 @@ XftFont *XftFontOpen(Display *dpy, int screen, ...)
     XftFont *__single font = ((XftFont *__single)(XftFontOpenPattern(dpy, match)));
     if (!font) FcPatternDestroy(match);
     return font;
- }}
+ }
 
 Bool XftCharExists(Display *dpy, XftFont *pub, FcChar32 ucs4)
-{__unsafe { 
+{ 
     (void)dpy;
     if (!pub) return False;
     if (pub->pattern) {
@@ -385,16 +440,17 @@ Bool XftCharExists(Display *dpy, XftFont *pub, FcChar32 ucs4)
         if (FcPatternGetCharSet(pub->pattern, FC_CHARSET, 0, &cs) == FcResultMatch)
             return FcCharSetHasChar(cs, ucs4);
     }
-    return mw_xft_char_width(((MwXftFont *)pub)->raster, ucs4) != 0;
- }}
+    return mw_xft_char_width(mw_xft_impl(pub)->raster, ucs4) != 0;
+ }
 
 /* ------------------------------------------------------------ extents */
 
-static void set_extents(XftFont *pub, const char *u, int n, XGlyphInfo *extents)
-{__unsafe { 
-    mw_memset(extents, 0, sizeof *extents);
+static void set_extents(XftFont *pub, const char *__sized_by(n) u, int n,
+                        XGlyphInfo *extents)
+{
+    memset(extents, 0, sizeof *extents);
     if (!pub) return;
-    int w = mw_xft_text_width(((MwXftFont *)pub)->raster, u, n);
+    int w = mw_xft_text_width(mw_xft_impl(pub)->raster, u, n);
     if (w < 0) w = 0;
     extents->width  = (unsigned short)w;
     extents->height = (unsigned short)pub->height;
@@ -404,56 +460,56 @@ static void set_extents(XftFont *pub, const char *u, int n, XGlyphInfo *extents)
      * zero made every string measure as zero wide. */
     extents->xOff   = (short)w;
     extents->yOff   = 0;
- }}
+ }
 
 static void text_extents(Display *dpy, XftFont *pub, const void *s, int len,
                          int bits, XGlyphInfo *extents)
-{__unsafe { 
+{ 
     (void)dpy;
     if (!extents) return;
-    if (!pub) { mw_memset(extents, 0, sizeof *extents); return; }
+    if (!pub) { memset(extents, 0, sizeof *extents); return; }
     if (!bits) {
-        set_extents(pub, s, len, extents);
+        set_extents(pub, xft_cbytes(s, len), len, extents);
         return;
     }
-    int n;
-    char *__single u = mw_cstr(to_utf8(s, len, bits, &n));
-    if (!u) { mw_memset(extents, 0, sizeof *extents); return; }
-    set_extents(pub, u, n, extents);
+    int n = 0;
+    char *__single _Nullable u = to_utf8(s, len, bits, &n);
+    if (!u) { memset(extents, 0, sizeof *extents); return; }
+    set_extents(pub, xft_cbytes(u, n), n, extents);
     free(u);
- }}
+ }
 
 void XftTextExtents8(Display *dpy, XftFont *pub, _Xconst FcChar8 *string,
                      int len, XGlyphInfo *extents)
-{__unsafe {  text_extents(dpy, pub, string, len, 8, extents);  }}
+{  text_extents(dpy, pub, string, len, 8, extents);  }
 
 void XftTextExtents16(Display *dpy, XftFont *pub, _Xconst XftChar16 *string,
                       int len, XGlyphInfo *extents)
-{__unsafe {  text_extents(dpy, pub, string, len, 16, extents);  }}
+{  text_extents(dpy, pub, string, len, 16, extents);  }
 
 void XftTextExtents32(Display *dpy, XftFont *pub, _Xconst XftChar32 *string,
                       int len, XGlyphInfo *extents)
-{__unsafe {  text_extents(dpy, pub, string, len, 32, extents);  }}
+{  text_extents(dpy, pub, string, len, 32, extents);  }
 
 void XftTextExtentsUtf8(Display *dpy, XftFont *pub, _Xconst FcChar8 *string,
                         int len, XGlyphInfo *extents)
-{__unsafe {  text_extents(dpy, pub, string, len, 0, extents);  }}
+{  text_extents(dpy, pub, string, len, 0, extents);  }
 
 void XftTextExtentsUtf16(Display *dpy, XftFont *pub, _Xconst FcChar8 *string,
                          FcEndian endian, int len, XGlyphInfo *extents)
-{__unsafe { 
-    int n;
-    char *__single u = mw_cstr(utf16_to_utf8(string, endian, len, &n));
-    if (!u) { if (extents) mw_memset(extents, 0, sizeof *extents); return; }
+{ 
+    int n = 0;
+    char *__single _Nullable u = utf16_to_utf8(string, endian, len, &n);
+    if (!u) { if (extents) memset(extents, 0, sizeof *extents); return; }
     text_extents(dpy, pub, u, n, 0, extents);
     free(u);
- }}
+ }
 
 /* ------------------------------------------------------------- colours */
 
 Bool XftColorAllocValue(Display *dpy, Visual *visual, Colormap cmap,
                         _Xconst XRenderColor *color, XftColor *result)
-{__unsafe { 
+{ 
     (void)visual;
     if (!color || !result) return False;
     result->color = *color;
@@ -468,11 +524,11 @@ Bool XftColorAllocValue(Display *dpy, Visual *visual, Colormap cmap,
                                         (color->blue >> 8));
     }
     return True;
- }}
+ }
 
 Bool XftColorAllocName(Display *dpy, _Xconst Visual *visual, Colormap cmap,
                        _Xconst char *name, XftColor *result)
-{__unsafe { 
+{ 
     (void)visual;
     if (!name || !result) return False;
     XColor xc, exact;
@@ -483,59 +539,66 @@ Bool XftColorAllocName(Display *dpy, _Xconst Visual *visual, Colormap cmap,
     result->color.blue = xc.blue;
     result->color.alpha = 0xffff;
     return True;
- }}
+ }
 
 void XftColorFree(Display *dpy, Visual *visual, Colormap cmap, XftColor *color)
-{__unsafe { 
+{ 
     (void)visual;
     if (color) XFreeColors(dpy, cmap, &color->pixel, 1, 0);
- }}
+ }
 
 /* ------------------------------------------------ names, glyphs, default */
 
-FcPattern *XftNameParse(_Xconst char *name)
-{__unsafe {  return FcNameParse((const FcChar8 *)name);  }}
+FcPattern *_Nullable XftNameParse(_Xconst char *name)
+{  return FcNameParse((const FcChar8 *)name);  }
 
-FcBool XftNameUnparse(FcPattern *pat, char *dest, int len)
-{__unsafe { 
-    FcChar8 *__single s = ((FcChar8 *__single)(FcNameUnparse(pat)));
+FcBool XftNameUnparse(FcPattern *pat, char *__sized_by_or_null(len) dest,
+                      int len)
+{
+    FcChar8 *__single _Nullable s = FcNameUnparse(pat);
     if (!s) return False;
     if (dest && len > 0) {
-        strncpy(dest, (const char *)s, (size_t)len - 1);
-        ((char *__unsafe_indexable)(dest))[len - 1] = 0;
+        const FcChar8 *__bidi_indexable sp =
+            __null_terminated_to_indexable(xft_fcstr(s));
+        size_t lim = (size_t)len - 1;
+        size_t i = 0;
+        for (; i < lim && sp[i]; i++) dest[i] = (char)sp[i];
+        dest[i] = 0;
     }
     free(s);
     return True;
- }}
+ }
 
 /* One XLFD field up to the next '-': "*" is -1, empty is 0. */
-static const char *xlfd_int(const char *p, int *val)
-{__unsafe { 
+static bool xlfd_int_at(const char *__bidi_indexable p, size_t *pos, int *val)
+{
     *val = 0;
-    if (*p == '*') {
+    size_t i = *pos;
+    if (p[i] == '*') {
         *val = -1;
-        ({ const char * __mw_old = (p); (p) = ((const char *)mw_forge((( (const char *__unsafe_indexable)(p)) + (1)))); __mw_old; });
+        i++;
     } else {
-        while (*p >= '0' && *p <= '9') {
-            if (*val < 100000) *val = *val * 10 + (*p - '0');
-            ({ const char * __mw_old = (p); (p) = ((const char *)mw_forge((( (const char *__unsafe_indexable)(p)) + (1)))); __mw_old; });
+        while (p[i] >= '0' && p[i] <= '9') {
+            if (*val < 100000) *val = *val * 10 + (p[i] - '0');
+            i++;
         }
     }
-    return *p == '-' ? p : NULL;
- }}
+    *pos = i;
+    return p[i] == '-';
+}
 
-static void xlfd_add_string(FcPattern *pat, const char *object,
-                            const char *s, size_t n)
-{__unsafe { 
-    if (!n || (n == 1 && *s == '*')) return;
-    char *__single v = mw_cstr(mw_strndup(s, n));
+static void xlfd_add_string(FcPattern *pat, const char *__null_terminated object,
+                            const char *__sized_by(n) s, size_t n)
+{
+    if (!n || (n == 1 && s[0] == '*')) return;
+    char *__null_terminated _Nullable v = strndup(s, n);
     if (!v) return;
     FcPatternAddString(pat, object, (const FcChar8 *)v);
     free(v);
- }}
+}
 
-static int xlfd_weight(const char *s, size_t n)
-{__unsafe { 
+static int xlfd_weight(const char *__sized_by(n) s, size_t n)
+{
     static const struct { const char *name; int weight; } weights[] = {
         { "thin", FC_WEIGHT_THIN }, { "extralight", FC_WEIGHT_EXTRALIGHT },
         { "light", FC_WEIGHT_LIGHT }, { "book", FC_WEIGHT_BOOK },
@@ -545,47 +608,73 @@ static int xlfd_weight(const char *s, size_t n)
         { "extrabold", FC_WEIGHT_EXTRABOLD }, { "black", FC_WEIGHT_BLACK },
         { "heavy", FC_WEIGHT_HEAVY },
     };
-    for (size_t i = 0; i < sizeof weights / sizeof *weights; i++)
-        if (strlen(weights[i].name) == n &&
-            !strncasecmp(s, weights[i].name, n))
-            return weights[i].weight;
+    for (size_t i = 0; i < sizeof weights / sizeof *weights; i++) {
+        if (strlen(weights[i].name) != n) continue;
+        const char *__bidi_indexable nm =
+            __null_terminated_to_indexable(weights[i].name);
+        size_t j = 0;
+        while (j < n) {
+            unsigned char a = (unsigned char)s[j];
+            unsigned char b = (unsigned char)nm[j];
+            if (a >= 'A' && a <= 'Z') a = (unsigned char)(a - 'A' + 'a');
+            if (a != b) break;
+            j++;
+        }
+        if (j == n) return weights[i].weight;
+    }
     return -1;
- }}
+}
 
-FcPattern *XftXlfdParse(_Xconst char *xlfd_orig, Bool ignore_scalable,
+FcPattern *_Nullable XftXlfdParse(_Xconst char *xlfd_orig, Bool ignore_scalable,
                         Bool complete)
-{__unsafe { 
+{
     (void)complete;
-    const char *__single p = mw_cstr(xlfd_orig), *field[14];
-    int pixel = 0, point = 0, resx, resy, avg;
-    if (!p || *p != '-') return NULL;
+    const char *__bidi_indexable p = __null_terminated_to_indexable(xlfd_orig);
+    int pixel = 0, point = 0, resx = 0, resy = 0, avg = 0;
+    if (p[0] != '-') return NULL;
     /* foundry family weight slant setwidth style pixel point resx resy
      * spacing average registry encoding */
+    size_t field_start[14], field_len[14];
+    size_t cur = 1;
     for (int i = 0; i < 14; i++) {
-        ((const char * *__unsafe_indexable)(field))[i] = (p = ((const char *)mw_forge((( (const char *__unsafe_indexable)(p)) + (1)))));
-        switch (i) {
-        case 6:  p = mw_cstr(xlfd_int(p, &pixel)); break;
-        case 7:  p = mw_cstr(xlfd_int(p, &point)); break;
-        case 8:  p = mw_cstr(xlfd_int(p, &resx)); break;
-        case 9:  p = mw_cstr(xlfd_int(p, &resy)); break;
-        case 11: p = mw_cstr(xlfd_int(p, &avg)); break;
-        case 13: if (strchr(p, '-')) return NULL; p = ((const char *)mw_forge((( (const char *__unsafe_indexable)(p)) + (strlen(p))))); break;
-        default: p = mw_cstr(strchr(p, '-')); break;
+        field_start[i] = cur;
+        if (i == 13) {
+            size_t j = cur;
+            while (p[j] && p[j] != '-') j++;
+            if (p[j] == '-') return NULL;
+            field_len[i] = j - cur;
+            break;
         }
-        if (!p) return NULL;
+        if (i == 6 || i == 7 || i == 8 || i == 9 || i == 11) {
+            size_t pos = cur;
+            int val = 0;
+            if (!xlfd_int_at(p, &pos, &val)) return NULL;
+            field_len[i] = pos - cur;
+            cur = pos + 1;
+            if (i == 6) pixel = val;
+            else if (i == 7) point = val;
+            else if (i == 8) resx = val;
+            else if (i == 9) resy = val;
+            else avg = val;
+        } else {
+            size_t j = cur;
+            while (p[j] && p[j] != '-') j++;
+            if (!p[j]) return NULL;
+            field_len[i] = j - cur;
+            cur = j + 1;
+        }
     }
     (void)resx; (void)resy; (void)avg;
     if (pixel == 0 && point == 0 && ignore_scalable) return NULL;
 
-    FcPattern *__single pat = ((FcPattern *__single)(FcPatternCreate()));
+    FcPattern *__single pat = FcPatternCreate();
     if (!pat) return NULL;
-#define FLEN(i) ((size_t)(field[(i) + 1] - field[i] - 1))
-    xlfd_add_string(pat, FC_FOUNDRY, ((const char * *__unsafe_indexable)(field))[0], FLEN(0));
-    xlfd_add_string(pat, FC_FAMILY, ((const char * *__unsafe_indexable)(field))[1], FLEN(1));
-    int weight = xlfd_weight(((const char * *__unsafe_indexable)(field))[2], FLEN(2));
+    xlfd_add_string(pat, FC_FOUNDRY, p + field_start[0], field_len[0]);
+    xlfd_add_string(pat, FC_FAMILY, p + field_start[1], field_len[1]);
+    int weight = xlfd_weight(p + field_start[2], field_len[2]);
     if (weight >= 0) FcPatternAddInteger(pat, FC_WEIGHT, weight);
-    if (FLEN(3) == 1) {
-        switch (((const char *__unsafe_indexable)(((const char * *__unsafe_indexable)(field))[3]))[0]) {
+    if (field_len[3] == 1) {
+        switch (p[field_start[3]]) {
         case 'r': case 'R': FcPatternAddInteger(pat, FC_SLANT, FC_SLANT_ROMAN); break;
         case 'i': case 'I': FcPatternAddInteger(pat, FC_SLANT, FC_SLANT_ITALIC); break;
         case 'o': case 'O': FcPatternAddInteger(pat, FC_SLANT, FC_SLANT_OBLIQUE); break;
@@ -593,130 +682,131 @@ FcPattern *XftXlfdParse(_Xconst char *xlfd_orig, Bool ignore_scalable,
     }
     if (pixel > 0) FcPatternAddDouble(pat, FC_PIXEL_SIZE, (double)pixel);
     if (point > 0) FcPatternAddDouble(pat, FC_SIZE, point / 10.0);
-    if (FLEN(10) == 1) {
-        switch (((const char *__unsafe_indexable)(((const char * *__unsafe_indexable)(field))[10]))[0]) {
+    if (field_len[10] == 1) {
+        switch (p[field_start[10]]) {
         case 'p': case 'P': FcPatternAddInteger(pat, FC_SPACING, FC_PROPORTIONAL); break;
         case 'm': case 'M': FcPatternAddInteger(pat, FC_SPACING, FC_MONO); break;
         case 'c': case 'C': FcPatternAddInteger(pat, FC_SPACING, FC_CHARCELL); break;
         }
     }
-#undef FLEN
     return pat;
- }}
+ }
 
-XftFont *XftFontOpenXlfd(Display *dpy, int screen, _Xconst char *xlfd)
-{__unsafe { 
-    FcPattern *__single pat = ((FcPattern *__single)(XftXlfdParse(xlfd, False, False)));
+XftFont *_Nullable XftFontOpenXlfd(Display *dpy, int screen, _Xconst char *xlfd)
+{ 
+    FcPattern *__single _Nullable pat =
+        XftXlfdParse(xlfd, False, False);
     if (!pat) return NULL;
     FcResult res;
-    FcPattern *__single match = ((FcPattern *__single)(XftFontMatch(dpy, screen, pat, &res)));
+    FcPattern *__single _Nullable match = XftFontMatch(dpy, screen, pat, &res);
     FcPatternDestroy(pat);
     if (!match) return NULL;
-    XftFont *__single font = ((XftFont *__single)(XftFontOpenPattern(dpy, match)));
+    XftFont *__single _Nullable font = XftFontOpenPattern(dpy, match);
     if (!font) FcPatternDestroy(match);
     return font;
- }}
+ }
 
 /* XftListFonts(dpy, screen, pattern elements..., NULL, object names..., NULL) */
-FcFontSet *XftListFonts(Display *dpy, int screen, ...)
-{__unsafe { 
+FcFontSet *_Nullable XftListFonts(Display *dpy, int screen, ...)
+{ 
     (void)dpy; (void)screen;
     va_list ap;
     va_start(ap, screen);
     struct MwFcListArgs fa = mw_fc_list_fonts_args(ap);
     va_end(ap);
-    FcPattern *__single pat = fa.pat;
-    FcObjectSet *__single os = fa.os;
+    FcPattern *__single _Nullable pat = fa.pat;
+    FcObjectSet *__single _Nullable os = fa.os;
     if (!pat) return NULL;
-    FcFontSet *__single fs = ((FcFontSet *__single)(os ? FcFontList(NULL, pat, os) : NULL));
+    FcFontSet *__single _Nullable fs = os ? FcFontList(NULL, pat, os) : NULL;
     FcPatternDestroy(pat);
     if (os) FcObjectSetDestroy(os);
     return fs;
- }}
+ }
 
-int XftGetVersion(void) {__unsafe {  return XftVersion;  }}
+int XftGetVersion(void) {  return XftVersion;  }
 
 /* Glyphs are rasterised on demand from the FreeType face, so there is no
  * glyph cache to fill: nothing is ever missing. */
 FcBool XftFontCheckGlyph(Display *dpy, XftFont *pub, FcBool need_bitmaps,
                          FT_UInt glyph, FT_UInt *missing, int *nmissing)
-{__unsafe { 
+{ 
     (void)dpy; (void)pub; (void)need_bitmaps; (void)glyph; (void)missing;
     (void)nmissing;
     return FcFalse;
- }}
+ }
 
 void XftFontLoadGlyphs(Display *dpy, XftFont *pub, FcBool need_bitmaps,
                        _Xconst FT_UInt *glyphs, int nglyph)
-{__unsafe { 
+{ 
     (void)dpy; (void)pub; (void)need_bitmaps; (void)glyphs; (void)nglyph;
- }}
+ }
 
 void XftFontUnloadGlyphs(Display *dpy, XftFont *pub,
                          _Xconst FT_UInt *glyphs, int nglyph)
-{__unsafe { 
+{ 
     (void)dpy; (void)pub; (void)glyphs; (void)nglyph;
- }}
+ }
 
 FT_UInt XftCharIndex(Display *dpy, XftFont *pub, FcChar32 ucs4)
-{__unsafe { 
+{ 
     (void)dpy;
     if (!pub) return 0;
-    return (FT_UInt)mw_xft_char_index(((MwXftFont *)pub)->raster, ucs4);
- }}
+    return (FT_UInt)mw_xft_char_index(mw_xft_impl(pub)->raster, ucs4);
+ }
 
-FT_Face XftLockFace(XftFont *pub)
-{__unsafe { 
+FT_Face _Nullable XftLockFace(XftFont *pub)
+{ 
     if (!pub) return NULL;
-    return (FT_Face)mw_xft_face(((MwXftFont *)pub)->raster);
- }}
+    return xft_face(pub);
+ }
 
-void XftUnlockFace(XftFont *pub) {__unsafe {  (void)pub;  }}
+void XftUnlockFace(XftFont *pub) {  (void)pub;  }
 
 Bool XftDefaultSet(Display *dpy, FcPattern *defaults)
-{__unsafe { 
+{ 
     (void)dpy;
     /* fontconfig's own defaults already apply; accept and discard the caller's
      * so applications that set defaults do not fail. */
     if (defaults) FcPatternDestroy(defaults);
     return True;
- }}
+ }
 
 void XftDefaultSubstitute(Display *dpy, int screen, FcPattern *pattern)
-{__unsafe { 
+{ 
     (void)dpy; (void)screen;
     if (pattern) FcDefaultSubstitute(pattern);
- }}
+ }
 
 static void draw_glyph_run(XftDraw *draw, _Xconst XftColor *color,
-                           XftFont *pub, const unsigned int *glyphs,
-                           const int *xs, const int *ys, int n);
+                           XftFont *pub,
+                           const unsigned int *__counted_by(n) glyphs,
+                           const int *__counted_by(n) xs,
+                           const int *__counted_by(n) ys, int n);
 
 void XftDrawCharSpec(XftDraw *draw, _Xconst XftColor *color, XftFont *pub,
-                     _Xconst XftCharSpec *chars, int len)
-{__unsafe { 
+                     _Xconst XftCharSpec *__counted_by_or_null(len) chars,
+                     int len)
+{
     if (!draw || !color || !pub || !chars || len <= 0) return;
-    unsigned int sgl[64];
-    int sxs[64], sys[64];
-    unsigned int *__single gl = ((unsigned int *__single)(len <= 64 ? sgl : malloc((size_t)len * sizeof *gl)));
-    int *__single xs = ((int *__single)(len <= 64 ? sxs : malloc((size_t)len * sizeof *xs)));
-    int *__single ys = ((int *__single)(len <= 64 ? sys : malloc((size_t)len * sizeof *ys)));
+    unsigned int *__bidi_indexable gl = malloc((size_t)len * sizeof *gl);
+    int *__bidi_indexable xs = malloc((size_t)len * sizeof *xs);
+    int *__bidi_indexable ys = malloc((size_t)len * sizeof *ys);
     if (!gl || !xs || !ys) {
-        if (gl != sgl) free(gl);
-        if (xs != sxs) free(xs);
-        if (ys != sys) free(ys);
+        free(gl);
+        free(xs);
+        free(ys);
         return;
     }
     for (int i = 0; i < len; i++) {
-        ((unsigned int *__unsafe_indexable)(gl))[i] = XftCharIndex(draw->dpy, pub, ((const XftCharSpec *__unsafe_indexable)(chars))[i].ucs4);
-        ((int *__unsafe_indexable)(xs))[i] = ((const XftCharSpec *__unsafe_indexable)(chars))[i].x;
-        ((int *__unsafe_indexable)(ys))[i] = ((const XftCharSpec *__unsafe_indexable)(chars))[i].y;
+        gl[i] = XftCharIndex(draw->dpy, pub, chars[i].ucs4);
+        xs[i] = chars[i].x;
+        ys[i] = chars[i].y;
     }
     draw_glyph_run(draw, color, pub, gl, xs, ys, len);
-    if (gl != sgl) free(gl);
-    if (xs != sxs) free(xs);
-    if (ys != sys) free(ys);
- }}
+    free(gl);
+    free(xs);
+    free(ys);
+ }
 
 /* The Render-level picture entry points.  Xft clients that draw through Render
  * (xclock's clock face, for one) call XftDrawPicture()/XftDrawSrcPicture() and
@@ -725,7 +815,7 @@ void XftDrawCharSpec(XftDraw *draw, _Xconst XftColor *color, XftFont *pub,
  * than None -- with None every such client composited against picture 0 and
  * drew nothing. */
 Picture XftDrawPicture(XftDraw *draw)
-{__unsafe { 
+{ 
     if (!draw) return None;
     if (draw->picture) return draw->picture;
     if (!draw->visual) return None;
@@ -736,10 +826,10 @@ Picture XftDrawPicture(XftDraw *draw)
     draw->picture = XRenderCreatePicture(draw->dpy, draw->drawable, fmt,
                                          CPSubwindowMode, &pa);
     return draw->picture;
- }}
+ }
 
 Picture XftDrawSrcPicture(XftDraw *draw, _Xconst XftColor *color)
-{__unsafe { 
+{ 
     if (!draw || !color) return None;
     if (draw->src_picture && draw->src_pixel == color->pixel)
         return draw->src_picture;
@@ -759,7 +849,7 @@ Picture XftDrawSrcPicture(XftDraw *draw, _Xconst XftColor *color)
     draw->src_picture = XRenderCreateSolidFill(draw->dpy, &rc);
     draw->src_pixel = color->pixel;
     return draw->src_picture;
- }}
+ }
 
 /* ---------------------------------------------------- glyph-level drawing
  *
@@ -775,17 +865,17 @@ Picture XftDrawSrcPicture(XftDraw *draw, _Xconst XftColor *color)
  */
 
 static int ft_glyph_advance(XftFont *pub, FT_UInt glyph)
-{__unsafe { 
+{ 
     if (!pub || !glyph) return 0;
-    FT_Face face = (FT_Face)mw_xft_face(((MwXftFont *)pub)->raster);
+    FT_Face face = xft_face(pub);
     if (!face) return 0;
-    if (FT_Load_Glyph(face, glyph, FT_LOAD_NO_HINTING | FT_LOAD_NO_BITMAP) != 0)
+    if (xft_load_glyph(face, glyph) != 0)
         return 0;
     return (int)((face->glyph->metrics.horiAdvance + 63) / 64);
- }}
+ }
 
 Bool XftDefaultHasRender(Display *dpy)
-{__unsafe { 
+{ 
     /* Whether Xft may draw through the Render extension.  It may: this shim
      * implements Render, and the Render-level glyph entry points below are
      * implemented on the raster path.  Pango's legacy Xft renderer draws
@@ -794,18 +884,19 @@ Bool XftDefaultHasRender(Display *dpy)
     int major, first_event, first_error;
     if (!dpy) return False;
     return XQueryExtension(dpy, "RENDER", &major, &first_event, &first_error);
- }}
+ }
 
-void XftGlyphExtents(Display *dpy, XftFont *pub, _Xconst FT_UInt *glyphs,
+void XftGlyphExtents(Display *dpy, XftFont *pub,
+                     _Xconst FT_UInt *__counted_by_or_null(nglyphs) glyphs,
                      int nglyphs, XGlyphInfo *extents)
-{__unsafe { 
+{
     (void)dpy;
     if (!extents) return;
-    mw_memset(extents, 0, sizeof *extents);
+    memset(extents, 0, sizeof *extents);
     if (!pub || !glyphs || nglyphs <= 0) return;
     int w = 0;
     for (int i = 0; i < nglyphs; i++)
-        w += ft_glyph_advance(pub, ((const FT_UInt *__unsafe_indexable)(glyphs))[i]);
+        w += ft_glyph_advance(pub, glyphs[i]);
     if (w < 0) w = 0;
     extents->width  = (unsigned short)w;
     extents->height = (unsigned short)pub->height;
@@ -813,118 +904,121 @@ void XftGlyphExtents(Display *dpy, XftFont *pub, _Xconst FT_UInt *glyphs,
     extents->y      = (short)pub->ascent;
     extents->xOff   = (short)w;
     extents->yOff   = 0;
- }}
+ }
 
 static void draw_glyph_run(XftDraw *draw, _Xconst XftColor *color,
-                           XftFont *pub, const FT_UInt *glyphs,
-                           const int *xs, const int *ys, int n)
-{__unsafe { 
+                           XftFont *pub,
+                           const unsigned int *__counted_by(n) glyphs,
+                           const int *__counted_by(n) xs,
+                           const int *__counted_by(n) ys, int n)
+{ 
     if (!draw || !color || !pub || !glyphs || n <= 0) return;
     mw_xft_draw_glyphs(draw->dpy, draw->drawable,
-                       ((MwXftFont *)pub)->raster, glyphs, xs, ys, n,
+                       mw_xft_impl(pub)->raster, glyphs, xs, ys, n,
                        xft_argb(color), draw->clip, draw->nclip);
- }}
+ }
 
 void XftDrawGlyphs(XftDraw *draw, _Xconst XftColor *color, XftFont *pub,
-                   int x, int y, _Xconst FT_UInt *glyphs, int nglyphs)
-{__unsafe { 
+                   int x, int y,
+                   _Xconst FT_UInt *__counted_by_or_null(nglyphs) glyphs,
+                   int nglyphs)
+{
     if (!draw || !color || !pub || !glyphs || nglyphs <= 0) return;
-    int *__single xs = ((int *__single)(malloc(sizeof(int) * (size_t)nglyphs)));
-    int *__single ys = ((int *__single)(malloc(sizeof(int) * (size_t)nglyphs)));
+    int *__bidi_indexable xs = malloc(sizeof *xs * (size_t)nglyphs);
+    int *__bidi_indexable ys = malloc(sizeof *ys * (size_t)nglyphs);
     if (!xs || !ys) { free(xs); free(ys); return; }
     int px = x;
     for (int i = 0; i < nglyphs; i++) {
-        ((int *__unsafe_indexable)(xs))[i] = px;
-        ((int *__unsafe_indexable)(ys))[i] = y;
-        px += ft_glyph_advance(pub, ((const FT_UInt *__unsafe_indexable)(glyphs))[i]);
+        xs[i] = px;
+        ys[i] = y;
+        px += ft_glyph_advance(pub, glyphs[i]);
     }
     draw_glyph_run(draw, color, pub, glyphs, xs, ys, nglyphs);
     free(xs);
     free(ys);
- }}
+ }
 
 void XftDrawGlyphSpec(XftDraw *draw, _Xconst XftColor *color, XftFont *pub,
-                      _Xconst XftGlyphSpec *glyphs, int len)
-{__unsafe { 
+                      _Xconst XftGlyphSpec *__counted_by_or_null(len) glyphs,
+                      int len)
+{
     if (!draw || !color || !pub || !glyphs || len <= 0) return;
-    unsigned int *__single gl = ((unsigned int *__single)(malloc(sizeof(unsigned int) * (size_t)len)));
-    int *__single xs = ((int *__single)(malloc(sizeof(int) * (size_t)len)));
-    int *__single ys = ((int *__single)(malloc(sizeof(int) * (size_t)len)));
+    unsigned int *__bidi_indexable gl = malloc(sizeof *gl * (size_t)len);
+    int *__bidi_indexable xs = malloc(sizeof *xs * (size_t)len);
+    int *__bidi_indexable ys = malloc(sizeof *ys * (size_t)len);
     if (!gl || !xs || !ys) { free(gl); free(xs); free(ys); return; }
     for (int i = 0; i < len; i++) {
-        ((unsigned int *__unsafe_indexable)(gl))[i] = ((const XftGlyphSpec *__unsafe_indexable)(glyphs))[i].glyph;
-        ((int *__unsafe_indexable)(xs))[i] = ((const XftGlyphSpec *__unsafe_indexable)(glyphs))[i].x;
-        ((int *__unsafe_indexable)(ys))[i] = ((const XftGlyphSpec *__unsafe_indexable)(glyphs))[i].y;
+        gl[i] = glyphs[i].glyph;
+        xs[i] = glyphs[i].x;
+        ys[i] = glyphs[i].y;
     }
     draw_glyph_run(draw, color, pub, gl, xs, ys, len);
     free(gl);
     free(xs);
     free(ys);
- }}
+ }
 
 void XftDrawGlyphFontSpec(XftDraw *draw, _Xconst XftColor *color,
-                          _Xconst XftGlyphFontSpec *glyphs, int len)
-{__unsafe { 
+                          _Xconst XftGlyphFontSpec *__counted_by_or_null(len) glyphs,
+                          int len)
+{
     if (!draw || !color || !glyphs || len <= 0) return;
-    unsigned int sgl[64];
-    int sxs[64], sys[64];
     int i = 0;
     while (i < len) {
-        XftFont *pub = ((const XftGlyphFontSpec *__unsafe_indexable)(glyphs))[i].font;
+        XftFont *pub = glyphs[i].font;
         int j = i + 1;
-        while (j < len && ((const XftGlyphFontSpec *__unsafe_indexable)(glyphs))[j].font == pub) j++;
+        while (j < len && glyphs[j].font == pub) j++;
         int n = j - i;
-        unsigned int *__single gl = ((unsigned int *__single)(n <= 64 ? sgl : malloc((size_t)n * sizeof *gl)));
-        int *__single xs = ((int *__single)(n <= 64 ? sxs : malloc((size_t)n * sizeof *xs)));
-        int *__single ys = ((int *__single)(n <= 64 ? sys : malloc((size_t)n * sizeof *ys)));
+        unsigned int *__bidi_indexable gl = malloc(sizeof *gl * (size_t)n);
+        int *__bidi_indexable xs = malloc(sizeof *xs * (size_t)n);
+        int *__bidi_indexable ys = malloc(sizeof *ys * (size_t)n);
         if (gl && xs && ys) {
             for (int k = 0; k < n; k++) {
-                ((unsigned int *__unsafe_indexable)(gl))[k] = ((const XftGlyphFontSpec *__unsafe_indexable)(glyphs))[i + k].glyph;
-                ((int *__unsafe_indexable)(xs))[k] = ((const XftGlyphFontSpec *__unsafe_indexable)(glyphs))[i + k].x;
-                ((int *__unsafe_indexable)(ys))[k] = ((const XftGlyphFontSpec *__unsafe_indexable)(glyphs))[i + k].y;
+                gl[k] = glyphs[i + k].glyph;
+                xs[k] = glyphs[i + k].x;
+                ys[k] = glyphs[i + k].y;
             }
             draw_glyph_run(draw, color, pub, gl, xs, ys, n);
         }
-        if (gl != sgl) free(gl);
-        if (xs != sxs) free(xs);
-        if (ys != sys) free(ys);
+        free(gl);
+        free(xs);
+        free(ys);
         i = j;
     }
- }}
+ }
 
 void XftDrawCharFontSpec(XftDraw *draw, _Xconst XftColor *color,
-                         _Xconst XftCharFontSpec *chars, int len)
-{__unsafe { 
+                         _Xconst XftCharFontSpec *__counted_by_or_null(len) chars,
+                         int len)
+{
     if (!draw || !color || !chars || len <= 0) return;
-    unsigned int sgl[64];
-    int sxs[64], sys[64];
     int i = 0;
     while (i < len) {
-        XftFont *pub = ((const XftCharFontSpec *__unsafe_indexable)(chars))[i].font;
+        XftFont *pub = chars[i].font;
         int j = i + 1;
-        while (j < len && ((const XftCharFontSpec *__unsafe_indexable)(chars))[j].font == pub) j++;
+        while (j < len && chars[j].font == pub) j++;
         int n = j - i;
-        unsigned int *__single gl = ((unsigned int *__single)(n <= 64 ? sgl : malloc((size_t)n * sizeof *gl)));
-        int *__single xs = ((int *__single)(n <= 64 ? sxs : malloc((size_t)n * sizeof *xs)));
-        int *__single ys = ((int *__single)(n <= 64 ? sys : malloc((size_t)n * sizeof *ys)));
+        unsigned int *__bidi_indexable gl = malloc(sizeof *gl * (size_t)n);
+        int *__bidi_indexable xs = malloc(sizeof *xs * (size_t)n);
+        int *__bidi_indexable ys = malloc(sizeof *ys * (size_t)n);
         if (gl && xs && ys) {
             for (int k = 0; k < n; k++) {
-                ((unsigned int *__unsafe_indexable)(gl))[k] = XftCharIndex(draw->dpy, pub, ((const XftCharFontSpec *__unsafe_indexable)(chars))[i + k].ucs4);
-                ((int *__unsafe_indexable)(xs))[k] = ((const XftCharFontSpec *__unsafe_indexable)(chars))[i + k].x;
-                ((int *__unsafe_indexable)(ys))[k] = ((const XftCharFontSpec *__unsafe_indexable)(chars))[i + k].y;
+                gl[k] = XftCharIndex(draw->dpy, pub, chars[i + k].ucs4);
+                xs[k] = chars[i + k].x;
+                ys[k] = chars[i + k].y;
             }
             draw_glyph_run(draw, color, pub, gl, xs, ys, n);
         }
-        if (gl != sgl) free(gl);
-        if (xs != sxs) free(xs);
-        if (ys != sys) free(ys);
+        free(gl);
+        free(xs);
+        free(ys);
         i = j;
     }
- }}
+ }
 
 /* ---------------------------------------------------------------- init */
-int XftInit(_Xconst char *config) {__unsafe {  (void)config; return 1;  }}
-FcBool XftInitFtLibrary(void) {__unsafe {  return 1;  }}
+int XftInit(_Xconst char *config) {  (void)config; return 1;  }
+FcBool XftInitFtLibrary(void) {  return 1;  }
 
 /* ------------------------------------------------ Render-level entry points
  *
@@ -935,52 +1029,56 @@ FcBool XftInitFtLibrary(void) {__unsafe {  return 1;  }}
  * CompositeGlyphs, but Xft does not need them here.)
  */
 static unsigned render_argb(Display *dpy, Picture src)
-{__unsafe { 
+{
     unsigned short rgba[4];
     if (!mw_render_picture_solid(dpy, (XID)src, rgba))
         return 0xff000000u;              /* no usable source: opaque black */
-    unsigned a = ((unsigned short *__unsafe_indexable)(rgba))[3] >> 8, r = ((unsigned short *__unsafe_indexable)(rgba))[0] >> 8, g = ((unsigned short *__unsafe_indexable)(rgba))[1] >> 8, b = ((unsigned short *__unsafe_indexable)(rgba))[2] >> 8;
+    unsigned a = rgba[3] >> 8, r = rgba[0] >> 8, g = rgba[1] >> 8, b = rgba[2] >> 8;
     if (!a) a = 0xff;
     return (a << 24) | (r << 16) | (g << 8) | b;
- }}
+ }
 
 static void render_glyph_run(Display *dpy, Picture dst, XftFont *pub,
-                             const unsigned int *glyphs, const int *xs,
-                             const int *ys, int n, unsigned argb)
-{__unsafe { 
+                             const unsigned int *__counted_by(n) glyphs,
+                             const int *__counted_by(n) xs,
+                             const int *__counted_by(n) ys, int n,
+                             unsigned argb)
+{
     if (!dst || !pub || !glyphs || n <= 0) return;
     unsigned long dr;
     if (!mw_render_picture_drawable(dpy, (XID)dst, &dr)) return;
-    mw_xft_draw_glyphs(dpy, dr, ((MwXftFont *)pub)->raster, glyphs, xs, ys, n,
+    mw_xft_draw_glyphs(dpy, dr, mw_xft_impl(pub)->raster, glyphs, xs, ys, n,
                        argb, NULL, 0);
- }}
+ }
 
 void XftGlyphSpecRender(Display *dpy, int op, Picture src, XftFont *pub,
                         Picture dst, int srcx, int srcy,
-                        _Xconst XftGlyphSpec *glyphs, int nglyphs)
-{__unsafe { 
+                        _Xconst XftGlyphSpec *__counted_by_or_null(nglyphs) glyphs,
+                        int nglyphs)
+{
     (void)op; (void)srcx; (void)srcy;
     /* The shim drains Render requests lazily; the Picture was created by an
      * earlier request, so process it before looking it up. */
     mw_render_finish(dpy);
     if (!pub || !glyphs || nglyphs <= 0) return;
-    unsigned int *__single gl = ((unsigned int *__single)(malloc(sizeof(unsigned int) * (size_t)nglyphs)));
-    int *__single xs = ((int *__single)(malloc(sizeof(int) * (size_t)nglyphs)));
-    int *__single ys = ((int *__single)(malloc(sizeof(int) * (size_t)nglyphs)));
+    unsigned int *__bidi_indexable gl = malloc(sizeof *gl * (size_t)nglyphs);
+    int *__bidi_indexable xs = malloc(sizeof *xs * (size_t)nglyphs);
+    int *__bidi_indexable ys = malloc(sizeof *ys * (size_t)nglyphs);
     if (!gl || !xs || !ys) { free(gl); free(xs); free(ys); return; }
     for (int i = 0; i < nglyphs; i++) {
-        ((unsigned int *__unsafe_indexable)(gl))[i] = ((const XftGlyphSpec *__unsafe_indexable)(glyphs))[i].glyph;
-        ((int *__unsafe_indexable)(xs))[i] = ((const XftGlyphSpec *__unsafe_indexable)(glyphs))[i].x;
-        ((int *__unsafe_indexable)(ys))[i] = ((const XftGlyphSpec *__unsafe_indexable)(glyphs))[i].y;
+        gl[i] = glyphs[i].glyph;
+        xs[i] = glyphs[i].x;
+        ys[i] = glyphs[i].y;
     }
     render_glyph_run(dpy, dst, pub, gl, xs, ys, nglyphs, render_argb(dpy, src));
     free(gl); free(xs); free(ys);
- }}
+ }
 
 void XftCharSpecRender(Display *dpy, int op, Picture src, XftFont *pub,
                        Picture dst, int srcx, int srcy,
-                       _Xconst XftCharSpec *chars, int len)
-{__unsafe { 
+                       _Xconst XftCharSpec *__counted_by_or_null(len) chars,
+                       int len)
+{
     (void)op; (void)srcx; (void)srcy;
     /* The shim drains Render requests lazily; the Picture was created by an
      * earlier request, so process it before looking it up. */
@@ -988,16 +1086,17 @@ void XftCharSpecRender(Display *dpy, int op, Picture src, XftFont *pub,
     if (!pub || !chars || len <= 0) return;
     unsigned argb = render_argb(dpy, src);
     for (int i = 0; i < len; i++) {
-        unsigned int g = XftCharIndex(dpy, pub, ((const XftCharSpec *__unsafe_indexable)(chars))[i].ucs4);
-        int x = ((const XftCharSpec *__unsafe_indexable)(chars))[i].x, y = ((const XftCharSpec *__unsafe_indexable)(chars))[i].y;
+        unsigned int g = XftCharIndex(dpy, pub, chars[i].ucs4);
+        int x = chars[i].x, y = chars[i].y;
         render_glyph_run(dpy, dst, pub, &g, &x, &y, 1, argb);
     }
- }}
+ }
 
 void XftGlyphFontSpecRender(Display *dpy, int op, Picture src, Picture dst,
                             int srcx, int srcy,
-                            _Xconst XftGlyphFontSpec *glyphs, int nglyphs)
-{__unsafe { 
+                            _Xconst XftGlyphFontSpec *__counted_by_or_null(nglyphs) glyphs,
+                            int nglyphs)
+{
     (void)op; (void)srcx; (void)srcy;
     /* The shim drains Render requests lazily; the Picture was created by an
      * earlier request, so process it before looking it up. */
@@ -1005,16 +1104,17 @@ void XftGlyphFontSpecRender(Display *dpy, int op, Picture src, Picture dst,
     if (!glyphs || nglyphs <= 0) return;
     unsigned argb = render_argb(dpy, src);
     for (int i = 0; i < nglyphs; i++) {
-        unsigned int g = ((const XftGlyphFontSpec *__unsafe_indexable)(glyphs))[i].glyph;
-        int x = ((const XftGlyphFontSpec *__unsafe_indexable)(glyphs))[i].x, y = ((const XftGlyphFontSpec *__unsafe_indexable)(glyphs))[i].y;
-        render_glyph_run(dpy, dst, ((const XftGlyphFontSpec *__unsafe_indexable)(glyphs))[i].font, &g, &x, &y, 1, argb);
+        unsigned int g = glyphs[i].glyph;
+        int x = glyphs[i].x, y = glyphs[i].y;
+        render_glyph_run(dpy, dst, glyphs[i].font, &g, &x, &y, 1, argb);
     }
- }}
+ }
 
 void XftCharFontSpecRender(Display *dpy, int op, Picture src, Picture dst,
                            int srcx, int srcy,
-                           _Xconst XftCharFontSpec *chars, int len)
-{__unsafe { 
+                           _Xconst XftCharFontSpec *__counted_by_or_null(len) chars,
+                           int len)
+{
     (void)op; (void)srcx; (void)srcy;
     /* The shim drains Render requests lazily; the Picture was created by an
      * earlier request, so process it before looking it up. */
@@ -1022,136 +1122,140 @@ void XftCharFontSpecRender(Display *dpy, int op, Picture src, Picture dst,
     if (!chars || len <= 0) return;
     unsigned argb = render_argb(dpy, src);
     for (int i = 0; i < len; i++) {
-        XftFont *pub = ((const XftCharFontSpec *__unsafe_indexable)(chars))[i].font;
-        unsigned int g = XftCharIndex(dpy, pub, ((const XftCharFontSpec *__unsafe_indexable)(chars))[i].ucs4);
-        int x = ((const XftCharFontSpec *__unsafe_indexable)(chars))[i].x, y = ((const XftCharFontSpec *__unsafe_indexable)(chars))[i].y;
+        XftFont *pub = chars[i].font;
+        unsigned int g = XftCharIndex(dpy, pub, chars[i].ucs4);
+        int x = chars[i].x, y = chars[i].y;
         render_glyph_run(dpy, dst, pub, &g, &x, &y, 1, argb);
     }
- }}
+ }
 
 void XftGlyphRender(Display *dpy, int op, Picture src, XftFont *pub,
                     Picture dst, int srcx, int srcy, int x, int y,
-                    _Xconst FT_UInt *glyphs, int nglyphs)
-{__unsafe { 
+                    _Xconst FT_UInt *__counted_by_or_null(nglyphs) glyphs,
+                    int nglyphs)
+{
     (void)op; (void)srcx; (void)srcy;
     mw_render_finish(dpy);
     if (!pub || !glyphs || nglyphs <= 0) return;
-    int *__single xs = ((int *__single)(malloc(sizeof(int) * (size_t)nglyphs)));
-    int *__single ys = ((int *__single)(malloc(sizeof(int) * (size_t)nglyphs)));
+    int *__bidi_indexable xs = malloc(sizeof *xs * (size_t)nglyphs);
+    int *__bidi_indexable ys = malloc(sizeof *ys * (size_t)nglyphs);
     if (!xs || !ys) { free(xs); free(ys); return; }
     for (int i = 0; i < nglyphs; i++) {
-        ((int *__unsafe_indexable)(xs))[i] = x;
-        ((int *__unsafe_indexable)(ys))[i] = y;
-        x += ft_glyph_advance(pub, ((const FT_UInt *__unsafe_indexable)(glyphs))[i]);
+        xs[i] = x;
+        ys[i] = y;
+        x += ft_glyph_advance(pub, glyphs[i]);
     }
     render_glyph_run(dpy, dst, pub, glyphs, xs, ys, nglyphs,
                      render_argb(dpy, src));
     free(xs);
     free(ys);
- }}
+ }
 
 /* The XftTextRender* family: characters to glyph indices, then
- * XftGlyphRender.  `get` reads character i of the string. */
+ * XftGlyphRender.  The ABI passes one untyped string pointer plus an encoding
+ * selector, so this single audited reader handles the byte/word unpacking. */
+enum {
+    XFT_TX_8, XFT_TX_16, XFT_TX_32,
+    XFT_TX_16BE, XFT_TX_16LE, XFT_TX_32BE, XFT_TX_32LE
+};
+
+__unsafe static FcChar32 xft_get_char(const void *s, int i, int mode)
+{
+    const unsigned char *__unsafe_indexable b =
+        (const unsigned char *__unsafe_indexable)s;
+    switch (mode) {
+    case XFT_TX_8:    return ((const FcChar8 *__unsafe_indexable)s)[i];
+    case XFT_TX_16:   return ((const FcChar16 *__unsafe_indexable)s)[i];
+    case XFT_TX_32:   return ((const FcChar32 *__unsafe_indexable)s)[i];
+    case XFT_TX_16BE: return (FcChar32)b[i * 2] << 8 | b[i * 2 + 1];
+    case XFT_TX_16LE: return (FcChar32)b[i * 2 + 1] << 8 | b[i * 2];
+    case XFT_TX_32BE: return (FcChar32)b[i * 4] << 24 | (FcChar32)b[i * 4 + 1] << 16
+                            | (FcChar32)b[i * 4 + 2] << 8 | b[i * 4 + 3];
+    case XFT_TX_32LE: return (FcChar32)b[i * 4 + 3] << 24 | (FcChar32)b[i * 4 + 2] << 16
+                            | (FcChar32)b[i * 4 + 1] << 8 | b[i * 4];
+    }
+    return 0;
+}
+
 static void text_render(Display *dpy, int op, Picture src, XftFont *pub,
                         Picture dst, int srcx, int srcy, int x, int y,
-                        const void *string, int len,
-                        FcChar32 (*get)(const void *, int))
-{__unsafe { 
+                        const void *string, int len, int mode)
+{
     if (!pub || !string || len <= 0) { mw_render_finish(dpy); return; }
-    FT_UInt *__single gl = ((FT_UInt *__single)(malloc(sizeof *gl * (size_t)len)));
+    FT_UInt *__bidi_indexable gl = malloc(sizeof *gl * (size_t)len);
     if (!gl) return;
     for (int i = 0; i < len; i++)
-        ((FT_UInt *__unsafe_indexable)(gl))[i] = XftCharIndex(dpy, pub, get(string, i));
+        gl[i] = XftCharIndex(dpy, pub, xft_get_char(string, i, mode));
     XftGlyphRender(dpy, op, src, pub, dst, srcx, srcy, x, y, gl, len);
     free(gl);
- }}
-
-static FcChar32 get8(const void *s, int i)
-{__unsafe {  return ((const FcChar8 *__unsafe_indexable)(((const FcChar8 *)s)))[i];  }}
-static FcChar32 get16(const void *s, int i)
-{__unsafe {  return ((const FcChar16 *__unsafe_indexable)(((const FcChar16 *)s)))[i];  }}
-static FcChar32 get32(const void *s, int i)
-{__unsafe {  return ((const FcChar32 *__unsafe_indexable)(((const FcChar32 *)s)))[i];  }}
-static FcChar32 get16be(const void *s, int i)
-{__unsafe {  const FcChar8 *__single b = ((const FcChar8 *__single)(((const FcChar8 *)mw_forge((( (const FcChar8 *__unsafe_indexable)((const FcChar8 *)s)) + (i * 2)))))); return (FcChar32)((const FcChar8 *__unsafe_indexable)(b))[0] << 8 | ((const FcChar8 *__unsafe_indexable)(b))[1];  }}
-static FcChar32 get16le(const void *s, int i)
-{__unsafe {  const FcChar8 *__single b = ((const FcChar8 *__single)(((const FcChar8 *)mw_forge((( (const FcChar8 *__unsafe_indexable)((const FcChar8 *)s)) + (i * 2)))))); return (FcChar32)((const FcChar8 *__unsafe_indexable)(b))[1] << 8 | ((const FcChar8 *__unsafe_indexable)(b))[0];  }}
-static FcChar32 get32be(const void *s, int i)
-{__unsafe { 
-    const FcChar8 *__single b = ((const FcChar8 *__single)(((const FcChar8 *)mw_forge((( (const FcChar8 *__unsafe_indexable)((const FcChar8 *)s)) + (i * 4))))));
-    return (FcChar32)((const FcChar8 *__unsafe_indexable)(b))[0] << 24 | (FcChar32)((const FcChar8 *__unsafe_indexable)(b))[1] << 16 | (FcChar32)((const FcChar8 *__unsafe_indexable)(b))[2] << 8 | ((const FcChar8 *__unsafe_indexable)(b))[3];
- }}
-static FcChar32 get32le(const void *s, int i)
-{__unsafe { 
-    const FcChar8 *__single b = ((const FcChar8 *__single)(((const FcChar8 *)mw_forge((( (const FcChar8 *__unsafe_indexable)((const FcChar8 *)s)) + (i * 4))))));
-    return (FcChar32)((const FcChar8 *__unsafe_indexable)(b))[3] << 24 | (FcChar32)((const FcChar8 *__unsafe_indexable)(b))[2] << 16 | (FcChar32)((const FcChar8 *__unsafe_indexable)(b))[1] << 8 | ((const FcChar8 *__unsafe_indexable)(b))[0];
- }}
+ }
 
 void XftTextRender8(Display *dpy, int op, Picture src, XftFont *pub,
                     Picture dst, int srcx, int srcy, int x, int y,
-                    _Xconst FcChar8 *string, int len)
-{__unsafe {  text_render(dpy, op, src, pub, dst, srcx, srcy, x, y, string, len, get8);  }}
+                    _Xconst FcChar8 *__counted_by_or_null(len) string, int len)
+{  text_render(dpy, op, src, pub, dst, srcx, srcy, x, y, string, len, XFT_TX_8);  }
 
 void XftTextRender16(Display *dpy, int op, Picture src, XftFont *pub,
                      Picture dst, int srcx, int srcy, int x, int y,
-                     _Xconst FcChar16 *string, int len)
-{__unsafe {  text_render(dpy, op, src, pub, dst, srcx, srcy, x, y, string, len, get16);  }}
+                     _Xconst FcChar16 *__counted_by_or_null(len) string, int len)
+{  text_render(dpy, op, src, pub, dst, srcx, srcy, x, y, string, len, XFT_TX_16);  }
 
 void XftTextRender16BE(Display *dpy, int op, Picture src, XftFont *pub,
                        Picture dst, int srcx, int srcy, int x, int y,
-                       _Xconst FcChar8 *string, int len)
-{__unsafe {  text_render(dpy, op, src, pub, dst, srcx, srcy, x, y, string, len, get16be);  }}
+                       _Xconst FcChar8 *__counted_by_or_null(len * 2) string, int len)
+{  text_render(dpy, op, src, pub, dst, srcx, srcy, x, y, string, len, XFT_TX_16BE);  }
 
 void XftTextRender16LE(Display *dpy, int op, Picture src, XftFont *pub,
                        Picture dst, int srcx, int srcy, int x, int y,
-                       _Xconst FcChar8 *string, int len)
-{__unsafe {  text_render(dpy, op, src, pub, dst, srcx, srcy, x, y, string, len, get16le);  }}
+                       _Xconst FcChar8 *__counted_by_or_null(len * 2) string, int len)
+{  text_render(dpy, op, src, pub, dst, srcx, srcy, x, y, string, len, XFT_TX_16LE);  }
 
 void XftTextRender32(Display *dpy, int op, Picture src, XftFont *pub,
                      Picture dst, int srcx, int srcy, int x, int y,
-                     _Xconst FcChar32 *string, int len)
-{__unsafe {  text_render(dpy, op, src, pub, dst, srcx, srcy, x, y, string, len, get32);  }}
+                     _Xconst FcChar32 *__counted_by_or_null(len) string, int len)
+{  text_render(dpy, op, src, pub, dst, srcx, srcy, x, y, string, len, XFT_TX_32);  }
 
 void XftTextRender32BE(Display *dpy, int op, Picture src, XftFont *pub,
                        Picture dst, int srcx, int srcy, int x, int y,
-                       _Xconst FcChar8 *string, int len)
-{__unsafe {  text_render(dpy, op, src, pub, dst, srcx, srcy, x, y, string, len, get32be);  }}
+                       _Xconst FcChar8 *__counted_by_or_null(len * 4) string, int len)
+{  text_render(dpy, op, src, pub, dst, srcx, srcy, x, y, string, len, XFT_TX_32BE);  }
 
 void XftTextRender32LE(Display *dpy, int op, Picture src, XftFont *pub,
                        Picture dst, int srcx, int srcy, int x, int y,
-                       _Xconst FcChar8 *string, int len)
-{__unsafe {  text_render(dpy, op, src, pub, dst, srcx, srcy, x, y, string, len, get32le);  }}
+                       _Xconst FcChar8 *__counted_by_or_null(len * 4) string, int len)
+{  text_render(dpy, op, src, pub, dst, srcx, srcy, x, y, string, len, XFT_TX_32LE);  }
 
 /* The UTF forms take len in bytes. */
 void XftTextRenderUtf8(Display *dpy, int op, Picture src, XftFont *pub,
                        Picture dst, int srcx, int srcy, int x, int y,
-                       _Xconst FcChar8 *string, int len)
-{__unsafe { 
+                       _Xconst FcChar8 *__counted_by_or_null(len) string, int len)
+{
     if (!string || len <= 0) { mw_render_finish(dpy); return; }
-    FcChar32 *__single u = ((FcChar32 *__single)(malloc(sizeof *u * (size_t)len)));
+    FcChar32 *__bidi_indexable u = malloc(sizeof *u * (size_t)len);
     if (!u) return;
-    int n = 0;
-    while (len > 0) {
-        int used = FcUtf8ToUcs4(string, ((FcChar32 *)mw_forge(&((FcChar32 *__unsafe_indexable)(u))[n])), len);
+    int n = 0, off = 0, rem = len;
+    while (rem > 0 && n < len) {
+        int used = FcUtf8ToUcs4(string + off, &u[n], rem);
         if (used <= 0) break;
         n++;
-        (string = ((const FcChar8 *)mw_forge((( (const FcChar8 *__unsafe_indexable)(string)) + (used)))));
-        len -= used;
+        off += used;
+        rem -= used;
     }
-    text_render(dpy, op, src, pub, dst, srcx, srcy, x, y, u, n, get32);
+    text_render(dpy, op, src, pub, dst, srcx, srcy, x, y, u, n, XFT_TX_32);
     free(u);
- }}
+ }
 
 void XftTextRenderUtf16(Display *dpy, int op, Picture src, XftFont *pub,
                         Picture dst, int srcx, int srcy, int x, int y,
-                        _Xconst FcChar8 *string, FcEndian endian, int len)
-{__unsafe { 
-    int n;
-    FcChar32 *__single u = ((FcChar32 *__single)(utf16_to_ucs4(string, endian, len, &n)));
+                        _Xconst FcChar8 *__counted_by_or_null(len) string,
+                        FcEndian endian, int len)
+{
+    int n = 0;
+    FcChar32 *__single _Nullable u = utf16_to_ucs4(string, endian, len, &n);
     if (!u) { mw_render_finish(dpy); return; }
-    text_render(dpy, op, src, pub, dst, srcx, srcy, x, y, u, n, get32);
+    text_render(dpy, op, src, pub, dst, srcx, srcy, x, y, u, n, XFT_TX_32);
     free(u);
- }}
+ }
 
 /* ----------------------------------------------------------- XftFontInfo */
 
@@ -1160,8 +1264,8 @@ struct _XftFontInfo {
     FcChar32   hash;
 };
 
-XftFontInfo *XftFontInfoCreate(Display *dpy, _Xconst FcPattern *pattern)
-{__unsafe { 
+XftFontInfo *_Nullable XftFontInfoCreate(Display *dpy, _Xconst FcPattern *pattern)
+{ 
     (void)dpy;
     if (!pattern) return NULL;
     XftFontInfo *__single fi = ((XftFontInfo *__single)(calloc(1, sizeof *fi)));
@@ -1170,36 +1274,36 @@ XftFontInfo *XftFontInfoCreate(Display *dpy, _Xconst FcPattern *pattern)
     if (!fi->pattern) { free(fi); return NULL; }
     fi->hash = FcPatternHash(fi->pattern);
     return fi;
- }}
+ }
 
 void XftFontInfoDestroy(Display *dpy, XftFontInfo *fi)
-{__unsafe { 
+{ 
     (void)dpy;
     if (!fi) return;
     if (fi->pattern) FcPatternDestroy(fi->pattern);
     free(fi);
- }}
+ }
 
 FcChar32 XftFontInfoHash(_Xconst XftFontInfo *fi)
-{__unsafe { 
+{ 
     return fi ? fi->hash : 0;
- }}
+ }
 
 FcBool XftFontInfoEqual(_Xconst XftFontInfo *a, _Xconst XftFontInfo *b)
-{__unsafe { 
+{ 
     if (a == b) return FcTrue;
     if (!a || !b) return FcFalse;
     return FcPatternEqual(a->pattern, b->pattern);
- }}
+ }
 
-XftFont *XftFontOpenInfo(Display *dpy, FcPattern *pattern, XftFontInfo *fi)
-{__unsafe { 
+XftFont *_Nullable XftFontOpenInfo(Display *dpy, FcPattern *pattern, XftFontInfo *fi)
+{ 
     if (pattern)
         return XftFontOpenPattern(dpy, pattern);
     if (!fi || !fi->pattern) return NULL;
-    FcPattern *__single dup = ((FcPattern *__single)(FcPatternDuplicate(fi->pattern)));
+    FcPattern *__single _Nullable dup = FcPatternDuplicate(fi->pattern);
     if (!dup) return NULL;
-    XftFont *__single f = ((XftFont *__single)(XftFontOpenPattern(dpy, dup)));
+    XftFont *__single _Nullable f = XftFontOpenPattern(dpy, dup);
     if (!f) FcPatternDestroy(dup);
     return f;
- }}
+ }

@@ -17,7 +17,8 @@ int mw_xft_descent(const void *font)     {__unsafe {  return mw_font_descent(fon
 int mw_xft_max_advance(const void *font) {__unsafe {  return mw_font_max_width(font);  }}
 int mw_xft_char_width(const void *font, unsigned int ucs4)
 {__unsafe {  return mw_font_char_width(font, ucs4);  }}
-int mw_xft_text_width(const void *font, const char *utf8, int len)
+int mw_xft_text_width(const void *font,
+                      const char *__sized_by(len) utf8, int len)
 {__unsafe {  return mw_font_text_width_utf8(font, utf8, len);  }}
 unsigned int mw_xft_char_index(const void *font, unsigned int ucs4)
 {__unsafe {  return (unsigned int)mw_font_char_index(font, ucs4);  }}
@@ -39,8 +40,10 @@ static void xft_damage(Display *dpy, Drawable dr)
  }}
 
 void mw_xft_draw_utf8(Display *dpy, Drawable dr, void *font, int x, int y,
-                      const char *utf8, int len, unsigned int argb,
-                      const XRectangle *clip, int nclip)
+                      const char *__sized_by(len) utf8, int len,
+                      unsigned int argb,
+                      const XRectangle *__counted_by_or_null(nclip) _Nullable clip,
+                      int nclip)
 {__unsafe { 
     if (MW_TRACE())
         fprintf(stderr, "MW: xft-draw %d bytes '%.*s'\n",
@@ -55,7 +58,8 @@ void mw_xft_draw_utf8(Display *dpy, Drawable dr, void *font, int x, int y,
 
 void mw_xft_fill_rect(Display *dpy, Drawable dr, int x, int y,
                       unsigned int w, unsigned int h, unsigned int argb,
-                      const XRectangle *clip, int nclip)
+                      const XRectangle *__counted_by_or_null(nclip) _Nullable clip,
+                      int nclip)
 {__unsafe { 
     MwCanvas *__single c = ((MwCanvas *__single)(xft_canvas(dpy, dr, clip, nclip)));
     if (!c) return;
@@ -69,9 +73,12 @@ void mw_xft_fill_rect(Display *dpy, Drawable dr, int x, int y,
  }}
 
 void mw_xft_draw_glyphs(Display *dpy, Drawable dr, void *font,
-                        const unsigned int *glyphs, const int *xs,
-                        const int *ys, int n, unsigned int argb,
-                        const XRectangle *clip, int nclip)
+                        const unsigned int *__counted_by(n) glyphs,
+                        const int *__counted_by(n) xs,
+                        const int *__counted_by(n) ys, int n,
+                        unsigned int argb,
+                        const XRectangle *__counted_by_or_null(nclip) _Nullable clip,
+                        int nclip)
 {__unsafe { 
     if (MW_TRACE())
         fprintf(stderr, "MW: xft-draw-glyphs n=%d\n", n);
