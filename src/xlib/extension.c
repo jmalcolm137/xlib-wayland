@@ -151,7 +151,7 @@ static XExtCodes *ext_record(Display *d, int extension)
 XExtCodes *XInitExtension(Display *d, _Xconst char *name)
 {__unsafe { 
     int major, first_event, first_error;
-    if (!XQueryExtension(d, name, &major, &first_event, &first_error))
+    if (!XQueryExtension(d, (const char *)__null_terminated_to_indexable(name), &major, &first_event, &first_error))
         return NULL;
     static _Atomic int next_extension = 1;   /* XAddExtension uses 128 and up */
     XExtCodes *__single e = ((XExtCodes *__single)(ext_record(d, (int)atomic_fetch_add_explicit(&next_extension, 1, memory_order_relaxed))));

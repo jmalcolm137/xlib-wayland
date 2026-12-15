@@ -40,4 +40,17 @@ int XQueryPointer(Display *dpy, Window w, Window *root_return,
                   Window *child_return, int *root_x_return,
                   int *root_y_return, int *win_x_return, int *win_y_return,
                   unsigned int *mask_return);
+Bool XQueryExtension(Display *dpy, const char *__null_terminated name,
+                     int *major_opcode_return,
+                     int *first_event_return,
+                     int *first_error_return);
+XImage *_Nullable XCreateImage(Display *dpy, Visual *visual,
+                               unsigned int depth, int format, int offset,
+                               char *_Nullable data, unsigned int width,
+                               unsigned int height, int bitmap_pad,
+                               int bytes_per_line);
+int XPutImage(Display *dpy, Drawable d, GC gc, XImage *image,
+              int src_x, int src_y, int dest_x, int dest_y,
+              unsigned int width, unsigned int height);
+char *_Nullable XDisplayString(Display *dpy);
 #endif
