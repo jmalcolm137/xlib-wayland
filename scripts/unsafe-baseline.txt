@@ -2,9 +2,7 @@
   66 src/wayland/clipboard.c
    9 src/wayland/decor.c
   39 src/wayland/surface.c
-   8 src/wayland/wakeup.c
   17 src/wayland/wl.c
-   7 src/x11xcb/x11xcb.c
   79 src/xcursor/xcursor.c
  138 src/xext/xext.c
   40 src/xfixes/xfixes.c

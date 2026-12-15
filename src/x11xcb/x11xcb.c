@@ -14,25 +14,27 @@
 #include <pthread.h>
 #include <xcb/xcb.h>
 
-__unsafe static struct _Private { xcb_connection_t *_Unchecked _Nullable p; } conn;
-__unsafe static pthread_once_t conn_once = PTHREAD_ONCE_INIT;
+struct MwXcbConn { xcb_connection_t *_Nullable p; };
+static struct MwXcbConn conn;
+static pthread_once_t conn_once = PTHREAD_ONCE_INIT;
 
-__unsafe static void conn_init(void)
-{__unsafe { 
+static void conn_init(void)
+{
     conn.p = xcb_connect_to_fd(-1, NULL);
- }}
+}
 
-__unsafe xcb_connection_t *XGetXCBConnection(Display *dpy)
-{__unsafe { 
+xcb_connection_t *_Nullable XGetXCBConnection(Display *dpy)
+{
     (void)dpy;
     pthread_once(&conn_once, conn_init);
     return conn.p;
- }}
+}
 
 /* Events always arrive through Xlib here: there is no XCB stream to hand over
  * (Qt's and GStreamer's xcb code ask for XCBOwnsEventQueue, then find the
  * connection above in its error state). */
 void XSetEventQueueOwner(Display *dpy, enum XEventQueueOwner owner)
-{__unsafe { 
-    (void)dpy; (void)owner;
- }}
+{
+    (void)dpy;
+    (void)owner;
+}
