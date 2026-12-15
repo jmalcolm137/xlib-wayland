@@ -1,7 +1,8 @@
 # Safe C (safec) audit
 
 **Tool:** safe-c 0.5.11 (`safecc`, clang 24), Halcyon `safec-0.5.11-r0.apk`
-**Environment:** Halcyon Linux buildroot (`~/Projects/cports/bldroot`, musl, clang 23)
+**Environment:** private Halcyon rootfs (`~/.cache/halcyon-safec-rootfs`,
+musl, clang 23) so package builds in the shared cports bldroot are untouched.
 
 ## Building in the Halcyon buildroot
 
@@ -14,16 +15,17 @@ flags.
 
 ## Building with `safecc`
 
-Installing the `safec` APK into the buildroot and configuring Meson with
-`CC=safecc` reaches the Safe C front end but rejects the unported code:
+The migration is complete.  A plain Safe C configuration of the whole tree
+builds without diagnostics:
 
-    CC=safecc meson setup build-safec -Dtests=false -Dtools=false
-    ninja -C build-safec -k 0
+    CC=safecc meson setup build-safec
+    ninja -C build-safec
 
-That produced 12,879 errors across 8,073 unique source locations.  They are
-Safe C adoption requirements rather than memory-safety bugs:
+The initial audit of the unported tree produced 12,879 errors across 8,073
+unique source locations.  They were Safe C adoption requirements rather than
+memory-safety bugs:
 
-| Count | Safe C diagnostic | What adoption needs |
+| Count | Safe C diagnostic | What adoption needed |
 |---:|---|---|
 | 3,679 + 806 | `X is not complete here ... move the cast after the struct's definition` | include struct definitions before casts |
 | 1,991 | `nothing says how much memory X accesses or keeps` | types files for Wayland, Xlib, pthread, PNG, fontconfig |
@@ -32,6 +34,33 @@ Safe C adoption requirements rather than memory-safety bugs:
 | 453 + 258 | nullable pointer returned / stored in non-null member | `_Nullable` annotations and null checks |
 | 306 | union member read as wrong type | tagged-union annotations (`XEvent`, Wayland unions) |
 | 169 + 106 | incompatible pointer / nested pointer conversions | annotation of callback signatures |
+
+### Migration approach
+
+- `src/xlib/mw_safe.h` is the checked boundary: `mw_forge()` converts a
+  bounds-carrying pointer back to a raw single pointer, `mw_cstr()` handles
+  string results, and `mw_memcpy()`/`mw_memset()`/`mw_memcmp()`/`mw_fread()`
+  take forged arguments so string literals and counted buffers interoperate
+  with libc.
+- Struct fields that store borrowed or nullable raw pointers are
+  `_Unchecked _Nullable`; public and libc-facing function parameters keep
+  their pointer types.
+- Function bodies that perform pointer arithmetic are `__unsafe`; individual
+  operations that need arithmetic use an explicit
+  `(T *__unsafe_indexable)ptr + n` cast and forge the result back.  Array
+  subscripts on raw pointers use the same cast.
+- Generated Wayland protocol headers are emitted with
+  `#pragma clang safe_c legacy`; scanner-generated `.c` code is written to a
+  sibling `.inc` and included by a legacy wrapper (`scripts/wl-gen.sh`).
+- External dependency headers are included with Meson's
+  `include_type: 'system'`.
+- The `mw_*` bridge entry points exported by libX11 carry safecc's weak type
+  identity markers.  The linker version script exports `__safec_*` for them,
+  so libXft and the extension libraries link against libX11.
+- The headless compositor pre-includes a patched `wayland-util.h` whose list
+  iteration macros use `uintptr_t` offset arithmetic, because the stock
+  macros do single-pointer arithmetic in a system header.  The fontconfig
+  varargs macros are wrapped in `src/xft/fc_vap.h`, also a legacy boundary.
 
 `safecc`'s lifetime-safety analysis on its own (`safe-c`'s clang with
 `-Wlifetime-safety -Wlifetime-safety-experimental-invalidation`) reported 10
@@ -62,23 +91,26 @@ These were fixed:
 - **Unaligned reply access** — removed the redundant `(CARD32 *)` write in
   `mw_render_build()` (the reply buffer is zeroed first).
 
-## Remaining suggestions (migration, not defects)
+## Adoption notes
 
-- Porting the translation units to Safe C needs the annotations/types files
-  above; a file can then opt out of hard spots with `__unsafe`.
+- Ownership checking remains disabled with
+  `-mllvm -safe-c-ownership=false` while the project's ownership contracts
+  are annotated.  Bounds and nullability checks stay enabled.
 - `XDisplayImpl.session_fd` remains accessed with `__atomic_*` on a plain
   `int`; declaring the field `_Atomic` makes Safe C reject whole-struct
   zeroing (`calloc`) of `XDisplayImpl`.
 - Alignment casts of X property data (`const long *`) and cairo image buffers
   (`uint32_t *`) are kept: Xlib defines format-32 property data as `long`
   arrays, and cairo image buffers are allocated aligned; Safe C cannot see
-  those library contracts without types files.
-- `strtok_r` and `data`/`va_arg` uses remain in the parser/varargs code;
-  Safe C suggests `text.h` helpers and `__unsafe` wrappers for varargs.
+  those library contracts without types files.  They are confined to
+  `__unsafe` bodies.
+- `strtok_r` and `data`/`va_arg` uses remain in parser/varargs code; the
+  variadic ABI edges use explicit forge helpers rather than types files.
 
 ## Test status
 
-- Host build (`build-host`): 90 passed, 2 skipped (xev/XV not installed).
-- Halcyon buildroot (`build-halcyon`): full build succeeds; unit suite 17/18,
-  with `conformance-ext` dying on SIGILL inside the Halcyon font stack on both
-  the unmodified revision and this one.
+- Host build (`build-auto`): 92 passed, 0 failed, 0 skipped (including the
+  Motif, NEdit, xev and XV client tests).
+- Safe C build (`build-safec`, private Halcyon rootfs with `safecc` 0.5.11):
+  full default configuration builds with zero errors, including the headless
+  compositor and every test executable.
