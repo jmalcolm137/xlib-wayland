@@ -44,7 +44,7 @@ static void broadcast_selection(struct mw_compositor *comp);
 static void data_source_destroyed(struct wl_resource *resource)
 {
 	struct hc_data_source *src = wl_resource_get_user_data(resource);
-	struct hc_data_offer *offer, *tmp;
+	struct hc_data_offer *offer = NULL, *tmp = NULL;
 	char **mime;
 
 	if (!src)

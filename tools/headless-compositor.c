@@ -95,7 +95,7 @@ static void frame_cb_destroyed(struct wl_resource *resource)
 static int frame_timer_func(void *data)
 {
 	struct mw_compositor *comp = data;
-	struct mw_frame_cb *cb, *tmp;
+	struct mw_frame_cb *cb = NULL, *tmp = NULL;
 	uint32_t t = now_ms();
 
 	wl_list_for_each_safe(cb, tmp, &comp->pending_frame_cbs, link) {
@@ -108,7 +108,7 @@ static int frame_timer_func(void *data)
 static void fire_frame_callbacks(struct mw_surface *surface)
 {
 	struct mw_compositor *comp = surface->comp;
-	struct mw_frame_cb *cb, *tmp;
+	struct mw_frame_cb *cb = NULL, *tmp = NULL;
 
 	if (wl_list_empty(&surface->frame_callbacks))
 		return;
@@ -176,7 +176,7 @@ static void drop_input_focus(struct mw_surface *surface)
 static void surface_destroyed(struct wl_resource *resource)
 {
 	struct mw_surface *surface = wl_resource_get_user_data(resource);
-	struct mw_frame_cb *cb, *tmp;
+	struct mw_frame_cb *cb = NULL, *tmp = NULL;
 
 	if (!surface)
 		return;

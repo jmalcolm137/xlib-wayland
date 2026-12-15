@@ -1501,7 +1501,7 @@ XrmParseCommand(XrmDatabase *pdb, XrmOptionDescList options, int num_options,
     char *optP;
     char *argP;
     char optchar;
-    char argchar;
+    char argchar = 0;
 
     if (!pdb || !argc || !argv)
         return;
