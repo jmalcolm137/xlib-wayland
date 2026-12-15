@@ -13,55 +13,55 @@
 #pragma GCC visibility pop
 #include "mw_ext.h"
 
-Bool XCompositeQueryExtension(Display *dpy, int *event_base_return,
-                              int *error_base_return)
-{__unsafe { 
+Bool XCompositeQueryExtension(Display *dpy, int *_Nullable event_base_return,
+                              int *_Nullable error_base_return)
+{
     (void)dpy;
     if (event_base_return) *event_base_return = 0;
     if (error_base_return) *error_base_return = 0;
     return True;
- }}
+}
 
-Status XCompositeQueryVersion(Display *dpy, int *major_version_return,
-                              int *minor_version_return)
-{__unsafe { 
+Status XCompositeQueryVersion(Display *dpy, int *_Nullable major_version_return,
+                              int *_Nullable minor_version_return)
+{
     (void)dpy;
     /* 0.4 so GDK's have_xcomposite test (major > 0 || minor >= 4) passes. */
     if (major_version_return) *major_version_return = 0;
     if (minor_version_return) *minor_version_return = 4;
     return 1;
- }}
+}
 
-int XCompositeVersion(void) {__unsafe {  return 0x00040000;  }}
+int XCompositeVersion(void) { return 0x00040000; }
 
 void XCompositeRedirectWindow(Display *dpy, Window window, int update)
-{__unsafe {  (void)dpy; (void)window; (void)update;  }}
+{ (void)dpy; (void)window; (void)update; }
 
 void XCompositeRedirectSubwindows(Display *dpy, Window window, int update)
-{__unsafe {  (void)dpy; (void)window; (void)update;  }}
+{ (void)dpy; (void)window; (void)update; }
 
 void XCompositeUnredirectWindow(Display *dpy, Window window, int update)
-{__unsafe {  (void)dpy; (void)window; (void)update;  }}
+{ (void)dpy; (void)window; (void)update; }
 
 void XCompositeUnredirectSubwindows(Display *dpy, Window window, int update)
-{__unsafe {  (void)dpy; (void)window; (void)update;  }}
+{ (void)dpy; (void)window; (void)update; }
 
 XserverRegion XCompositeCreateRegionFromBorderClip(Display *dpy, Window window)
-{__unsafe { 
+{
     Window root; int x, y; unsigned int w, h, bw, depth;
     if (!XGetGeometry(dpy, window, &root, &x, &y, &w, &h, &bw, &depth))
         return None;
     XRectangle r = { 0, 0, (unsigned short)w, (unsigned short)h };
     return (XserverRegion)mw_xfixes_new_region(dpy, &r, 1);
- }}
+}
 
 Pixmap XCompositeNameWindowPixmap(Display *dpy, Window window)
-{__unsafe {  (void)dpy; (void)window; return None;  }}
+{ (void)dpy; (void)window; return None; }
 
 /* The overlay window is where a compositor draws; GDK uses it for the XDND
  * drag window when composited.  The root window stands in for it. */
 Window XCompositeGetOverlayWindow(Display *dpy, Window window)
-{__unsafe {  (void)dpy; return window;  }}
+{ (void)dpy; return window; }
 
 void XCompositeReleaseOverlayWindow(Display *dpy, Window window)
-{__unsafe {  (void)dpy; (void)window;  }}
+{ (void)dpy; (void)window; }

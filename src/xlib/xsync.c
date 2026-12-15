@@ -6,6 +6,6 @@
 #include "internal.h"
 
 unsigned long mw_xsync_new_counter(Display *d)
-{__unsafe { 
+{
     return (unsigned long)mw_alloc_id(d);
- }}
+}
