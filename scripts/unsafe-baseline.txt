@@ -38,7 +38,7 @@
    8 src/xlib/util.c
   70 src/xlib/window.c
    6 src/xlib/xcursor_io.h
-  14 src/xlib/xdamage.c
+   2 src/xlib/xdamage.c
   36 src/xlib/xdnd.c
   20 src/xlib/xfixes.c
   14 src/xlib/xftbridge.c

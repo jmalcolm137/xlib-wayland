@@ -5,4 +5,15 @@
 Status XGetWMSizeHints(Display *dpy, Window w, XSizeHints *hints_return,
                        long *_Nullable supplied_return, Atom property);
 void XSetWMSizeHints(Display *dpy, Window w, XSizeHints *hints, Atom property);
+Region XCreateRegion(void);
+int XDestroyRegion(Region r);
+Bool XEmptyRegion(Region r);
+int XClipBox(Region r, XRectangle *rect_return);
+int XRectInRegion(Region r, int x, int y, unsigned int width,
+                  unsigned int height);
+int XUnionRectWithRegion(XRectangle *rectangle, Region src, Region dest);
+int XSubtractRegion(Region sra, Region srb, Region dr);
+int XUnionRegion(Region srca, Region srcb, Region dr);
+int XIntersectRegion(Region srca, Region srcb, Region dr);
+int XOffsetRegion(Region r, int dx, int dy);
 #endif

@@ -23,4 +23,21 @@ int XGetWindowProperty(Display *dpy, Window w, Atom property,
                        unsigned long *nitems_return,
                        unsigned long *bytes_after_return,
                        unsigned char **_Nullable prop_return);
+
+int XSetClipRectangles(Display *dpy, GC gc, int clip_x_origin,
+                       int clip_y_origin, XRectangle *rectangles,
+                       int n, int ordering);
+int XSetClipMask(Display *dpy, GC gc, Pixmap pixmap);
+Status XGetGeometry(Display *dpy, Drawable d, Window *root_return,
+                    int *x_return, int *y_return,
+                    unsigned int *width_return, unsigned int *height_return,
+                    unsigned int *border_width_return,
+                    unsigned int *depth_return);
+XImage *XGetImage(Display *dpy, Drawable d, int x, int y,
+                  unsigned int width, unsigned int height,
+                  unsigned long plane_mask, int format);
+int XQueryPointer(Display *dpy, Window w, Window *root_return,
+                  Window *child_return, int *root_x_return,
+                  int *root_y_return, int *win_x_return, int *win_y_return,
+                  unsigned int *mask_return);
 #endif

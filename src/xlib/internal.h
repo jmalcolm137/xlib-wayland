@@ -201,8 +201,8 @@ typedef struct MwDamage {
     unsigned long           id;
     Drawable                drawable;
     int                     level;
-    Region                  _Unchecked _Nullable damage;     /* accumulated, until subtracted */
-    struct MwDamage        *_Unchecked _Nullable next;
+    Region                  _Nullable damage;     /* accumulated, until subtracted */
+    struct MwDamage        *_Nullable next;
 } MwDamage;
 
 /* One window's XI2 event mask (XISelectEvents), as a bit per XI event type. */
@@ -878,7 +878,7 @@ typedef struct _XDisplay {
     Cursor                      cursor_shown;   /* last cursor applied */
 
     /* DAMAGE (xdamage.c) */
-    MwDamage                   *_Unchecked _Nullable damages;
+    MwDamage                   *_Nullable damages;
 
     /* Extensions initialised on this display (XInitExtension, XAddExtension)
      * and their XESetCloseDisplay hooks, run by XCloseDisplay. */
