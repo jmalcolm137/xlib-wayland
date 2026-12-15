@@ -198,7 +198,7 @@ bool mw_peer_is_self(int fd)
            clen == sizeof cred && cred.uid == getuid();
  }}
 
-const char *mw_secure_getenv(const char *name)
+const char *__null_terminated _Nullable mw_secure_getenv(const char *__null_terminated name)
 {__unsafe { 
     return secure_getenv(name);
  }}

@@ -1127,7 +1127,7 @@ char     *__null_terminated _Nullable mw_state_read(int fd, size_t max_bytes,
 bool      mw_peer_is_self(int fd);
 /* getenv for variables that name files or programs: NULL in a setuid or
  * setgid client, so the invoking user cannot steer it with raised privileges. */
-const char *mw_secure_getenv(const char *name);
+const char *__null_terminated _Nullable mw_secure_getenv(const char *__null_terminated name);
 /* Copy a client-supplied title or app_id into valid UTF-8 (Latin-1 when
  * `latin1`, else invalid bytes become '?') of at most `n`-1 bytes.  A string
  * longer than libwayland's message buffer would abort the connection. */

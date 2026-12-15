@@ -24,7 +24,7 @@
   43 src/xlib/font.c
   28 src/xlib/image.c
   71 src/xlib/input.c
-  15 src/xlib/keyboard.c
+   4 src/xlib/keyboard.c
   36 src/xlib/keymap.c
   11 src/xlib/mw_safe.h
   31 src/xlib/region.c
