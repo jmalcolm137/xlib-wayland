@@ -59,6 +59,8 @@ Window XCreateSimpleWindow(Display *dpy, Window parent, int x, int y,
                             unsigned long background);
 Window XDefaultRootWindow(Display *dpy);
 int XFlush(Display *dpy);
+int XCloseDisplay(Display *dpy);
+int XBell(Display *dpy, int percent);
 Status XGetWindowAttributes(Display *dpy, Window w,
                            XWindowAttributes *window_attributes_return);
 #endif
