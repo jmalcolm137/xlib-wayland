@@ -38,7 +38,7 @@ MW_EXPORT Cursor      mw_cursor_load_shape(Display *d, unsigned int shape);
 MW_EXPORT Cursor      mw_cursor_from_image(Display *d, int w, int h,
                                            int xhot, int yhot,
                                            const uint32_t *pixels);
-MW_EXPORT const char *mw_cursor_theme_peek(Display *d);
+MW_EXPORT const char *_Nullable mw_cursor_theme_peek(Display *d);
 MW_EXPORT int         mw_cursor_size_get(Display *d);
 MW_EXPORT void        mw_cursor_theme_set(Display *d, const char *theme);
 MW_EXPORT void        mw_cursor_size_set(Display *d, int size);

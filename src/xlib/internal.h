@@ -162,7 +162,7 @@ struct MwColormap {
 struct MwCursor {
     XID                       id;
     struct wl_cursor         *_Unchecked _Nullable wl;      /* from libwayland-cursor, may be NULL */
-    char                     *_Unchecked _Nullable wl_name; /* theme name `wl` was looked up by */
+    char                     *__null_terminated _Nullable wl_name; /* theme name `wl` was looked up by */
     struct wl_surface        *_Unchecked _Nullable surface; /* -fallback blank */
     unsigned int              shape;   /* cursor-shape-v1 enum, 0 = none */
     uint32_t                  fg, bg;
@@ -868,7 +868,7 @@ typedef struct _XDisplay {
     struct wl_cursor_theme     *_Unchecked _Nullable cursor_theme;
     int                         cursor_theme_size;
     MwCursor                   *_Unchecked _Nullable default_cursor;   /* left_ptr fallback */
-    char                       *_Unchecked _Nullable xcursor_theme;    /* XcursorSetTheme */
+    char                       *__null_terminated _Nullable xcursor_theme;    /* XcursorSetTheme */
     int                         xcursor_size;     /* XcursorSetDefaultSize */
 
     /* XFIXES (xfixes.c) */
@@ -1373,10 +1373,10 @@ bool      mw_dnd_source_send(Display *d, const char *mime, int fd);
 /* cursor (cursor.c) */
 void      mw_cursor_init(Display *d);
 void      mw_cursor_fini(Display *d);
-char     *mw_cursor_theme_get(Display *d);
+char     *__null_terminated _Nullable mw_cursor_theme_get(Display *d);
 void      mw_cursor_reapply(Display *d);
-uint32_t *mw_cursor_pixels(Display *d, MwCursor *c, int *w, int *h,
-                           int *xhot, int *yhot);
+uint32_t *_Nullable mw_cursor_pixels(Display *d, MwCursor *c,
+                                      int *w, int *h, int *xhot, int *yhot);
 
 /* XFIXES / DAMAGE internal lifecycle (bridge exports in mw_ext.h) */
 void      mw_xfixes_init(Display *d);
