@@ -113,6 +113,16 @@ will need a span/array type first so lengths travel with the pointers.
 job, so new escapes fail the build.  Counts can only go down, with an explicit
 baseline update in the commit that removes them.
 
+The ratchet has since moved from 2,703 to 2,542 bare `__unsafe` occurrences.
+Fully checked files now include `geometry.c`, `mw_parse.h`, `xinerama.c`
+(both implementations), `xdamage.c` (except two raw-event/region edges),
+`xfixes.c` (libXfixes facade), `x11xcb.c`, `wakeup.c`, `xcomposite.c`,
+`xsync.c`, and almost all of `aliases.c`.  Adding checked fingerprints also
+required a small `src/safec-types/` tree for Xlib/Xutil/XCB/epoll contracts.
+The remaining work is concentrated in pointer-heavy modules (render, raster,
+Wayland clipboard/surface, XIM/XKB, resource parsing and the test tools) and
+needs the span/array types described above.
+
 ## Adoption notes
 
 - Ownership checking remains disabled with
