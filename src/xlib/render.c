@@ -2328,7 +2328,7 @@ static void mw_render_build(Display *d, int minor, void *rep)
         /* no aliases, no filters */
         break;
     case X_RenderQueryPictIndexValues:
-        ((CARD32 *)r)[1] = 0;   /* numIndexValues */
+        /* No index values; the zeroed reply (r[4..7] is numIndexValues). */
         break;
     default:
         break;
