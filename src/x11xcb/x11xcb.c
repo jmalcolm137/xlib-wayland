@@ -9,22 +9,24 @@
 #include <X11/Xlib-xcb.h>
 #pragma GCC visibility pop
 
+#include "mw_safe.h"
+
 #include <pthread.h>
 #include <xcb/xcb.h>
 
-static xcb_connection_t *conn;
-static pthread_once_t conn_once = PTHREAD_ONCE_INIT;
+__unsafe static struct _Private { xcb_connection_t *_Unchecked _Nullable p; } conn;
+__unsafe static pthread_once_t conn_once = PTHREAD_ONCE_INIT;
 
-static void conn_init(void)
+__unsafe static void conn_init(void)
 {
-    conn = xcb_connect_to_fd(-1, NULL);
+    conn.p = xcb_connect_to_fd(-1, NULL);
 }
 
-xcb_connection_t *XGetXCBConnection(Display *dpy)
+__unsafe xcb_connection_t *XGetXCBConnection(Display *dpy)
 {
     (void)dpy;
     pthread_once(&conn_once, conn_init);
-    return conn;
+    return conn.p;
 }
 
 /* Events always arrive through Xlib here: there is no XCB stream to hand over
