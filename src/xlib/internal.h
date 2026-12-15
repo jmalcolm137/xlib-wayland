@@ -1094,7 +1094,7 @@ MwWindow   *mw_window(Display *d, Window w);
 MwPixmap   *mw_pixmap(Display *d, Pixmap p);
 MwXFont    *mw_font(Display *d, Font f);
 void        mw_font_unref(Display *d, MwXFont *xf);
-void        mw_gc_set_xfont(Display *d, GC gc, MwXFont *xf);
+void        mw_gc_set_xfont(Display *d, GC gc, MwXFont *_Nullable xf);
 MwXFont    *mw_default_font(Display *d);
 MwColormap *mw_colormap(Display *d, Colormap c);
 MwCursor   *mw_cursor(Display *d, Cursor c);
@@ -1231,14 +1231,15 @@ MwSurface *mw_drawable_surface(Display *d, Drawable dr, int *w, int *h, int *dep
 
 /* --------------------------------------------------------------------- GCs */
 
-struct _XGC *mw_create_gc_internal(Display *d, Drawable dr, unsigned long mask,
-                                   XGCValues *values);
+struct _XGC *_Nullable mw_create_gc_internal(Display *d, Drawable dr,
+                                             unsigned long mask,
+                                             XGCValues *values);
 void mw_gc_changed(Display *d, struct _XGC *gc);
 MwSurface *mw_gc_stipple_surface(Display *d, struct _XGC *gc, bool *is_stipple);
 
 /* Begin a canvas on a drawable with the GC's clip installed. */
-MwCanvas *mw_canvas_for_drawable(Display *d, Drawable dr, struct _XGC *gc,
-                                 int *w, int *h);
+MwCanvas *_Nullable mw_canvas_for_drawable(Display *d, Drawable dr,
+                                           struct _XGC *gc, int *w, int *h);
 void      mw_apply_gc(MwCanvas *c, Display *d, struct _XGC *gc);
 
 /* ------------------------------------------------------------------ events */

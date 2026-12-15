@@ -25,8 +25,28 @@ int XGetWindowProperty(Display *dpy, Window w, Atom property,
                        unsigned char **_Nullable prop_return);
 
 int XSetClipRectangles(Display *dpy, GC gc, int clip_x_origin,
-                       int clip_y_origin, XRectangle *_Nullable rectangles,
+                       int clip_y_origin,
+                       XRectangle *__counted_by_or_null(n) _Nullable rectangles,
                        int n, int ordering);
+int XSetDashes(Display *dpy, GC gc, int dash_offset,
+               _Xconst char *__counted_by_or_null(n) dash_list, int n);
+int XDrawPoints(Display *dpy, Drawable d, GC gc,
+                XPoint *__counted_by_or_null(n) points, int n, int mode);
+int XDrawLines(Display *dpy, Drawable d, GC gc,
+               XPoint *__counted_by_or_null(n) points, int n, int mode);
+int XDrawSegments(Display *dpy, Drawable d, GC gc,
+                  XSegment *__counted_by_or_null(n) segments, int n);
+int XDrawRectangles(Display *dpy, Drawable d, GC gc,
+                    XRectangle *__counted_by_or_null(n) rectangles, int n);
+int XFillRectangles(Display *dpy, Drawable d, GC gc,
+                    XRectangle *__counted_by_or_null(n) rectangles, int n);
+int XDrawArcs(Display *dpy, Drawable d, GC gc,
+              XArc *__counted_by_or_null(n) arcs, int n);
+int XFillArcs(Display *dpy, Drawable d, GC gc,
+              XArc *__counted_by_or_null(n) arcs, int n);
+int XFillPolygon(Display *dpy, Drawable d, GC gc,
+                 XPoint *__counted_by_or_null(n) points, int n,
+                 int shape, int mode);
 int XSetClipMask(Display *dpy, GC gc, Pixmap pixmap);
 Status XGetGeometry(Display *dpy, Drawable d, Window *root_return,
                     int *x_return, int *y_return,
@@ -140,4 +160,6 @@ int XQueryColors(Display *d, Colormap cmap,
                  XColor *__counted_by_or_null(ncolors) defs, int ncolors);
 int *_Nullable XListDepths(Display *d, int scr, int *count);
 XPixmapFormatValues *_Nullable XListPixmapFormats(Display *d, int *count);
+GC _Nullable XCreateGC(Display *dpy, Drawable d, unsigned long valuemask,
+                       XGCValues *values);
 #endif

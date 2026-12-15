@@ -17,7 +17,7 @@
    6 src/xlib/cursor.c
   44 src/xlib/display.c
   51 src/xlib/dnd.c
-  50 src/xlib/drawing.c
+   5 src/xlib/drawing.c
   45 src/xlib/event.c
   18 src/xlib/extension.c
    9 src/xlib/fdio.c

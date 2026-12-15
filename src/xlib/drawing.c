@@ -9,9 +9,9 @@
 
 /* --------------------------------------------------------------- helpers */
 
-MwCanvas *mw_canvas_for_drawable(Display *d, Drawable dr, struct _XGC *gc,
-                                 int *w, int *h)
-{__unsafe { 
+MwCanvas *_Nullable mw_canvas_for_drawable(Display *d, Drawable dr,
+                                           struct _XGC *gc, int *w, int *h)
+{ 
     /* Core drawing must observe anything Render has drawn to the same drawable
      * (Render requests are buffered and dispatched lazily). */
     mw_render_drain(d);
@@ -33,10 +33,10 @@ MwCanvas *mw_canvas_for_drawable(Display *d, Drawable dr, struct _XGC *gc,
                                   gc ? gc->clip_y_origin : 0)));
     if (gc) mw_apply_gc(c, d, gc);
     return c;
- }}
+ }
 
 void mw_apply_gc(MwCanvas *c, Display *d, struct _XGC *gc)
-{__unsafe { 
+{ 
     (void)d;
     mw_set_operator(c, gc->function);
     mw_set_source_argb(c, 0xff000000u | (uint32_t)(gc->foreground & 0xffffff));
@@ -51,42 +51,50 @@ void mw_apply_gc(MwCanvas *c, Display *d, struct _XGC *gc)
     /* A depth-1 clip mask (XSetClipMask) clips all drawing to its set bits. */
     if (gc->clip_mask != None) {
         MwPixmap *__single pm = ((MwPixmap *__single)(mw_pixmap(d, gc->clip_mask)));
-        if (pm) mw_clip_mask(c, pm->surface, gc->clip_x_origin, gc->clip_y_origin);
+        MwSurface *ps = pm ? pm->surface : NULL;
+        if (pm && ps) mw_clip_mask(c, ps, gc->clip_x_origin, gc->clip_y_origin);
     }
- }}
+ }
+
+/* GC registration is type-erased through the display object table. */
+__unsafe static void gc_register(Display *d, XID id, struct _XGC *gc)
+{
+    mw_register(d, id, MW_OBJ_GC, gc);
+}
 
 /* Fill the current path with the right fill style. */
 static void fill_path(MwCanvas *c, struct _XGC *gc, Display *d)
-{__unsafe { 
+{ 
     Pixmap src = None;
     if (gc->fill_style == FillStippled || gc->fill_style == FillOpaqueStippled)
         src = gc->stipple;
     else if (gc->fill_style == FillTiled)
         src = gc->tile;
     MwPixmap *__single pm = ((MwPixmap *__single)(src ? mw_pixmap(d, src) : NULL));
-    if (pm) {
-        mw_fill_pattern(c, pm->surface, gc->ts_x_origin, gc->ts_y_origin,
+    MwSurface *ps = pm ? pm->surface : NULL;
+    if (pm && ps) {
+        mw_fill_pattern(c, ps, gc->ts_x_origin, gc->ts_y_origin,
                         gc->fill_style, (uint32_t)gc->foreground,
                         (uint32_t)gc->background);
         return;
     }
     mw_fill_path(c);
- }}
+ }
 
 /* GCClipMask replaces any clip-rectangle list (and vice versa). */
 static void drop_clip_rects(struct _XGC *gc)
-{__unsafe { 
+{ 
     free(gc->clip_rects);
     gc->clip_rects = NULL;
     gc->nclip = 0;
     gc->has_clip_rects = false;
- }}
+ }
 
 /* ---------------------------------------------------------------- GCs */
 
-struct _XGC *mw_create_gc_internal(Display *d, Drawable dr, unsigned long mask,
-                                   XGCValues *v)
-{__unsafe { 
+struct _XGC *_Nullable mw_create_gc_internal(Display *d, Drawable dr,
+                                             unsigned long mask, XGCValues *v)
+{ 
     (void)dr;
     struct _XGC *__single gc = ((struct _XGC *__single)(calloc(1, sizeof *gc)));
     if (!gc) return NULL;
@@ -136,17 +144,18 @@ struct _XGC *mw_create_gc_internal(Display *d, Drawable dr, unsigned long mask,
     }
     MwXFont *__single xf = ((MwXFont *__single)((v && (mask & GCFont)) ? mw_font(d, v->font) : NULL));
     mw_gc_set_xfont(d, gc, xf ? xf : mw_default_font(d));
-    mw_register(d, gc->gid, MW_OBJ_GC, gc);
+    gc_register(d, gc->gid, gc);
     return gc;
- }}
+ }
 
-GC XCreateGC(Display *d, Drawable dr, unsigned long mask, XGCValues *values)
-{__unsafe { 
+GC _Nullable XCreateGC(Display *d, Drawable dr, unsigned long mask,
+                       XGCValues *values)
+{ 
     return mw_create_gc_internal(d, dr, mask, values);
- }}
+ }
 
 int XChangeGC(Display *d, GC gc, unsigned long mask, XGCValues *v)
-{__unsafe { 
+{ 
     if (!gc) { mw_bad_resource(d, BadGC, X_ChangeGC, 0); return 0; }
     if (!v) return 0;
     if (mask & GCFunction)          gc->function = v->function;
@@ -173,14 +182,14 @@ int XChangeGC(Display *d, GC gc, unsigned long mask, XGCValues *v)
     if (mask & GCDashOffset)        gc->dash_offset = v->dash_offset;
     if (mask & GCDashList)          gc->dashes = v->dashes;
     return 1;
- }}
+ }
 
 /* Copy the GC components named by `mask` from `src` to `dest`.  The clip mask /
  * resolved clip rectangles must be duplicated rather than aliased, because the
  * destination owns them and frees them in XFreeGC.  Motif's own mwm client
  * calls this, so without it the rest of the Open Motif tree fails to link. */
 int XCopyGC(Display *d, GC src, unsigned long mask, GC dest)
-{__unsafe { 
+{ 
     if (!src || !dest) { mw_bad_resource(d, BadGC, X_CopyGC, 0); return 0; }
     if (src == dest) return 0;
 
@@ -204,7 +213,9 @@ int XCopyGC(Display *d, GC src, unsigned long mask, GC dest)
         if (src->dash_list && src->ndash > 0) {
             dest->dash_list = malloc((size_t)src->ndash);
             if (dest->dash_list) {
-                mw_memcpy(dest->dash_list, src->dash_list, (size_t)src->ndash);
+                /* GC-owned dash/clip buffers are raw internal allocations. */
+                __unsafe { mw_memcpy(dest->dash_list, src->dash_list,
+                                     (size_t)src->ndash); }
                 dest->ndash = src->ndash;
             }
         }
@@ -225,21 +236,22 @@ int XCopyGC(Display *d, GC src, unsigned long mask, GC dest)
         if (src->clip_rects && src->nclip > 0) {
             dest->clip_rects = malloc((size_t)src->nclip * sizeof *dest->clip_rects);
             if (dest->clip_rects) {
-                mw_memcpy(dest->clip_rects, src->clip_rects,
-                       (size_t)src->nclip * sizeof *dest->clip_rects);
+                /* GC-owned dash/clip buffers are raw internal allocations. */
+                __unsafe { mw_memcpy(dest->clip_rects, src->clip_rects,
+                                     (size_t)src->nclip * sizeof *dest->clip_rects); }
                 dest->nclip = src->nclip;
                 dest->has_clip_rects = true;
             }
         }
     }
     return 1;
- }}
+ }
 
 Status XGetGCValues(Display *d, GC gc, unsigned long mask, XGCValues *v)
-{__unsafe { 
+{ 
     (void)d;
     if (!gc || !v) return 0;
-    mw_memset(v, 0, sizeof *v);
+    memset(v, 0, sizeof *v);
     if (mask & GCFunction)          v->function = gc->function;
     if (mask & GCPlaneMask)         v->plane_mask = gc->plane_mask;
     if (mask & GCForeground)        v->foreground = gc->foreground;
@@ -258,10 +270,10 @@ Status XGetGCValues(Display *d, GC gc, unsigned long mask, XGCValues *v)
     if (mask & GCFont)              v->font = gc->font;
     if (mask & GCClipMask)          v->clip_mask = gc->clip_mask;
     return 1;
- }}
+ }
 
 int XFreeGC(Display *d, GC gc)
-{__unsafe { 
+{ 
     if (!gc) return 0;
     free(gc->clip_rects);
     free(gc->dash_list);
@@ -270,45 +282,47 @@ int XFreeGC(Display *d, GC gc)
     mw_unregister(d, gc->gid);
     free(gc);
     return 1;
- }}
+ }
 
-int XSetForeground(Display *d, GC gc, unsigned long fg) {__unsafe {  (void)d; gc->foreground = fg; return 1;  }}
-int XSetBackground(Display *d, GC gc, unsigned long bg) {__unsafe {  (void)d; gc->background = bg; return 1;  }}
-int XSetFunction(Display *d, GC gc, int f) {__unsafe {  (void)d; gc->function = f; return 1;  }}
-int XSetPlaneMask(Display *d, GC gc, unsigned long m) {__unsafe {  (void)d; gc->plane_mask = m; return 1;  }}
+int XSetForeground(Display *d, GC gc, unsigned long fg) {  (void)d; gc->foreground = fg; return 1;  }
+int XSetBackground(Display *d, GC gc, unsigned long bg) {  (void)d; gc->background = bg; return 1;  }
+int XSetFunction(Display *d, GC gc, int f) {  (void)d; gc->function = f; return 1;  }
+int XSetPlaneMask(Display *d, GC gc, unsigned long m) {  (void)d; gc->plane_mask = m; return 1;  }
 int XSetState(Display *d, GC gc, unsigned long fg, unsigned long bg, int func,
               unsigned long pm)
-{__unsafe {  (void)d; gc->foreground = fg; gc->background = bg; gc->function = func; gc->plane_mask = pm; return 1;  }}
+{  (void)d; gc->foreground = fg; gc->background = bg; gc->function = func; gc->plane_mask = pm; return 1;  }
 int XSetLineAttributes(Display *d, GC gc, unsigned int lw, int ls, int cap, int join)
-{__unsafe {  (void)d; gc->line_width = (int)lw; gc->line_style = ls; gc->cap_style = cap; gc->join_style = join; return 1;  }}
-int XSetFillStyle(Display *d, GC gc, int fs) {__unsafe {  (void)d; gc->fill_style = fs; return 1;  }}
-int XSetFillRule(Display *d, GC gc, int fr) {__unsafe {  (void)d; gc->fill_rule = fr; return 1;  }}
-int XSetArcMode(Display *d, GC gc, int am) {__unsafe {  (void)d; gc->arc_mode = am; return 1;  }}
-int XSetStipple(Display *d, GC gc, Pixmap p) {__unsafe {  (void)d; gc->stipple = p; return 1;  }}
-int XSetTile(Display *d, GC gc, Pixmap p) {__unsafe {  (void)d; gc->tile = p; return 1;  }}
-int XSetTSOrigin(Display *d, GC gc, int x, int y) {__unsafe {  (void)d; gc->ts_x_origin = x; gc->ts_y_origin = y; return 1;  }}
-int XSetSubwindowMode(Display *d, GC gc, int m) {__unsafe {  (void)d; gc->subwindow_mode = m; return 1;  }}
-int XSetGraphicsExposures(Display *d, GC gc, Bool b) {__unsafe {  (void)d; gc->graphics_exposures = b; return 1;  }}
-int XSetDashes(Display *d, GC gc, int dash_offset, _Xconst char *dash_list, int n)
-{__unsafe { 
+{  (void)d; gc->line_width = (int)lw; gc->line_style = ls; gc->cap_style = cap; gc->join_style = join; return 1;  }
+int XSetFillStyle(Display *d, GC gc, int fs) {  (void)d; gc->fill_style = fs; return 1;  }
+int XSetFillRule(Display *d, GC gc, int fr) {  (void)d; gc->fill_rule = fr; return 1;  }
+int XSetArcMode(Display *d, GC gc, int am) {  (void)d; gc->arc_mode = am; return 1;  }
+int XSetStipple(Display *d, GC gc, Pixmap p) {  (void)d; gc->stipple = p; return 1;  }
+int XSetTile(Display *d, GC gc, Pixmap p) {  (void)d; gc->tile = p; return 1;  }
+int XSetTSOrigin(Display *d, GC gc, int x, int y) {  (void)d; gc->ts_x_origin = x; gc->ts_y_origin = y; return 1;  }
+int XSetSubwindowMode(Display *d, GC gc, int m) {  (void)d; gc->subwindow_mode = m; return 1;  }
+int XSetGraphicsExposures(Display *d, GC gc, Bool b) {  (void)d; gc->graphics_exposures = b; return 1;  }
+int XSetDashes(Display *d, GC gc, int dash_offset,
+               _Xconst char *__counted_by_or_null(n) dash_list, int n)
+{
     (void)d;
     gc->dash_offset = dash_offset;
-    gc->dashes = (n > 0 && dash_list) ? ((const char *__unsafe_indexable)(dash_list))[0] : 0;
+    gc->dashes = (n > 0 && dash_list) ? dash_list[0] : 0;
     free(gc->dash_list);
     gc->dash_list = NULL;
     gc->ndash = 0;
     if (n > 0 && dash_list) {
         gc->dash_list = malloc((size_t)n);
         if (gc->dash_list) {
-            mw_memcpy(gc->dash_list, dash_list, (size_t)n);
+            /* GC-owned dash buffer is a raw internal allocation. */
+            __unsafe { mw_memcpy(gc->dash_list, dash_list, (size_t)n); }
             gc->ndash = n;
         }
     }
     return 1;
- }}
-int XSetClipOrigin(Display *d, GC gc, int x, int y) {__unsafe {  (void)d; gc->clip_x_origin = x; gc->clip_y_origin = y; return 1;  }}
+ }
+int XSetClipOrigin(Display *d, GC gc, int x, int y) {  (void)d; gc->clip_x_origin = x; gc->clip_y_origin = y; return 1;  }
 int XSetClipMask(Display *d, GC gc, Pixmap p)
-{__unsafe { 
+{ 
     (void)d;
     gc->clip_mask = p;
     /* A clip mask (or None, which cairo uses to clear the clip before a
@@ -318,31 +332,34 @@ int XSetClipMask(Display *d, GC gc, Pixmap p)
      * then copies the next tile (GIMP's ruler lost its ticks this way). */
     drop_clip_rects(gc);
     return 1;
- }}
+ }
 
 int XSetClipRectangles(Display *d, GC gc, int clip_x, int clip_y,
-                       XRectangle *rects, int n, int ordering)
-{__unsafe { 
+                       XRectangle *__counted_by_or_null(n) _Nullable rects,
+                       int n, int ordering)
+{
     (void)d; (void)ordering;
-    if (n < 0 || !rects) n = 0;
-    XRectangle *__single copy = ((XRectangle *__single)(n ? malloc(sizeof(XRectangle) * (size_t)n) : NULL));
-    if (n && !copy) return 0;
-    if (n && rects) mw_memcpy(copy, rects, sizeof(XRectangle) * (size_t)n);
+    int count = n;
+    if (count < 0 || !rects) count = 0;
+    XRectangle *__bidi_indexable copy = NULL;
+    if (count) copy = malloc(sizeof(XRectangle) * (size_t)count);
+    if (count && !copy) return 0;
+    if (copy && rects) memcpy(copy, rects, sizeof(XRectangle) * (size_t)count);
     free(gc->clip_rects);
     gc->clip_rects = copy;
-    gc->nclip = n;
+    gc->nclip = count;
     /* An empty list is a clip too: it disables output. */
     gc->has_clip_rects = true;
     gc->clip_mask = None;
     gc->clip_x_origin = clip_x;
     gc->clip_y_origin = clip_y;
     return 1;
- }}
+ }
 
 /* As in libX11: the region's rectangles become the clip, with the clip
  * origin reset to (0,0). */
 int XSetRegion(Display *d, GC gc, Region r)
-{__unsafe { 
+{ 
     if (gc->clip_region) XDestroyRegion(gc->clip_region);
     gc->clip_region = XCreateRegion();
     if (gc->clip_region) XUnionRegion(gc->clip_region, r, gc->clip_region);
@@ -352,24 +369,24 @@ int XSetRegion(Display *d, GC gc, Region r)
     XSetClipRectangles(d, gc, 0, 0, rects, n, YXBanded);
     free(rects);
     return 1;
- }}
+ }
 
 /* ------------------------------------------------------------ primitives */
 
 static void after_draw(Display *d, Drawable dr)
-{__unsafe { 
+{ 
     MwWindow *__single win = ((MwWindow *__single)(mw_window(d, dr)));
     if (win) mw_window_damage(win);
- }}
+ }
 
 static void after_draw_rect(Display *d, Drawable dr, int x, int y, int w, int h)
-{__unsafe { 
+{ 
     MwWindow *__single win = ((MwWindow *__single)(mw_window(d, dr)));
     if (win) mw_window_damage_rect(win, x, y, w, h);
- }}
+ }
 
 int XDrawPoint(Display *d, Drawable dr, GC gc, int x, int y)
-{__unsafe { 
+{ 
     int w, h;
     MwCanvas *__single c = ((MwCanvas *__single)(mw_canvas_for_drawable(d, dr, gc, &w, &h)));
     if (!c) return 0;
@@ -379,17 +396,18 @@ int XDrawPoint(Display *d, Drawable dr, GC gc, int x, int y)
     mw_canvas_end(c);
     after_draw_rect(d, dr, x, y, 1, 1);
     return 1;
- }}
+ }
 
-int XDrawPoints(Display *d, Drawable dr, GC gc, XPoint *pts, int n, int mode)
-{__unsafe { 
+int XDrawPoints(Display *d, Drawable dr, GC gc,
+                XPoint *__counted_by_or_null(n) pts, int n, int mode)
+{
     int w, h;
-    MwCanvas *__single c = ((MwCanvas *__single)(mw_canvas_for_drawable(d, dr, gc, &w, &h)));
+    MwCanvas *__single _Nullable c = mw_canvas_for_drawable(d, dr, gc, &w, &h);
     if (!c) return 0;
     int px = 0, py = 0;
     for (int i = 0; i < n; i++) {
-        if (i == 0 || mode != CoordModePrevious) { px = ((XPoint *__unsafe_indexable)(pts))[i].x; py = ((XPoint *__unsafe_indexable)(pts))[i].y; }
-        else                                     { px += ((XPoint *__unsafe_indexable)(pts))[i].x; py += ((XPoint *__unsafe_indexable)(pts))[i].y; }
+        if (i == 0 || mode != CoordModePrevious) { px = pts[i].x; py = pts[i].y; }
+        else                                     { px += pts[i].x; py += pts[i].y; }
         mw_rect(c, px, py, 1, 1);
     }
     mw_set_fill(c, FillSolid, WindingRule, ArcPieSlice);
@@ -397,10 +415,10 @@ int XDrawPoints(Display *d, Drawable dr, GC gc, XPoint *pts, int n, int mode)
     mw_canvas_end(c);
     after_draw(d, dr);
     return 1;
- }}
+ }
 
 int XDrawLine(Display *d, Drawable dr, GC gc, int x1, int y1, int x2, int y2)
-{__unsafe { 
+{ 
     int w, h;
     MwCanvas *__single c = ((MwCanvas *__single)(mw_canvas_for_drawable(d, dr, gc, &w, &h)));
     if (!c) return 0;
@@ -411,10 +429,11 @@ int XDrawLine(Display *d, Drawable dr, GC gc, int x1, int y1, int x2, int y2)
     mw_canvas_end(c);
     after_draw(d, dr);
     return 1;
- }}
+ }
 
-int XDrawLines(Display *d, Drawable dr, GC gc, XPoint *pts, int n, int mode)
-{__unsafe { 
+int XDrawLines(Display *d, Drawable dr, GC gc,
+               XPoint *__counted_by_or_null(n) pts, int n, int mode)
+{ 
     int w, h;
     MwCanvas *__single c = ((MwCanvas *__single)(mw_canvas_for_drawable(d, dr, gc, &w, &h)));
     if (!c) return 0;
@@ -424,10 +443,11 @@ int XDrawLines(Display *d, Drawable dr, GC gc, XPoint *pts, int n, int mode)
     mw_canvas_end(c);
     after_draw(d, dr);
     return 1;
- }}
+ }
 
-int XDrawSegments(Display *d, Drawable dr, GC gc, XSegment *segs, int n)
-{__unsafe { 
+int XDrawSegments(Display *d, Drawable dr, GC gc,
+                  XSegment *__counted_by_or_null(n) segs, int n)
+{ 
     int w, h;
     MwCanvas *__single c = ((MwCanvas *__single)(mw_canvas_for_drawable(d, dr, gc, &w, &h)));
     if (!c) return 0;
@@ -437,11 +457,11 @@ int XDrawSegments(Display *d, Drawable dr, GC gc, XSegment *segs, int n)
     mw_canvas_end(c);
     after_draw(d, dr);
     return 1;
- }}
+ }
 
 int XDrawRectangle(Display *d, Drawable dr, GC gc, int x, int y,
                    unsigned int w, unsigned int h)
-{__unsafe { 
+{ 
     int dw, dh;
     MwCanvas *__single c = ((MwCanvas *__single)(mw_canvas_for_drawable(d, dr, gc, &dw, &dh)));
     if (!c) return 0;
@@ -451,10 +471,11 @@ int XDrawRectangle(Display *d, Drawable dr, GC gc, int x, int y,
     mw_canvas_end(c);
     after_draw(d, dr);
     return 1;
- }}
+ }
 
-int XDrawRectangles(Display *d, Drawable dr, GC gc, XRectangle *r, int n)
-{__unsafe { 
+int XDrawRectangles(Display *d, Drawable dr, GC gc,
+                    XRectangle *__counted_by_or_null(n) r, int n)
+{ 
     int w, h;
     MwCanvas *__single c = ((MwCanvas *__single)(mw_canvas_for_drawable(d, dr, gc, &w, &h)));
     if (!c) return 0;
@@ -464,11 +485,11 @@ int XDrawRectangles(Display *d, Drawable dr, GC gc, XRectangle *r, int n)
     mw_canvas_end(c);
     after_draw(d, dr);
     return 1;
- }}
+ }
 
 int XFillRectangle(Display *d, Drawable dr, GC gc, int x, int y,
                    unsigned int w, unsigned int h)
-{__unsafe { 
+{ 
     int dw, dh;
     MwCanvas *__single c;
     /* An empty rectangle draws nothing (X11 protocol).  Motif relies on it:
@@ -482,10 +503,11 @@ int XFillRectangle(Display *d, Drawable dr, GC gc, int x, int y,
     mw_canvas_end(c);
     after_draw(d, dr);
     return 1;
- }}
+ }
 
-int XFillRectangles(Display *d, Drawable dr, GC gc, XRectangle *r, int n)
-{__unsafe { 
+int XFillRectangles(Display *d, Drawable dr, GC gc,
+                    XRectangle *__counted_by_or_null(n) r, int n)
+{ 
     int w, h;
     MwCanvas *__single c;
     if (!r || n <= 0) return 1;
@@ -496,11 +518,11 @@ int XFillRectangles(Display *d, Drawable dr, GC gc, XRectangle *r, int n)
     mw_canvas_end(c);
     after_draw(d, dr);
     return 1;
- }}
+ }
 
 int XDrawArc(Display *d, Drawable dr, GC gc, int x, int y,
              unsigned int w, unsigned int h, int a1, int a2)
-{__unsafe { 
+{ 
     int dw, dh;
     MwCanvas *__single c = ((MwCanvas *__single)(mw_canvas_for_drawable(d, dr, gc, &dw, &dh)));
     if (!c) return 0;
@@ -511,26 +533,27 @@ int XDrawArc(Display *d, Drawable dr, GC gc, int x, int y,
     mw_canvas_end(c);
     after_draw(d, dr);
     return 1;
- }}
+ }
 
-int XDrawArcs(Display *d, Drawable dr, GC gc, XArc *arcs, int n)
-{__unsafe { 
+int XDrawArcs(Display *d, Drawable dr, GC gc,
+              XArc *__counted_by_or_null(n) arcs, int n)
+{
     int w, h;
-    MwCanvas *__single c = ((MwCanvas *__single)(mw_canvas_for_drawable(d, dr, gc, &w, &h)));
+    MwCanvas *__single _Nullable c = mw_canvas_for_drawable(d, dr, gc, &w, &h);
     if (!c) return 0;
     mw_set_snap(c, (gc->line_width <= 0 || (gc->line_width & 1)) ? 1 : 0);
     for (int i = 0; i < n; i++)
-        mw_arc(c, ((XArc *__unsafe_indexable)(arcs))[i].x, ((XArc *__unsafe_indexable)(arcs))[i].y, ((XArc *__unsafe_indexable)(arcs))[i].width, ((XArc *__unsafe_indexable)(arcs))[i].height,
-               ((XArc *__unsafe_indexable)(arcs))[i].angle1, ((XArc *__unsafe_indexable)(arcs))[i].angle2, -1);
+        mw_arc(c, arcs[i].x, arcs[i].y, arcs[i].width, arcs[i].height,
+               arcs[i].angle1, arcs[i].angle2, -1);
     mw_stroke_path(c);
     mw_canvas_end(c);
     after_draw(d, dr);
     return 1;
- }}
+ }
 
 int XFillArc(Display *d, Drawable dr, GC gc, int x, int y,
              unsigned int w, unsigned int h, int a1, int a2)
-{__unsafe { 
+{ 
     int dw, dh;
     MwCanvas *__single c = ((MwCanvas *__single)(mw_canvas_for_drawable(d, dr, gc, &dw, &dh)));
     if (!c) return 0;
@@ -539,25 +562,27 @@ int XFillArc(Display *d, Drawable dr, GC gc, int x, int y,
     mw_canvas_end(c);
     after_draw(d, dr);
     return 1;
- }}
+ }
 
-int XFillArcs(Display *d, Drawable dr, GC gc, XArc *arcs, int n)
-{__unsafe { 
+int XFillArcs(Display *d, Drawable dr, GC gc,
+              XArc *__counted_by_or_null(n) arcs, int n)
+{
     int w, h;
-    MwCanvas *__single c = ((MwCanvas *__single)(mw_canvas_for_drawable(d, dr, gc, &w, &h)));
+    MwCanvas *__single _Nullable c = mw_canvas_for_drawable(d, dr, gc, &w, &h);
     if (!c) return 0;
     for (int i = 0; i < n; i++)
-        mw_arc(c, ((XArc *__unsafe_indexable)(arcs))[i].x, ((XArc *__unsafe_indexable)(arcs))[i].y, ((XArc *__unsafe_indexable)(arcs))[i].width, ((XArc *__unsafe_indexable)(arcs))[i].height,
-               ((XArc *__unsafe_indexable)(arcs))[i].angle1, ((XArc *__unsafe_indexable)(arcs))[i].angle2, gc->arc_mode);
+        mw_arc(c, arcs[i].x, arcs[i].y, arcs[i].width, arcs[i].height,
+               arcs[i].angle1, arcs[i].angle2, gc->arc_mode);
     fill_path(c, gc, d);
     mw_canvas_end(c);
     after_draw(d, dr);
     return 1;
- }}
+ }
 
-int XFillPolygon(Display *d, Drawable dr, GC gc, XPoint *pts, int n,
+int XFillPolygon(Display *d, Drawable dr, GC gc,
+                 XPoint *__counted_by_or_null(n) pts, int n,
                  int shape, int mode)
-{__unsafe { 
+{ 
     (void)shape;
     int w, h;
     MwCanvas *__single c = ((MwCanvas *__single)(mw_canvas_for_drawable(d, dr, gc, &w, &h)));
@@ -567,7 +592,7 @@ int XFillPolygon(Display *d, Drawable dr, GC gc, XPoint *pts, int n,
     mw_canvas_end(c);
     after_draw(d, dr);
     return 1;
- }}
+ }
 
 /* X promises a NoExpose (or GraphicsExpose) event after a copy when the GC was
  * created with graphics_exposures set, and clients use it to know the copy has
@@ -579,9 +604,12 @@ int XFillPolygon(Display *d, Drawable dr, GC gc, XPoint *pts, int n,
  * X_CopyArea/X_CopyPlane from Xproto.h. */
 #define MW_X_CopyArea   62
 #define MW_X_CopyPlane  63
-static void send_copy_exposures(Display *d, Drawable dst, GC gc, int major,
-                                bool clipped, int dx, int dy, int w, int h)
-{__unsafe { 
+/* XEvent is a union; constructing the specific GraphicsExpose/NoExpose
+ * members and handing the union to the queue is the ABI assembly boundary. */
+__unsafe static void send_copy_exposures(Display *d, Drawable dst, GC gc,
+                                         int major, bool clipped, int dx,
+                                         int dy, int w, int h)
+{ 
     if (!gc || !gc->graphics_exposures) return;
     if (clipped && w > 0 && h > 0) {
         XGraphicsExposeEvent ev;
@@ -604,7 +632,7 @@ static void send_copy_exposures(Display *d, Drawable dst, GC gc, int major,
     ev.major_code = major;
     ev.minor_code = 0;
     mw_put_event(d, (XEvent *)&ev);
- }}
+ }
 
 /* Clip a copy's source rectangle to the source drawable, moving the
  * destination with it: X leaves destination pixels whose source lies
@@ -614,15 +642,15 @@ static void send_copy_exposures(Display *d, Drawable dst, GC gc, int major,
  * (the raster's self-copy clamps rely on that). */
 static void copy_wire_truncate(int *sx, int *sy, unsigned int *w,
                                unsigned int *h, int *dx, int *dy)
-{__unsafe { 
+{ 
     *sx = (short)*sx; *sy = (short)*sy;
     *dx = (short)*dx; *dy = (short)*dy;
     *w = (unsigned short)*w; *h = (unsigned short)*h;
- }}
+ }
 
 static bool clip_to_source(int sw, int sh, int *sx, int *sy, int *w, int *h,
                            int *dx, int *dy, bool *clipped)
-{__unsafe { 
+{ 
     int ow = *w, oh = *h;
     if (*sx < 0) { *dx -= *sx; *w += *sx; *sx = 0; }
     if (*sy < 0) { *dy -= *sy; *h += *sy; *sy = 0; }
@@ -630,11 +658,11 @@ static bool clip_to_source(int sw, int sh, int *sx, int *sy, int *w, int *h,
     if (*sy + *h > sh) *h = sh - *sy;
     if (clipped) *clipped = (*w != ow || *h != oh);
     return *w > 0 && *h > 0;
- }}
+ }
 
 int XCopyArea(Display *d, Drawable src, Drawable dst, GC gc,
               int sx, int sy, unsigned int w, unsigned int h, int dx, int dy)
-{__unsafe { 
+{ 
     copy_wire_truncate(&sx, &sy, &w, &h, &dx, &dy);
     if (MW_TRACE())
         fprintf(stderr, "MW: XCopyArea src=0x%lx dst=0x%lx (%d,%d)->(%d,%d) %ux%u%s\n",
@@ -659,12 +687,12 @@ int XCopyArea(Display *d, Drawable src, Drawable dst, GC gc,
     send_copy_exposures(d, dst, gc, MW_X_CopyArea, clipped,
                         orig_dx, orig_dy, (int)w, (int)h);
     return 1;
- }}
+ }
 
 int XCopyPlane(Display *d, Drawable src, Drawable dst, GC gc,
                int sx, int sy, unsigned int w, unsigned int h,
                int dx, int dy, unsigned long plane)
-{__unsafe { 
+{ 
     copy_wire_truncate(&sx, &sy, &w, &h, &dx, &dy);
     int sw, sh, dep;
     mw_render_drain(d);
@@ -689,4 +717,4 @@ int XCopyPlane(Display *d, Drawable src, Drawable dst, GC gc,
     send_copy_exposures(d, dst, gc, MW_X_CopyPlane, clipped,
                         orig_dx, orig_dy, (int)w, (int)h);
     return 1;
- }}
+ }

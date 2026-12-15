@@ -442,7 +442,9 @@ void mw_set_source_argb(MwCanvas *c, uint32_t argb)
  }}
 
 void mw_set_line(MwCanvas *c, int width, int line_style, int cap, int join,
-                 int dash_offset, const char *dashes, int ndash)
+                 int dash_offset,
+                 const char *__counted_by_or_null(ndash) _Nullable dashes,
+                 int ndash)
 {__unsafe { 
     c->lw = width > 0 ? width : 1;
     cairo_set_line_width(c->cr, width > 0 ? width : 1.0);

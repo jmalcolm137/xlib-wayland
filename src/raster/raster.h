@@ -68,7 +68,9 @@ void mw_canvas_end(MwCanvas *c);
 void mw_set_operator(MwCanvas *c, int gx_function);
 void mw_set_source_argb(MwCanvas *c, uint32_t argb);
 void mw_set_line(MwCanvas *c, int width, int line_style, int cap, int join,
-                 int dash_offset, const char *_Nullable dashes, int ndash);
+                 int dash_offset,
+                 const char *__counted_by_or_null(ndash) _Nullable dashes,
+                 int ndash);
 void mw_set_fill(MwCanvas *c, int fill_style, int fill_rule, int arc_mode);
 /* The GC plane mask: only these bits of the destination change. */
 void mw_set_plane_mask(MwCanvas *c, unsigned long plane_mask);

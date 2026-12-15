@@ -48,7 +48,7 @@ void mw_font_unref(Display *d, MwXFont *xf)
 
 /* Point a GC at a font, holding a reference so the font survives its ID
  * being released while the GC still draws with it. */
-void mw_gc_set_xfont(Display *d, GC gc, MwXFont *xf)
+void mw_gc_set_xfont(Display *d, GC gc, MwXFont *_Nullable xf)
 {__unsafe { 
     if (xf) xf->refs++;
     MwXFont *__single old = ((MwXFont *__single)(gc->xfont));
