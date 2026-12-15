@@ -67,7 +67,7 @@ __unsafe static inline char *_Nullable mw_getenv(const char *s)
     return __unsafe_forge_single(char *, getenv(s));
 }
 
-__unsafe static inline void mw_memcpy_impl(void *dst, const void *src, size_t n)
+__unsafe _No_bounds_checks static inline void mw_memcpy_impl(void *dst, const void *src, size_t n)
 {
     __builtin_memcpy(dst, src, n);
 }
@@ -77,14 +77,14 @@ __unsafe static inline void mw_memcpy_impl(void *dst, const void *src, size_t n)
     mw_memcpy_impl((void *)__unsafe_forge_single(void *, (dst)), \
                    (const void *)__unsafe_forge_single(const void *, (src)), (n))
 
-__unsafe static inline void mw_memset_impl(void *dst, int c, size_t n)
+__unsafe _No_bounds_checks static inline void mw_memset_impl(void *dst, int c, size_t n)
 {
     __builtin_memset(dst, c, n);
 }
 #define mw_memset(dst, c, n) \
     mw_memset_impl((void *)__unsafe_forge_single(void *, (dst)), (c), (n))
 
-__unsafe static inline int mw_memcmp_impl(const void *a, const void *b, size_t n)
+__unsafe _No_bounds_checks static inline int mw_memcmp_impl(const void *a, const void *b, size_t n)
 {
     return __builtin_memcmp(a, b, n);
 }
@@ -116,7 +116,7 @@ __unsafe static inline int mw_memcmp_impl(const void *a, const void *b, size_t n
              (void *)((uintptr_t)(void *)pos + sizeof(*(pos)))))
 
 typedef size_t (*MwFreadFn)(void *, size_t, size_t, FILE *);
-__unsafe static inline size_t mw_fread_impl(void *p, size_t sz, size_t n, FILE *f)
+__unsafe _No_bounds_checks static inline size_t mw_fread_impl(void *p, size_t sz, size_t n, FILE *f)
 {
     MwFreadFn fn = (MwFreadFn)fread;
     return fn(p, sz, n, f);
