@@ -204,7 +204,7 @@ bool mw_smprop_lookup(Display *d, Atom prop, Atom *type, int *format,
         /* The file is input: the format must be a real one and the item
          * count must describe exactly the hex that follows (a wrapped size
          * computation used to be accepted and overflowed the reader). */
-        int fmt = atoi(fm);
+        int fmt = mw_parse_int(fm);
         char *end;
         unsigned long nit = strtoul(ni, &end, 10);
         if ((fmt != 8 && fmt != 16 && fmt != 32) || *end || nit > SMP_MAX)

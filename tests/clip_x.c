@@ -8,6 +8,7 @@
  * Deliberately plain Xlib: it exercises exactly the selection protocol Motif
  * uses, without pulling in the whole toolkit.
  */
+#include "mw_parse.h"
 #include <X11/Xlib.h>
 #include <X11/Xatom.h>
 #include <stdio.h>
@@ -240,7 +241,7 @@ int main(int argc, char **argv)
     if (strcmp(argv[1], "own-incr") == 0) {
         /* Serve <bytes> of 'a'..'z' over ICCCM INCR, as clients do for a
          * selection larger than the maximum request. */
-        long total = argc > 2 ? atol(argv[2]) : 300000;
+        long total = argc > 2 ? mw_parse_long(argv[2]) : 300000;
         XSetSelectionOwner(d, clip, win, CurrentTime);
         XFlush(d);
         printf("OWNING\n");

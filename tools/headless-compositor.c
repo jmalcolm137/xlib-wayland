@@ -1,5 +1,6 @@
 /* headless-compositor.c — core Wayland server for the headless test compositor. */
 #include "hc.h"
+#include "mw_parse.h"
 
 int hc_trace;
 
@@ -1650,11 +1651,11 @@ int main(int argc, char **argv)
 			comp.width = w;
 			comp.height = h;
 		} else if (!strcmp(argv[i], "--timeout") && i + 1 < argc) {
-			comp.timeout = atoi(argv[++i]);
+			comp.timeout = mw_parse_int(argv[++i]);
 			if (comp.timeout < 0)
 				comp.timeout = 0;
 		} else if (!strcmp(argv[i], "--scale") && i + 1 < argc) {
-			comp.scale = atoi(argv[++i]);
+			comp.scale = mw_parse_int(argv[++i]);
 			if (comp.scale < 1)
 				comp.scale = 1;
 		} else if (!strcmp(argv[i], "--output") && i + 1 < argc) {
@@ -1664,7 +1665,7 @@ int main(int argc, char **argv)
 		} else if (!strcmp(argv[i], "--capture-prefix") && i + 1 < argc) {
 			comp.capture_prefix = argv[++i];
 		} else if (!strcmp(argv[i], "--capture-every") && i + 1 < argc) {
-			comp.capture_every_ms = atoi(argv[++i]);
+			comp.capture_every_ms = mw_parse_int(argv[++i]);
 		} else if (!strcmp(argv[i], "--trace")) {
 			hc_trace = 1;
 		} else if (!strcmp(argv[i], "--capture-smallest")) {

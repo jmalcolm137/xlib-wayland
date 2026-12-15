@@ -441,9 +441,9 @@ static void kbd_repeat(void *data, struct wl_keyboard *kbd, int32_t rate, int32_
      * compositor values.  MW_REPEAT_DELAY / MW_REPEAT_RATE override both. */
     if (dl > 200) dl = 200;
     const char *e = getenv("MW_REPEAT_DELAY");
-    if (e) { int v = atoi(e); if (v >= 0) dl = v; }
+    if (e) { int v = mw_parse_int(e); if (v >= 0) dl = v; }
     e = getenv("MW_REPEAT_RATE");
-    if (e) { int v = atoi(e); if (v >  0) r  = v; }
+    if (e) { int v = mw_parse_int(e); if (v >  0) r  = v; }
     dp->repeat.rate  = r;
     dp->repeat.delay = dl;
     if (MW_TRACE())

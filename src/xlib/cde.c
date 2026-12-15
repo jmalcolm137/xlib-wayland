@@ -54,7 +54,7 @@ static void mw_read_workspace_state(char *names, size_t namesz, int *current)
                     memcpy(names, p + 6, n);
                     names[n] = 0;
                 } else if (strncmp(p, "current=", 8) == 0) {
-                    *current = atoi(p + 8);
+                    *current = mw_parse_int(p + 8);
                 }
                 p = nl ? nl + 1 : p + strlen(p);
             }
@@ -70,7 +70,7 @@ static void mw_read_workspace_state(char *names, size_t namesz, int *current)
         names[n] = 0;
     }
     env = getenv("CDE_WS_CURRENT");
-    if (env && *env) *current = atoi(env);
+    if (env && *env) *current = mw_parse_int(env);
 }
 
 /* Publish the workspace list and current workspace onto a synthetic WM

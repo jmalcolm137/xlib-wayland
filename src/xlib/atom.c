@@ -82,7 +82,7 @@ static void atom_file_load(Display *d)
         char *sp = strchr(line, ' ');
         if (!sp) continue;
         *sp = 0;
-        long id = atol(line);
+        long id = mw_parse_long(line);
         char *nm = sp + 1;
         nm[strcspn(nm, "\r\n")] = 0;
         if (id <= MW_ATOM_LAST_PREDEF || id >= MW_ATOM_ID_MAX || !*nm) continue;
@@ -109,7 +109,7 @@ static int atom_file_lookup(const char *name)
         char *sp = strchr(line, ' ');
         if (!sp) continue;
         *sp = 0;
-        long id = atol(line);
+        long id = mw_parse_long(line);
         char *nm = sp + 1;
         nm[strcspn(nm, "\r\n")] = 0;
         if (id > MW_ATOM_LAST_PREDEF && id < MW_ATOM_ID_MAX &&
@@ -137,7 +137,7 @@ static int atom_file_add(const char *name)
         char *sp = strchr(line, ' ');
         if (!sp) continue;
         *sp = 0;
-        long id = atol(line);
+        long id = mw_parse_long(line);
         char *nm = sp + 1;
         nm[strcspn(nm, "\r\n")] = 0;
         if (id > maxid && id < MW_ATOM_ID_MAX) maxid = (int)id;
@@ -231,7 +231,7 @@ static char *atom_file_lookup_id(int id)
         char *sp = strchr(line, ' ');
         if (!sp) continue;
         *sp = 0;
-        if (atoi(line) == id) {
+        if (mw_parse_int(line) == id) {
             char *nm = sp + 1;
             nm[strcspn(nm, "\r\n")] = 0;
             result = strdup(nm);

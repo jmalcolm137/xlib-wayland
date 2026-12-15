@@ -15,6 +15,7 @@
  * Prints "MENU:<name>" and exits 0 when an item is selected, or
  * "MENU:TIMEOUT" and exits 1 if nothing is selected before the deadline.
  */
+#include "mw_parse.h"
 #include <X11/Xlib.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -192,7 +193,7 @@ int main(int argc, char **argv)
      * surface is "newly unmapped" and needs a fresh commit + configure + ack
      * before the next buffer is attached.  KWin killed NEdit with "attached
      * buffer before configure event" on that path. */
-    cycles = argc > 2 ? atoi(argv[2]) : 1;
+    cycles = argc > 2 ? mw_parse_int(argv[2]) : 1;
     if (cycles < 1) cycles = 1;
     int armed = -1, selected = -1;
 

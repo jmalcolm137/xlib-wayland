@@ -222,7 +222,7 @@ static int reg_get(MwBroker *b, const char *name)
     size_t nlen = strlen(name);
     while (fgets(line, sizeof line, f)) {
         if (strncmp(line, name, nlen) == 0 && line[nlen] == '\t') {
-            pid = atoi(line + nlen + 1);
+            pid = mw_parse_int(line + nlen + 1);
             break;
         }
     }

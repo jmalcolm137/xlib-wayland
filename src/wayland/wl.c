@@ -147,7 +147,7 @@ static void output_scale(void *data, struct wl_output *o, int32_t f)
     /* MW_FORCE_SCALE overrides the compositor's scale, so the HiDPI path can
      * be exercised on an unscaled display (test aid; see docs). */
     const char *force = getenv("MW_FORCE_SCALE");
-    if (force && atoi(force) > 0) f = atoi(force);
+    if (force && mw_parse_int(force) > 0) f = mw_parse_int(force);
     if (f > 0) MWD((Display *)data)->output_scale = f;
 }
 

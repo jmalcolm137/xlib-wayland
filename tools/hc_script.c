@@ -1,5 +1,6 @@
 /* hc_script.c — scripted input parser, wait gates and event replay. */
 #include "hc.h"
+#include "mw_parse.h"
 
 /* ------------------------------------------------------------------ */
 /* Scripted input                                                      */
@@ -74,7 +75,7 @@ int parse_script(struct mw_compositor *comp, const char *path)
 
 		if (!strcmp(tok, "sleep")) {
 			char *ms = strtok_r(NULL, " \t\r\n", &save);
-			pending_delay = ms ? atoi(ms) : 100;
+			pending_delay = ms ? mw_parse_int(ms) : 100;
 			continue;
 		}
 
@@ -88,8 +89,8 @@ int parse_script(struct mw_compositor *comp, const char *path)
 			if (!x || !y)
 				BAD_LINE("expected X Y");
 			a.kind = ACT_MOTION;
-			a.x = atoi(x);
-			a.y = atoi(y);
+			a.x = mw_parse_int(x);
+			a.y = mw_parse_int(y);
 			a.has_xy = 1;
 		} else if (!strcmp(tok, "outside")) {
 			char *x = strtok_r(NULL, " \t\r\n", &save);
@@ -97,8 +98,8 @@ int parse_script(struct mw_compositor *comp, const char *path)
 			if (!x || !y)
 				BAD_LINE("expected X Y");
 			a.kind = ACT_OUTSIDE;
-			a.x = atoi(x);
-			a.y = atoi(y);
+			a.x = mw_parse_int(x);
+			a.y = mw_parse_int(y);
 			a.has_xy = 1;
 		} else if (!strcmp(tok, "button")) {
 			char *st = strtok_r(NULL, " \t\r\n", &save);
@@ -126,7 +127,7 @@ int parse_script(struct mw_compositor *comp, const char *path)
 			a.kind = ACT_AXIS;
 			a.code = (!strcasecmp(ax, "horizontal") ||
 				  !strcmp(ax, "h")) ? 1 : 0;
-			a.value = atoi(n);
+			a.value = mw_parse_int(n);
 		} else if (!strcmp(tok, "touch")) {
 			/* A complete tap: down, a small motion, up. */
 			char *x = strtok_r(NULL, " \t\r\n", &save);
@@ -134,8 +135,8 @@ int parse_script(struct mw_compositor *comp, const char *path)
 			if (!x || !y)
 				BAD_LINE("expected X Y");
 			a.kind = ACT_TOUCH;
-			a.x = atoi(x);
-			a.y = atoi(y);
+			a.x = mw_parse_int(x);
+			a.y = mw_parse_int(y);
 			a.has_xy = 1;
 		} else if (!strcmp(tok, "frame")) {
 			a.kind = ACT_FRAME;
@@ -151,8 +152,8 @@ int parse_script(struct mw_compositor *comp, const char *path)
 			if (!x || !y)
 				BAD_LINE("expected X Y");
 			a.kind = ACT_RESIZE;
-			a.x = atoi(x);
-			a.y = atoi(y);
+			a.x = mw_parse_int(x);
+			a.y = mw_parse_int(y);
 			a.has_xy = 1;
 		} else if (!strcmp(tok, "resize_begin")) {
 			/* Like "resize", but the configure carries
@@ -163,8 +164,8 @@ int parse_script(struct mw_compositor *comp, const char *path)
 			if (!x || !y)
 				BAD_LINE("expected X Y");
 			a.kind = ACT_RESIZE;
-			a.x = atoi(x);
-			a.y = atoi(y);
+			a.x = mw_parse_int(x);
+			a.y = mw_parse_int(y);
 			a.has_xy = 1;
 			a.resizing = 1;
 		} else if (!strcmp(tok, "mark")) {
@@ -200,7 +201,7 @@ int parse_script(struct mw_compositor *comp, const char *path)
 				a.code = WAIT_NOPOPUP;
 			else
 				BAD_LINE("unknown wait condition");
-			a.timeout_ms = ms ? atoi(ms) : WAIT_DEFAULT_MS;
+			a.timeout_ms = ms ? mw_parse_int(ms) : WAIT_DEFAULT_MS;
 			if (a.timeout_ms <= 0)
 				BAD_LINE("bad wait timeout");
 		} else {

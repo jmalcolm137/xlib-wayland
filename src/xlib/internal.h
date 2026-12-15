@@ -72,6 +72,7 @@ struct ext_input_position_observer_v1;
 
 #include "trace.h"
 #include "utf8.h"
+#include "mw_parse.h"
 #include "cde.h"
 #include "mw_ext.h"
 
