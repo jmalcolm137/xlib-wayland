@@ -111,10 +111,13 @@ MW_EXPORT XRectangle *mw_shape_get_rectangles(Display *d, Window w, int kind,
 /* Xinerama / RandR output bridge */
 MW_EXPORT int  mw_xinerama_count(Display *d);
 MW_EXPORT void mw_xinerama_screen(Display *d, int i,
-                                  int *x, int *y, int *w, int *h);
-MW_EXPORT void mw_output_metrics(Display *d, int *w, int *h,
-                                 int *mm_w, int *mm_h, int *refresh_mhz,
-                                 char *_Unchecked *mode_name_buf, size_t *mode_name_sz);
+                                  int *_Nullable x, int *_Nullable y,
+                                  int *_Nullable w, int *_Nullable h);
+MW_EXPORT void mw_output_metrics(Display *d, int *_Nullable w, int *_Nullable h,
+                                 int *_Nullable mm_w, int *_Nullable mm_h,
+                                 int *_Nullable refresh_mhz,
+                                 char **_Nullable mode_name_buf,
+                                 size_t *_Nullable mode_name_sz);
 MW_EXPORT void mw_output_set_size(Display *d, int w, int h);
 
 #endif /* MW_EXT_H */

@@ -10,26 +10,30 @@
 #include "internal.h"
 
 int mw_xinerama_count(Display *d)
-{__unsafe { 
+{
     (void)d;
     return 1;
- }}
+}
 
-void mw_xinerama_screen(Display *d, int i, int *x, int *y, int *w, int *h)
-{__unsafe { 
+void mw_xinerama_screen(Display *d, int i,
+                        int *_Nullable x, int *_Nullable y,
+                        int *_Nullable w, int *_Nullable h)
+{
     if (i != 0) return;
-    Screen *__single scr = ((Screen *__single)(MWSCR(d)));
+    Screen *scr = MWSCR(d);
     if (x) *x = 0;
     if (y) *y = 0;
     if (w) *w = scr->width  > 0 ? scr->width  : MW_DEFAULT_W;
     if (h) *h = scr->height > 0 ? scr->height : MW_DEFAULT_H;
- }}
+}
 
-void mw_output_metrics(Display *d, int *w, int *h,
-                       int *mm_w, int *mm_h, int *refresh_mhz,
-                       char *_Unchecked *mode_name_buf, size_t *mode_name_sz)
-{__unsafe { 
-    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
+void mw_output_metrics(Display *d, int *_Nullable w, int *_Nullable h,
+                       int *_Nullable mm_w, int *_Nullable mm_h,
+                       int *_Nullable refresh_mhz,
+                       char **_Nullable mode_name_buf,
+                       size_t *_Nullable mode_name_sz)
+{
+    XDisplayImpl *dp = MWD(d);
     int ow = dp->output_w > 0 ? dp->output_w : MW_DEFAULT_W;
     int oh = dp->output_h > 0 ? dp->output_h : MW_DEFAULT_H;
     if (w) *w = ow;
@@ -42,15 +46,15 @@ void mw_output_metrics(Display *d, int *w, int *h,
                                   ? dp->output_refresh_mhz : 60000;
     if (mode_name_buf) *mode_name_buf = dp->rr_mode_name;
     if (mode_name_sz)  *mode_name_sz  = sizeof dp->rr_mode_name;
- }}
+}
 
 void mw_output_set_size(Display *d, int w, int h)
-{__unsafe { 
-    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
+{
+    XDisplayImpl *dp = MWD(d);
     dp->output_w = w;
     dp->output_h = h;
     if (dp->screens) {
-        ((Screen *__unsafe_indexable)(dp->screens))[0].width = w;
-        ((Screen *__unsafe_indexable)(dp->screens))[0].height = h;
+        dp->screens[0].width = w;
+        dp->screens[0].height = h;
     }
- }}
+}

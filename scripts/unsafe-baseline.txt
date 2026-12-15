@@ -9,7 +9,7 @@
  138 src/xext/xext.c
   40 src/xfixes/xfixes.c
  101 src/xft/xft.c
-  67 src/xlib/aliases.c
+   1 src/xlib/aliases.c
   59 src/xlib/atom.c
   27 src/xlib/broker.c
   11 src/xlib/cde.c
@@ -46,7 +46,6 @@
   14 src/xlib/xftbridge.c
   28 src/xlib/xi2.c
   70 src/xlib/xim.c
-   4 src/xlib/xinerama.c
  171 src/xlib/xkb.c
   77 src/xlib/xlibint.c
   53 src/xlib/xmb.c

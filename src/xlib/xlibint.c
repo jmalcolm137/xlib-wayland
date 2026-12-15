@@ -482,7 +482,7 @@ int XFree(void *data)
 int XStoreName(Display *d, Window w, _Xconst char *name)
 {__unsafe { 
     return XChangeProperty(d, w, XA_WM_NAME, XA_STRING, 8, PropModeReplace,
-                           (const unsigned char *)name,
+                           (const unsigned char *)__null_terminated_to_indexable(name),
                            name ? (int)strlen(name) : 0);
  }}
 

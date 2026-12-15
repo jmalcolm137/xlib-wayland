@@ -55,7 +55,7 @@ static void serve(Display *d, XSelectionRequestEvent *r, const char *text)
         /* Write with the requested target as the property type; a non-text
          * target (image/png, text/uri-list, ...) arrives the same way. */
         XChangeProperty(d, r->requestor, prop, r->target, 8, PropModeReplace,
-                        (const unsigned char *)text, (int)strlen(text));
+                        (const unsigned char *)__null_terminated_to_indexable(text), (int)strlen(text));
     }
     XSelectionEvent se;
     mw_memset(&se, 0, sizeof se);
