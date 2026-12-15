@@ -1052,7 +1052,7 @@ Region XPolygonRegion(XPoint *points, int n, int fill_rule)
 /* The region's rectangles as XRectangles (for XSetRegion).  Returns the
  * count, with *out malloc'd (NULL when empty), or -1 on allocation failure. */
 __attribute__((visibility("default")))
-int mw_region_rectangles(Region r, XRectangle *_Unchecked *out)
+int mw_region_rectangles(Region r, XRectangle *_Nullable *out)
 {__unsafe { 
     *out = NULL;
     int n = 0;

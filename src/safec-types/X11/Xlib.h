@@ -25,7 +25,7 @@ int XGetWindowProperty(Display *dpy, Window w, Atom property,
                        unsigned char **_Nullable prop_return);
 
 int XSetClipRectangles(Display *dpy, GC gc, int clip_x_origin,
-                       int clip_y_origin, XRectangle *rectangles,
+                       int clip_y_origin, XRectangle *_Nullable rectangles,
                        int n, int ordering);
 int XSetClipMask(Display *dpy, GC gc, Pixmap pixmap);
 Status XGetGeometry(Display *dpy, Drawable d, Window *root_return,

@@ -30,7 +30,7 @@
 /* Time / event queue / region bridge */
 MW_EXPORT Time mw_now(void);
 MW_EXPORT void mw_queue_event(Display *d, XEvent *ev);
-MW_EXPORT int  mw_region_rectangles(Region r, XRectangle *_Unchecked *out);
+MW_EXPORT int  mw_region_rectangles(Region r, XRectangle *_Nullable *out);
 
 /* Xcursor bridge */
 MW_EXPORT Cursor      mw_cursor_load_named(Display *d, const char *name);
@@ -48,7 +48,7 @@ MW_EXPORT Bool          mw_xfixes_query(int *event_base, int *error_base);
 MW_EXPORT void          mw_xfixes_select_input(Display *d, Window w,
                                                Atom selection,
                                                unsigned long mask);
-MW_EXPORT unsigned long mw_xfixes_new_region(Display *d, XRectangle *rects, int n);
+MW_EXPORT unsigned long mw_xfixes_new_region(Display *d, XRectangle *_Nullable rects, int n);
 MW_EXPORT void          mw_xfixes_free_region(Display *d, unsigned long region);
 MW_EXPORT Region        mw_xfixes_region(Display *d, unsigned long region);
 MW_EXPORT void          mw_xfixes_change_cursor(Display *d, Cursor image,
@@ -65,11 +65,11 @@ MW_EXPORT uint32_t     *mw_xfixes_cursor_pixels(Display *d, int *w, int *h,
                                                 Atom *name);
 MW_EXPORT void          mw_xfixes_set_window_shape(Display *d, Window win,
                                                    int kind, int x_off,
-                                                   int y_off, Region region);
+                                                   int y_off, Region _Nullable region);
 MW_EXPORT void          mw_xfixes_set_picture_clip(Display *d,
                                                    unsigned long picture,
                                                    int x_origin, int y_origin,
-                                                   Region region);
+                                                   Region _Nullable region);
 MW_EXPORT int           mw_xfixes_picture_clip(Display *d, unsigned long picture,
                                                Region out);
 MW_EXPORT Pixmap        mw_xfixes_gc_clip(GC gc, Region out);

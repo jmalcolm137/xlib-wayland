@@ -139,7 +139,7 @@ int mw_render_picture_solid(Display *d, XID picture, unsigned short rgba[4])
 /* XFixesSetPictureClipRegion: the region (None clears the clip) becomes the
  * picture's rectangle clip, as SetPictureClipRectangles would. */
 void mw_xfixes_set_picture_clip(Display *d, unsigned long picture, int x_origin,
-                                int y_origin, Region region)
+                                int y_origin, Region _Nullable region)
 {__unsafe { 
     MwRenderPicture *__single p = ((MwRenderPicture *__single)(pic(d, picture)));
     if (!p) return;

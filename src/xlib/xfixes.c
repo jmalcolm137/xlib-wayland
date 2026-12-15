@@ -125,7 +125,7 @@ void mw_xfixes_window_gone(Display *d, Window w)
  }}
 
 /* Regions are client-side Xlib regions behind an XID. */
-unsigned long mw_xfixes_new_region(Display *d, XRectangle *rects, int n)
+unsigned long mw_xfixes_new_region(Display *d, XRectangle *_Nullable rects, int n)
 {__unsafe { 
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     MwXfixesRegion *__single r = ((MwXfixesRegion *__single)(calloc(1, sizeof *r)));
@@ -229,7 +229,7 @@ void mw_xfixes_change_cursor_by_name(Display *d, Cursor image, Atom name)
 /* XFixesSetWindowShapeRegion: the region, offset, becomes the bounding/clip
  * shape; None removes it.  Input shapes are not tracked. */
 void mw_xfixes_set_window_shape(Display *d, Window win, int kind, int x_off,
-                                int y_off, Region region)
+                                int y_off, Region _Nullable region)
 {__unsafe { 
     MwWindow *__single w = ((MwWindow *__single)(mw_window(d, win)));
     if (!w || (kind != ShapeBounding && kind != ShapeClip)) return;

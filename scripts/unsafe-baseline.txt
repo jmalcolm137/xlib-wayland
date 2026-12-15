@@ -5,7 +5,7 @@
   17 src/wayland/wl.c
   79 src/xcursor/xcursor.c
  138 src/xext/xext.c
-  40 src/xfixes/xfixes.c
+   4 src/xfixes/xfixes.c
  101 src/xft/xft.c
    1 src/xlib/aliases.c
   59 src/xlib/atom.c
