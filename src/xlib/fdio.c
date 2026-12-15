@@ -18,12 +18,26 @@
 #include <sys/stat.h>
 #include <sys/socket.h>
 
+/* mkdir/getsockopt are plain syscall boundaries whose libc declarations are
+ * not annotated for Safe C; keep the calls in these small wrappers. */
+__unsafe static int fd_mkdir(char *__counted_by(n) path, size_t n, mode_t mode)
+{
+    (void)n;
+    return mkdir(path, mode);
+}
+
+__unsafe static int fd_getsockopt(int fd, int level, int optname, void *optval,
+                                  socklen_t *optlen)
+{
+    return getsockopt(fd, level, optname, optval, optlen);
+}
+
 static uint64_t mono_ms(void)
-{__unsafe { 
+{
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
- }}
+ }
 
 /* Write all `len` bytes to `fd`.
  *  - SIGPIPE is blocked for the write, and one it raised is consumed, so a
@@ -33,6 +47,9 @@ static uint64_t mono_ms(void)
  *    peer that stops reading costs at most `timeout_ms`, not a hung client;
  *  - EINTR and short writes are retried.
  * Returns 0 when everything was written, -1 otherwise. */
+/* Nonblocking write loop with SIGPIPE masking and timeout polling; this raw
+ * POSIX I/O boundary keeps the original checked-at-call / unchecked-inside
+ * pointer walk. */
 int mw_write_all(int fd, const void *buf, size_t len, int timeout_ms)
 {__unsafe { 
     if (fd < 0) return -1;
@@ -82,7 +99,7 @@ int mw_write_all(int fd, const void *buf, size_t len, int timeout_ms)
  * of bytes written (0 when the peer is not ready), or -1 on an error such as
  * the peer having gone away. */
 ssize_t mw_write_some(int fd, const void *buf, size_t len)
-{__unsafe { 
+{
     if (fd < 0) return -1;
     if (len == 0) return 0;
     int fl = fcntl(fd, F_GETFL);
@@ -102,7 +119,7 @@ ssize_t mw_write_some(int fd, const void *buf, size_t len)
     if (fl >= 0 && !(fl & O_NONBLOCK)) fcntl(fd, F_SETFL, fl);
     if (n < 0) return (err == EAGAIN || err == EWOULDBLOCK) ? 0 : -1;
     return n;
- }}
+ }
 
 /* The directory for the files and sockets shim processes share:
  * $XDG_RUNTIME_DIR/xlib-wayland, or /tmp/xlib-wayland-<uid> without one.
@@ -111,32 +128,32 @@ ssize_t mw_write_some(int fd, const void *buf, size_t len)
  * created first by another user, who would then own (or symlink) the files
  * in it.  False when there is no safe directory. */
 bool mw_runtime_dir(char *__counted_by(n) buf, size_t n)
-{__unsafe { 
-    const char *__single rt = mw_cstr(mw_secure_getenv("XDG_RUNTIME_DIR"));
+{
+    const char *__null_terminated _Nullable rt =
+        mw_secure_getenv("XDG_RUNTIME_DIR");
     int w;
-    /* The XDG spec requires an absolute path; a relative one would resolve
-     * against whatever directory the client happens to run in. */
-    if (rt && *rt && ((const char *__unsafe_indexable)(rt))[0] != '/') return false;
+    if (rt && *rt && rt[0] != '/') return false;
     if (rt && *rt) w = snprintf(buf, n, "%s/xlib-wayland", rt);
     else           w = snprintf(buf, n, "/tmp/xlib-wayland-%u", (unsigned)getuid());
     if (w < 0 || (size_t)w >= n) return false;
-    mkdir(buf, 0700);
+    (void)fd_mkdir(buf, n, 0700);
     struct stat st;
     if (lstat(buf, &st) != 0 || !S_ISDIR(st.st_mode) ||
         st.st_uid != getuid() || (st.st_mode & 077) != 0)
         return false;
     return true;
- }}
+ }
 
 bool mw_fd_owned_regular(int fd)
-{__unsafe { 
+{
     struct stat st;
     return fd >= 0 && fstat(fd, &st) == 0 && S_ISREG(st.st_mode) &&
            st.st_uid == getuid();
- }}
+ }
 
-int mw_state_open(const char *__null_terminated path _Noescape, int flags, int lock_op)
-{__unsafe { 
+int mw_state_open(const char *__null_terminated path _Noescape, int flags,
+                  int lock_op)
+{
     if (!path || !*path) return -1;
     int fd = open(path, flags | O_NOFOLLOW | O_CLOEXEC, 0600);
     if (fd < 0) return -1;
@@ -152,8 +169,10 @@ int mw_state_open(const char *__null_terminated path _Noescape, int flags, int l
         }
     }
     return fd;
- }}
+ }
 
+/* Reads an arbitrary-sized shared-state file into a growing NUL-terminated
+ * heap buffer; the raw buffer offsets stay in this audited I/O helper. */
 char *__null_terminated _Nullable mw_state_read(int fd, size_t max_bytes, size_t *_Nullable out_len)
 {__unsafe { 
     if (out_len) *out_len = 0;
@@ -190,15 +209,17 @@ char *__null_terminated _Nullable mw_state_read(int fd, size_t max_bytes, size_t
  * anyone who can traverse to it (a misconfigured or shared XDG_RUNTIME_DIR,
  * a /tmp fallback).  Only talk to processes of the same user. */
 bool mw_peer_is_self(int fd)
-{__unsafe { 
+{
     struct ucred cred;
     socklen_t clen = sizeof cred;
     return fd >= 0 &&
-           getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &cred, &clen) == 0 &&
+           fd_getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &cred, &clen) == 0 &&
            clen == sizeof cred && cred.uid == getuid();
- }}
+ }
 
+/* libc's secure_getenv has no safe-C terminator annotation; this wrapper
+ * restores the NUL-terminated result contract. */
 const char *__null_terminated _Nullable mw_secure_getenv(const char *__null_terminated name)
-{__unsafe { 
-    return secure_getenv(name);
+{__unsafe {
+    return __unsafe_forge_null_terminated(const char *, secure_getenv(name));
  }}

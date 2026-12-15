@@ -20,7 +20,7 @@
    5 src/xlib/drawing.c
   45 src/xlib/event.c
    3 src/xlib/extension.c
-   9 src/xlib/fdio.c
+   5 src/xlib/fdio.c
   43 src/xlib/font.c
   28 src/xlib/image.c
   71 src/xlib/input.c
