@@ -24,7 +24,9 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stddef.h>
+#include <stdlib.h>
 #include <time.h>
+#include <sys/types.h>
 #include <pthread.h>
 #include <stdatomic.h>
 
@@ -63,6 +65,7 @@ struct zwp_text_input_v3;
 struct zwp_text_input_v3_listener;
 struct zwp_primary_selection_device_manager_v1;
 struct zwp_primary_selection_device_v1;
+struct zwp_primary_selection_offer_v1;
 struct ext_input_observation_manager_v1;
 struct ext_input_position_observer_v1;
 
@@ -496,7 +499,7 @@ struct MwToplevel {
 struct _XPrivate;
 struct _XrmHashBucketRec;
 
-typedef struct _XDisplayImpl {
+typedef struct _XDisplay {
     /* ---- MUST match Xlib.h's private struct layout, in order ---- */
     XExtData       *_Unchecked _Nullable ext_data;
     struct _XPrivate *_Unchecked _Nullable private1;
@@ -530,7 +533,7 @@ typedef struct _XDisplayImpl {
     char           *_Unchecked _Nullable display_name;
     int             default_screen;
     int             nscreens;
-    Screen         *_Unchecked _Nullable screens;
+    Screen         *__counted_by(nscreens) _Nullable screens;
     unsigned long   motion_buffer;
     unsigned long   private16;
     int             min_keycode;
@@ -687,7 +690,7 @@ typedef struct _XDisplayImpl {
      * connection with its own root window and its own XID space -- so widgets
      * built through that handle ended up on a "different server". */
     int                         refcnt;
-    struct _XDisplayImpl       *_Unchecked _Nullable open_next;
+    struct _XDisplay          *_Unchecked _Nullable open_next;
 
     /* atoms */
     char                      **_Unchecked _Nullable atom_names;
@@ -896,6 +899,94 @@ typedef struct _XDisplayImpl {
     } cde;
 } XDisplayImpl;
 
+
+/* Private per-display state types shared across TUs so all Safe C type
+ * identities agree. */
+typedef struct MwDnd {
+    Display *_Unchecked _Nullable d;
+
+    /* --- receiving a drag --------------------------------------------- */
+    Window   src_win;      /* synthetic initiator window (ours) */
+    Atom     icc;          /* transfer selection (our own, or the source's) */
+    bool     remote;       /* the icc selection names a remote initiator */
+    unsigned targets_index; /* our entry in the shared targets table */
+    Window   shell;        /* the X shell the drag is over */
+    int      root_x, root_y;   /* current position, root coordinates */
+    bool     active;       /* a drag is over one of our surfaces */
+    bool     entered;      /* TOP_LEVEL_ENTER has been sent */
+    bool     drop_ready;   /* the dropped bytes have arrived (Wayland source) */
+    unsigned char *_Unchecked _Nullable drop_data;
+    size_t         drop_len;
+
+    /* --- sending a Motif drag ----------------------------------------- */
+    Window   x_src;        /* the Motif source window */
+    Atom     x_icc;        /* the Motif icc handle selection */
+    bool     x_active;     /* a Motif drag is in progress in this process */
+    unsigned x_targets_index;
+    char    *_Unchecked _Nullable payload;      /* hex of "icc\0target\0..." to advertise */
+    bool     release_pending;
+    uint64_t release_at;
+} MwDnd;
+
+typedef struct MwXdnd {
+    Display *_Unchecked _Nullable d;
+    Window   src;        /* synthetic XDND source window (ours) */
+    Window   target;     /* X window we sent XdndEnter to */
+    bool     entered;
+    bool     active;
+    bool     dropped;
+    int      root_x, root_y;
+    Atom     action;
+    /* Advertised targets, and the dropped bytes stashed for XdndSelection. */
+    char    **_Unchecked _Nullable mimes;
+    int       nmimes;
+    unsigned char *_Unchecked _Nullable drop_data;
+    size_t    drop_len;
+    bool      drop_ready;
+
+    /* X→Wayland: an X client's drag (it owns XdndSelection). */
+    Window    x_src;
+    Atom      q_prop;        /* property of the pending TARGETS query */
+    bool      q_pending;
+    bool      drag_started;
+} MwXdnd;
+
+typedef struct MwXSetting {
+    char *_Unchecked _Nullable name;
+    int   type;
+    long  i;
+    char *_Unchecked _Nullable s;
+} MwXSetting;
+
+typedef struct MwXSettings MwXSettings;
+
+struct MwXSettings {
+    Display    *_Unchecked _Nullable d;
+    Window      win;
+    Atom        sel;
+    Atom        prop;
+    uint32_t    serial;
+
+    MwXSetting *_Unchecked _Nullable items;
+    int         n, cap;
+
+    char       *_Unchecked _Nullable path;
+    bool        have_file;
+    time_t      mtime;
+    off_t       size;
+    uint64_t    next_check_ms;
+};
+
+typedef struct MwPrimOffer MwPrimOffer;
+
+struct MwPrimOffer {
+    struct zwp_primary_selection_offer_v1 *_Unchecked _Nullable offer;
+    char  *_Unchecked _Nullable mime;
+    char **_Unchecked _Nullable mimes;
+    int    nmimes, mimecap;
+    Display *_Unchecked _Nullable d;
+};
+
 /* Cross-process selection broker state (broker.c).  Defined here so all TUs
  * agree on the complete type reachable from XDisplayImpl. */
 typedef struct MwXferReq {
@@ -971,8 +1062,13 @@ typedef struct MwBroker {
     _Atomic int send_fd;     /* the serve fd while sending, or -1 */
 } MwBroker;
 
-#define MWD(d)     ((XDisplayImpl *)(d))
-#define MWSCR(d)   ((Screen *)mw_forge(&((Screen *__unsafe_indexable)(MWD(d)->screens))[MWD(d)->default_screen]))
+#define MWD(d)     (d)
+static inline Screen *mw_display_screen(Display *d, int scr)
+{
+    if (!d || !d->screens || scr < 0 || scr >= d->nscreens) abort();
+    return &d->screens[scr];
+}
+#define MWSCR(d)   mw_display_screen((d), (d)->default_screen)
 
 
 /* wayland connection lifecycle (wayland/wl.c) */

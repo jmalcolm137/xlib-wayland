@@ -251,15 +251,7 @@ static const char *mime_for_target(Display *d, char **mimes, int nmimes,
 
 /* PRIMARY uses its own protocol (zwp_primary_selection_v1): the same shape as
  * the clipboard offer/source, but a different interface without drag-and-drop. */
-typedef struct MwPrimOffer MwPrimOffer;
 
-struct MwPrimOffer {
-    struct zwp_primary_selection_offer_v1 *_Unchecked _Nullable offer;
-    char  *_Unchecked _Nullable mime;
-    char **_Unchecked _Nullable mimes;
-    int    nmimes, mimecap;
-    Display *_Unchecked _Nullable d;
-};
 
 static void prim_add(MwPrimOffer *o, const char *mime)
 {__unsafe { 

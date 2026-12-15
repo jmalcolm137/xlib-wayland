@@ -206,7 +206,6 @@ Display *XOpenDisplay(_Xconst char *display_name)
         }
     }
     dp->default_screen = 0;
-    dp->nscreens = 1;
     dp->min_keycode = 8;
     dp->max_keycode = 255;
     dp->next_id = MW_XID_BASE;
@@ -229,7 +228,9 @@ Display *XOpenDisplay(_Xconst char *display_name)
     }
 
     /* Screen + visual (single TrueColor 24-bit screen). */
-    dp->screens = calloc(1, sizeof(Screen));
+    Screen *screens = calloc(1, sizeof(Screen));
+    int nscreens = screens ? 1 : 0;
+    dp->screens = screens, dp->nscreens = nscreens;
     if (!dp->screens) {
         mw_wl_disconnect(dp);
         if (dp->display_lock_inited) pthread_mutex_destroy(&dp->display_lock);

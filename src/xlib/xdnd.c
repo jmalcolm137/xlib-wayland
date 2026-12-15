@@ -26,28 +26,7 @@
 
 #define XDND_VERSION 5
 
-typedef struct MwXdnd {
-    Display *_Unchecked _Nullable d;
-    Window   src;        /* synthetic XDND source window (ours) */
-    Window   target;     /* X window we sent XdndEnter to */
-    bool     entered;
-    bool     active;
-    bool     dropped;
-    int      root_x, root_y;
-    Atom     action;
-    /* Advertised targets, and the dropped bytes stashed for XdndSelection. */
-    char    **_Unchecked _Nullable mimes;
-    int       nmimes;
-    unsigned char *_Unchecked _Nullable drop_data;
-    size_t    drop_len;
-    bool      drop_ready;
 
-    /* X→Wayland: an X client's drag (it owns XdndSelection). */
-    Window    x_src;
-    Atom      q_prop;        /* property of the pending TARGETS query */
-    bool      q_pending;
-    bool      drag_started;
-} MwXdnd;
 
 static int xdnd_trace(void)
 {__unsafe { 

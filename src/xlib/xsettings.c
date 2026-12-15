@@ -44,31 +44,7 @@
 
 #define XS_RECHECK_MS 500   /* how often the pump stats the config file */
 
-typedef struct MwXSetting {
-    char *_Unchecked _Nullable name;
-    int   type;
-    long  i;
-    char *_Unchecked _Nullable s;
-} MwXSetting;
 
-typedef struct MwXSettings MwXSettings;
-
-struct MwXSettings {
-    Display    *_Unchecked _Nullable d;
-    Window      win;
-    Atom        sel;
-    Atom        prop;
-    uint32_t    serial;
-
-    MwXSetting *_Unchecked _Nullable items;
-    int         n, cap;
-
-    char       *_Unchecked _Nullable path;
-    bool        have_file;
-    time_t      mtime;
-    off_t       size;
-    uint64_t    next_check_ms;
-};
 
 /* ------------------------------------------------------------- byte buffer */
 

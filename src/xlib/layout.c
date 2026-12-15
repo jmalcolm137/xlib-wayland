@@ -10,16 +10,18 @@
 #include <stddef.h>
 
 /* Xlibint.h defines a struct _XGC of its own; ours is in internal.h. */
+#define _XDisplay _XlibintDisplay
 #define _XGC _XlibintGC
 #include <X11/Xlibint.h>
 #undef _XGC
+#undef _XDisplay
 
 #define SAME(ours, theirs)                                                  \
     _Static_assert(offsetof(XDisplayImpl, ours) ==                          \
-                       offsetof(struct _XDisplay, theirs) &&                \
+                       offsetof(struct _XlibintDisplay, theirs) &&                \
                    sizeof(((XDisplayImpl *)0)->ours) ==                     \
-                       sizeof(((struct _XDisplay *)0)->theirs),             \
-                   "XDisplayImpl." #ours " does not match _XDisplay." #theirs)
+                       sizeof(((struct _XlibintDisplay *)0)->theirs),             \
+                   "XDisplayImpl." #ours " does not match _XlibintDisplay." #theirs)
 
 SAME(ext_data, ext_data);
 SAME(private1, free_funcs);

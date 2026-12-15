@@ -84,7 +84,7 @@ foreach p : client_proto_specs
 endforeach
 client_protos = client_proto_headers + client_proto_sources
 
-inc = include_directories('src/xlib', 'src/raster', 'src/wayland', 'src/xft')
+inc = include_directories('src/xlib', 'src/raster', 'src/wayland', 'src/xft', 'src/safec-types')
 
 raster_sources = files('src/raster/raster_cairo.c')
 wayland_sources = files('src/wayland/wl.c', 'src/wayland/surface.c',

@@ -70,31 +70,7 @@ enum {
 
 #define MOTIF_DRAG_MIME_PREFIX "application/x-motif-drag;"
 
-typedef struct MwDnd {
-    Display *_Unchecked _Nullable d;
 
-    /* --- receiving a drag --------------------------------------------- */
-    Window   src_win;      /* synthetic initiator window (ours) */
-    Atom     icc;          /* transfer selection (our own, or the source's) */
-    bool     remote;       /* the icc selection names a remote initiator */
-    unsigned targets_index; /* our entry in the shared targets table */
-    Window   shell;        /* the X shell the drag is over */
-    int      root_x, root_y;   /* current position, root coordinates */
-    bool     active;       /* a drag is over one of our surfaces */
-    bool     entered;      /* TOP_LEVEL_ENTER has been sent */
-    bool     drop_ready;   /* the dropped bytes have arrived (Wayland source) */
-    unsigned char *_Unchecked _Nullable drop_data;
-    size_t         drop_len;
-
-    /* --- sending a Motif drag ----------------------------------------- */
-    Window   x_src;        /* the Motif source window */
-    Atom     x_icc;        /* the Motif icc handle selection */
-    bool     x_active;     /* a Motif drag is in progress in this process */
-    unsigned x_targets_index;
-    char    *_Unchecked _Nullable payload;      /* hex of "icc\0target\0..." to advertise */
-    bool     release_pending;
-    uint64_t release_at;
-} MwDnd;
 
 static int dnd_trace(void)
 {__unsafe { 
