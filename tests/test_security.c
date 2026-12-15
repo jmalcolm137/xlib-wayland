@@ -29,7 +29,7 @@
 
 #include "harness.h"
 
-char *_XGetRequest(Display *d, unsigned char type, size_t len);
+char *_Nullable _XGetRequest(Display *d, unsigned char type, size_t len);
 
 static double now_s(void)
 {__unsafe { 

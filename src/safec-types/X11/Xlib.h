@@ -58,4 +58,7 @@ Window XCreateSimpleWindow(Display *dpy, Window parent, int x, int y,
                             unsigned int border_width, unsigned long border,
                             unsigned long background);
 Window XDefaultRootWindow(Display *dpy);
+int XFlush(Display *dpy);
+Status XGetWindowAttributes(Display *dpy, Window w,
+                           XWindowAttributes *window_attributes_return);
 #endif

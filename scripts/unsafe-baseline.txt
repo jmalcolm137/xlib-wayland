@@ -45,7 +45,7 @@
   28 src/xlib/xi2.c
   70 src/xlib/xim.c
  171 src/xlib/xkb.c
-  77 src/xlib/xlibint.c
+   7 src/xlib/xlibint.c
   53 src/xlib/xmb.c
    4 src/xlib/xresources.c
   19 src/xlib/xsettings.c
