@@ -7,60 +7,72 @@
 struct MwContext {
     XID              rid;
     XContext         ctx;
-    XPointer         _Unchecked _Nullable data;
-    struct MwContext *_Unchecked _Nullable next;
+    XPointer         _Nullable data;
+    struct MwContext *_Nullable next;
 };
 
-int XSaveContext(Display *d, XID rid, XContext context, _Xconst char *data)
-{__unsafe { 
-    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
-    for (struct MwContext *__single c = ((struct MwContext *__single)(dp->contexts)); c; c = c->next)
+/* Xlib's API is const-incorrect: XSaveContext takes `_Xconst char *data`
+ * (an opaque XPointer in reality) while XFindContext returns XPointer.
+ * Keep the unavoidable const cast in one audited helper. */
+static XPointer _Nullable mw_context_pointer(const char *_Nullable data)
+{__unsafe {
+    return __unsafe_forge_single(XPointer, (void *)data);
+ }}
+
+int XSaveContext(Display *d, XID rid, XContext context,
+                 _Xconst char *_Nullable data)
+{
+    XDisplayImpl *dp = MWD(d);
+    XPointer ptr = mw_context_pointer(data);
+    for (struct MwContext *c = dp->contexts; c; c = c->next)
         if (c->rid == rid && c->ctx == context) {
-            c->data = (XPointer)mw_cstr(data);
+            c->data = ptr;
             return 0;
         }
-    struct MwContext *__single c = ((struct MwContext *__single)(calloc(1, sizeof *c)));
+    struct MwContext *c = calloc(1, sizeof *c);
     if (!c) return XCNOMEM;
     c->rid = rid;
     c->ctx = context;
-    c->data = (XPointer)mw_cstr(data);
-    c->next = dp->contexts;
-    dp->contexts = c;
+    c->data = ptr;
+    c->next = dp->contexts, dp->contexts = c;
     return 0;
- }}
+}
 
-int XFindContext(Display *d, XID rid, XContext context, XPointer *data)
-{__unsafe { 
-    for (struct MwContext *__single c = ((struct MwContext *__single)(MWD(d)->contexts)); c; c = c->next)
+int XFindContext(Display *d, XID rid, XContext context,
+                 XPointer _Nullable *data)
+{
+    for (struct MwContext *c = MWD(d)->contexts; c; c = c->next)
         if (c->rid == rid && c->ctx == context) {
             if (data) *data = c->data;
             return 0;
         }
     return XCNOENT;
- }}
+}
 
 int XDeleteContext(Display *d, XID rid, XContext context)
-{__unsafe { 
-    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
-    struct MwContext **__single pp = ((struct MwContext **__single)(&dp->contexts));
-    while (*pp) {
-        if ((*pp)->rid == rid && (*pp)->ctx == context) {
-            struct MwContext *__single dead = ((struct MwContext *__single)(*pp));
-            *pp = dead->next;
-            free(dead);
+{
+    XDisplayImpl *dp = MWD(d);
+    struct MwContext *prev = NULL;
+    struct MwContext *cur = dp->contexts;
+    while (cur) {
+        if (cur->rid == rid && cur->ctx == context) {
+            if (prev) prev->next = cur->next;
+            else dp->contexts = cur->next;
+            free(cur);
             return 0;
         }
-        pp = &(*pp)->next;
+        prev = cur;
+        cur = cur->next;
     }
     return XCNOENT;
- }}
+}
 
 void mw_contexts_fini(Display *d)
-{__unsafe { 
-    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
+{
+    XDisplayImpl *dp = MWD(d);
     while (dp->contexts) {
-        struct MwContext *__single n = ((struct MwContext *__single)(dp->contexts->next));
+        struct MwContext *n = dp->contexts->next;
         free(dp->contexts);
         dp->contexts = n;
     }
- }}
+}

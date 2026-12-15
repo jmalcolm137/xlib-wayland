@@ -824,7 +824,7 @@ typedef struct _XDisplay {
     MwSelection                 *_Unchecked _Nullable selections;
 
     /* Xlib contexts (XSaveContext/XFindContext) */
-    struct MwContext            *_Unchecked _Nullable contexts;
+    struct MwContext            *_Nullable contexts;
 
     char                        rr_mode_name[32]; /* XRRModeInfo.name storage */
 
