@@ -1,3 +1,4 @@
+#define _GNU_SOURCE
 /* clipboard.c — bridge between X selections and the Wayland data device.
  *
  * X clients (Motif, NEdit) use the CLIPBOARD selection.  Wayland clients
