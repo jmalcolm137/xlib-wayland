@@ -109,9 +109,12 @@ tsan)
 lint)
     say "check rgb_table.h generator drift"
     diff -u src/xlib/rgb_table.h <(python3 scripts/gen-rgb-table.py data/rgb.txt)
+    say "Safe C escape-hatch ratchet"
+    scripts/check-unsafe.sh
     if command -v shellcheck >/dev/null 2>&1; then
         say "shellcheck"
         shellcheck -S warning scripts/xlib-wayland-run scripts/ci.sh \
+            scripts/check-unsafe.sh scripts/wl-gen.sh \
             tests/with-compositor.sh tests/integration/*.sh \
             tests/abi/check-exports.sh tests/abi/check-xorg.sh
     fi

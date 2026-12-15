@@ -91,6 +91,28 @@ These were fixed:
 - **Unaligned reply access** — removed the redundant `(CARD32 *)` write in
   `mw_render_build()` (the reply buffer is zeroed first).
 
+## Pilot: removing `__unsafe`
+
+The compiler-assisted port above is a compatibility checkpoint, not the end
+state.  A pilot removed `__unsafe` entirely from two files while keeping the
+host tests green:
+
+- `src/xlib/geometry.c` — parses geometry strings through a
+  `__null_terminated_to_indexable()` bounded pointer, indexes it with normal
+  pointer arithmetic, and marks genuinely optional inputs/outputs `_Nullable`.
+- `src/xlib/mw_parse.h` — converts the nullable C string to a bounded pointer
+  before calling `strtol()` and keeps the integer clamp checked.
+
+The conversion pattern is: turn a C string into a `__bidi_indexable` pointer
+at the boundary, let Safe C check the indexing/arithmetic inside, and annotate
+nullability explicitly instead of wrapping the function.  Buffer-heavy modules
+will need a span/array type first so lengths travel with the pointers.
+
+`scripts/check-unsafe.sh` is the CI ratchet: per-file counts of the bare
+`__unsafe` token are checked against `scripts/unsafe-baseline.txt` in the lint
+job, so new escapes fail the build.  Counts can only go down, with an explicit
+baseline update in the commit that removes them.
+
 ## Adoption notes
 
 - Ownership checking remains disabled with

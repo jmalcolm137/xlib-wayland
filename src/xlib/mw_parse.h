@@ -11,17 +11,19 @@
 #include <limits.h>
 #include <stdlib.h>
 
-static inline long mw_parse_long(const char *s)
-{__unsafe { 
-    return s ? strtol(s, NULL, 10) : 0;
- }}
+static inline long mw_parse_long(const char *_Nullable s)
+{
+    if (!s) return 0;
+    const char *__bidi_indexable p = __null_terminated_to_indexable(s);
+    return strtol(p, NULL, 10);
+}
 
-static inline int mw_parse_int(const char *s)
-{__unsafe { 
+static inline int mw_parse_int(const char *_Nullable s)
+{
     long v = mw_parse_long(s);
     if (v > INT_MAX) return INT_MAX;
     if (v < INT_MIN) return INT_MIN;
     return (int)v;
- }}
+}
 
 #endif /* MW_PARSE_H */
