@@ -51,7 +51,7 @@ XserverRegion XFixesCreateRegion(Display *dpy, XRectangle *rectangles,
 
 /* The region operations work on the Xlib regions behind the XIDs; an
  * unknown region is ignored (the server would raise BadRegion). */
-static Region reg(Display *dpy, XserverRegion r) { return mw_xfixes_region(dpy, r); }
+static Region _Nullable reg(Display *dpy, XserverRegion r) { return mw_xfixes_region(dpy, r); }
 
 static void region_set(Region dst, Region src)
 {

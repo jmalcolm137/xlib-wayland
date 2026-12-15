@@ -182,14 +182,14 @@ typedef struct MwXfixesSel {
     Window                window;
     Atom                  selection;
     unsigned long         mask;
-    struct MwXfixesSel   *_Unchecked _Nullable next;
+    struct MwXfixesSel   *_Nullable next;
 } MwXfixesSel;
 
 /* A region handle returned by XFixesCreateRegion (opaque to clients). */
 typedef struct MwXfixesRegion {
     unsigned long           id;
-    Region                  _Unchecked _Nullable r;
-    struct MwXfixesRegion  *_Unchecked _Nullable next;
+    Region                  _Nullable r;
+    struct MwXfixesRegion  *_Nullable next;
 } MwXfixesRegion;
 
 /* A DAMAGE object (XDamageCreate): GDK creates one per composited window and
@@ -873,8 +873,8 @@ typedef struct _XDisplay {
 
     /* XFIXES (xfixes.c) */
     struct {
-        MwXfixesSel    *_Unchecked _Nullable sels;
-        MwXfixesRegion *_Unchecked _Nullable regions;
+        MwXfixesSel    *_Nullable sels;
+        MwXfixesRegion *_Nullable regions;
         int             hide_count;      /* nested XFixesHideCursor */
         int             disconnect_mode;
     } xfixes;

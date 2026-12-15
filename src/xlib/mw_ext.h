@@ -48,9 +48,11 @@ MW_EXPORT Bool          mw_xfixes_query(int *event_base, int *error_base);
 MW_EXPORT void          mw_xfixes_select_input(Display *d, Window w,
                                                Atom selection,
                                                unsigned long mask);
-MW_EXPORT unsigned long mw_xfixes_new_region(Display *d, XRectangle *_Nullable rects, int n);
+MW_EXPORT unsigned long mw_xfixes_new_region(Display *d,
+                                               XRectangle *__counted_by_or_null(n) _Nullable rects,
+                                               int n);
 MW_EXPORT void          mw_xfixes_free_region(Display *d, unsigned long region);
-MW_EXPORT Region        mw_xfixes_region(Display *d, unsigned long region);
+MW_EXPORT Region _Nullable mw_xfixes_region(Display *d, unsigned long region);
 MW_EXPORT void          mw_xfixes_change_cursor(Display *d, Cursor image,
                                                 Cursor target);
 MW_EXPORT void          mw_xfixes_change_cursor_by_name(Display *d, Cursor image,
@@ -59,10 +61,11 @@ MW_EXPORT Atom          mw_xfixes_cursor_name(Display *d, Cursor cursor);
 MW_EXPORT void          mw_xfixes_set_cursor_name(Display *d, Cursor cursor,
                                                   Atom name);
 MW_EXPORT void          mw_xfixes_hide_cursor(Display *d, Bool hide);
-MW_EXPORT uint32_t     *mw_xfixes_cursor_pixels(Display *d, int *w, int *h,
-                                                int *xhot, int *yhot,
-                                                unsigned long *serial,
-                                                Atom *name);
+MW_EXPORT uint32_t *_Nullable mw_xfixes_cursor_pixels(Display *d, int *w,
+                                                      int *h, int *xhot,
+                                                      int *yhot,
+                                                      unsigned long *serial,
+                                                      Atom *name);
 MW_EXPORT void          mw_xfixes_set_window_shape(Display *d, Window win,
                                                    int kind, int x_off,
                                                    int y_off, Region _Nullable region);
