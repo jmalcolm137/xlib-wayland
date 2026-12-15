@@ -1138,7 +1138,8 @@ XImage   *mw_create_image_alloc(Display *d, Visual *visual, unsigned int depth,
                                 int format, unsigned int width,
                                 unsigned int height, int bitmap_pad);
 int       mw_draw_utf8(Display *d, Drawable dr, GC gc, int x, int y,
-                       const char *s, int length, int fill_bg);
+                       const char *__sized_by(length) s, int length,
+                       int fill_bg);
 void      mw_selection_owner_destroyed(Display *d, Window w);
 bool      mw_window_is_viewable(MwWindow *win);
 void      mw_window_move_resize(MwWindow *win, int x, int y, int w, int h);

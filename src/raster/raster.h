@@ -153,7 +153,8 @@ void mw_font_char_metrics(const MwFont *f, unsigned int ch,
 int mw_font_char_index(const MwFont *f, unsigned int ch);
 void *mw_font_ft_face(const MwFont *f);
 /* Advance for a UTF-8 buffer. */
-int mw_font_text_width_utf8(const MwFont *f, const char *s, int len);
+int mw_font_text_width_utf8(const MwFont *f,
+                            const char *__sized_by(len) s, int len);
 
 void mw_set_font(MwCanvas *c, MwFont *f);
 /* Draw UTF-8 text at baseline (x,y). */

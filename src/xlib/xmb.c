@@ -17,36 +17,83 @@
 struct _XOM { Display *_Unchecked _Nullable display; };
 struct _XOC { struct _XOM *_Unchecked _Nullable om; };
 
-static MwXFont *fs_font(XFontSet fs) {__unsafe {  return (MwXFont *)fs;  }}
+/* XFontSet is ABI-identical to our internal font object pointer in this
+ * shim; recover the typed font at this single boundary. */
+__unsafe static MwXFont *_Nullable fs_font(XFontSet fs)
+{
+    return (MwXFont *)fs;
+}
 
-static unsigned int utf8_next(const char **sp, const char *end)
-{__unsafe { 
+/* Decode one UTF-8 scalar from [pos, len); invalid/truncated bytes advance
+ * one byte and yield U+FFFD, matching the shared helper. */
+static unsigned int utf8_next(const char *__bidi_indexable s, size_t *pos,
+                              size_t len)
+{
+    size_t i = *pos;
+    if (i >= len) return 0;
+    unsigned char c = (unsigned char)s[i];
+    if (c < 0x80) { *pos = i + 1; return c; }
+    size_t n;
+    uint32_t cp;
+    if (c >= 0xC2 && c <= 0xDF) { n = 2; cp = c & 0x1Fu; }
+    else if (c >= 0xE0 && c <= 0xEF) { n = 3; cp = c & 0x0Fu; }
+    else if (c >= 0xF0 && c <= 0xF4) { n = 4; cp = c & 0x07u; }
+    else { *pos = i + 1; return 0xFFFDu; }
+    if (i + n > len) { *pos = i + 1; return 0xFFFDu; }
+    for (size_t j = 1; j < n; j++) {
+        unsigned char b = (unsigned char)s[i + j];
+        if ((b & 0xC0u) != 0x80u) { *pos = i + 1; return 0xFFFDu; }
+        cp = (cp << 6) | (b & 0x3Fu);
+    }
+    if ((n == 3 && (cp < 0x800u || (cp >= 0xD800u && cp <= 0xDFFFu))) ||
+        (n == 4 && (cp < 0x10000u || cp > 0x10FFFFu))) {
+        *pos = i + 1;
+        return 0xFFFDu;
+    }
+    *pos = i + n;
+    return cp;
+}
+
+/* Compatibility reader for the still-unchecked property-conversion loops. */
+__unsafe static unsigned int utf8_next_ptr(const char **sp, const char *end)
+{
     const unsigned char *__single p = (const unsigned char *)mw_cstr(*sp);
     uint32_t cp = mw_utf8_next(&p, (const unsigned char *)mw_cstr(end));
     *sp = (const char *)p;
     return cp;
- }}
+}
 
-static int utf8_text_width(XFontSet fs, _Xconst char *s, int n)
-{__unsafe { 
-    MwXFont *__single f = ((MwXFont *__single)(fs_font(fs)));
-    if (!f || !f->rfont) return n * 6;
-    if (n < 0) n = (int)strlen(s);
-    return mw_font_text_width_utf8(f->rfont, s, n);
- }}
+static int utf8_width_n(XFontSet fs, const char *__sized_by_or_null(n) s, int n)
+{
+    MwXFont *f = fs_font(fs);
+    MwFont *rf = f ? f->rfont : NULL;
+    if (!rf) return n * 6;
+    if (n <= 0) return 0;
+    const char *__bidi_indexable sp = s;
+    return mw_font_text_width_utf8(rf, sp, n);
+}
 
-static int wc_text_width(XFontSet fs, _Xconst wchar_t *s, int n)
-{__unsafe { 
-    MwXFont *__single f = ((MwXFont *__single)(fs_font(fs)));
-    if (!f || !f->rfont) return n * 6;
+static int utf8_text_width(XFontSet fs, const char *__null_terminated s, int n)
+{
+    int len = n < 0 ? (int)strlen(s) : n;
+    return utf8_width_n(fs, __null_terminated_to_indexable(s), len);
+}
+
+static int wc_text_width(XFontSet fs, const wchar_t *__counted_by_or_null(n) s, int n)
+{
+    MwXFont *f = fs_font(fs);
+    MwFont *rf = f ? f->rfont : NULL;
+    if (!rf) return n * 6;
+    if (!s || n <= 0) return 0;
     int total = 0;
-    for (int i = 0; i < n; i++) total += mw_font_char_width(f->rfont, (unsigned)((const wchar_t *__unsafe_indexable)(s))[i]);
+    for (int i = 0; i < n; i++)
+        total += mw_font_char_width(rf, (unsigned)s[i]);
     return total;
- }}
+}
 
 static void mb_draw(Display *d, Drawable dr, XFontSet fs, GC gc,
-                    int x, int y, _Xconst char *str, int n, int image)
-{__unsafe { 
+                    int x, int y, const char *__sized_by(n) str, int n, int image)
+{
     /* The fontset names the font, and XDrawString derives everything -- the
      * advance, XTextWidth, the caller's layout -- from the GC's font.  Motif
      * lays a widget's line out from the fontset (its fontList) but draws it
@@ -56,35 +103,35 @@ static void mb_draw(Display *d, Drawable dr, XFontSet fs, GC gc,
      * the tail of every line that ran longer than the (too small) measurement.
      * Borrow the fontset's font for the duration of the draw so the pixels and
      * the metrics always describe the same font. */
-    MwXFont *__single ff = ((MwXFont *__single)(gc ? fs_font(fs) : NULL));
+    MwXFont *ff = gc ? fs_font(fs) : NULL;
     Font     of = 0;
-    MwXFont *__single ox = ((MwXFont *__single)(NULL));
+    MwXFont *ox = NULL;
     if (ff && ff->rfont) {
         of = gc->font; ox = gc->xfont;
         gc->font = ff->id; gc->xfont = ff;
     }
     mw_draw_utf8(d, dr, gc, x, y, str, n, image);
     if (ff && ff->rfont) { gc->font = of; gc->xfont = ox; }
- }}
+}
 
 /* ------------------------------------------------------------------ Xmb */
 
 void XmbDrawString(Display *d, Drawable dr, XFontSet fs, GC gc, int x, int y,
-                   _Xconst char *s, int n)
-{__unsafe {  mb_draw(d, dr, fs, gc, x, y, s, n, 0);  }}
+                   _Xconst char *__null_terminated s, int n)
+{  mb_draw(d, dr, fs, gc, x, y, __null_terminated_to_indexable(s), n, 0);  }
 
 void XmbDrawImageString(Display *d, Drawable dr, XFontSet fs, GC gc, int x, int y,
-                        _Xconst char *s, int n)
-{__unsafe {  mb_draw(d, dr, fs, gc, x, y, s, n, 1);  }}
+                        _Xconst char *__null_terminated s, int n)
+{  mb_draw(d, dr, fs, gc, x, y, __null_terminated_to_indexable(s), n, 1);  }
 
-int XmbTextEscapement(XFontSet fs, _Xconst char *s, int n)
-{__unsafe {  return utf8_text_width(fs, s, n);  }}
+int XmbTextEscapement(XFontSet fs, _Xconst char *__null_terminated s, int n)
+{  return utf8_text_width(fs, s, n);  }
 
-int XmbTextExtents(XFontSet fs, _Xconst char *s, int n,
-                   XRectangle *ink, XRectangle *logical)
-{__unsafe { 
+int XmbTextExtents(XFontSet fs, _Xconst char *__null_terminated s, int n,
+                   XRectangle *_Nullable ink, XRectangle *_Nullable logical)
+{
     int w = utf8_text_width(fs, s, n);
-    MwXFont *__single f = ((MwXFont *__single)(fs_font(fs)));
+    MwXFont *f = fs_font(fs);
     int asc = f ? f->ascent : 10, desc = f ? f->descent : 3;
     /* ink and logical are both optional; CDE's DtTerm calls this with a NULL
      * ink and a non-NULL logical, so they must be filled independently. */
@@ -93,163 +140,183 @@ int XmbTextExtents(XFontSet fs, _Xconst char *s, int n,
     if (ink) *ink = e;
     if (logical) *logical = e;
     return w;
- }}
+}
 
 /* Shared tail of the PerCharExtents calls.  The per-character arrays hold
  * nink entries; the overall ink/logical returns are single rectangles.  As in
  * libX11, a buffer too small for every character fails with 0. */
-static void per_char_put(XRectangle *ink, XRectangle *logical, int nink,
-                         int i, int xoff, int cw, int asc, int desc)
-{__unsafe { 
-    if (i >= nink) return;
+static void per_char_put(XRectangle *__counted_by_or_null(nink) _Nullable ink,
+                         XRectangle *__counted_by_or_null(nink) _Nullable logical,
+                         int nink, int i, int xoff, int cw, int asc, int desc)
+{
+    if (i < 0 || i >= nink) return;
     XRectangle r = { (short)xoff, (short)-asc, (unsigned short)cw,
                      (unsigned short)(asc + desc) };
-    if (ink) ((XRectangle *__unsafe_indexable)(ink))[i] = r;
-    if (logical) ((XRectangle *__unsafe_indexable)(logical))[i] = r;
- }}
+    if (ink) ink[i] = r;
+    if (logical) logical[i] = r;
+}
 
 static int per_char_finish(int count, int nink, int width, int asc, int desc,
-                           int *num, XRectangle *ink_ret,
-                           XRectangle *logical_ret)
-{__unsafe { 
+                           int *_Nullable num, XRectangle *_Nullable ink_ret,
+                           XRectangle *_Nullable logical_ret)
+{
     if (num) *num = count;
     XRectangle all = { 0, (short)-asc, (unsigned short)width,
                        (unsigned short)(asc + desc) };
     if (ink_ret) *ink_ret = all;
     if (logical_ret) *logical_ret = all;
     return count > nink ? 0 : 1;
- }}
+}
 
-int XmbTextPerCharExtents(XFontSet fs, _Xconst char *s, int n, XRectangle *ink,
-                          XRectangle *logical, int nink, int *num,
-                          XRectangle *ink_ret, XRectangle *logical_ret)
-{__unsafe { 
-    MwXFont *__single f = ((MwXFont *__single)(fs_font(fs)));
+int XmbTextPerCharExtents(XFontSet fs, _Xconst char *__null_terminated s, int n,
+                          XRectangle *__counted_by_or_null(nink) _Nullable ink,
+                          XRectangle *__counted_by_or_null(nink) _Nullable logical,
+                          int nink, int *_Nullable num,
+                          XRectangle *_Nullable ink_ret,
+                          XRectangle *_Nullable logical_ret)
+{
+    MwXFont *f = fs_font(fs);
     int asc = f ? f->ascent : 10, desc = f ? f->descent : 3;
     int count = 0, xoff = 0;
-    const char *__single p = mw_cstr(s), *end = ((const char *)mw_forge((( (const char *__unsafe_indexable)(s)) + ((n < 0 ? (int)strlen(s) : n)))));
-    while (p < end) {
-        unsigned int ch = utf8_next(&p, end);
+    int len = n < 0 ? (int)strlen(s) : n;
+    const char *__bidi_indexable p = __null_terminated_to_indexable(s);
+    size_t pos = 0, limit = len < 0 ? 0 : (size_t)len;
+    while (pos < limit) {
+        unsigned int ch = utf8_next(p, &pos, limit);
         int cw = f && f->rfont ? mw_font_char_width(f->rfont, ch) : 6;
         per_char_put(ink, logical, nink, count, xoff, cw, asc, desc);
         xoff += cw; count++;
     }
     return per_char_finish(count, nink, xoff, asc, desc, num, ink_ret,
                            logical_ret);
- }}
+}
 
 /* ------------------------------------------------------------------ Xwc */
 
 /* Wide text goes through the same UTF-8 path as Xmb, so it is drawn with
  * the fontset's font -- the one XwcTextEscapement measures with. */
 static void wc_draw(Display *d, Drawable dr, XFontSet fs, GC gc, int x, int y,
-                    _Xconst wchar_t *s, int n, int image)
-{__unsafe { 
-    if (n <= 0) return;
-    char *__single buf = mw_v(malloc((size_t)n * 4 + 1));
+                    _Xconst wchar_t *__counted_by_or_null(n) s, int n, int image)
+{
+    if (n <= 0 || !s) return;
+    unsigned char *__bidi_indexable buf = malloc((size_t)n * 4 + 1);
     if (!buf) return;
-    int o = 0;
+    size_t o = 0;
     for (int i = 0; i < n; i++)
-        o += (int)mw_utf8_put(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)((unsigned char *)buf)) + (o)))), (uint32_t)((const wchar_t *__unsafe_indexable)(s))[i]);
-    mb_draw(d, dr, fs, gc, x, y, buf, o, image);
+        o += mw_utf8_put(buf + o, (uint32_t)s[i]);
+    buf[o] = 0;
+    mb_draw(d, dr, fs, gc, x, y, (const char *)buf, (int)o, image);
     free(buf);
- }}
+}
 
 void XwcDrawString(Display *d, Drawable dr, XFontSet fs, GC gc, int x, int y,
-                   _Xconst wchar_t *s, int n)
-{__unsafe {  wc_draw(d, dr, fs, gc, x, y, s, n, 0);  }}
+                   _Xconst wchar_t *__counted_by_or_null(n) s, int n)
+{  wc_draw(d, dr, fs, gc, x, y, s, n, 0);  }
 
 void XwcDrawImageString(Display *d, Drawable dr, XFontSet fs, GC gc, int x, int y,
-                        _Xconst wchar_t *s, int n)
-{__unsafe {  wc_draw(d, dr, fs, gc, x, y, s, n, 1);  }}
+                        _Xconst wchar_t *__counted_by_or_null(n) s, int n)
+{  wc_draw(d, dr, fs, gc, x, y, s, n, 1);  }
 
-int XwcTextEscapement(XFontSet fs, _Xconst wchar_t *s, int n)
-{__unsafe {  return wc_text_width(fs, s, n);  }}
+int XwcTextEscapement(XFontSet fs, _Xconst wchar_t *__counted_by_or_null(n) s, int n)
+{  return wc_text_width(fs, s, n);  }
 
-int XwcTextExtents(XFontSet fs, _Xconst wchar_t *s, int n,
-                   XRectangle *ink, XRectangle *logical)
-{__unsafe { 
+int XwcTextExtents(XFontSet fs, _Xconst wchar_t *__counted_by_or_null(n) s, int n,
+                   XRectangle *_Nullable ink, XRectangle *_Nullable logical)
+{
     int w = wc_text_width(fs, s, n);
-    MwXFont *__single f = ((MwXFont *__single)(fs_font(fs)));
+    MwXFont *f = fs_font(fs);
     int asc = f ? f->ascent : 10, desc = f ? f->descent : 3;
     XRectangle e = { 0, (short)-asc, (unsigned short)w,
                      (unsigned short)(asc+desc) };
     if (ink) *ink = e;
     if (logical) *logical = e;
     return w;
- }}
+}
 
-int XwcTextPerCharExtents(XFontSet fs, _Xconst wchar_t *s, int n, XRectangle *ink,
-                          XRectangle *logical, int nink, int *num,
-                          XRectangle *ink_ret, XRectangle *logical_ret)
-{__unsafe { 
-    MwXFont *__single f = ((MwXFont *__single)(fs_font(fs)));
+int XwcTextPerCharExtents(XFontSet fs, _Xconst wchar_t *__counted_by_or_null(n) s,
+                          int n,
+                          XRectangle *__counted_by_or_null(nink) _Nullable ink,
+                          XRectangle *__counted_by_or_null(nink) _Nullable logical,
+                          int nink, int *_Nullable num,
+                          XRectangle *_Nullable ink_ret,
+                          XRectangle *_Nullable logical_ret)
+{
+    MwXFont *f = fs_font(fs);
     int asc = f ? f->ascent : 10, desc = f ? f->descent : 3, xoff = 0;
-    for (int i = 0; i < n; i++) {
-        int cw = f && f->rfont ? mw_font_char_width(f->rfont, (unsigned)((const wchar_t *__unsafe_indexable)(s))[i]) : 6;
-        per_char_put(ink, logical, nink, i, xoff, cw, asc, desc);
-        xoff += cw;
-    }
+    if (s && n > 0)
+        for (int i = 0; i < n; i++) {
+            int cw = f && f->rfont ? mw_font_char_width(f->rfont, (unsigned)s[i]) : 6;
+            per_char_put(ink, logical, nink, i, xoff, cw, asc, desc);
+            xoff += cw;
+        }
     return per_char_finish(n, nink, xoff, asc, desc, num, ink_ret,
                            logical_ret);
- }}
+}
 
 /* ---------------------------------------------------------------- Xutf8 */
 
 void Xutf8DrawString(Display *d, Drawable dr, XFontSet fs, GC gc, int x, int y,
-                     _Xconst char *s, int n)
-{__unsafe {  mb_draw(d, dr, fs, gc, x, y, s, n, 0);  }}
+                     _Xconst char *__null_terminated s, int n)
+{  mb_draw(d, dr, fs, gc, x, y, __null_terminated_to_indexable(s), n, 0);  }
 
 void Xutf8DrawImageString(Display *d, Drawable dr, XFontSet fs, GC gc,
-                          int x, int y, _Xconst char *s, int n)
-{__unsafe {  mb_draw(d, dr, fs, gc, x, y, s, n, 1);  }}
+                          int x, int y, _Xconst char *__null_terminated s, int n)
+{  mb_draw(d, dr, fs, gc, x, y, __null_terminated_to_indexable(s), n, 1);  }
 
-int Xutf8TextEscapement(XFontSet fs, _Xconst char *s, int n)
-{__unsafe {  return utf8_text_width(fs, s, n);  }}
+int Xutf8TextEscapement(XFontSet fs, _Xconst char *__null_terminated s, int n)
+{  return utf8_text_width(fs, s, n);  }
 
-int Xutf8TextExtents(XFontSet fs, _Xconst char *s, int n,
-                     XRectangle *ink, XRectangle *logical)
-{__unsafe {  return XmbTextExtents(fs, s, n, ink, logical);  }}
+int Xutf8TextExtents(XFontSet fs, _Xconst char *__null_terminated s, int n,
+                     XRectangle *_Nullable ink, XRectangle *_Nullable logical)
+{  return XmbTextExtents(fs, s, n, ink, logical);  }
 
-int Xutf8TextPerCharExtents(XFontSet fs, _Xconst char *s, int n, XRectangle *ink,
-                            XRectangle *logical, int nink, int *num,
-                            XRectangle *ink_ret, XRectangle *logical_ret)
-{__unsafe {  return XmbTextPerCharExtents(fs, s, n, ink, logical, nink, num, ink_ret, logical_ret);  }}
+int Xutf8TextPerCharExtents(XFontSet fs, _Xconst char *__null_terminated s, int n,
+                            XRectangle *__counted_by_or_null(nink) _Nullable ink,
+                            XRectangle *__counted_by_or_null(nink) _Nullable logical,
+                            int nink, int *_Nullable num,
+                            XRectangle *_Nullable ink_ret,
+                            XRectangle *_Nullable logical_ret)
+{  return XmbTextPerCharExtents(fs, s, n, ink, logical, nink, num, ink_ret, logical_ret);  }
 
 /* XmbResetIC/Xutf8ResetIC/XwcResetIC live in xim.c: resetting an input context
  * also has to tear down the Wayland preedit and flush it as committed text. */
 
 /* ------------------------------------------------------------- OM / OC */
 
-XOM XOpenOM(Display *d, struct _XrmHashBucketRec *db, _Xconst char *res_name,
-            _Xconst char *res_class)
-{__unsafe { 
+XOM _Nullable XOpenOM(Display *d, struct _XrmHashBucketRec *db,
+                      _Xconst char *res_name, _Xconst char *res_class)
+{
     (void)db; (void)res_name; (void)res_class;
-    struct _XOM *__single om = ((struct _XOM *__single)(calloc(1, sizeof *om)));
+    struct _XOM *__single om = calloc(1, sizeof *om);
     if (!om) return NULL;
     om->display = d;
     return om;
- }}
+}
 
-Status XCloseOM(XOM om) {__unsafe {  free(om); return 1;  }}
-Display *XDisplayOfOM(XOM om) {__unsafe {  return om ? om->display : NULL;  }}
-char *XLocaleOfOM(XOM om) {__unsafe {  (void)om; return (char *)"C";  }}
-char *XGetOMValues(XOM om, ...) {__unsafe {  (void)om; return NULL;  }}
-char *XSetOMValues(XOM om, ...) {__unsafe {  (void)om; return NULL;  }}
+Status XCloseOM(XOM om) {  free(om); return 1;  }
+Display *_Nullable XDisplayOfOM(XOM om) {  return om ? om->display : NULL;  }
+char *_Nullable XLocaleOfOM(XOM om) {  (void)om; static _Thread_local char loc[] = "C"; return loc;  }
+char *_Nullable XGetOMValues(XOM om, ...) {  (void)om; return NULL;  }
+char *_Nullable XSetOMValues(XOM om, ...) {  (void)om; return NULL;  }
 
-XOC XCreateOC(XOM om, ...)
-{__unsafe { 
-    struct _XOC *__single oc = ((struct _XOC *__single)(calloc(1, sizeof *oc)));
+XOC _Nullable XCreateOC(XOM om, ...)
+{
+    struct _XOC *__single oc = calloc(1, sizeof *oc);
     if (!oc) return NULL;
     oc->om = om;
     return oc;
- }}
-void XDestroyOC(XOC oc) {__unsafe {  free(oc);  }}
-XOM XOMOfOC(XOC oc) {__unsafe {  return oc ? oc->om : NULL;  }}
-char *XGetOCValues(XOC oc, ...) {__unsafe {  (void)oc; return NULL;  }}
-char *XSetOCValues(XOC oc, ...) {__unsafe {  (void)oc; return NULL;  }}
+}
+void XDestroyOC(XOC oc) {  free(oc);  }
+XOM _Nullable XOMOfOC(XOC oc) {  return oc ? oc->om : NULL;  }
+char *_Nullable XGetOCValues(XOC oc, ...) {  (void)oc; return NULL;  }
+char *_Nullable XSetOCValues(XOC oc, ...) {  (void)oc; return NULL;  }
 
 /* --------------------------------------------------- wc text properties */
+
+/* The public XTextProperty carries value as a raw unsigned char * plus
+ * nitems, with no Safe C bounds annotation in the system header.  The
+ * NUL-separated property conversions below therefore stay in audited unsafe
+ * blocks, as does XwcFreeStringList over that NULL-terminated wchar_t** list. */
 
 /* As in libX11: the strings NUL-separated, nitems not counting the final
  * NUL, and the encoding by `style` -- XStringStyle is Latin-1 STRING (a
@@ -309,7 +376,7 @@ int XwcTextPropertyToTextList(Display *d, const XTextProperty *tp,
         if (!w) { XwcFreeStringList(v); return XNoMemory; }
         int j = 0;
         while (p < end)
-            ((wchar_t *__unsafe_indexable)(w))[j++] = utf8 ? (wchar_t)utf8_next(&p, end)
+            ((wchar_t *__unsafe_indexable)(w))[j++] = utf8 ? (wchar_t)utf8_next_ptr(&p, end)
                           : (wchar_t)(unsigned char)*({ const char *__mw_old = (p); (p) = ((const char *)mw_forge((( (const char *__unsafe_indexable)(p)) + (1)))); __mw_old; });      /* Latin-1 */
         ((wchar_t * *__unsafe_indexable)(v))[i++] = w;
         start = k + 1;
@@ -328,61 +395,62 @@ void XwcFreeStringList(wchar_t **list)
  }}
 
 void XmbDrawText(Display *d, Drawable dr, GC gc, int x, int y,
-                 XmbTextItem *items, int nitems)
-{__unsafe { 
+                 XmbTextItem *__counted_by_or_null(nitems) items, int nitems)
+{
     if (!items) return;
     for (int i = 0; i < nitems; i++) {
-        x += ((XmbTextItem *__unsafe_indexable)(items))[i].delta;
-        if (((XmbTextItem *__unsafe_indexable)(items))[i].font_set && ((XmbTextItem *__unsafe_indexable)(items))[i].chars && ((XmbTextItem *__unsafe_indexable)(items))[i].nchars > 0) {
-            XmbDrawString(d, dr, ((XmbTextItem *__unsafe_indexable)(items))[i].font_set, gc, x, y,
-                          ((XmbTextItem *__unsafe_indexable)(items))[i].chars, ((XmbTextItem *__unsafe_indexable)(items))[i].nchars);
-            x += XmbTextEscapement(((XmbTextItem *__unsafe_indexable)(items))[i].font_set,
-                                   ((XmbTextItem *__unsafe_indexable)(items))[i].chars, ((XmbTextItem *__unsafe_indexable)(items))[i].nchars);
+        x += items[i].delta;
+        if (items[i].font_set && items[i].chars && items[i].nchars > 0) {
+            mb_draw(d, dr, items[i].font_set, gc, x, y,
+                    items[i].chars, items[i].nchars, 0);
+            x += utf8_width_n(items[i].font_set, items[i].chars,
+                              items[i].nchars);
         }
     }
- }}
+ }
 
 void XwcDrawText(Display *d, Drawable dr, GC gc, int x, int y,
-                 XwcTextItem *items, int nitems)
-{__unsafe { 
+                 XwcTextItem *__counted_by_or_null(nitems) items, int nitems)
+{
     if (!items) return;
     for (int i = 0; i < nitems; i++) {
-        x += ((XwcTextItem *__unsafe_indexable)(items))[i].delta;
-        if (((XwcTextItem *__unsafe_indexable)(items))[i].font_set && ((XwcTextItem *__unsafe_indexable)(items))[i].chars && ((XwcTextItem *__unsafe_indexable)(items))[i].nchars > 0) {
-            XwcDrawString(d, dr, ((XwcTextItem *__unsafe_indexable)(items))[i].font_set, gc, x, y,
-                          ((XwcTextItem *__unsafe_indexable)(items))[i].chars, ((XwcTextItem *__unsafe_indexable)(items))[i].nchars);
-            x += XwcTextEscapement(((XwcTextItem *__unsafe_indexable)(items))[i].font_set,
-                                   ((XwcTextItem *__unsafe_indexable)(items))[i].chars, ((XwcTextItem *__unsafe_indexable)(items))[i].nchars);
+        x += items[i].delta;
+        if (items[i].font_set && items[i].chars && items[i].nchars > 0) {
+            wc_draw(d, dr, items[i].font_set, gc, x, y,
+                    items[i].chars, items[i].nchars, 0);
+            x += wc_text_width(items[i].font_set, items[i].chars,
+                               items[i].nchars);
         }
     }
- }}
+ }
 
 void Xutf8DrawText(Display *d, Drawable dr, GC gc, int x, int y,
-                   XmbTextItem *items, int nitems)
-{__unsafe { 
+                   XmbTextItem *__counted_by_or_null(nitems) items, int nitems)
+{
     if (!items) return;
     for (int i = 0; i < nitems; i++) {
-        x += ((XmbTextItem *__unsafe_indexable)(items))[i].delta;
-        if (((XmbTextItem *__unsafe_indexable)(items))[i].font_set && ((XmbTextItem *__unsafe_indexable)(items))[i].chars && ((XmbTextItem *__unsafe_indexable)(items))[i].nchars > 0) {
-            Xutf8DrawString(d, dr, ((XmbTextItem *__unsafe_indexable)(items))[i].font_set, gc, x, y,
-                            ((XmbTextItem *__unsafe_indexable)(items))[i].chars, ((XmbTextItem *__unsafe_indexable)(items))[i].nchars);
-            x += Xutf8TextEscapement(((XmbTextItem *__unsafe_indexable)(items))[i].font_set,
-                                     ((XmbTextItem *__unsafe_indexable)(items))[i].chars, ((XmbTextItem *__unsafe_indexable)(items))[i].nchars);
+        x += items[i].delta;
+        if (items[i].font_set && items[i].chars && items[i].nchars > 0) {
+            mb_draw(d, dr, items[i].font_set, gc, x, y,
+                    items[i].chars, items[i].nchars, 0);
+            x += utf8_width_n(items[i].font_set, items[i].chars,
+                              items[i].nchars);
         }
     }
- }}
+ }
 
 char *XLocaleOfFontSet(XFontSet font_set)
-{__unsafe { 
+{
     (void)font_set;
-    return (char *)"C";
- }}
+    static _Thread_local char loc[] = "C";
+    return loc;
+ }
 
-Bool XContextDependentDrawing(XFontSet font_set) {__unsafe {  (void)font_set; return False;  }}
-Bool XContextualDrawing(XFontSet font_set)       {__unsafe {  (void)font_set; return False;  }}
-Bool XDirectionalDependentDrawing(XFontSet font_set) {__unsafe {  (void)font_set; return False;  }}
+Bool XContextDependentDrawing(XFontSet font_set) {  (void)font_set; return False;  }
+Bool XContextualDrawing(XFontSet font_set)       {  (void)font_set; return False;  }
+Bool XDirectionalDependentDrawing(XFontSet font_set) {  (void)font_set; return False;  }
 
-const char *XDefaultString(void) {__unsafe {  return "";  }}
+const char *XDefaultString(void) {  return "";  }
 
 /* ---------------------------------------- multibyte / UTF-8 text properties
  *
@@ -404,7 +472,7 @@ static bool locale_is_utf8(void)
 /* Decode one character of `p` in the given input encoding. */
 static unsigned int text_next(const char **p, const char *end, bool utf8)
 {__unsafe { 
-    if (utf8) return utf8_next(p, end);
+    if (utf8) return utf8_next_ptr(p, end);
     return (unsigned char)*({ const char *__mw_old = (*p); (*p) = ((const char *)mw_forge((( (const char *__unsafe_indexable)(*p)) + (1)))); __mw_old; });
  }}
 

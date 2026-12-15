@@ -1339,17 +1339,18 @@ void mw_font_char_metrics(const MwFont *f, unsigned int ch,
     if (rbearing) *rbearing = rb;
  }}
 
-int mw_font_text_width_utf8(const MwFont *f, const char *s, int len)
+int mw_font_text_width_utf8(const MwFont *f,
+                            const char *__sized_by(len) s, int len)
 {__unsafe { 
     MwFont *__single m = ((MwFont *__single)((MwFont *)f));
     if (!m || !s) return 0;
-    if (len < 0) len = (int)strlen(s);
+    int n = len < 0 ? (int)strlen(s) : len;
     int total = 0, i = 0;
-    while (i < len) {
+    while (i < n) {
         unsigned int ch = (unsigned char)((const char *__unsafe_indexable)(s))[i++];
-        if (ch >= 0xF0 && i + 2 < len) { ch = ((ch & 7) << 18) | ((((const char *__unsafe_indexable)(s))[i]&0x3F)<<12) | ((((const char *__unsafe_indexable)(s))[i+1]&0x3F)<<6) | (((const char *__unsafe_indexable)(s))[i+2]&0x3F); i += 3; }
-        else if (ch >= 0xE0 && i + 1 < len) { ch = ((ch & 0xF) << 12) | ((((const char *__unsafe_indexable)(s))[i]&0x3F)<<6) | (((const char *__unsafe_indexable)(s))[i+1]&0x3F); i += 2; }
-        else if (ch >= 0xC0 && i < len) { ch = ((ch & 0x1F) << 6) | (((const char *__unsafe_indexable)(s))[i]&0x3F); i += 1; }
+        if (ch >= 0xF0 && i + 2 < n) { ch = ((ch & 7) << 18) | ((((const char *__unsafe_indexable)(s))[i]&0x3F)<<12) | ((((const char *__unsafe_indexable)(s))[i+1]&0x3F)<<6) | (((const char *__unsafe_indexable)(s))[i+2]&0x3F); i += 3; }
+        else if (ch >= 0xE0 && i + 1 < n) { ch = ((ch & 0xF) << 12) | ((((const char *__unsafe_indexable)(s))[i]&0x3F)<<6) | (((const char *__unsafe_indexable)(s))[i+1]&0x3F); i += 2; }
+        else if (ch >= 0xC0 && i < n) { ch = ((ch & 0x1F) << 6) | (((const char *__unsafe_indexable)(s))[i]&0x3F); i += 1; }
         total += mw_font_char_width(m, ch);
     }
     return total;

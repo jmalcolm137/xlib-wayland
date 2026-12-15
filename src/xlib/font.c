@@ -443,7 +443,7 @@ static int draw_latin1(Display *d, Drawable dr, GC gc, int x, int y,
 
 /* UTF-8 text for the Xmb/Xutf8 entry points. */
 int mw_draw_utf8(Display *d, Drawable dr, GC gc, int x, int y,
-                 const char *s, int length, int fill_bg)
+                 const char *__sized_by(length) s, int length, int fill_bg)
 {__unsafe { 
     return draw_glyphs(d, dr, gc, x, y, (const unsigned char *)mw_cstr(s), length, fill_bg);
  }}

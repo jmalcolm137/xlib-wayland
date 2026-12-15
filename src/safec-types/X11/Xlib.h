@@ -63,4 +63,68 @@ int XCloseDisplay(Display *dpy);
 int XBell(Display *dpy, int percent);
 Status XGetWindowAttributes(Display *dpy, Window w,
                            XWindowAttributes *window_attributes_return);
+XOM _Nullable XOpenOM(Display *d, struct _XrmHashBucketRec *db,
+                      _Xconst char *res_name, _Xconst char *res_class);
+Status XCloseOM(XOM om);
+Display *_Nullable XDisplayOfOM(XOM om);
+char *_Nullable XLocaleOfOM(XOM om);
+char *_Nullable XGetOMValues(XOM om, ...);
+char *_Nullable XSetOMValues(XOM om, ...);
+XOC _Nullable XCreateOC(XOM om, ...);
+void XDestroyOC(XOC oc);
+XOM _Nullable XOMOfOC(XOC oc);
+char *_Nullable XGetOCValues(XOC oc, ...);
+char *_Nullable XSetOCValues(XOC oc, ...);
+int XmbTextEscapement(XFontSet fs, _Xconst char *__null_terminated s, int n);
+int XwcTextEscapement(XFontSet fs,
+                      _Xconst wchar_t *__counted_by_or_null(n) s, int n);
+int Xutf8TextEscapement(XFontSet fs, _Xconst char *__null_terminated s, int n);
+int XmbTextExtents(XFontSet fs, _Xconst char *__null_terminated s, int n,
+                   XRectangle *_Nullable ink, XRectangle *_Nullable logical);
+int XwcTextExtents(XFontSet fs,
+                   _Xconst wchar_t *__counted_by_or_null(n) s, int n,
+                   XRectangle *_Nullable ink, XRectangle *_Nullable logical);
+int Xutf8TextExtents(XFontSet fs, _Xconst char *__null_terminated s, int n,
+                     XRectangle *_Nullable ink, XRectangle *_Nullable logical);
+Status XmbTextPerCharExtents(XFontSet fs, _Xconst char *__null_terminated s,
+                             int n,
+                             XRectangle *__counted_by_or_null(nink) _Nullable ink,
+                             XRectangle *__counted_by_or_null(nink) _Nullable logical,
+                             int nink, int *_Nullable num,
+                             XRectangle *_Nullable ink_ret,
+                             XRectangle *_Nullable logical_ret);
+Status XwcTextPerCharExtents(XFontSet fs,
+                             _Xconst wchar_t *__counted_by_or_null(n) s,
+                             int n,
+                             XRectangle *__counted_by_or_null(nink) _Nullable ink,
+                             XRectangle *__counted_by_or_null(nink) _Nullable logical,
+                             int nink, int *_Nullable num,
+                             XRectangle *_Nullable ink_ret,
+                             XRectangle *_Nullable logical_ret);
+Status Xutf8TextPerCharExtents(XFontSet fs, _Xconst char *__null_terminated s,
+                               int n,
+                               XRectangle *__counted_by_or_null(nink) _Nullable ink,
+                               XRectangle *__counted_by_or_null(nink) _Nullable logical,
+                               int nink, int *_Nullable num,
+                               XRectangle *_Nullable ink_ret,
+                               XRectangle *_Nullable logical_ret);
+void XmbDrawString(Display *d, Drawable dr, XFontSet fs, GC gc, int x, int y,
+                   _Xconst char *__null_terminated s, int n);
+void XwcDrawString(Display *d, Drawable dr, XFontSet fs, GC gc, int x, int y,
+                   _Xconst wchar_t *__counted_by_or_null(n) s, int n);
+void Xutf8DrawString(Display *d, Drawable dr, XFontSet fs, GC gc, int x, int y,
+                     _Xconst char *__null_terminated s, int n);
+void XmbDrawImageString(Display *d, Drawable dr, XFontSet fs, GC gc,
+                        int x, int y, _Xconst char *__null_terminated s, int n);
+void XwcDrawImageString(Display *d, Drawable dr, XFontSet fs, GC gc,
+                        int x, int y,
+                        _Xconst wchar_t *__counted_by_or_null(n) s, int n);
+void Xutf8DrawImageString(Display *d, Drawable dr, XFontSet fs, GC gc,
+                          int x, int y, _Xconst char *__null_terminated s, int n);
+void XmbDrawText(Display *d, Drawable dr, GC gc, int x, int y,
+                 XmbTextItem *__counted_by_or_null(nitems) items, int nitems);
+void XwcDrawText(Display *d, Drawable dr, GC gc, int x, int y,
+                 XwcTextItem *__counted_by_or_null(nitems) items, int nitems);
+void Xutf8DrawText(Display *d, Drawable dr, GC gc, int x, int y,
+                   XmbTextItem *__counted_by_or_null(nitems) items, int nitems);
 #endif
