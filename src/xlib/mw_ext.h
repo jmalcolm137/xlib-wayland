@@ -91,8 +91,8 @@ MW_EXPORT void          mw_xdamage_add(Display *d, Drawable drawable,
 /* SHAPE bridge (libXext's XShape* API; same arguments as the X calls) */
 MW_EXPORT void        mw_shape_combine_rectangles(Display *d, Window dest, int kind,
                                                   int x_off, int y_off,
-                                                  XRectangle *rects, int n_rects,
-                                                  int op, int ordering);
+                                                  XRectangle *__counted_by(n_rects) _Nullable rects,
+                                                  int n_rects, int op, int ordering);
 MW_EXPORT void        mw_shape_combine_mask(Display *d, Window dest, int kind,
                                             int x_off, int y_off, Pixmap src, int op);
 MW_EXPORT void        mw_shape_combine_shape(Display *d, Window dest, int kind,

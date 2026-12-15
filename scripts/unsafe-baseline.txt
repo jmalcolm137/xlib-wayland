@@ -49,7 +49,7 @@
   53 src/xlib/xmb.c
    4 src/xlib/xresources.c
   19 src/xlib/xsettings.c
-   7 src/xlib/xshape.c
+   3 src/xlib/xshape.c
    1 src/xlib/xtcompat.c
   73 src/xrandr/xrandr.c
   24 tests/clip_wl.c

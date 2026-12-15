@@ -10,14 +10,15 @@
 #include <stdlib.h>
 #include <string.h>
 
-void mw_shape_init(Display *d) {__unsafe {  (void)d;  }}
+void mw_shape_init(Display *d) { (void)d; }
 
 void mw_shape_combine_rectangles(Display *d, Window dest, int kind, int x_off,
-                             int y_off, XRectangle *rects, int n_rects,
-                             int op, int ordering)
-{__unsafe { 
+                             int y_off,
+                             XRectangle *__counted_by(n_rects) _Nullable rects,
+                             int n_rects, int op, int ordering)
+{
     (void)ordering;
-    MwWindow *__single w = ((MwWindow *__single)(mw_window(d, dest)));
+    MwWindow *w = mw_window(d, dest);
     if (!w) return;
     if (kind != ShapeBounding && kind != ShapeClip) return;
     if (!w->has_shape) {
@@ -26,10 +27,13 @@ void mw_shape_combine_rectangles(Display *d, Window dest, int kind, int x_off,
     }
     pixman_region32_t add;
     pixman_region32_init(&add);
-    for (int i = 0; i < n_rects; i++)
-        pixman_region32_union_rect(&add, &add, ((XRectangle *__unsafe_indexable)(rects))[i].x + x_off,
-                                   ((XRectangle *__unsafe_indexable)(rects))[i].y + y_off, ((XRectangle *__unsafe_indexable)(rects))[i].width,
-                                   ((XRectangle *__unsafe_indexable)(rects))[i].height);
+    if (rects)
+        for (int i = 0; i < n_rects; i++)
+            pixman_region32_union_rect(&add, &add,
+                                       rects[i].x + x_off,
+                                       rects[i].y + y_off,
+                                       rects[i].width,
+                                       rects[i].height);
     switch (op) {
     case ShapeSet:      pixman_region32_copy(&w->shape, &add); break;
     case ShapeUnion:    pixman_region32_union(&w->shape, &w->shape, &add); break;
@@ -47,11 +51,11 @@ void mw_shape_combine_rectangles(Display *d, Window dest, int kind, int x_off,
     }
     pixman_region32_fini(&add);
     mw_window_damage(w);
- }}
+}
 
 void mw_shape_combine_mask(Display *d, Window dest, int kind, int x_off, int y_off,
                        Pixmap src, int op)
-{__unsafe { 
+{__unsafe {
     MwWindow *__single w = ((MwWindow *__single)(mw_window(d, dest)));
     if (!w) return;
     if (kind != ShapeBounding && kind != ShapeClip) return;
@@ -99,13 +103,13 @@ void mw_shape_combine_mask(Display *d, Window dest, int kind, int x_off, int y_o
     mw_shape_combine_rectangles(d, dest, kind, x_off, y_off,
                                 rects, (int)nrects, op, YXBanded);
     free(rects);
- }}
+}}
 
 void mw_shape_combine_shape(Display *d, Window dest, int kind, int x_off, int y_off,
                         Window src, int src_kind, int op)
-{__unsafe { 
+{__unsafe {
     (void)src_kind;
-    MwWindow *__single s = ((MwWindow *__single)(mw_window(d, src)));
+    MwWindow *s = mw_window(d, src);
     if (s && s->has_shape) {
         int n = 0;
         pixman_box32_t *__single boxes = ((pixman_box32_t *__single)(pixman_region32_rectangles(&s->shape, &n)));
@@ -124,25 +128,25 @@ void mw_shape_combine_shape(Display *d, Window dest, int kind, int x_off, int y_
     XRectangle box = { (short)x_off, (short)y_off,
                        (unsigned short)(s ? s->w : 0), (unsigned short)(s ? s->h : 0) };
     mw_shape_combine_rectangles(d, dest, kind, 0, 0, &box, 1, op, 0);
- }}
+}}
 
 void mw_shape_offset_shape(Display *d, Window dest, int kind, int x_off, int y_off)
-{__unsafe { 
+{
     (void)kind;
-    MwWindow *__single w = ((MwWindow *__single)(mw_window(d, dest)));
+    MwWindow *w = mw_window(d, dest);
     if (w && w->has_shape) {
         pixman_region32_translate(&w->shape, x_off, y_off);
         mw_window_damage(w);
     }
- }}
+}
 
 Status mw_shape_query_extents(Display *d, Window w, Bool *bounding_shaped,
                           int *xbs, int *ybs, unsigned int *wbs,
                           unsigned int *hbs, Bool *clip_shaped,
                           int *xcs, int *ycs, unsigned int *wcs,
                           unsigned int *hcs)
-{__unsafe { 
-    MwWindow *__single win = ((MwWindow *__single)(mw_window(d, w)));
+{
+    MwWindow *win = mw_window(d, w);
     if (!win) return 0;
     if (bounding_shaped) *bounding_shaped = win->has_shape;
     if (win->has_shape) {
@@ -163,13 +167,13 @@ Status mw_shape_query_extents(Display *d, Window w, Bool *bounding_shaped,
     if (wcs) *wcs = (unsigned int)win->w;
     if (hcs) *hcs = (unsigned int)win->h;
     return 1;
- }}
+}
 
 XRectangle *mw_shape_get_rectangles(Display *d, Window w, int kind, int *count,
                                 int *ordering)
-{__unsafe { 
+{__unsafe {
     (void)kind;
-    MwWindow *__single win = ((MwWindow *__single)(mw_window(d, w)));
+    MwWindow *win = mw_window(d, w);
     if (count) *count = 0;
     if (ordering) *ordering = 0;
     if (!win) return NULL;
@@ -191,4 +195,4 @@ XRectangle *mw_shape_get_rectangles(Display *d, Window w, int kind, int *count,
     if (count) *count = n;
     pixman_region32_fini(&reg);
     return out;
- }}
+}}
