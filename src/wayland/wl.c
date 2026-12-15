@@ -11,73 +11,88 @@
 #include <errno.h>
 #include <poll.h>
 
+/* Wayland callback user data carries the Display * in this shim. */
+__unsafe static Display *wl_display_data(void *data)
+{
+    return (Display *)data;
+}
+
+/* Wayland's generated protocol wrappers return type-erased proxy pointers and
+ * take void * callback data; keep those two casts in audited macros. */
+#define WL_BIND(field, iface, version) do { \
+    __unsafe { (field) = (__typeof__(field))wl_registry_bind(reg, name, &(iface), (uint32_t)(version)); } \
+} while (0)
+
+#define WL_ADD_LISTENER(fn, proxy, listener, data) do { \
+    __unsafe { (void)fn((proxy), &(listener), (void *)(data)); } \
+} while (0)
+
+/* poll(2) takes a pollfd array whose length is only a separate argument; this
+ * wrapper carries the checked count into the syscall boundary. */
+__unsafe static int wl_poll(struct pollfd *__counted_by(n) fds, nfds_t n,
+                            int timeout)
+{
+    return poll(fds, n, timeout);
+}
+
 static void registry_global(void *data, struct wl_registry *reg, uint32_t name,
                             const char *interface, uint32_t version)
-{__unsafe { 
-    Display *__single d = ((Display *__single)(data));
+{
+    Display *__single d = wl_display_data(data);
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
 
     if (strcmp(interface, wl_compositor_interface.name) == 0 &&
                dp->wl_compositor == NULL) {
         uint32_t v = version < 5 ? version : 5;
-        dp->wl_compositor = wl_registry_bind(reg, name, &wl_compositor_interface, v);
+        WL_BIND(dp->wl_compositor, wl_compositor_interface, v);
     } else if (strcmp(interface, wl_shm_interface.name) == 0 &&
                dp->wl_shm == NULL) {
-        dp->wl_shm = wl_registry_bind(reg, name, &wl_shm_interface, 1);
+        WL_BIND(dp->wl_shm, wl_shm_interface, 1);
     } else if (strcmp(interface, xdg_wm_base_interface.name) == 0 &&
                dp->wm_base == NULL) {
         uint32_t v = version < 6 ? version : 6;
-        dp->wm_base = wl_registry_bind(reg, name, &xdg_wm_base_interface, v);
+        WL_BIND(dp->wm_base, xdg_wm_base_interface, v);
     } else if (strcmp(interface, wl_seat_interface.name) == 0 &&
                dp->wl_seat == NULL) {
         uint32_t v = version < 7 ? version : 7;
-        dp->wl_seat = wl_registry_bind(reg, name, &wl_seat_interface, v);
-        /* The compositor sends wl_seat.capabilities in response to the bind,
-         * during the next roundtrip.  The listener must be installed *now* or
-         * the capabilities event is missed and we never bind wl_pointer or
-         * wl_keyboard (no input at all). */
-        mw_input_init((Display *)d, dp->wl_seat);
+        struct wl_seat *__single seat = NULL;
+        WL_BIND(seat, wl_seat_interface, v);
+        if (seat) {
+            dp->wl_seat = seat;
+            mw_input_init(d, seat);
+        }
     } else if (strcmp(interface, wl_output_interface.name) == 0 &&
                dp->wl_output == NULL) {
         uint32_t v = version < 3 ? version : 3;
-        dp->wl_output = wl_registry_bind(reg, name, &wl_output_interface, v);
+        WL_BIND(dp->wl_output, wl_output_interface, v);
         dp->wl_output_name = name;
     } else if (strcmp(interface, zxdg_decoration_manager_v1_interface.name) == 0 &&
                dp->deco_mgr == NULL) {
-        dp->deco_mgr = wl_registry_bind(reg, name,
-                          &zxdg_decoration_manager_v1_interface, 1);
+        WL_BIND(dp->deco_mgr, zxdg_decoration_manager_v1_interface, 1);
     } else if (strcmp(interface, wp_viewporter_interface.name) == 0 &&
                dp->viewporter == NULL) {
-        dp->viewporter = wl_registry_bind(reg, name,
-                          &wp_viewporter_interface, version < 1 ? version : 1);
+        WL_BIND(dp->viewporter, wp_viewporter_interface, version < 1 ? version : 1);
     } else if (strcmp(interface, wl_data_device_manager_interface.name) == 0 &&
                dp->dnd_mgr == NULL) {
-        dp->dnd_mgr = wl_registry_bind(reg, name,
-                          &wl_data_device_manager_interface, version < 3 ? version : 3);
+        WL_BIND(dp->dnd_mgr, wl_data_device_manager_interface,
+                version < 3 ? version : 3);
     } else if (strcmp(interface, zwp_text_input_manager_v3_interface.name) == 0 &&
                dp->text_input_mgr == NULL) {
-        /* Client side of the input-method protocol: our XIM bridge uses this to
-         * receive preedit/commit from a compositor-run IME (xim.c). */
-        dp->text_input_mgr = wl_registry_bind(reg, name,
-                          &zwp_text_input_manager_v3_interface, 1);
+        WL_BIND(dp->text_input_mgr, zwp_text_input_manager_v3_interface, 1);
     } else if (strcmp(interface, zwp_primary_selection_device_manager_v1_interface.name) == 0 &&
                dp->primary_mgr == NULL) {
-        /* PRIMARY selection (select-to-paste); bridged to the X PRIMARY
-         * selection in clipboard.c. */
-        dp->primary_mgr = wl_registry_bind(reg, name,
-                          &zwp_primary_selection_device_manager_v1_interface, 1);
+        WL_BIND(dp->primary_mgr, zwp_primary_selection_device_manager_v1_interface, 1);
     } else if (strcmp(interface, ext_input_observation_manager_v1_interface.name) == 0 &&
                dp->input_observation_mgr == NULL) {
-        dp->input_observation_mgr = wl_registry_bind(reg, name,
-                          &ext_input_observation_manager_v1_interface, 1);
+        WL_BIND(dp->input_observation_mgr, ext_input_observation_manager_v1_interface, 1);
         dp->input_obs_name = name;
     }
- }}
+ }
 
 static void registry_global_remove(void *data, struct wl_registry *reg, uint32_t name)
-{__unsafe { 
+{
     (void)reg;
-    Display *__single d = ((Display *__single)(data));
+    Display *__single d = wl_display_data(data);
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (dp->wl_output && name == dp->wl_output_name) {
         wl_output_destroy(dp->wl_output);
@@ -88,7 +103,7 @@ static void registry_global_remove(void *data, struct wl_registry *reg, uint32_t
         dp->input_observation_mgr = NULL;
         dp->input_obs_name = 0;
     }
- }}
+ }
 
 static const struct wl_registry_listener registry_listener = {
     .global = registry_global,
@@ -96,10 +111,10 @@ static const struct wl_registry_listener registry_listener = {
 };
 
 static void wm_base_ping(void *data, struct xdg_wm_base *base, uint32_t serial)
-{__unsafe { 
+{
     (void)data;
     xdg_wm_base_pong(base, serial);
- }}
+ }
 
 static const struct xdg_wm_base_listener wm_base_listener = {
     .ping = wm_base_ping,
@@ -110,25 +125,20 @@ static const struct xdg_wm_base_listener wm_base_listener = {
 static void output_geometry(void *data, struct wl_output *o, int32_t x, int32_t y,
                             int32_t pw, int32_t ph, int32_t subpixel,
                             const char *make, const char *model, int32_t transform)
-{__unsafe { 
+{
     (void)o; (void)x; (void)y; (void)subpixel;
     (void)make; (void)model; (void)transform;
-    /* Physical size in millimetres; 0 means the compositor does not know it.
-     * XRandR (and thus GDK) turns pixel size + mm into a real DPI, which GIMP
-     * and others use to size their UI. */
-    Display *__single d = ((Display *__single)(data));
+    Display *__single d = wl_display_data(data);
     MWD(d)->output_pw = pw;
     MWD(d)->output_ph = ph;
- }}
+ }
 
 static void output_mode(void *data, struct wl_output *o, uint32_t flags,
                         int32_t width, int32_t height, int32_t refresh)
-{__unsafe { 
+{
     (void)o;
-    Display *__single d = ((Display *__single)(data));
+    Display *__single d = wl_display_data(data);
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
-    /* Clients divide by DisplayWidth/Height; a zero or negative mode from the
-     * compositor must not reach the screen. */
     if ((flags & WL_OUTPUT_MODE_CURRENT) && width > 0 && height > 0 &&
         width <= 65535 && height <= 65535) {
         dp->output_mode_w = width;
@@ -137,31 +147,25 @@ static void output_mode(void *data, struct wl_output *o, uint32_t flags,
         dp->output_w = width;
         dp->output_h = height;
         if (dp->screens) {
-            ((Screen *__unsafe_indexable)(dp->screens))[0].width = width;
-            ((Screen *__unsafe_indexable)(dp->screens))[0].height = height;
+            dp->screens[0].width = width;
+            dp->screens[0].height = height;
         }
     }
- }}
-static void output_scale(void *data, struct wl_output *o, int32_t f)
-{__unsafe { 
-    (void)o;
-    /* MW_FORCE_SCALE overrides the compositor's scale, so the HiDPI path can
-     * be exercised on an unscaled display (test aid; see docs). */
-    const char *__single force = mw_cstr(mw_getenv("MW_FORCE_SCALE"));
-    if (force && mw_parse_int(force) > 0) f = mw_parse_int(force);
-    if (f > 0) MWD((Display *)data)->output_scale = f;
- }}
+ }
 
-/* wl_output.done arrives after geometry/mode/scale, so this is where the
- * logical size is finalised.  GTK2 has no HiDPI support: 1 logical pixel is
- * presented as `scale` physical pixels, so the screen the application sees is
- * mode/scale, and GDK's DPI (logical pixels per millimetre) comes out as the
- * physical DPI divided by the scale -- which is exactly what a non-scaled
- * client should lay its UI out for. */
-static void output_done(void *data, struct wl_output *o)
-{__unsafe { 
+static void output_scale(void *data, struct wl_output *o, int32_t f)
+{
     (void)o;
-    Display *__single d = ((Display *__single)(data));
+    const char *__null_terminated _Nullable force =
+        mw_secure_getenv("MW_FORCE_SCALE");
+    if (force && mw_parse_int(force) > 0) f = mw_parse_int(force);
+    if (f > 0) MWD(wl_display_data(data))->output_scale = f;
+ }
+
+static void output_done(void *data, struct wl_output *o)
+{
+    (void)o;
+    Display *__single d = wl_display_data(data);
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     int scale = dp->output_scale > 0 ? dp->output_scale : 1;
     int w = dp->output_mode_w > 0 ? dp->output_mode_w / scale : dp->output_w;
@@ -171,12 +175,14 @@ static void output_done(void *data, struct wl_output *o)
     dp->output_w = w;
     dp->output_h = h;
     if (dp->screens) {
-        ((Screen *__unsafe_indexable)(dp->screens))[0].width = w;
-        ((Screen *__unsafe_indexable)(dp->screens))[0].height = h;
+        dp->screens[0].width = w;
+        dp->screens[0].height = h;
     }
- }}
-static void output_name(void *data, struct wl_output *o, const char *n) {__unsafe {  (void)data;(void)o;(void)n;  }}
-static void output_description(void *data, struct wl_output *o, const char *n) {__unsafe {  (void)data;(void)o;(void)n;  }}
+ }
+static void output_name(void *data, struct wl_output *o, const char *n)
+{  (void)data; (void)o; (void)n;  }
+static void output_description(void *data, struct wl_output *o, const char *n)
+{  (void)data; (void)o; (void)n;  }
 
 static const struct wl_output_listener output_listener = {
     .geometry = output_geometry,
@@ -188,45 +194,40 @@ static const struct wl_output_listener output_listener = {
 };
 
 int mw_wl_connect(XDisplayImpl *dp, const char *name)
-{__unsafe { 
-    struct wl_display *__single disp = ((struct wl_display *__single)(wl_display_connect(name)));
+{
+    struct wl_display *disp = wl_display_connect(name);
     if (!disp) return -1;
     dp->wl_display = disp;
     dp->wl_fd = wl_display_get_fd(disp);
-    dp->fd = dp->wl_fd;   /* replaced by the wakeup pipe once that starts */
+    dp->fd = dp->wl_fd;
 
     dp->wl_registry = wl_display_get_registry(disp);
-    wl_registry_add_listener(dp->wl_registry, &registry_listener, (Display *)dp);
-    wl_display_roundtrip(disp);   /* discover globals; queue the binds */
+    WL_ADD_LISTENER(wl_registry_add_listener, dp->wl_registry,
+                    registry_listener, dp);
+    wl_display_roundtrip(disp);
 
-    /* Attach the output listener before the roundtrip that flushes the binds:
-     * the compositor sends the geometry/mode events in response to the bind,
-     * and adding the listener afterwards would miss them, leaving the screen
-     * size at the default (so windows were sized for the wrong display). */
     if (dp->wl_output)
-        wl_output_add_listener(dp->wl_output, &output_listener, (Display *)dp);
-    wl_display_roundtrip(disp);   /* second pass for output modes etc. */
+        WL_ADD_LISTENER(wl_output_add_listener, dp->wl_output,
+                        output_listener, dp);
+    wl_display_roundtrip(disp);
 
     if (!dp->wl_compositor || !dp->wl_shm || !dp->wm_base) {
         mw_wl_disconnect(dp);
         return -1;
     }
-    xdg_wm_base_add_listener(dp->wm_base, &wm_base_listener, (Display *)dp);
-
-    /* Start the fd-wakeup helper now that the connection is live (no-op if it
-     * cannot be created; XConnectionNumber then falls back to the Wayland fd). */
+    WL_ADD_LISTENER(xdg_wm_base_add_listener, dp->wm_base,
+                    wm_base_listener, dp);
     mw_wakeup_start(dp);
-
     return 0;
- }}
+ }
 
 void mw_wl_disconnect(XDisplayImpl *dp)
-{__unsafe { 
+{
     if (!dp->wl_display) return;
     mw_wakeup_stop(dp);
-    mw_broker_fini((Display *)dp);
-    mw_clipboard_fini((Display *)dp);
-    if (dp->wl_seat) mw_input_fini((Display *)dp);
+    mw_broker_fini(dp);
+    mw_clipboard_fini(dp);
+    if (dp->wl_seat) mw_input_fini(dp);
     if (dp->input_observation_mgr)
         ext_input_observation_manager_v1_destroy(dp->input_observation_mgr);
     if (dp->text_input) zwp_text_input_v3_destroy(dp->text_input);
@@ -245,7 +246,7 @@ void mw_wl_disconnect(XDisplayImpl *dp)
     wl_display_flush(dp->wl_display);
     wl_display_disconnect(dp->wl_display);
     dp->wl_display = NULL;
- }}
+ }
 
 /* Non-blocking drain of the Wayland connection followed by event translation.
  * `block` waits for at least one event. */
@@ -267,34 +268,38 @@ static const MwEventSource mw_event_sources[] = {
 #define MW_EVENT_SOURCE_COUNT \
     ((int)(sizeof(mw_event_sources) / sizeof(mw_event_sources[0])))
 
-static int collect_poll_fds(Display *d, struct pollfd *pfd, bool *has_extra)
-{__unsafe { 
+static int collect_poll_fds(Display *d,
+                            struct pollfd *__counted_by(3 + MW_EVENT_SOURCE_COUNT) pfd,
+                            bool *_Nullable has_extra)
+{
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     int np = 0;
     bool extra = false;
-    ((struct pollfd *__unsafe_indexable)(pfd))[np].fd = dp->wl_fd; ((struct pollfd *__unsafe_indexable)(pfd))[np].events = POLLIN; ((struct pollfd *__unsafe_indexable)(pfd))[np].revents = 0; np++;
+    pfd[np].fd = dp->wl_fd; pfd[np].events = POLLIN; pfd[np].revents = 0; np++;
     for (int i = 0; i < MW_EVENT_SOURCE_COUNT; i++) {
-        int fd = ((const MwEventSource *__unsafe_indexable)(mw_event_sources))[i].poll_fd(d);
+        int fd = mw_event_sources[i].poll_fd(d);
         if (fd >= 0) {
-            ((struct pollfd *__unsafe_indexable)(pfd))[np].fd = fd; ((struct pollfd *__unsafe_indexable)(pfd))[np].events = POLLIN; ((struct pollfd *__unsafe_indexable)(pfd))[np].revents = 0; np++;
+            pfd[np].fd = fd; pfd[np].events = POLLIN; pfd[np].revents = 0; np++;
             extra = true;
         }
     }
     if (dp->clip_serve.fd >= 0) {
-        ((struct pollfd *__unsafe_indexable)(pfd))[np].fd = dp->clip_serve.fd; ((struct pollfd *__unsafe_indexable)(pfd))[np].events = POLLOUT; ((struct pollfd *__unsafe_indexable)(pfd))[np].revents = 0; np++;
+        pfd[np].fd = dp->clip_serve.fd; pfd[np].events = POLLOUT;
+        pfd[np].revents = 0; np++;
         extra = true;
     }
     int bout = mw_broker_out_fd(d);
     if (bout >= 0) {
-        ((struct pollfd *__unsafe_indexable)(pfd))[np].fd = bout; ((struct pollfd *__unsafe_indexable)(pfd))[np].events = POLLOUT; ((struct pollfd *__unsafe_indexable)(pfd))[np].revents = 0; np++;
+        pfd[np].fd = bout; pfd[np].events = POLLOUT;
+        pfd[np].revents = 0; np++;
         extra = true;
     }
     if (has_extra) *has_extra = extra;
     return np;
- }}
+ }
 
 static int compute_poll_timeout(Display *d)
-{__unsafe { 
+{ 
     int timeout = -1;
     int rtimeout = mw_kbd_repeat_timeout(d);
     if (rtimeout >= 0) timeout = rtimeout;
@@ -309,23 +314,23 @@ static int compute_poll_timeout(Display *d)
         if (timeout < 0 || rem < timeout) timeout = rem;
     }
     return timeout;
- }}
+ }
 
 static void dispatch_event_sources(Display *d)
-{__unsafe { 
+{
     for (int i = 0; i < MW_EVENT_SOURCE_COUNT; i++)
-        ((const MwEventSource *__unsafe_indexable)(mw_event_sources))[i].on_ready(d);
- }}
+        mw_event_sources[i].on_ready(d);
+ }
 
 static void pump_timers(Display *d)
-{__unsafe { 
+{
     mw_kbd_repeat_pump(d);
     mw_dnd_pump(d);
     mw_xsettings_pump(d);
- }}
+ }
 
 void mw_block_for_events(Display *d)
-{__unsafe { 
+{ 
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (!dp->wl_display || dp->closed) return;
     mw_wakeup_drain(dp);
@@ -362,10 +367,10 @@ void mw_block_for_events(Display *d)
         }
     }
     if (wl_display_flush(dp->wl_display) < 0 && errno == EAGAIN)
-        ((struct pollfd *__unsafe_indexable)(pfd))[0].events |= POLLOUT;
+        pfd[0].events |= POLLOUT;
 
-    int r = poll(pfd, np, timeout);
-    if (r > 0 && (((struct pollfd *__unsafe_indexable)(pfd))[0].revents & (POLLIN | POLLHUP | POLLERR))) {
+    int r = wl_poll(pfd, (nfds_t)np, timeout);
+    if (r > 0 && (pfd[0].revents & (POLLIN | POLLHUP | POLLERR))) {
         if (wl_display_read_events(dp->wl_display) < 0) {
             mw_io_error(d, "Wayland connection closed");
             return;
@@ -373,17 +378,17 @@ void mw_block_for_events(Display *d)
     } else {
         wl_display_cancel_read(dp->wl_display);
     }
-    if (r > 0 && (((struct pollfd *__unsafe_indexable)(pfd))[0].revents & POLLOUT))
+    if (r > 0 && (pfd[0].revents & POLLOUT))
         wl_display_flush(dp->wl_display);
     if (wl_display_dispatch_pending(dp->wl_display) < 0 && !dp->closed)
         mw_io_error(d, "Wayland connection error");
     mw_input_settle(d);
     dispatch_event_sources(d);
     pump_timers(d);
- }}
+ }
 
 void mw_process_events(Display *d, bool block)
-{__unsafe { 
+{ 
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (!dp->wl_display || dp->closed) return;
 
@@ -410,8 +415,8 @@ void mw_process_events(Display *d, bool block)
         wl_display_flush(dp->wl_display);
         struct pollfd pfd[3 + MW_EVENT_SOURCE_COUNT];
         int n = collect_poll_fds(d, pfd, NULL);
-        int r = poll(pfd, n, 0);
-        if (r > 0 && ((struct pollfd *__unsafe_indexable)(pfd))[0].revents) {
+        int r = wl_poll(pfd, (nfds_t)n, 0);
+        if (r > 0 && pfd[0].revents) {
             if (wl_display_read_events(dp->wl_display) < 0) {
                 mw_io_error(d, "Wayland connection closed");
                 return;
@@ -424,4 +429,4 @@ void mw_process_events(Display *d, bool block)
         mw_io_error(d, "Wayland connection error");
     mw_input_settle(d);
     dispatch_event_sources(d);
- }}
+ }
