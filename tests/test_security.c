@@ -192,8 +192,8 @@ static void check_error_text(Display *d)
 
 /* Properties set with the wrong format hold bytes, not longs. */
 static void check_property_formats(Display *d, Window w)
-{__unsafe { 
-    unsigned char three[3] = { 1, 2, 3 };
+{
+unsigned char three[3] = { 1, 2, 3 };
     XChangeProperty(d, w, XA_WM_HINTS, XA_WM_HINTS, 8, PropModeReplace, three, 3);
     XWMHints *__single h = ((XWMHints *__single)(XGetWMHints(d, w)));
     CHECK(h == NULL);
@@ -223,7 +223,7 @@ static void check_property_formats(Display *d, Window w)
     h = XGetWMHints(d, w);
     CHECK(h && (h->flags & InputHint) && h->input == True);
     if (h) XFree(h);
- }}
+ }
 
 /* Taking an event, putting it back and taking it again must hand out the
  * cookie data exactly once (it used to be freed, then claimed, then freed

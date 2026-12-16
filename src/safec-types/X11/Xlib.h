@@ -361,4 +361,13 @@ int XStoreBuffer(Display *dpy, _Xconst char *__null_terminated _Nullable bytes,
 char *_Nullable XFetchBytes(Display *dpy, int *_Nullable nbytes);
 char *_Nullable XFetchBuffer(Display *dpy, int *_Nullable nbytes, int buffer);
 int XRotateBuffers(Display *dpy, int rotate);
+int XFree(void *__single _Nullable data);
+int XWriteBitmapFile(Display *dpy, _Xconst char *__null_terminated filename,
+                     Pixmap bitmap, unsigned int width, unsigned int height,
+                     int x_hot, int y_hot);
+Status XReadBitmapFile(Display *dpy, Drawable d,
+                       _Xconst char *__null_terminated filename,
+                       unsigned int *width_return, unsigned int *height_return,
+                       Pixmap *bitmap_return,
+                       int *_Nullable x_hot_return, int *_Nullable y_hot_return);
 #endif
