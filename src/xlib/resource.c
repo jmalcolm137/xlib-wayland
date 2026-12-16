@@ -79,22 +79,25 @@ hash_string(const char *__null_terminated s)
     }
     return h;
  }
-/* Grows the process-global raw char** quark-name table with realloc. */
+/* Grows the process-global quark-name table with realloc. */
 static Bool
 grow_quarks(int need)
-{__unsafe { 
+{
     int ncap = quark_cap ? quark_cap : 64;
-    char **__single nn;
-
     while (ncap <= need)
         ncap *= 2;
-    nn = (char **)realloc(quark_names, (size_t)ncap * sizeof(char *));
+    char **__single nn = calloc((size_t)ncap, sizeof(char *));
     if (!nn)
         return False;
+    if (quark_names) {
+        for (int i = 0; i < quark_cap; i++)
+            *RES_AT(char *, nn, i) = *RES_AT(char *, quark_names, i);
+        free(quark_names);
+    }
     quark_names = nn;
     quark_cap = ncap;
     return True;
- }}
+ }
 
 /* Interns into the locked global quark table; raw bucket/node/name-pointer
  * mutation stays together at this allocation boundary. */
@@ -222,61 +225,47 @@ quark_list_len(XrmQuarkList q)
 
 /* =========================================== string -> quark list parsing */
 
-/* Destructively tokenizes a legacy C string with pointer walks into the raw
- * caller quark array. */
+/* Tokenizes a C string into the caller quark array. */
 void
 XrmStringToQuarkList(_Xconst char *__null_terminated _Nullable name,
                      XrmQuarkList quarks)
-{__unsafe { 
-    const char *__single start;
-    const char *__single p;
-
+{
     if (!quarks)
         return;
     if (!name) {
-        ((int *__unsafe_indexable)(quarks))[0] = NULLQUARK;
+        *RES_AT(XrmQuark, quarks, 0) = NULLQUARK;
         return;
     }
 
-    start = mw_cstr(name);
-    p = mw_cstr(name);
-    {
-        int have = 0;
-        for (;;) {
-            char c = *p;
-            if (c == '.' || c == '*' || c == '\0') {
-                if (p > start) {
-                    size_t len = (size_t)(p - start);
-                    char *__single tmp = mw_cstr((char *)malloc(len + 1));
-                    if (tmp) {
-                        mw_memcpy(tmp, start, len);
-                        ((char *__unsafe_indexable)(tmp))[len] = '\0';
-                        ((int *__unsafe_indexable)(quarks))[have++] = intern(tmp);
-                        free(tmp);
-                    } else {
-                        ((int *__unsafe_indexable)(quarks))[have++] = NULLQUARK;
-                    }
+    const char *__bidi_indexable s = __null_terminated_to_indexable(name);
+    int have = 0;
+    size_t start = 0;
+    for (size_t i = 0;; i++) {
+        char c = s[i];
+        if (c == '.' || c == '*' || c == '\0') {
+            if (i > start) {
+                size_t len = i - start;
+                char *__null_terminated _Nullable tmp = strndup(&s[start], len);
+                if (tmp) {
+                    *RES_AT(XrmQuark, quarks, have++) = intern(tmp);
+                    free(tmp);
+                } else {
+                    *RES_AT(XrmQuark, quarks, have++) = NULLQUARK;
                 }
-                if (c == '\0')
-                    break;
-                start = ((const char *)mw_forge((( (const char *__unsafe_indexable)(p)) + (1))));
             }
-            ({ const char * __mw_old = (p); (p) = ((const char *)mw_forge((( (const char *__unsafe_indexable)(p)) + (1)))); __mw_old; });
+            if (c == '\0')
+                break;
+            start = i + 1;
         }
-        ((int *__unsafe_indexable)(quarks))[have] = NULLQUARK;
     }
- }}
+    *RES_AT(XrmQuark, quarks, have) = NULLQUARK;
+ }
 
-/* Destructively tokenizes a legacy C string with pointer walks into the raw
- * caller binding/quark arrays. */
+/* Tokenizes a C string into caller binding/quark arrays. */
 void
 XrmStringToBindingQuarkList(_Xconst char *__null_terminated _Nullable name,
                             XrmBindingList bindings, XrmQuarkList quarks)
-{__unsafe { 
-    const char *__single start;
-    const char *__single p;
-    XrmBinding binding;
-
+{
     if (!quarks)
         return;
     if (!bindings) {
@@ -284,45 +273,39 @@ XrmStringToBindingQuarkList(_Xconst char *__null_terminated _Nullable name,
         return;
     }
     if (!name) {
-        ((int *__unsafe_indexable)(quarks))[0] = NULLQUARK;
+        *RES_AT(XrmQuark, quarks, 0) = NULLQUARK;
         return;
     }
 
-    start = mw_cstr(name);
-    p = mw_cstr(name);
-    binding = XrmBindTightly;
-    {
-        int have = 0;
-        for (;;) {
-            char c = *p;
-            if (c == '.' || c == '*' || c == '\0') {
-                if (p > start) {
-                    size_t len = (size_t)(p - start);
-                    char *__single tmp = mw_cstr((char *)malloc(len + 1));
-                    if (tmp) {
-                        mw_memcpy(tmp, start, len);
-                        ((char *__unsafe_indexable)(tmp))[len] = '\0';
-                        ((XrmBinding *__unsafe_indexable)(bindings))[have] = binding;
-                        ((int *__unsafe_indexable)(quarks))[have] = intern(tmp);
-                        free(tmp);
-                    } else {
-                        ((XrmBinding *__unsafe_indexable)(bindings))[have] = binding;
-                        ((int *__unsafe_indexable)(quarks))[have] = NULLQUARK;
-                    }
-                    have++;
-                    binding = XrmBindTightly;
+    const char *__bidi_indexable s = __null_terminated_to_indexable(name);
+    XrmBinding binding = XrmBindTightly;
+    int have = 0;
+    size_t start = 0;
+    for (size_t i = 0;; i++) {
+        char c = s[i];
+        if (c == '.' || c == '*' || c == '\0') {
+            if (i > start) {
+                size_t len = i - start;
+                char *__null_terminated _Nullable tmp = strndup(&s[start], len);
+                *RES_AT(XrmBinding, bindings, have) = binding;
+                if (tmp) {
+                    *RES_AT(XrmQuark, quarks, have) = intern(tmp);
+                    free(tmp);
+                } else {
+                    *RES_AT(XrmQuark, quarks, have) = NULLQUARK;
                 }
-                if (c == '\0')
-                    break;
-                start = ((const char *)mw_forge((( (const char *__unsafe_indexable)(p)) + (1))));
-                if (c == '*')
-                    binding = XrmBindLoosely;
+                have++;
+                binding = XrmBindTightly;
             }
-            ({ const char * __mw_old = (p); (p) = ((const char *)mw_forge((( (const char *__unsafe_indexable)(p)) + (1)))); __mw_old; });
+            if (c == '\0')
+                break;
+            start = i + 1;
+            if (c == '*')
+                binding = XrmBindLoosely;
         }
-        ((int *__unsafe_indexable)(quarks))[have] = NULLQUARK;
     }
- }}
+    *RES_AT(XrmQuark, quarks, have) = NULLQUARK;
+ }
 
 /* ============================================================== database */
 
@@ -392,18 +375,16 @@ entry_key_equal(const RmEntry *e, XrmBindingList _Nullable bindings,
     return True;
  }
 
-/* Allocates/copies raw entry quark, binding and value buffers; audited
- * database-entry ownership boundary. */
+/* Allocates/copies entry quark, binding and value buffers. */
 static void
 put_entry(XrmDatabase db, XrmBindingList bindings, XrmQuarkList quarks,
           XrmRepresentation type, XrmValue *value)
-{__unsafe { 
+{
     int n;
     RmEntry *__single e;
     unsigned int sz;
-    char *__single copy = mw_cstr(NULL);
 
-    if (!db || !quarks || ((int *__unsafe_indexable)(quarks))[0] == NULLQUARK)
+    if (!db || !quarks || *RES_AT(const XrmQuark, quarks, 0) == NULLQUARK)
         return;
     n = quark_list_len(quarks);
     if (n <= 0)
@@ -414,13 +395,15 @@ put_entry(XrmDatabase db, XrmBindingList bindings, XrmQuarkList quarks,
             free(e->value);
             e->value = NULL;
             e->size = 0;
+            char *__single copy = NULL;
             sz = value ? value->size : 0;
             if (sz && value && value->addr) {
-                copy = (char *)malloc((size_t)sz + 1);
+                copy = malloc((size_t)sz + 1);
                 if (!copy)
                     return;
-                mw_memcpy(copy, value->addr, sz);
-                ((char *__unsafe_indexable)(copy))[sz] = '\0';
+                for (unsigned int i = 0; i < sz; i++)
+                    *RES_AT(char, copy, i) = *RES_AT(const char, value->addr, i);
+                *RES_AT(char, copy, sz) = '\0';
             }
             e->type = type;
             e->size = sz;
@@ -429,34 +412,32 @@ put_entry(XrmDatabase db, XrmBindingList bindings, XrmQuarkList quarks,
         }
     }
 
-    e = (RmEntry *)calloc(1, sizeof(*e));
+    e = calloc(1, sizeof(*e));
     if (!e)
         return;
     e->n = n;
-    e->bindings = (XrmBinding *)malloc((size_t)n * sizeof(XrmBinding));
-    e->quarks = (XrmQuark *)malloc((size_t)n * sizeof(XrmQuark));
+    e->bindings = malloc((size_t)n * sizeof(XrmBinding));
+    e->quarks = malloc((size_t)n * sizeof(XrmQuark));
     if (!e->bindings || !e->quarks) {
         free_entry(e);
         return;
     }
-    if (bindings) {
-        mw_memcpy(e->bindings, bindings, (size_t)n * sizeof(XrmBinding));
-    } else {
-        int i;
-        for (i = 0; i < n; i++)
-            ((XrmBinding *__unsafe_indexable)(e->bindings))[i] = XrmBindTightly;
+    for (int i = 0; i < n; i++) {
+        *RES_AT(XrmBinding, e->bindings, i) =
+            bindings ? *RES_AT(const XrmBinding, bindings, i) : XrmBindTightly;
+        *RES_AT(XrmQuark, e->quarks, i) = *RES_AT(const XrmQuark, quarks, i);
     }
-    mw_memcpy(e->quarks, quarks, (size_t)n * sizeof(XrmQuark));
 
     sz = value ? value->size : 0;
     if (sz && value && value->addr) {
-        e->value = (char *)malloc((size_t)sz + 1);
+        e->value = malloc((size_t)sz + 1);
         if (!e->value) {
             free_entry(e);
             return;
         }
-        mw_memcpy(e->value, value->addr, sz);
-        ((char *__unsafe_indexable)(e->value))[sz] = '\0';
+        for (unsigned int i = 0; i < sz; i++)
+            *RES_AT(char, e->value, i) = *RES_AT(const char, value->addr, i);
+        *RES_AT(char, e->value, sz) = '\0';
     }
     e->type = type;
     e->size = sz;
@@ -466,7 +447,7 @@ put_entry(XrmDatabase db, XrmBindingList bindings, XrmQuarkList quarks,
     else
         db->entries = e;
     db->tail = e;
- }}
+ }
 
 /* =============================================================== matching */
 
@@ -1365,13 +1346,13 @@ enum_match_rec(const RmEntry *e, int ei, int qi, XrmQuarkList names,
     }
  }
 
-/* Walks database entries and invokes the caller callback with raw copied
+/* Walks database entries and invokes the caller callback with copied
  * binding/quark arrays. */
 Bool
 XrmEnumerateDatabase(XrmDatabase db, XrmNameList name_prefix,
                      XrmClassList class_prefix, int mode, XrmEnumProc proc,
                      XPointer closure)
-{__unsafe { 
+{
     int m;
     RmEntry *__single e;
 
@@ -1383,33 +1364,36 @@ XrmEnumerateDatabase(XrmDatabase db, XrmNameList name_prefix,
     if (!class_prefix && m > 0) class_prefix = name_prefix;
     for (e = db->entries; e; e = e->next) {
         int remaining = 0;
-        XrmBinding *__single bindings;
-        XrmQuark *__single quarks;
-        XrmValue v;
-        XrmRepresentation t;
-        Bool stop;
 
         if (!enum_match_rec(e, 0, 0, name_prefix, class_prefix, m, mode,
                             &remaining))
             continue;
+        if (!e->bindings || !e->quarks)
+            continue;
 
-        bindings = (XrmBinding *)malloc((size_t)(e->n + 1) *
-                                        sizeof(XrmBinding));
-        quarks = (XrmQuark *)malloc((size_t)(e->n + 1) * sizeof(XrmQuark));
+        XrmBinding *__single bindings =
+            malloc((size_t)(e->n + 1) * sizeof(XrmBinding));
+        XrmQuark *__single quarks =
+            malloc((size_t)(e->n + 1) * sizeof(XrmQuark));
         if (!bindings || !quarks) {
             free(bindings);
             free(quarks);
             continue;
         }
-        mw_memcpy(bindings, e->bindings, (size_t)e->n * sizeof(XrmBinding));
-        mw_memcpy(quarks, e->quarks, (size_t)e->n * sizeof(XrmQuark));
-        ((XrmBinding *__unsafe_indexable)(bindings))[e->n] = XrmBindTightly;
-        ((XrmQuark *__unsafe_indexable)(quarks))[e->n] = NULLQUARK;
+        for (int i = 0; i < e->n; i++) {
+            *RES_AT(XrmBinding, bindings, i) =
+                *RES_AT(const XrmBinding, e->bindings, i);
+            *RES_AT(XrmQuark, quarks, i) =
+                *RES_AT(const XrmQuark, e->quarks, i);
+        }
+        *RES_AT(XrmBinding, bindings, e->n) = XrmBindTightly;
+        *RES_AT(XrmQuark, quarks, e->n) = NULLQUARK;
 
+        XrmValue v;
         v.addr = (XPointer)e->value;
         v.size = e->size;
-        t = e->type;
-        stop = (*proc)(&db, bindings, quarks, &t, &v, closure);
+        XrmRepresentation t = e->type;
+        Bool stop = (*proc)(&db, bindings, quarks, &t, &v, closure);
 
         free(bindings);
         free(quarks);
@@ -1417,7 +1401,7 @@ XrmEnumerateDatabase(XrmDatabase db, XrmNameList name_prefix,
             return True;
     }
     return False;
- }}
+ }
 
 /* ========================================================== file writing */
 
