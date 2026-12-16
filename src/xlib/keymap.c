@@ -420,7 +420,7 @@ KeySym *XGetKeyboardMapping(Display *d, KeyCode first, int count, int *nkeys)
 /* Builds the legacy single-block XModifierKeymap layout (one trailing
  * KeyCode array after the struct) from xkb key symbols. */
 void mw_update_modmap(Display *d)
-{__unsafe { 
+{
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (dp->modmap || !dp->xkb_keymap) return;
 
@@ -431,19 +431,19 @@ void mw_update_modmap(Display *d)
      * binding can ever fire -- which is how Ctrl+A/C/V (select all, copy,
      * paste) silently degraded to inserting the plain character. */
     const int per = 4;
-    XModifierKeymap *m = malloc(sizeof(*m) + 8 * per * sizeof(KeyCode));
+    XModifierKeymap *__single m = ((XModifierKeymap *__single)(malloc(sizeof(*m) + 8 * per * sizeof(KeyCode))));
     if (!m) return;
     m->max_keypermod = per;
-    m->modifiermap = (KeyCode *)(((XModifierKeymap *)mw_forge((( (XModifierKeymap *__unsafe_indexable)(m)) + (1)))));
-    mw_memset(m->modifiermap, 0, 8 * per * sizeof(KeyCode));
+    m->modifiermap = modmap_data(m);
+    for (int i = 0; i < 8 * per; i++) *modmap_at(m, (size_t)i) = 0;
     int used[8] = {0};
 
     for (xkb_keycode_t kc = 8; kc <= 255; kc++) {
-        const xkb_keysym_t *__single syms = ((const xkb_keysym_t *__single)(NULL));
-        int n = xkb_keymap_key_get_syms_by_level(dp->xkb_keymap, kc, 0, 0, &syms);
+        KeySym syms[8];
+        int n = keymap_get_syms(dp->xkb_keymap, kc, 0, 0, syms, 8);
         int idx = -1;
         for (int k = 0; k < n && idx < 0; k++) {
-            switch (((const xkb_keysym_t *__unsafe_indexable)(syms))[k]) {
+            switch (syms[k]) {
             case XK_Shift_L: case XK_Shift_R:   idx = ShiftMapIndex;   break;
             case XK_Caps_Lock:                  idx = LockMapIndex;    break;
             case XK_Control_L: case XK_Control_R: idx = ControlMapIndex; break;
@@ -452,12 +452,11 @@ void mw_update_modmap(Display *d)
             default: break;
             }
         }
-        if (idx >= 0 && ((int *__unsafe_indexable)(used))[idx] < per)
-            ((KeyCode *__unsafe_indexable)(m->modifiermap))[idx * per + ((int *__unsafe_indexable)(used))[idx]++] = (KeyCode)kc;
+        if (idx >= 0 && used[idx] < per)
+            *modmap_at(m, (size_t)idx * (size_t)per + (size_t)used[idx]++) = (KeyCode)kc;
     }
     dp->modmap = m;
- }}
-
+ }
 /* Copies the raw single-block XModifierKeymap representation into a
  * caller-owned allocation. */
 XModifierKeymap *_Nullable XGetModifierMapping(Display *d)

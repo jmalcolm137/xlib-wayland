@@ -1135,7 +1135,7 @@ const char *__null_terminated _Nullable mw_secure_getenv(const char *__null_term
  * `latin1`, else invalid bytes become '?') of at most `n`-1 bytes.  A string
  * longer than libwayland's message buffer would abort the connection. */
 void      mw_wl_string(char *__counted_by(n) out, size_t n,
-                       const char *_Nullable in, bool latin1);
+                       const char *_Nullable in _Noescape, bool latin1);
 #define   MW_WL_STRING_MAX 1024
 XImage   *_Nullable mw_create_image_alloc(Display *_Nullable d, Visual *_Nullable visual,
                                           unsigned int depth,

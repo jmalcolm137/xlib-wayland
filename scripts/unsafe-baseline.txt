@@ -25,7 +25,7 @@
   10 src/xlib/image.c
    9 src/xlib/input.c
    4 src/xlib/keyboard.c
-  11 src/xlib/keymap.c
+  10 src/xlib/keymap.c
   11 src/xlib/mw_safe.h
    7 src/xlib/region.c
   22 src/xlib/render.c
@@ -36,7 +36,7 @@
    2 src/xlib/smprops.c
    3 src/xlib/utf8.h
    2 src/xlib/util.c
-   9 src/xlib/window.c
+   8 src/xlib/window.c
    6 src/xlib/xcursor_io.h
    2 src/xlib/xdamage.c
    4 src/xlib/xdnd.c

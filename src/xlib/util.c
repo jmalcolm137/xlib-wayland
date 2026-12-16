@@ -133,7 +133,7 @@ void mw_send_selection_notify(Display *d, Window requestor, Atom selection,
 /* ------------------------------------------------- Wayland string sanitiser */
 
 void mw_wl_string(char *__counted_by(n) out, size_t n,
-                  const char *_Nullable in, bool latin1)
+                  const char *_Nullable in _Noescape, bool latin1)
 {
     if (n == 0) return;
     if (!in) { out[0] = 0; return; }

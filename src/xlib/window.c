@@ -1499,23 +1499,28 @@ Status XWithdrawWindow(Display *d, Window w, int screen)
 /* WM_NAME changes read the internal property blob (kept NUL-terminated by the
  * property store) and copy strings through the X title boundary. */
 void mw_window_props_changed(Display *d, MwWindow *win, Atom a)
-{__unsafe { 
-    MwToplevel *__single tl = win->tl;
+{
+    MwToplevel *__single tl = ((MwToplevel *__single)(win->tl));
     if (!tl) return;
-    char *__single name = mw_cstr(NULL);
+    const char *name = NULL;
     Atom wmname = mw_intern_atom(d, "WM_NAME", True);
     Atom netname = mw_intern_atom(d, "_NET_WM_NAME", True);
     Atom motif = mw_intern_atom(d, "_MOTIF_WM_HINTS", True);
     if (a == wmname || a == netname) {
-        MwProp *__single p = ((MwProp *__single)((a == wmname) ? mw_get_prop(d, win, wmname)
-                                  : mw_get_prop(d, win, netname)));
-        if (p && p->data) name = (char *)p->data;
+        MwProp *_Nullable p = (a == wmname) ? mw_get_prop(d, win, wmname)
+                                  : mw_get_prop(d, win, netname);
+        if (!p || !p->data) return;
+        char namebuf[MW_WL_STRING_MAX];
+        size_t nlen = p->nbytes < sizeof namebuf - 1 ? p->nbytes : sizeof namebuf - 1;
+        for (size_t i = 0; i < nlen; i++) namebuf[i] = (char)p->data[i];
+        namebuf[nlen] = 0;
+        name = namebuf;
         if (name && tl->xdg_toplevel) {
             char title[MW_WL_STRING_MAX];
-            mw_wl_string(title, sizeof title, name, p->type == XA_STRING);
+            mw_wl_string(title, sizeof title, namebuf, p->type == XA_STRING);
             xdg_toplevel_set_title(tl->xdg_toplevel, title);
             free(tl->title);
-            tl->title = mw_strdup(title);
+            tl->title = strdup(title);
             /* Re-address the window in case the title is what we match on. */
             mw_apply_motif_functions(d, win);
         }
@@ -1523,4 +1528,4 @@ void mw_window_props_changed(Display *d, MwWindow *win, Atom a)
         /* The client changed the functions it allows; update the buttons. */
         mw_apply_motif_functions(d, win);
     }
- }}
+ }
