@@ -24,6 +24,13 @@ int XGetWindowProperty(Display *dpy, Window w, Atom property,
                        unsigned long *bytes_after_return,
                        unsigned char *_Nullable *prop_return);
 int XSetSelectionOwner(Display *dpy, Atom selection, Window owner, Time time);
+struct _XrmHashBucketRec;
+XIM _Nullable XOpenIM(Display *dpy, struct _XrmHashBucketRec *db,
+                      char *res_name, char *res_class);
+void XDestroyIC(XIC ic);
+Display *_Nullable XDisplayOfIM(XIM im);
+char *_Nullable XLocaleOfIM(XIM im);
+XIM _Nullable XIMOfIC(XIC ic);
 char *_Nullable XGetAtomName(Display *dpy, Atom atom);
 Atom *_Nullable XListProperties(Display *dpy, Window w,
                                 int *_Nullable num_prop_return);
@@ -94,6 +101,7 @@ int XQueryPointer(Display *dpy, Window w, Window *_Nullable root_return,
                   Window *_Nullable child_return, int *_Nullable root_x_return,
                   int *_Nullable root_y_return, int *_Nullable win_x_return,
                   int *_Nullable win_y_return, unsigned int *_Nullable mask_return);
+KeyCode XKeysymToKeycode(Display *dpy, KeySym keysym);
 int XGrabPointer(Display *dpy, Window grab_window, Bool owner_events,
                  unsigned int event_mask, int pointer_mode, int keyboard_mode,
                  Window confine_to, Cursor cursor, Time time);
