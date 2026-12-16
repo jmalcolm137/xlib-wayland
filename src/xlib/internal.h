@@ -957,16 +957,16 @@ typedef struct MwXdnd {
 } MwXdnd;
 
 typedef struct MwXSetting {
-    char *_Unchecked _Nullable name;
+    char *__null_terminated _Nullable name;
     int   type;
     long  i;
-    char *_Unchecked _Nullable s;
+    char *__null_terminated _Nullable s;
 } MwXSetting;
 
 typedef struct MwXSettings MwXSettings;
 
 struct MwXSettings {
-    Display    *_Unchecked _Nullable d;
+    Display    *d;
     Window      win;
     Atom        sel;
     Atom        prop;
@@ -975,7 +975,7 @@ struct MwXSettings {
     MwXSetting *_Unchecked _Nullable items;
     int         n, cap;
 
-    char       *_Unchecked _Nullable path;
+    char       *__null_terminated _Nullable path;
     bool        have_file;
     time_t      mtime;
     off_t       size;
@@ -1107,7 +1107,7 @@ int         mw_display_scale(Display *d);   /* HiDPI device scale, >= 1 */
 MwWindow *mw_create_window(Display *d, Window parent, int x, int y, int w, int h,
                            int border_width, int depth, unsigned int c_class,
                            Visual *visual, unsigned long valuemask,
-                           XSetWindowAttributes *attr);
+                           XSetWindowAttributes *_Nullable attr);
 void      mw_destroy_window(Display *d, MwWindow *win);
 void      mw_extensions_close(Display *d);
 void      mw_contexts_fini(Display *d);

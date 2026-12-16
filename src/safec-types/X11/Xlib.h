@@ -182,6 +182,7 @@ int *_Nullable XListDepths(Display *d, int scr, int *count);
 XPixmapFormatValues *_Nullable XListPixmapFormats(Display *d, int *count);
 GC _Nullable XCreateGC(Display *dpy, Drawable d, unsigned long valuemask,
                        XGCValues *values);
+int XDefaultScreen(Display *dpy);
 Atom XInternAtom(Display *dpy, _Xconst char *__null_terminated atom_name,
                  Bool only_if_exists);
 int XStoreBytes(Display *dpy, _Xconst char *__null_terminated _Nullable bytes,

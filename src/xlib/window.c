@@ -237,7 +237,7 @@ void mw_window_damage(MwWindow *win)
 MwWindow *mw_create_window(Display *d, Window parent, int x, int y, int w, int h,
                            int border_width, int depth, unsigned int c_class,
                            Visual *visual, unsigned long valuemask,
-                           XSetWindowAttributes *attr)
+                           XSetWindowAttributes *_Nullable attr)
 {__unsafe { 
     (void)visual;          /* one TrueColor visual */
     MwWindow *__single win = ((MwWindow *__single)(calloc(1, sizeof *win)));
