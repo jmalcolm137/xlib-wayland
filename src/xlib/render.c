@@ -2570,28 +2570,31 @@ void mw_render_finish(Display *d) {  mw_render_drain(d);  }
 
 /* XCloseDisplay: run what is still buffered (the client's own frees among
  * it), then free the pictures and glyph sets left over. */
-/* Scans the raw display object table to release remaining Render objects. */
+/* Releases remaining Render objects from the display object table. */
 void mw_render_fini(Display *d)
-{__unsafe { 
-    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
+{
     mw_render_drain(d);
-    size_t n = 0;
-    XID *__single ids = ((XID *__single)(calloc(dp->table_cap ? dp->table_cap : 1, sizeof *ids)));
-    int *__single kinds = ((int *__single)(calloc(dp->table_cap ? dp->table_cap : 1, sizeof *kinds)));
+    size_t cap = mw_table_cap(d);
+    XID *__bidi_indexable ids = calloc(cap ? cap : 1, sizeof *ids);
+    int *__bidi_indexable kinds = calloc(cap ? cap : 1, sizeof *kinds);
     if (!ids || !kinds) { free(ids); free(kinds); return; }
-    for (size_t i = 0; i < dp->table_cap; i++)
-        if (((MwEntry *__unsafe_indexable)(dp->table))[i].id && (((MwEntry *__unsafe_indexable)(dp->table))[i].kind == MW_OBJ_PICTURE ||
-                                ((MwEntry *__unsafe_indexable)(dp->table))[i].kind == MW_OBJ_GLYPHSET)) {
-            ((XID *__unsafe_indexable)(ids))[n] = ((MwEntry *__unsafe_indexable)(dp->table))[i].id;
-            ((int *__unsafe_indexable)(kinds))[n++] = ((MwEntry *__unsafe_indexable)(dp->table))[i].kind;
+    size_t n = 0;
+    for (size_t i = 0; i < cap; i++) {
+        MwObjKind kind = MW_OBJ_FREE;
+        XID id = 0;
+        const void *__single _Nullable obj = mw_table_entry(d, i, &kind, &id);
+        if (obj && (kind == MW_OBJ_PICTURE || kind == MW_OBJ_GLYPHSET)) {
+            ids[n] = id;
+            kinds[n++] = (int)kind;
         }
+    }
     for (size_t i = 0; i < n; i++) {
-        if (((int *__unsafe_indexable)(kinds))[i] == MW_OBJ_PICTURE) free_picture(d, pic(d, ((XID *__unsafe_indexable)(ids))[i]));
-        else release_glyphset(d, ((XID *__unsafe_indexable)(ids))[i]);
+        if (kinds[i] == MW_OBJ_PICTURE) free_picture(d, pic(d, ids[i]));
+        else release_glyphset(d, ids[i]);
     }
     free(ids);
     free(kinds);
- }}
+ }
 
 /* Fill one Render query reply.  Shared by the awaited reply and by the replies
  * delivered to async handlers. */

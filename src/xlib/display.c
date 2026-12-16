@@ -142,6 +142,23 @@ const void *_Nullable mw_lookup(Display *d, XID id, MwObjKind kind)
     return NULL;
  }
 
+size_t mw_table_cap(Display *d)
+{
+    return MWD(d)->table_cap;
+ }
+
+const void *_Nullable mw_table_entry(Display *d, size_t index,
+                                     MwObjKind *_Nullable kind,
+                                     XID *_Nullable id)
+{
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
+    MwEntry *__single e = table_slot(dp->table, index);
+    if (!e || !e->id) return NULL;
+    if (kind) *kind = e->kind;
+    if (id) *id = e->id;
+    return e->obj;
+ }
+
 XID mw_alloc_id(Display *d)
 {
     return MWD(d)->next_id++;

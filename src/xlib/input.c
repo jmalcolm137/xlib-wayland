@@ -25,17 +25,6 @@ __unsafe static Display *input_display(void *data)
 /* Wayland protocol listener registration takes type-erased callback data. */
 #define INPUT_ADD_LISTENER(fn, ...) do { __unsafe { (void)fn(__VA_ARGS__); } } while (0)
 
-/* The display object table is a raw _Unchecked open-addressed array of
- * MwEntry; scan window entries through this audited accessor. */
-__unsafe static MwWindow *input_table_window(XDisplayImpl *dp, size_t i)
-{
-    if (!dp->table || i >= dp->table_cap) return NULL;
-    MwEntry *e = __unsafe_forge_single(MwEntry *,
-        &((MwEntry *__unsafe_indexable)dp->table)[i]);
-    if (!e->id || e->kind != MW_OBJ_WINDOW) return NULL;
-    return (MwWindow *)e->obj;
-}
-
 /* Wayland surfaces carry a type-erased MwWindow user-data pointer; restore
  * the concrete window type at this audited callback boundary. */
 MwWindow *mw_input_window_for_surface(Display *d, struct wl_surface *s)
@@ -868,11 +857,12 @@ static const struct wl_touch_listener touch_listener = {
 
 static void clear_all_observers(Display *d)
 {
-    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
-    if (!dp->table) return;
-    for (size_t i = 0; i < dp->table_cap; i++) {
-        MwWindow *__single w = input_table_window(dp, i);
-        if (w && w->tl && w->tl->ptr_observer)
+    for (size_t i = 0; i < mw_table_cap(d); i++) {
+        MwObjKind kind = MW_OBJ_FREE;
+        XID id = 0;
+        MwWindow *__single _Nullable w =
+            MW_TABLE_TYPED(MwWindow, d, i, &kind, &id);
+        if (w && kind == MW_OBJ_WINDOW && w->tl && w->tl->ptr_observer)
             mw_input_unobserve_toplevel(d, w->tl);
     }
  }
@@ -1210,9 +1200,13 @@ void mw_input_ensure_observers(Display *d)
     if (!d) return;
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (!dp->input_observation_mgr || !dp->wl_pointer) return;
-    for (size_t i = 0; i < dp->table_cap; i++) {
-        MwWindow *__single w = input_table_window(dp, i);
-        if (w && w->tl && !w->tl->is_popup && !w->tl->ptr_observer)
+    for (size_t i = 0; i < mw_table_cap(d); i++) {
+        MwObjKind kind = MW_OBJ_FREE;
+        XID id = 0;
+        MwWindow *__single _Nullable w =
+            MW_TABLE_TYPED(MwWindow, d, i, &kind, &id);
+        if (w && kind == MW_OBJ_WINDOW && w->tl && !w->tl->is_popup &&
+            !w->tl->ptr_observer)
             mw_input_observe_toplevel(d, w->tl);
     }
  }

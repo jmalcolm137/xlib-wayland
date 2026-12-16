@@ -314,20 +314,16 @@ static void cursor_theme_reload(Display *d)
         dp->cursor_theme_size = size;
     }
     /* Every cursor still pointing into the old theme is looked up again in
-     * the new one before the old one is freed.  The display object table is an
-     * opaque internal hash array with void * payloads; this scan is the
-     * audited table-walk boundary. */
-    __unsafe {
-        for (size_t i = 0; i < dp->table_cap; i++) {
-            if (!((MwEntry *__unsafe_indexable)(dp->table))[i].id ||
-                ((MwEntry *__unsafe_indexable)(dp->table))[i].kind != MW_OBJ_CURSOR)
-                continue;
-            MwCursor *__single c = ((MwEntry *__unsafe_indexable)(dp->table))[i].obj;
-            if (!c || !c->wl) continue;
-            const char *__null_terminated _Nullable nm = c->wl_name;
-            c->wl = (dp->cursor_theme && nm)
-                    ? wl_cursor_theme_get_cursor(dp->cursor_theme, nm) : NULL;
-        }
+     * the new one before the old one is freed. */
+    for (size_t i = 0; i < mw_table_cap(d); i++) {
+        MwObjKind kind = MW_OBJ_FREE;
+        XID id = 0;
+        MwCursor *__single _Nullable c =
+            MW_TABLE_TYPED(MwCursor, d, i, &kind, &id);
+        if (!c || kind != MW_OBJ_CURSOR || !c->wl) continue;
+        const char *__null_terminated _Nullable nm = c->wl_name;
+        c->wl = (dp->cursor_theme && nm)
+                ? wl_cursor_theme_get_cursor(dp->cursor_theme, nm) : NULL;
     }
     if (old) wl_cursor_theme_destroy(old);
  }

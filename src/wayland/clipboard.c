@@ -38,21 +38,19 @@
 
 /* The X toplevel whose surface this is, or NULL.  (There is no reverse map on
  * the toplevel; the object table is small enough to scan.) */
-static MwWindow *drag_window_for_surface(Display *d, struct wl_surface *s)
-{__unsafe {
-    /* The object table is an internal open-addressed map whose entries are
-     * still stored as _Unchecked in the display; scanning it is audited here. */
-    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
-    if (!dp->table || !s) return NULL;
-    for (size_t i = 0; i < dp->table_cap; i++) {
-        if (((MwEntry *__unsafe_indexable)(dp->table))[i].id &&
-            ((MwEntry *__unsafe_indexable)(dp->table))[i].kind == MW_OBJ_WINDOW) {
-            MwWindow *__single w = ((MwEntry *__unsafe_indexable)(dp->table))[i].obj;
-            if (w && w->tl && w->tl->surface == s) return w;
-        }
+static MwWindow *_Nullable drag_window_for_surface(Display *d, struct wl_surface *s)
+{
+    if (!s) return NULL;
+    for (size_t i = 0; i < mw_table_cap(d); i++) {
+        MwObjKind kind = MW_OBJ_FREE;
+        XID id = 0;
+        MwWindow *__single _Nullable w =
+            MW_TABLE_TYPED(MwWindow, d, i, &kind, &id);
+        if (w && kind == MW_OBJ_WINDOW && w->tl && w->tl->surface == s)
+            return w;
     }
     return NULL;
- }}
+ }
 
 /* Wayland callbacks deliver void * user data; these restore the concrete
  * types this shim registered for them. */

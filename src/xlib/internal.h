@@ -1094,11 +1094,21 @@ void  mw_init_atoms(Display *d);
        __unsafe { __mw_lookup_r = (type *__single)mw_lookup((d), (id), (kind)); } \
        __mw_lookup_r; })
 
+/* Typed view of a live display object-table slot at scan index i. */
+#define MW_TABLE_TYPED(type, d, i, kindp, idp) \
+    ({ type *__single _Nullable __mw_table_r = NULL; \
+       __unsafe { __mw_table_r = (type *__single _Nullable)mw_table_entry((d), (i), (kindp), (idp)); } \
+       __mw_table_r; })
+
 char *__null_terminated _Nullable mw_strdup_term(const char *_Nullable s);
 
 /* -------------------------------------------------------------- object table */
 
 const void *_Nullable mw_lookup(Display *d, XID id, MwObjKind kind);   /* kind MW_OBJ_FREE = any */
+const void *_Nullable mw_table_entry(Display *d, size_t index,
+                                     MwObjKind *_Nullable kind,
+                                     XID *_Nullable id);
+size_t mw_table_cap(Display *d);
 void  mw_register(Display *d, XID id, MwObjKind kind, const void *obj);
 void  mw_unregister(Display *d, XID id);
 XID   mw_alloc_id(Display *d);

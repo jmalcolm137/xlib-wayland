@@ -346,16 +346,15 @@ static void destroy_tree(Display *d, MwWindow *win, bool top);
 
 /* Dismiss every popup whose xdg_popup hangs off win's toplevel, for when that
  * toplevel is about to go away. */
-/* Scans the display's raw unchecked object table for popup windows anchored
- * to the window being destroyed. */
+/* Dismisses popup windows anchored to the window being destroyed. */
 static void dismiss_anchored_popups(Display *d, MwWindow *win)
-{__unsafe { 
-    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
-    for (size_t i = 0; i < dp->table_cap; i++) {
-        if (!((MwEntry *__unsafe_indexable)(dp->table))[i].id || ((MwEntry *__unsafe_indexable)(dp->table))[i].kind != MW_OBJ_WINDOW)
-            continue;
-        MwWindow *__single o = ((MwEntry *__unsafe_indexable)(dp->table))[i].obj;
-        if (!o || o == win) continue;
+{
+    for (size_t i = 0; i < mw_table_cap(d); i++) {
+        MwObjKind kind = MW_OBJ_FREE;
+        XID id = 0;
+        MwWindow *__single _Nullable o =
+            MW_TABLE_TYPED(MwWindow, d, i, &kind, &id);
+        if (!o || kind != MW_OBJ_WINDOW || o == win) continue;
         bool anchored = o->popup_parent == win ||
                         (o->tl && o->tl->parent_tl == win);
         if (!anchored) continue;
@@ -364,7 +363,7 @@ static void dismiss_anchored_popups(Display *d, MwWindow *win)
         if (o->tl) { mw_toplevel_destroy(o->tl); o->tl = NULL; }
         o->popup_parent = NULL;
     }
- }}
+ }
 
 void mw_destroy_window(Display *d, MwWindow *win)
 { 
