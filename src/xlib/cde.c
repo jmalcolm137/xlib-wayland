@@ -110,7 +110,7 @@ static void mw_set_workspace_props(Display *d, MwWindow *wm)
 /* Refresh a synthetic WM window's workspace properties from the current WSM
  * state.  Only a window carrying the synthetic list is the WM window. */
 void mw_refresh_workspace_props(Display *d, MwWindow *win)
-{__unsafe { 
+{
 #if MW_ENABLE_CDE
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (dp->cde.ws_list == None)
@@ -120,10 +120,10 @@ void mw_refresh_workspace_props(Display *d, MwWindow *win)
 #else
     (void)d; (void)win;
 #endif
- }}
+ }
 
 void mw_cde_before_prop_get(Display *d, MwWindow *win, Atom property)
-{__unsafe { 
+{
 #if MW_ENABLE_CDE
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if ((dp->cde.ws_list != None && property == dp->cde.ws_list) ||
@@ -132,7 +132,7 @@ void mw_cde_before_prop_get(Display *d, MwWindow *win, Atom property)
 #else
     (void)d; (void)win; (void)property;
 #endif
- }}
+ }
 
 void mw_cde_patch_smprop(Display *d, Atom property, int format,
                          unsigned long nitems, unsigned char *data)
@@ -152,9 +152,10 @@ void mw_cde_patch_smprop(Display *d, Atom property, int format,
 #endif
  }}
 
-bool mw_cde_smprop_ready(const char *pname, const char *store_buf,
+bool mw_cde_smprop_ready(const char *__null_terminated pname,
+                         const char *__null_terminated store_buf,
                          bool (*has_prop)(const char *, const char *))
-{__unsafe { 
+{
 #if MW_ENABLE_CDE
     /* dtstyle treats a present _DT_SM_WINDOW_INFO as "the session manager is
      * here", then insists on its state and screen-saver settings and exits if
@@ -168,17 +169,17 @@ bool mw_cde_smprop_ready(const char *pname, const char *store_buf,
     (void)pname; (void)store_buf; (void)has_prop;
 #endif
     return true;
- }}
+ }
 
-const char *mw_cde_motif_helper(void)
-{__unsafe { 
+const char *__null_terminated _Nullable mw_cde_motif_helper(void)
+{
 #if MW_ENABLE_CDE
-    const char *__single helper = mw_cstr(mw_secure_getenv("CDE_MOTIF_HELPER"));
-    return (helper && *helper) ? helper : NULL;
+    const char *__null_terminated _Nullable helper = mw_secure_getenv("CDE_MOTIF_HELPER");
+    return (helper && helper[0]) ? helper : NULL;
 #else
     return NULL;
 #endif
- }}
+ }
 
 #if MW_ENABLE_CDE
 static void spawn_motif_helper(const char *helper, const char *profile,

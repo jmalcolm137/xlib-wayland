@@ -10,7 +10,7 @@
    1 src/xlib/aliases.c
   17 src/xlib/atom.c
   14 src/xlib/broker.c
-  11 src/xlib/cde.c
+   7 src/xlib/cde.c
    2 src/xlib/color.c
    8 src/xlib/compat.c
    1 src/xlib/context.c

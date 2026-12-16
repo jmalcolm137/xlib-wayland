@@ -26,11 +26,12 @@ void mw_cde_patch_smprop(Display *d, Atom property, int format,
                          unsigned long nitems, unsigned char *data);
 
 /* Hook deciding whether a shared SM property is complete enough to expose. */
-bool mw_cde_smprop_ready(const char *pname, const char *store_buf,
+bool mw_cde_smprop_ready(const char *__null_terminated pname,
+                         const char *__null_terminated store_buf,
                          bool (*has_prop)(const char *, const char *));
 
 /* Path to the optional CDE Motif decoration helper (NULL if unset). */
-const char *mw_cde_motif_helper(void);
+const char *__null_terminated _Nullable mw_cde_motif_helper(void);
 
 /* Relay Motif decoration/function profile mask to the CDE WM helper (no-op
  * when CDE integration is disabled or CDE_MOTIF_HELPER is unset). */
