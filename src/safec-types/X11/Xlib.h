@@ -34,6 +34,10 @@ int XTextWidth(XFontStruct *fs,
                _Xconst char *__counted_by_or_null(count) s, int count);
 int XTextWidth16(XFontStruct *fs,
                  _Xconst XChar2b *__counted_by_or_null(count) s, int count);
+int XDrawText(Display *d, Drawable dr, GC gc, int x, int y,
+              XTextItem *__counted_by_or_null(nitems) items, int nitems);
+int XDrawText16(Display *d, Drawable dr, GC gc, int x, int y,
+                XTextItem16 *__counted_by_or_null(nitems) items, int nitems);
 int XDrawString(Display *d, Drawable dr, GC gc, int x, int y,
                 _Xconst char *__counted_by_or_null(length) s, int length);
 int XDrawImageString(Display *d, Drawable dr, GC gc, int x, int y,

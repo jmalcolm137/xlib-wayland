@@ -404,8 +404,9 @@ int XSetFont(Display *d, GC gc, Font font)
 /* Drawing core text measures the background cell from legacy per_char arrays
  * and forwards UTF-8 bytes to the raster canvas; audited raw-font boundary. */
 static int draw_glyphs(Display *d, Drawable dr, GC gc, int x, int y,
-                       const unsigned char *utf8, int len, int fill_bg)
-{__unsafe { 
+                       const unsigned char *__sized_by(len) utf8, int len,
+                       int fill_bg)
+{
     int w, h;
     MwCanvas *__single c = ((MwCanvas *__single)(mw_canvas_for_drawable(d, dr, gc, &w, &h)));
     if (!c) return 0;
@@ -432,7 +433,7 @@ static int draw_glyphs(Display *d, Drawable dr, GC gc, int x, int y,
             XFontStruct *__single fs = gc->xfont->fs;
             for (int i = 0; i < len; i++)
                 tw += fs->per_char
-                    ? ((XCharStruct *__unsafe_indexable)(fs->per_char))[(unsigned char)((const unsigned char *__unsafe_indexable)(utf8))[i]].width
+                    ? char_info(fs, (unsigned char)utf8[i])->width
                     : fs->max_bounds.width;
         }
         mw_set_source_argb(c, 0xff000000u | (uint32_t)(gc->background & 0xffffff));
@@ -441,17 +442,19 @@ static int draw_glyphs(Display *d, Drawable dr, GC gc, int x, int y,
         mw_fill_path(c);
         mw_set_source_argb(c, 0xff000000u | (uint32_t)(gc->foreground & 0xffffff));
     }
-    if (MW_TRACE())
-        fprintf(stderr, "MW: core-draw %d bytes drawable=%dx%d '%.*s'\n",
-                len, w, h, len > 12 ? 12 : len, (const char *)utf8);
+    if (MW_TRACE()) {
+        fprintf(stderr, "MW: core-draw %d bytes drawable=%dx%d '", len, w, h);
+        for (int i = 0; i < len && i < 12; i++)
+            fputc((unsigned char)utf8[i], stderr);
+        fprintf(stderr, "'\n");
+    }
     if (gc->xfont && gc->xfont->rfont)
         mw_show_utf8(c, gc->xfont->rfont, (const char *)utf8, len, x, y);
     mw_canvas_end(c);
     MwWindow *__single win = ((MwWindow *__single)(mw_window(d, dr)));
     if (win) mw_window_damage(win);
     return 1;
- }}
-
+ }
 static void char2b_to_utf8(unsigned int c, char *__counted_by(4) buf,
                            int *out)
 {
@@ -549,37 +552,37 @@ int XDrawImageString16(Display *d, Drawable dr, GC gc, int x, int y,
 
 /* Walks caller-supplied XTextItem16 array (raw Xlib item list pointers). */
 int XDrawText16(Display *d, Drawable dr, GC gc, int x, int y,
-                XTextItem16 *items, int nitems)
-{__unsafe { 
+                XTextItem16 *__counted_by_or_null(nitems) items, int nitems)
+{
     if (!gc || !items || nitems <= 0) return 0;
     for (int i = 0; i < nitems; i++) {
-        if (((XTextItem16 *__unsafe_indexable)(items))[i].font != None) XSetFont(d, gc, ((XTextItem16 *__unsafe_indexable)(items))[i].font);
-        x += ((XTextItem16 *__unsafe_indexable)(items))[i].delta;
-        if (((XTextItem16 *__unsafe_indexable)(items))[i].nchars > 0 && ((XTextItem16 *__unsafe_indexable)(items))[i].chars) {
-            XDrawString16(d, dr, gc, x, y, ((XTextItem16 *__unsafe_indexable)(items))[i].chars, ((XTextItem16 *__unsafe_indexable)(items))[i].nchars);
+        if (items[i].font != None) XSetFont(d, gc, items[i].font);
+        x += items[i].delta;
+        if (items[i].nchars > 0 && items[i].chars) {
+            XDrawString16(d, dr, gc, x, y, items[i].chars, items[i].nchars);
             x += XTextWidth16(gc->xfont ? gc->xfont->fs : NULL,
-                              ((XTextItem16 *__unsafe_indexable)(items))[i].chars, ((XTextItem16 *__unsafe_indexable)(items))[i].nchars);
+                              items[i].chars, items[i].nchars);
         }
     }
     return 1;
- }}
+ }
 
 /* Walks caller-supplied XTextItem array (raw Xlib item list pointers). */
 int XDrawText(Display *d, Drawable dr, GC gc, int x, int y,
-              XTextItem *items, int nitems)
-{__unsafe { 
-    if (!gc || !items) return 0;
+              XTextItem *__counted_by_or_null(nitems) items, int nitems)
+{
+    if (!gc || !items || nitems <= 0) return 0;
     for (int i = 0; i < nitems; i++) {
-        if (((XTextItem *__unsafe_indexable)(items))[i].font != None) XSetFont(d, gc, ((XTextItem *__unsafe_indexable)(items))[i].font);
-        x += ((XTextItem *__unsafe_indexable)(items))[i].delta;
-        if (((XTextItem *__unsafe_indexable)(items))[i].nchars > 0 && ((XTextItem *__unsafe_indexable)(items))[i].chars) {
-            XDrawString(d, dr, gc, x, y, ((XTextItem *__unsafe_indexable)(items))[i].chars, ((XTextItem *__unsafe_indexable)(items))[i].nchars);
+        if (items[i].font != None) XSetFont(d, gc, items[i].font);
+        x += items[i].delta;
+        if (items[i].nchars > 0 && items[i].chars) {
+            XDrawString(d, dr, gc, x, y, items[i].chars, items[i].nchars);
             x += XTextWidth(gc->xfont ? gc->xfont->fs : NULL,
-                            ((XTextItem *__unsafe_indexable)(items))[i].chars, ((XTextItem *__unsafe_indexable)(items))[i].nchars);
+                            items[i].chars, items[i].nchars);
         }
     }
     return 1;
- }}
+ }
 static XFontStruct *_Nullable font_struct_for_id(Display *d, XID font_ID)
 {
     MwXFont *__single xf = ((MwXFont *__single)(mw_font(d, font_ID)));
