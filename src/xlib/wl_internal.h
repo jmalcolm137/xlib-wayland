@@ -22,12 +22,16 @@ bool      mw_clipboard_xconvert(Display *d, Atom selection, Atom target,
                                 Atom property, Window requestor, Time time);
 bool      mw_clipboard_serve_notify(Display *d, XSelectionEvent *se);
 void      mw_clipboard_owner_changed(Display *d, Atom selection, Window owner);
-char     *mw_clipboard_to_utf8(const unsigned char *in, size_t inlen,
-                               size_t *outlen);
-char     *mw_clipboard_from_utf8(const unsigned char *in, size_t inlen,
-                                 size_t *outlen);
-struct wl_data_source *mw_clipboard_make_source(Display *d, Atom selection);
-void      mw_clipboard_free_source(Display *d, struct wl_data_source *src);
+char     *__null_terminated _Nullable mw_clipboard_to_utf8(
+             const unsigned char *__counted_by_or_null(inlen) in, size_t inlen,
+             size_t *_Nullable outlen);
+char     *__null_terminated _Nullable mw_clipboard_from_utf8(
+             const unsigned char *__counted_by_or_null(inlen) in, size_t inlen,
+             size_t *_Nullable outlen);
+struct wl_data_source *_Nullable mw_clipboard_make_source(Display *d,
+                                                          Atom selection);
+void      mw_clipboard_free_source(Display *d,
+                                   struct wl_data_source *_Nullable src);
 void      mw_clipboard_incr_notify(Display *d, Atom property);
 
 /* Client-side decorations & Motif WM policy (wayland/decor.c) */

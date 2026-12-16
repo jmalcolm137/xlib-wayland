@@ -352,7 +352,8 @@ static void dnd_apply_payload(Display *d, MwDnd *x, const char *hexpayload)
  }}
 
 void mw_dnd_wl_enter(Display *d, struct wl_surface *s, double sx, double sy,
-                     const char *mime, const char *motif_drag)
+                     const char *__null_terminated _Nullable mime,
+                     const char *__null_terminated _Nullable motif_drag)
 {__unsafe { 
     (void)s; (void)mime;
     MwDnd *__single x = ((MwDnd *__single)(MWD(d)->dnd));
@@ -450,7 +451,9 @@ void mw_dnd_wl_leave(Display *d)
     x->shell = None;
  }}
 
-void mw_dnd_wl_drop(Display *d, const unsigned char *data, size_t len)
+void mw_dnd_wl_drop(Display *d,
+                    const unsigned char *__counted_by_or_null(len) _Nullable data,
+                    size_t len)
 {__unsafe { 
     MwDnd *__single x = ((MwDnd *__single)(MWD(d)->dnd));
     if (!x || !x->shell || x->shell == None) return;

@@ -66,6 +66,7 @@ struct zwp_text_input_v3_listener;
 struct zwp_primary_selection_device_manager_v1;
 struct zwp_primary_selection_device_v1;
 struct zwp_primary_selection_offer_v1;
+struct zwp_primary_selection_source_v1;
 struct ext_input_observation_manager_v1;
 struct ext_input_position_observer_v1;
 
@@ -307,24 +308,25 @@ struct MwSelection {
  * full MIME list (so non-text targets -- image/png, text/uri-list, ... -- can
  * be matched and fetched). */
 typedef struct MwWlOffer {
-    struct wl_data_offer *_Unchecked _Nullable offer;
-    char                 *_Unchecked _Nullable mime;      /* best text MIME, or NULL */
-    char                **_Unchecked _Nullable mimes;     /* every MIME offered */
+    struct wl_data_offer *_Nullable offer;
+    char                 *__null_terminated _Nullable mime;      /* best text MIME, or NULL */
+    char *__null_terminated *__counted_by(nmimes) _Nullable mimes; /* every MIME offered */
     int                   nmimes, mimecap;
-    char                 *_Unchecked _Nullable motif_drag; /* x-motif drag payload, or NULL */
+    char                 *__null_terminated _Nullable motif_drag; /* x-motif drag payload, or NULL */
     bool                  accepted;  /* a drag type was accepted */
     uint32_t              action;    /* the drag action the compositor chose */
-    Display              *_Unchecked _Nullable d;         /* owning display */
-    struct MwWlOffer     *_Unchecked _Nullable next;
+    Display              *_Nullable d;         /* owning display */
+    struct MwWlOffer     *_Nullable next;
 } MwWlOffer;
 
 /* A data source we advertised because an X client owns a selection.  `source`
  * is a wl_data_source for CLIPBOARD or a zwp_primary_selection_source_v1 for
  * PRIMARY (the selection atom says which). */
 typedef struct MwWlSource {
-    void                  *_Unchecked _Nullable source;
+    struct wl_data_source              *_Nullable data_source;
+    struct zwp_primary_selection_source_v1 *_Nullable primary_source;
     Atom                   selection;
-    struct MwWlSource     *_Unchecked _Nullable next;
+    struct MwWlSource     *_Nullable next;
 } MwWlSource;
 
 /* An in-flight transfer of clipboard data *from* Wayland *to* an X client:
@@ -337,7 +339,7 @@ typedef struct MwClipFetch {
     bool           latin1;       /* serve as Latin-1 (X STRING/TEXT), not UTF-8 */
     bool           xdnd;         /* an XDND drop: stash the bytes for XdndSelection */
     int            fd;           /* read end of the pipe, -1 when none */
-    unsigned char *_Unchecked _Nullable data;
+    unsigned char *__counted_by(cap) _Nullable data;
     size_t         len, cap;
     Atom           selection, target, property;
     Window         requestor;
@@ -358,7 +360,7 @@ typedef struct MwClipServe {
     /* The converted bytes, written as the peer's pipe takes them: a large
      * transfer must not block the event loop (for a drag between two of our
      * own windows the reader is this very thread). */
-    unsigned char *_Unchecked _Nullable pend;
+    unsigned char *__counted_by(pend_cap) _Nullable pend;
     size_t   pend_len, pend_off, pend_cap;
     /* ICCCM INCR: the owner sends the data in chunks on `incr_prop` of our
      * requestor window, each written when we delete the previous one. */
@@ -368,7 +370,7 @@ typedef struct MwClipServe {
     /* Requests that arrived while one was being served, taken in order.  A
      * selection change is announced to every client -- the owner's own data
      * device included -- so two requests can easily overlap. */
-    struct { Atom selection; char *_Unchecked _Nullable mime; int fd; } queue[8];
+    struct { Atom selection; char *__null_terminated _Nullable mime; int fd; } queue[8];
     int      nqueue;
 } MwClipServe;
 
@@ -616,7 +618,7 @@ typedef struct _XDisplay {
     /* Wayland clipboard bridge */
     MwWlOffer                   *_Unchecked _Nullable wayland_offer;   /* current clipboard offer */
     MwWlOffer                   *_Unchecked _Nullable pending_offer;   /* seen, not yet selected */
-    MwWlSource                  *_Unchecked _Nullable wl_sources;      /* sources we advertise */
+    MwWlSource                  *_Nullable wl_sources;      /* sources we advertise */
     Window                       clip_window;     /* hidden requestor/owner */
     Window                       sm_window;       /* proxy for the SM window */
     MwClipFetch                  clip_fetch;
@@ -983,11 +985,11 @@ struct MwXSettings {
 typedef struct MwPrimOffer MwPrimOffer;
 
 struct MwPrimOffer {
-    struct zwp_primary_selection_offer_v1 *_Unchecked _Nullable offer;
-    char  *_Unchecked _Nullable mime;
-    char **_Unchecked _Nullable mimes;
+    struct zwp_primary_selection_offer_v1 *_Nullable offer;
+    char  *__null_terminated _Nullable mime;
+    char *__null_terminated *__counted_by(nmimes) _Nullable mimes;
     int    nmimes, mimecap;
-    Display *_Unchecked _Nullable d;
+    Display *_Nullable d;
 };
 
 /* Cross-process selection broker state (broker.c).  Defined here so all TUs
@@ -1337,11 +1339,14 @@ void      mw_dnd_init(Display *d);
 void      mw_dnd_fini(Display *d);
 /* Wayland: a drag entered / moved over / left one of our surfaces. */
 void      mw_dnd_wl_enter(Display *d, struct wl_surface *s, double x, double y,
-                          const char *mime, const char *motif_drag);
+                          const char *__null_terminated _Nullable mime,
+                          const char *__null_terminated _Nullable motif_drag);
 void      mw_dnd_wl_motion(Display *d, double x, double y);
 void      mw_dnd_wl_leave(Display *d);
 /* The dropped bytes arrived; deliver them to the drop site under the drag. */
-void      mw_dnd_wl_drop(Display *d, const unsigned char *data, size_t len);
+void      mw_dnd_wl_drop(Display *d,
+                         const unsigned char *__counted_by_or_null(len) _Nullable data,
+                         size_t len);
 /* Answer a convert for the synthetic initiator selection we own. */
 bool      mw_dnd_xconvert(Display *d, Atom selection, Atom target, Atom property,
                           Window requestor, Time time);
@@ -1418,7 +1423,9 @@ bool      mw_xdnd_xconvert(Display *d, Atom selection, Atom target, Atom propert
  * window.  Returns true when it was ours and should not be queued. */
 bool      mw_xdnd_client_message(Display *d, XClientMessageEvent *cm);
 /* The dropped bytes have arrived: stash them and tell the target it may drop. */
-void      mw_xdnd_store_drop(Display *d, const unsigned char *data, size_t len);
+void      mw_xdnd_store_drop(Display *d,
+                             const unsigned char *__counted_by_or_null(len) _Nullable data,
+                             size_t len);
 /* X→Wayland: an X client took XdndSelection (a GDK drag started); drive a
  * Wayland drag for it. */
 void      mw_xdnd_selection_changed(Display *d, Atom selection, Window owner);

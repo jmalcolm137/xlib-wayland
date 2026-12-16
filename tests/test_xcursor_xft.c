@@ -60,9 +60,12 @@ static void xcursor_files(const char *dir, char *cursor_path, size_t cplen)
     XcursorImages *__single images = ((XcursorImages *__single)(XcursorImagesCreate(3)));
     CHECK(images && images->nimage == 0);
     if (!images) return;
-    ((XcursorImage * *__unsafe_indexable)(images->images))[images->nimage++] = make_image(16, 0xff112233u, 0);
-    ((XcursorImage * *__unsafe_indexable)(images->images))[images->nimage++] = make_image(24, 0xff445566u, 50);
-    ((XcursorImage * *__unsafe_indexable)(images->images))[images->nimage++] = make_image(24, 0x80778899u, 60);
+    images->nimage = images->nimage + 1, images->images = images->images;
+    ((XcursorImage * *__unsafe_indexable)(images->images))[images->nimage - 1] = make_image(16, 0xff112233u, 0);
+    images->nimage = images->nimage + 1, images->images = images->images;
+    ((XcursorImage * *__unsafe_indexable)(images->images))[images->nimage - 1] = make_image(24, 0xff445566u, 50);
+    images->nimage = images->nimage + 1, images->images = images->images;
+    ((XcursorImage * *__unsafe_indexable)(images->images))[images->nimage - 1] = make_image(24, 0x80778899u, 60);
     XcursorImagesSetName(images, "two-sizes");
     CHECK(images->name && !strcmp(images->name, "two-sizes"));
     XcursorComments *__single comments = ((XcursorComments *__single)(XcursorCommentsCreate(1)));
@@ -70,7 +73,9 @@ static void xcursor_files(const char *dir, char *cursor_path, size_t cplen)
     CHECK(comments && c);
     if (comments && c) {
         mw_memcpy(c->comment, "hello", 6);
-        ((XcursorComment * *__unsafe_indexable)(comments->comments))[comments->ncomment++] = c;
+        int nc = comments->ncomment;
+        comments->ncomment = nc + 1, comments->comments = comments->comments;
+        ((XcursorComment * *__unsafe_indexable)(comments->comments))[nc] = c;
     }
     CHECK(XcursorFilenameSave(cursor_path, comments, images));
     XcursorCommentsDestroy(comments);

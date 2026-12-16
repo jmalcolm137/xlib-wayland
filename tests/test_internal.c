@@ -785,7 +785,7 @@ static void check_async_serve(Display *d)
     CHECK(!sv->active);
     sv->active = true;
     sv->fd = ((int *__unsafe_indexable)(p))[1];
-    sv->pend = data;
+    sv->pend = data, sv->pend_cap = total;
     sv->pend_len = total;
     sv->pend_off = 0;
     sv->deadline_ms = mw_now() + 5000;

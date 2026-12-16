@@ -284,7 +284,9 @@ void mw_xdnd_wl_drop(Display *d)
 /* The dropped bytes have arrived (fetched before the Wayland offer is torn down
  * with the drag); stash them and only then tell the target it may drop, so its
  * XdndSelection convert finds them ready. */
-void mw_xdnd_store_drop(Display *d, const unsigned char *data, size_t len)
+void mw_xdnd_store_drop(Display *d,
+                        const unsigned char *__counted_by_or_null(len) _Nullable data,
+                        size_t len)
 {
     MwXdnd *__single x = ((MwXdnd *__single)(MWD(d)->xdnd));
     if (!x) return;

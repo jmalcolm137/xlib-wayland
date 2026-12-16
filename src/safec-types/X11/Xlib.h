@@ -24,6 +24,7 @@ int XGetWindowProperty(Display *dpy, Window w, Atom property,
                        unsigned long *bytes_after_return,
                        unsigned char *_Nullable *prop_return);
 int XSetSelectionOwner(Display *dpy, Atom selection, Window owner, Time time);
+Window XGetSelectionOwner(Display *dpy, Atom selection);
 int XConvertSelection(Display *dpy, Atom selection, Atom target, Atom property,
                       Window requestor, Time time);
 

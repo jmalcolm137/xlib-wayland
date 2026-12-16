@@ -39,11 +39,14 @@
 /* The X toplevel whose surface this is, or NULL.  (There is no reverse map on
  * the toplevel; the object table is small enough to scan.) */
 static MwWindow *drag_window_for_surface(Display *d, struct wl_surface *s)
-{__unsafe { 
+{__unsafe {
+    /* The object table is an internal open-addressed map whose entries are
+     * still stored as _Unchecked in the display; scanning it is audited here. */
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (!dp->table || !s) return NULL;
     for (size_t i = 0; i < dp->table_cap; i++) {
-        if (((MwEntry *__unsafe_indexable)(dp->table))[i].id && ((MwEntry *__unsafe_indexable)(dp->table))[i].kind == MW_OBJ_WINDOW) {
+        if (((MwEntry *__unsafe_indexable)(dp->table))[i].id &&
+            ((MwEntry *__unsafe_indexable)(dp->table))[i].kind == MW_OBJ_WINDOW) {
             MwWindow *__single w = ((MwEntry *__unsafe_indexable)(dp->table))[i].obj;
             if (w && w->tl && w->tl->surface == s) return w;
         }
@@ -51,37 +54,112 @@ static MwWindow *drag_window_for_surface(Display *d, struct wl_surface *s)
     return NULL;
  }}
 
+/* Wayland callbacks deliver void * user data; these restore the concrete
+ * types this shim registered for them. */
+__unsafe static Display *clip_display(void *data)
+{
+    return (Display *)data;
+}
+
+__unsafe static MwWlOffer *clip_offer_data(void *data)
+{
+    return (MwWlOffer *)data;
+}
+
+__unsafe static MwPrimOffer *clip_prim_offer_data(void *data)
+{
+    return (MwPrimOffer *)data;
+}
+
+/* The UTF-8 helpers return a freshly allocated, NUL-terminated C string;
+ * handing that allocated buffer to a C-string return type crosses the
+ * string-boundary annotation explicitly. */
+__unsafe static char *__null_terminated clip_str_ret(char *__bidi_indexable p)
+{
+    return __unsafe_forge_null_terminated(char *, p);
+}
+
+/* Copy the suffix of a validated MIME prefix match. */
+__unsafe static char *__null_terminated clip_strdup_suffix(
+    const char *__null_terminated s, size_t off)
+{
+    const char *__unsafe_indexable p = (const char *__unsafe_indexable)s;
+    return __unsafe_forge_null_terminated(char *, strdup((const char *)mw_forge((void *)__unsafe_forge_single(const void *, p + off))));
+}
+
+/* View a NUL-terminated text result as the byte buffer with known length
+ * used by the selection transfer code. */
+__unsafe static unsigned char *clip_str_bytes(const char *__null_terminated s,
+                                              size_t n)
+{
+    return __unsafe_forge_bidi_indexable(unsigned char *, s, n);
+}
+
+/* X property data comes back as longs for format 32 (repacked here into
+ * wire-order 32-bit words) or packed bytes for formats 8/16. */
+__unsafe static void clip_prop_copy(unsigned char *__bidi_indexable dst,
+                                    size_t dst_len,
+                                    const unsigned char *src, int format,
+                                    unsigned long n)
+{
+    if (format == 32) {
+        const long *__unsafe_indexable s = (const long *__unsafe_indexable)src;
+        for (unsigned long i = 0; i < n && (size_t)i * 4 + 4 <= dst_len; i++) {
+            uint32_t v = (uint32_t)s[i];
+            mw_memcpy(dst + (size_t)i * 4, &v, 4);
+        }
+    } else {
+        size_t unit = format == 16 ? 2 : 1;
+        if (n > dst_len / unit) n = (unsigned long)(dst_len / unit);
+        const unsigned char *__unsafe_indexable s =
+            (const unsigned char *__unsafe_indexable)src;
+        for (size_t i = 0; i < (size_t)n * unit; i++) dst[i] = s[i];
+    }
+}
+
+/* read(2) takes a raw pointer and separate length; this audited wrapper
+ * carries the checked destination bounds. */
+__unsafe static ssize_t clip_read_fd(int fd, unsigned char *__bidi_indexable buf,
+                                     size_t len)
+{
+    return read(fd, buf, len);
+}
+
+/* Wayland protocol wrappers register type-erased listeners and void * callback
+ * data; keep the registration cast at this audited boundary. */
+#define CLIP_ADD_LISTENER(fn, ...) do { __unsafe { (void)fn(__VA_ARGS__); } } while (0)
+
 /* CLIPBOARD is not one of the predefined atoms (those stop at WM_TRANSIENT_FOR),
  * so it has to be interned like any other name. */
 static Atom clipboard_atom(Display *d)
-{__unsafe { 
+{
     return mw_intern_atom(d, "CLIPBOARD", False);
- }}
+ }
 
 /* The hidden window used to own selections on behalf of Wayland and to receive
  * the property during X->Wayland transfers.  It is created on first use so that
  * clipboard support does not perturb the window ids an application sees. */
 Window mw_clip_window(Display *d)
-{__unsafe { 
+{
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (dp->clip_window == None) {
         Window root = XDefaultRootWindow(d);
         dp->clip_window = XCreateSimpleWindow(d, root, 0, 0, 1, 1, 0, 0, 0);
     }
     return dp->clip_window;
- }}
+ }
 
 static uint64_t now_ms(void)
-{__unsafe { 
+{
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (uint64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
- }}
+ }
 
 /* ------------------------------------------------------------- encodings */
 
 /* MIME types we are willing to take clipboard text from, best first. */
-static const char *mime_priority[] = {
+static const char *const mime_priority[] = {
     "text/plain;charset=utf-8",
     "UTF8_STRING",
     "text/plain;charset=UTF-8",
@@ -91,57 +169,72 @@ static const char *mime_priority[] = {
     NULL
 };
 
-static int mime_rank(const char *m)
-{__unsafe { 
-    for (int i = 0; ((const char * *__unsafe_indexable)(mime_priority))[i]; i++)
-        if (strcasecmp(m, ((const char * *__unsafe_indexable)(mime_priority))[i]) == 0) return i;
+static int mime_rank(const char *__null_terminated m)
+{
+    for (int i = 0; mime_priority[i]; i++)
+        if (strcasecmp(m, mime_priority[i]) == 0) return i;
     return -1;
- }}
+ }
 
-static bool mime_wants_utf8(const char *m)
-{__unsafe { 
+static bool mime_wants_utf8(const char *__null_terminated _Nullable m)
+{
     if (!m) return true;
     if (strcasecmp(m, "UTF8_STRING") == 0) return true;
     if (strcasestr(m, "utf-8") || strcasestr(m, "utf8")) return true;
     return false;
- }}
+ }
 
-char *mw_clipboard_to_utf8(const unsigned char *in, size_t inlen, size_t *outlen)
-{__unsafe { 
+char *__null_terminated _Nullable mw_clipboard_to_utf8(
+    const unsigned char *__counted_by_or_null(inlen) in,
+    size_t inlen, size_t *_Nullable outlen)
+{
     /* Each Latin-1 byte outside ASCII becomes a two-byte UTF-8 sequence. */
     if (inlen > (SIZE_MAX - 1) / 2) return NULL;
-    char *__single out = mw_v(malloc(inlen * 2 + 1));
+    char *__bidi_indexable out = malloc(inlen * 2 + 1);
     if (!out) return NULL;
     size_t o = 0;
-    for (size_t i = 0; i < inlen; i++)
-        o += mw_utf8_put(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)((unsigned char *)out)) + (o)))), ((const unsigned char *__unsafe_indexable)(in))[i]);
-    ((char *__unsafe_indexable)(out))[o] = 0;
+    if (in) {
+        for (size_t i = 0; i < inlen; i++)
+            o += mw_utf8_put((unsigned char *)out + o, in[i]);
+    }
+    out[o] = 0;
     if (outlen) *outlen = o;
-    return out;
- }}
+    return clip_str_ret(out);
+ }
 
-char *mw_clipboard_from_utf8(const unsigned char *in, size_t inlen, size_t *outlen)
-{__unsafe { 
+char *__null_terminated _Nullable mw_clipboard_from_utf8(
+    const unsigned char *__counted_by_or_null(inlen) in,
+    size_t inlen, size_t *_Nullable outlen)
+{
     /* Decode valid UTF-8, substituting '?' for code points outside Latin-1.
      * Invalid or overlong bytes are preserved verbatim as Latin-1. */
     if (inlen == SIZE_MAX) return NULL;
-    char *__single out = mw_v(malloc(inlen + 1));
+    char *__bidi_indexable out = malloc(inlen + 1);
     if (!out) return NULL;
-    const unsigned char *__single p = ((const unsigned char *__single)(in)), *end = ((const unsigned char *)mw_forge((( (const unsigned char *__unsafe_indexable)(in)) + (inlen))));
-    size_t o = 0;
-    while (p < end) {
-        size_t n = mw_utf8_seq_len(p, (size_t)(end - p));
+    size_t i = 0, o = 0;
+    while (in && i < inlen) {
+        size_t n = mw_utf8_seq_len(in + i, inlen - i);
         if (n == 0) {
-            ((char *__unsafe_indexable)(out))[o++] = (char)*({ const unsigned char *__mw_old = (p); (p) = ((const unsigned char *)mw_forge((( (const unsigned char *__unsafe_indexable)(p)) + (1)))); __mw_old; });
+            out[o++] = (char)in[i++];
             continue;
         }
-        uint32_t cp = mw_utf8_next(&p, end);
-        ((char *__unsafe_indexable)(out))[o++] = cp < 0x100u ? (char)cp : '?';
+        uint32_t cp;
+        if (n == 1) cp = in[i];
+        else if (n == 2) cp = ((uint32_t)(in[i] & 0x1Fu) << 6) | (in[i + 1] & 0x3Fu);
+        else if (n == 3)
+            cp = ((uint32_t)(in[i] & 0x0Fu) << 12) |
+                 ((uint32_t)(in[i + 1] & 0x3Fu) << 6) | (in[i + 2] & 0x3Fu);
+        else
+            cp = ((uint32_t)(in[i] & 0x07u) << 18) |
+                 ((uint32_t)(in[i + 1] & 0x3Fu) << 12) |
+                 ((uint32_t)(in[i + 2] & 0x3Fu) << 6) | (in[i + 3] & 0x3Fu);
+        i += n;
+        out[o++] = cp < 0x100u ? (char)cp : '?';
     }
-    ((char *__unsafe_indexable)(out))[o] = 0;
+    out[o] = 0;
     if (outlen) *outlen = o;
-    return out;
- }}
+    return clip_str_ret(out);
+ }
 
 static void sync_x_owner(Display *d);
 static void sync_x_owner_primary(Display *d);
@@ -150,7 +243,7 @@ static void sync_x_owner_primary(Display *d);
  * Wayland peer can paste an image, a file list or HTML the owner can serve.
  * source_send() converts the matching X target; if the owner cannot serve it,
  * the peer simply receives nothing. */
-static const char *extra_mime[] = {
+static const char *const extra_mime[] = {
     "image/png",
     "image/jpeg",
     "image/bmp",
@@ -162,90 +255,89 @@ static const char *extra_mime[] = {
     NULL
 };
 
-static Atom a_targets(Display *d) {__unsafe {  return mw_intern_atom(d, "TARGETS", False);  }}
+static Atom a_targets(Display *d) {  return mw_intern_atom(d, "TARGETS", False);  }
 
-static void post_selection_notify(Display *d, Window requestor, Atom selection,
-                                  Atom target, Atom property, Time time)
-{__unsafe { 
-    XSelectionEvent se;
-    mw_memset(&se, 0, sizeof se);
-    se.type = SelectionNotify;
-    se.display = d;
-    se.requestor = requestor;
-    se.selection = selection;
-    se.target = target;
-    se.property = property;
-    se.time = time;
-    mw_put_event(d, (XEvent *)&se);
- }}
+typedef struct {
+    Atom *__counted_by(cap) _Nullable list;
+    int n, cap;
+} ClipAtomList;
 
-static void targets_add(Display *d, Atom **list, int *n, int *cap, Atom a)
-{__unsafe { 
+static void targets_add(Display *d, ClipAtomList *l, Atom a)
+{
     (void)d;
-    for (int i = 0; i < *n; i++) if (((Atom *__unsafe_indexable)((*list)))[i] == a) return;
-    if (*n == *cap) {
-        int c = *cap ? *cap * 2 : 8;
-        Atom *__single nl = ((Atom *__single)(realloc(*list, (size_t)c * sizeof(Atom))));
+    if (l->list)
+        for (int i = 0; i < l->n; i++) if (l->list[i] == a) return;
+    if (l->n == l->cap) {
+        int c = l->cap ? l->cap * 2 : 8;
+        Atom *nl = calloc((size_t)c, sizeof(Atom));
         if (!nl) return;
-        *list = nl;
-        *cap = c;
+        if (l->list && l->n > 0)
+            memcpy(nl, l->list, (size_t)l->n * sizeof(Atom));
+        free(l->list);
+        l->list = nl, l->cap = c;
     }
-    ((Atom *__unsafe_indexable)((*list)))[(*n)++] = a;
- }}
+    if (!l->list) return;
+    l->list[l->n] = a;
+    l->n++;
+ }
 
 /* The X targets a Wayland offer can serve: every advertised MIME interned by
  * name, plus the text aliases when a text MIME is present. */
-static Atom *targets_from_mimes(Display *d, char **mimes, int nmimes,
-                                const char *best, int *out_n)
-{__unsafe { 
-    Atom *__single list = ((Atom *__single)(NULL));
-    int n = 0, cap = 0;
+static Atom *_Nullable targets_from_mimes(
+    Display *d, char *__null_terminated *__counted_by_or_null(nmimes) mimes,
+    int nmimes, const char *__null_terminated _Nullable best, int *out_n)
+{
+    ClipAtomList l = { NULL, 0, 0 };
     bool text = best != NULL;
-    for (int i = 0; i < nmimes; i++) {
-        targets_add(d, &list, &n, &cap, mw_intern_atom(d, ((char * *__unsafe_indexable)(mimes))[i], False));
-        if (mime_rank(((char * *__unsafe_indexable)(mimes))[i]) >= 0) text = true;
-    }
+    if (mimes)
+        for (int i = 0; i < nmimes; i++) {
+            targets_add(d, &l, mw_intern_atom(d, mimes[i], False));
+            if (mime_rank(mimes[i]) >= 0) text = true;
+        }
     if (text) {
-        targets_add(d, &list, &n, &cap, mw_intern_atom(d, "UTF8_STRING", False));
-        targets_add(d, &list, &n, &cap, XA_STRING);
-        targets_add(d, &list, &n, &cap, mw_intern_atom(d, "TEXT", False));
-        targets_add(d, &list, &n, &cap, mw_intern_atom(d, "COMPOUND_TEXT", False));
+        targets_add(d, &l, mw_intern_atom(d, "UTF8_STRING", False));
+        targets_add(d, &l, XA_STRING);
+        targets_add(d, &l, mw_intern_atom(d, "TEXT", False));
+        targets_add(d, &l, mw_intern_atom(d, "COMPOUND_TEXT", False));
     }
-    *out_n = n;
-    return list;
- }}
+    *out_n = l.n;
+    return l.list;
+ }
 
 /* Map an X target to an offered MIME.  *latin1 is set when the requestor wants
  * Latin-1 (X STRING/TEXT/COMPOUND_TEXT) rather than the offer's UTF-8. */
-static const char *mime_for_target(Display *d, char **mimes, int nmimes,
-                                   const char *best, Atom target, bool *latin1)
-{__unsafe { 
+static const char *__null_terminated _Nullable mime_for_target(
+    Display *d, char *__null_terminated *__counted_by_or_null(nmimes) mimes,
+    int nmimes, const char *__null_terminated _Nullable best, Atom target,
+    bool *latin1)
+{
     *latin1 = false;
-    char *__single name = mw_cstr(XGetAtomName(d, target));
+    const char *__null_terminated _Nullable name = mw_atom_name(d, target);
     if (!name) return NULL;
 
-    for (int i = 0; i < nmimes; i++)
-        if (strcasecmp(((char * *__unsafe_indexable)(mimes))[i], name) == 0) {
-            const char *m = ((char * *__unsafe_indexable)(mimes))[i];
-            XFree(name);
-            return m;
-        }
+    if (mimes)
+        for (int i = 0; i < nmimes; i++)
+            if (strcasecmp(mimes[i], name) == 0)
+                return mimes[i];
 
     bool is_utf8 = strcasecmp(name, "UTF8_STRING") == 0;
     bool is_latin1 = strcasecmp(name, "STRING") == 0 ||
                      strcasecmp(name, "TEXT") == 0 ||
                      strcasecmp(name, "COMPOUND_TEXT") == 0;
-    XFree(name);
     if (!is_utf8 && !is_latin1) return NULL;
 
-    if (is_utf8)
+    if (is_utf8 && mimes)
         for (int i = 0; i < nmimes; i++)
-            if (mime_wants_utf8(((char * *__unsafe_indexable)(mimes))[i])) return ((char * *__unsafe_indexable)(mimes))[i];
+            if (mime_wants_utf8(mimes[i])) return mimes[i];
     if (best) { *latin1 = is_latin1; return best; }
-    for (int i = 0; i < nmimes; i++)
-        if (mime_rank(((char * *__unsafe_indexable)(mimes))[i]) >= 0) { *latin1 = is_latin1; return ((char * *__unsafe_indexable)(mimes))[i]; }
+    if (mimes)
+        for (int i = 0; i < nmimes; i++)
+            if (mime_rank(mimes[i]) >= 0) {
+                *latin1 = is_latin1;
+                return mimes[i];
+            }
     return NULL;
- }}
+ }
 
 /* ------------------------------------------- PRIMARY selection transport */
 
@@ -253,46 +345,54 @@ static const char *mime_for_target(Display *d, char **mimes, int nmimes,
  * the clipboard offer/source, but a different interface without drag-and-drop. */
 
 
-static void prim_add(MwPrimOffer *o, const char *mime)
-{__unsafe { 
-    for (int i = 0; i < o->nmimes; i++)
-        if (strcasecmp(((char * *__unsafe_indexable)(o->mimes))[i], mime) == 0) return;
+static void prim_add(MwPrimOffer *o, const char *__null_terminated mime)
+{
+    if (o->mimes)
+        for (int i = 0; i < o->nmimes; i++)
+            if (strcasecmp(o->mimes[i], mime) == 0) return;
     if (o->nmimes == o->mimecap) {
         int cap = o->mimecap ? o->mimecap * 2 : 8;
-        char **__single n = ((char **__single)(realloc(o->mimes, (size_t)cap * sizeof *n)));
+        char *__null_terminated *n = calloc((size_t)cap, sizeof *n);
         if (!n) return;
-        o->mimes = n;
+        if (o->mimes && o->nmimes > 0)
+            memcpy(n, o->mimes, (size_t)o->nmimes * sizeof *n);
+        free(o->mimes);
+        o->mimes = n, o->nmimes = o->nmimes;
         o->mimecap = cap;
     }
-    char *__single dup = mw_cstr(mw_strdup(mime));
+    if (!o->mimes) return;
+    char *__null_terminated dup = strdup(mime);
     if (!dup) return;
-    ((char * *__unsafe_indexable)(o->mimes))[o->nmimes++] = dup;
- }}
+    int n = o->nmimes;
+    o->nmimes = n + 1, o->mimes = o->mimes;
+    o->mimes[n] = dup;
+ }
 
 static void prim_offer_free(MwPrimOffer *o)
-{__unsafe { 
+{
     if (!o) return;
     if (o->offer) zwp_primary_selection_offer_v1_destroy(o->offer);
     free(o->mime);
-    for (int i = 0; i < o->nmimes; i++) free(((char * *__unsafe_indexable)(o->mimes))[i]);
+    if (o->mimes)
+        for (int i = 0; i < o->nmimes; i++) free(o->mimes[i]);
     free(o->mimes);
     free(o);
- }}
+ }
 
 static void prim_offer_mime(void *data, struct zwp_primary_selection_offer_v1 *offer,
-                            const char *mime)
-{__unsafe { 
+                            const char *__null_terminated mime)
+{
     (void)offer;
-    MwPrimOffer *__single o = ((MwPrimOffer *__single)(data));
+    MwPrimOffer *__single o = clip_prim_offer_data(data);
     prim_add(o, mime);
     int r = mime_rank(mime);
     if (r >= 0 && r < (o->mime ? mime_rank(o->mime) : 1000)) {
         free(o->mime);
-        o->mime = mw_strdup(mime);
+        o->mime = strdup(mime);
     }
     if (o->d && o == MWD(o->d)->primary_offer)
         sync_x_owner_primary(o->d);
- }}
+ }
 
 static const struct zwp_primary_selection_offer_v1_listener prim_offer_listener = {
     .offer = prim_offer_mime,
@@ -300,24 +400,25 @@ static const struct zwp_primary_selection_offer_v1_listener prim_offer_listener 
 
 static void pd_data_offer(void *data, struct zwp_primary_selection_device_v1 *dd,
                           struct zwp_primary_selection_offer_v1 *id)
-{__unsafe { 
+{
     (void)dd;
-    Display *__single d = ((Display *__single)(data));
+    Display *__single d = clip_display(data);
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     MwPrimOffer *__single o = ((MwPrimOffer *__single)(calloc(1, sizeof *o)));
     if (!o) return;
     o->offer = id;
     o->d = d;
-    zwp_primary_selection_offer_v1_add_listener(id, &prim_offer_listener, o);
+    CLIP_ADD_LISTENER(zwp_primary_selection_offer_v1_add_listener, id,
+                      &prim_offer_listener, o);
     prim_offer_free(dp->primary_pending);
     dp->primary_pending = o;
- }}
+ }
 
 static void pd_selection(void *data, struct zwp_primary_selection_device_v1 *dd,
                          struct zwp_primary_selection_offer_v1 *id)
-{__unsafe { 
+{
     (void)dd;
-    Display *__single d = ((Display *__single)(data));
+    Display *__single d = clip_display(data);
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (id && dp->primary_pending && dp->primary_pending->offer == id) {
         prim_offer_free(dp->primary_offer);
@@ -330,7 +431,7 @@ static void pd_selection(void *data, struct zwp_primary_selection_device_v1 *dd,
         dp->primary_offer = NULL;
     }
     sync_x_owner_primary(d);
- }}
+ }
 
 static const struct zwp_primary_selection_device_v1_listener primary_device_listener = {
     .data_offer = pd_data_offer,
@@ -340,104 +441,115 @@ static const struct zwp_primary_selection_device_v1_listener primary_device_list
 /* ------------------------------------------------------------- wl offers */
 
 static void offer_free(MwWlOffer *o)
-{__unsafe { 
+{
     if (!o) return;
     if (o->offer) wl_data_offer_destroy(o->offer);
     free(o->mime);
-    for (int i = 0; i < o->nmimes; i++) free(((char * *__unsafe_indexable)(o->mimes))[i]);
+    if (o->mimes)
+        for (int i = 0; i < o->nmimes; i++) free(o->mimes[i]);
     free(o->mimes);
     free(o->motif_drag);
     free(o);
- }}
+ }
 
 /* Remember every MIME an offer advertises, so non-text targets can be matched
  * later (the `mime` field keeps only the best text type for the text paths). */
-static void offer_add_mime(MwWlOffer *o, const char *mime)
-{__unsafe { 
-    for (int i = 0; i < o->nmimes; i++)
-        if (strcasecmp(((char * *__unsafe_indexable)(o->mimes))[i], mime) == 0) return;
+static void offer_add_mime(MwWlOffer *o, const char *__null_terminated mime)
+{
+    if (o->mimes)
+        for (int i = 0; i < o->nmimes; i++)
+            if (strcasecmp(o->mimes[i], mime) == 0) return;
     if (o->nmimes == o->mimecap) {
         int cap = o->mimecap ? o->mimecap * 2 : 8;
-        char **__single n = ((char **__single)(realloc(o->mimes, (size_t)cap * sizeof *n)));
+        char *__null_terminated *n = calloc((size_t)cap, sizeof *n);
         if (!n) return;
-        o->mimes = n;
+        if (o->mimes && o->nmimes > 0)
+            memcpy(n, o->mimes, (size_t)o->nmimes * sizeof *n);
+        free(o->mimes);
+        o->mimes = n, o->nmimes = o->nmimes;
         o->mimecap = cap;
     }
-    char *__single dup = mw_cstr(mw_strdup(mime));
+    if (!o->mimes) return;
+    char *__null_terminated dup = strdup(mime);
     if (!dup) return;
-    ((char * *__unsafe_indexable)(o->mimes))[o->nmimes++] = dup;
- }}
+    int n = o->nmimes;
+    o->nmimes = n + 1, o->mimes = o->mimes;
+    o->mimes[n] = dup;
+ }
 
 /* Bridge payload advertised by another shim on a Motif drag: the initiator's
  * icc handle selection name and the targets it can serve, hex-encoded (see
  * xlib/dnd.c). */
 #define MOTIF_DRAG_MIME_PREFIX "application/x-motif-drag;"
 
-static void offer_mime(void *data, struct wl_data_offer *offer, const char *mime)
-{__unsafe { 
-    MwWlOffer *__single o = ((MwWlOffer *__single)(data));
+static void offer_mime(void *data, struct wl_data_offer *offer,
+                       const char *__null_terminated mime)
+{
+    MwWlOffer *__single o = clip_offer_data(data);
     (void)offer;
-    if (strncmp(mime, MOTIF_DRAG_MIME_PREFIX, strlen(MOTIF_DRAG_MIME_PREFIX)) == 0) {
+    size_t pfx = strlen(MOTIF_DRAG_MIME_PREFIX);
+    if (strncmp(mime, MOTIF_DRAG_MIME_PREFIX, pfx) == 0) {
         free(o->motif_drag);
-        o->motif_drag = mw_strdup(((const char *)mw_forge((( (const char *__unsafe_indexable)(mime)) + (strlen(MOTIF_DRAG_MIME_PREFIX))))));
+        o->motif_drag = clip_strdup_suffix(mime, pfx);
         return;
     }
     offer_add_mime(o, mime);
     int r = mime_rank(mime);
     if (r >= 0 && r < (o->mime ? mime_rank(o->mime) : 1000)) {
         free(o->mime);
-        o->mime = mw_strdup(mime);
+        o->mime = strdup(mime);
     }
     /* A compositor is permitted to send the selection before the MIME list, or
      * the selection may be non-text; re-evaluate ownership either way so X
      * clients see an owner they can paste from. */
     if (o->d && o == MWD(o->d)->wayland_offer)
         sync_x_owner(o->d);
- }}
+ }
 
 static void dnd_offer_source_actions(void *data, struct wl_data_offer *offer,
                                      uint32_t actions)
-{__unsafe { 
+{
     (void)data; (void)offer; (void)actions;
     /* The source's allowed actions (v3).  We accept whatever it offers. */
- }}
+ }
 
 static void dnd_offer_action(void *data, struct wl_data_offer *offer,
                              uint32_t action)
-{__unsafe { 
+{
     (void)offer;
     /* The action the compositor selected; finish() is only valid once there
      * is one. */
-    MwWlOffer *__single o = ((MwWlOffer *__single)(data));
+    MwWlOffer *__single o = clip_offer_data(data);
     if (o) o->action = action;
- }}
+ }
 
 /* The type to accept for a drag: the best text type, or -- for an XDND
  * target, which can take any type the source names -- the first offered. */
-static const char *drag_accept_mime(MwWlOffer *o, bool xdnd)
-{__unsafe { 
+static const char *__null_terminated _Nullable drag_accept_mime(MwWlOffer *_Nullable o,
+                                                               bool xdnd)
+{
     if (!o) return NULL;
     if (o->mime) return o->mime;
-    if (xdnd && o->nmimes > 0) return ((char * *__unsafe_indexable)(o->mimes))[0];
+    if (xdnd && o->nmimes > 0 && o->mimes) return o->mimes[0];
     return NULL;
- }}
+ }
 
-static void drag_accept(XDisplayImpl *dp, MwWlOffer *o, bool xdnd)
-{__unsafe { 
-    const char *__single m = mw_cstr(drag_accept_mime(o, xdnd));
+static void drag_accept(XDisplayImpl *dp, MwWlOffer *_Nullable o, bool xdnd)
+{
+    const char *__null_terminated _Nullable m = drag_accept_mime(o, xdnd);
     if (!o || !o->offer || !m) return;
     wl_data_offer_accept(o->offer, dp->drag_serial, m);
     o->accepted = true;
- }}
+ }
 
 /* Tell the source the drop is done (v3).  It is a protocol error without an
  * accepted type and a chosen action, so only then. */
-static void drag_finish(MwWlOffer *o)
-{__unsafe { 
+static void drag_finish(MwWlOffer *_Nullable o)
+{
     if (o && o->offer && o->accepted && o->action &&
-        wl_proxy_get_version((struct wl_proxy *)o->offer) >= 3)
+        wl_data_offer_get_version(o->offer) >= 3)
         wl_data_offer_finish(o->offer);
- }}
+ }
 
 static const struct wl_data_offer_listener offer_listener = {
     .offer = offer_mime,
@@ -449,41 +561,52 @@ static const struct wl_data_offer_listener offer_listener = {
 
 /* ------------------------------------------------------------- wl source */
 
-static MwWlSource *source_find(Display *d, Atom selection)
-{__unsafe { 
-    for (MwWlSource *__single s = ((MwWlSource *__single)(MWD(d)->wl_sources)); s; s = s->next)
+static MwWlSource *_Nullable source_find(Display *d, Atom selection)
+{
+    for (MwWlSource *s = MWD(d)->wl_sources; s; s = s->next)
         if (s->selection == selection) return s;
     return NULL;
- }}
+ }
+
+static MwWlSource *_Nullable source_by_wl(Display *d,
+                                          struct wl_data_source *_Nullable proxy)
+{
+    for (MwWlSource *s = MWD(d)->wl_sources; s; s = s->next)
+        if (s->data_source == proxy) return s;
+    return NULL;
+ }
+
+static MwWlSource *_Nullable source_by_prim(
+    Display *d, struct zwp_primary_selection_source_v1 *_Nullable proxy)
+{
+    for (MwWlSource *s = MWD(d)->wl_sources; s; s = s->next)
+        if (s->primary_source == proxy) return s;
+    return NULL;
+ }
 
 static void source_free(Display *d, MwWlSource *s)
-{__unsafe { 
-    MwWlSource **__single pp = ((MwWlSource **__single)(&MWD(d)->wl_sources));
-    while (*pp && *pp != s) pp = &(*pp)->next;
-    if (*pp) *pp = s->next;
-    if (s->source) {
-        if (s->selection == XA_PRIMARY)
-            zwp_primary_selection_source_v1_destroy(s->source);
-        else
-            wl_data_source_destroy(s->source);
+{
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
+    if (dp->wl_sources == s) {
+        dp->wl_sources = s->next;
+    } else {
+        MwWlSource *prev = dp->wl_sources;
+        while (prev && prev->next != s) prev = prev->next;
+        if (prev) prev->next = s->next;
     }
+    if (s->data_source) wl_data_source_destroy(s->data_source);
+    if (s->primary_source)
+        zwp_primary_selection_source_v1_destroy(s->primary_source);
     free(s);
- }}
+ }
 
-static MwWlSource *source_by_proxy(Display *d, void *proxy)
-{__unsafe { 
-    for (MwWlSource *__single s = ((MwWlSource *__single)(MWD(d)->wl_sources)); s; s = s->next)
-        if (s->source == proxy) return s;
-    return NULL;
- }}
-
-static void source_offer(MwWlSource *s, const char *mime)
-{__unsafe { 
-    if (s->selection == XA_PRIMARY)
-        zwp_primary_selection_source_v1_offer(s->source, mime);
-    else
-        wl_data_source_offer(s->source, mime);
- }}
+static void source_offer(MwWlSource *s, const char *__null_terminated mime)
+{
+    if (s->primary_source)
+        zwp_primary_selection_source_v1_offer(s->primary_source, mime);
+    else if (s->data_source)
+        wl_data_source_offer(s->data_source, mime);
+ }
 
 /* A peer asked a source of ours for `mime`.  XConvertSelection() cannot be
  * answered synchronously here (the X owner only handles the SelectionRequest on
@@ -491,8 +614,8 @@ static void source_offer(MwWlSource *s, const char *mime)
  * the owner's SelectionNotify arrives. */
 /* Start serving `selection` as `mime` into `fd`: convert the X selection and
  * write the result as it arrives (mw_clipboard_serve_notify). */
-static void serve_start(Display *d, Atom selection, const char *mime, int fd)
-{__unsafe { 
+static void serve_start(Display *d, Atom selection, const char *__null_terminated mime, int fd)
+{
     MwClipServe *__single sv = ((MwClipServe *__single)(&MWD(d)->clip_serve));
     if (MW_TRACE())
         fprintf(stderr, "MW: clip serve start sel=%lu mime=%s fd=%d\n",
@@ -520,11 +643,11 @@ static void serve_start(Display *d, Atom selection, const char *mime, int fd)
     XConvertSelection(d, selection, sv->target, sv->property,
                       mw_clip_window(d), CurrentTime);
     wl_display_flush(MWD(d)->wl_display);
- }}
+ }
 
-static void source_handle_send(Display *d, void *proxy, const char *mime, int32_t fd)
-{__unsafe { 
-    MwWlSource *__single s = ((MwWlSource *__single)(source_by_proxy(d, proxy)));
+static void source_handle_send(Display *d, MwWlSource *_Nullable s,
+                               const char *__null_terminated mime, int32_t fd)
+{
     if (!s) { close(fd); return; }
 
     MwClipServe *__single sv = ((MwClipServe *__single)(&MWD(d)->clip_serve));
@@ -532,7 +655,8 @@ static void source_handle_send(Display *d, void *proxy, const char *mime, int32_
         /* One at a time, but never drop a request: closing its pipe would
          * hand the peer an empty clipboard.  serve_end() starts the next. */
         int n = (int)(sizeof sv->queue / sizeof sv->queue[0]);
-        char *__single copy = mw_cstr(sv->nqueue < n ? mw_strdup(mime) : NULL);
+        char *__null_terminated copy =
+            sv->nqueue < n ? strdup(mime) : NULL;
         if (!copy) { close(fd); return; }
         sv->queue[sv->nqueue].selection = s->selection;
         sv->queue[sv->nqueue].mime = copy;
@@ -544,11 +668,10 @@ static void source_handle_send(Display *d, void *proxy, const char *mime, int32_
         return;
     }
     serve_start(d, s->selection, mime, fd);
- }}
+ }
 
-static void source_handle_cancel(Display *d, void *proxy)
-{__unsafe { 
-    MwWlSource *__single s = ((MwWlSource *__single)(source_by_proxy(d, proxy)));
+static void source_handle_cancel(Display *d, MwWlSource *_Nullable s)
+{
     Atom sel = s ? s->selection : None;
     if (s) source_free(d, s);
     if (sel == mw_xdnd_selection(d)) mw_xdnd_source_done(d);
@@ -556,32 +679,40 @@ static void source_handle_cancel(Display *d, void *proxy)
      * re-evaluate who should own the X selection(s). */
     sync_x_owner(d);
     sync_x_owner_primary(d);
- }}
+ }
 
-static void source_target(void *data, struct wl_data_source *src, const char *mime)
-{__unsafe {  (void)data; (void)src; (void)mime;  }}
+static void source_target(void *data, struct wl_data_source *src,
+                          const char *__null_terminated mime)
+{  (void)data; (void)src; (void)mime;  }
 
-static void source_send(void *data, struct wl_data_source *src, const char *mime, int32_t fd)
-{__unsafe {  source_handle_send((Display *)data, src, mime, fd);  }}
+static void source_send(void *data, struct wl_data_source *src,
+                        const char *__null_terminated mime, int32_t fd)
+{
+    Display *__single d = clip_display(data);
+    source_handle_send(d, source_by_wl(d, src), mime, fd);
+ }
 
 static void source_cancelled(void *data, struct wl_data_source *src)
-{__unsafe {  source_handle_cancel((Display *)data, src);  }}
+{
+    Display *__single d = clip_display(data);
+    source_handle_cancel(d, source_by_wl(d, src));
+ }
 
 static void source_drop(void *data, struct wl_data_source *src)
-{__unsafe {  (void)data; (void)src;  }}
+{  (void)data; (void)src;  }
 static void source_finished(void *data, struct wl_data_source *src)
-{__unsafe { 
-    Display *__single d = ((Display *__single)(data));
-    MwWlSource *__single s = ((MwWlSource *__single)(source_by_proxy(d, src)));
+{
+    Display *__single d = clip_display(data);
+    MwWlSource *__single s = source_by_wl(d, src);
     if (s && s->selection == mw_xdnd_selection(d)) {
         mw_xdnd_source_done(d);
         /* The drag is over (no cancelled follows a finished drag): the
          * source is done with, and leaked otherwise -- one per drag. */
         source_free(d, s);
     }
- }}
+ }
 static void source_action(void *data, struct wl_data_source *src, uint32_t a)
-{__unsafe {  (void)data; (void)src; (void)a;  }}
+{  (void)data; (void)src; (void)a;  }
 
 static const struct wl_data_source_listener source_listener = {
     .target = source_target,
@@ -593,11 +724,17 @@ static const struct wl_data_source_listener source_listener = {
 };
 
 static void prim_source_send(void *data, struct zwp_primary_selection_source_v1 *src,
-                             const char *mime, int32_t fd)
-{__unsafe {  source_handle_send((Display *)data, src, mime, fd);  }}
+                             const char *__null_terminated mime, int32_t fd)
+{
+    Display *__single d = clip_display(data);
+    source_handle_send(d, source_by_prim(d, src), mime, fd);
+ }
 
 static void prim_source_cancelled(void *data, struct zwp_primary_selection_source_v1 *src)
-{__unsafe {  source_handle_cancel((Display *)data, src);  }}
+{
+    Display *__single d = clip_display(data);
+    source_handle_cancel(d, source_by_prim(d, src));
+ }
 
 static const struct zwp_primary_selection_source_v1_listener prim_source_listener = {
     .send = prim_source_send,
@@ -607,28 +744,30 @@ static const struct zwp_primary_selection_source_v1_listener prim_source_listene
 /* Create a Wayland data source carrying `selection`, using the same send
  * listener as the clipboard, and register it.  The XDND bridge uses this for an
  * X client's drag (which drives wl_data_device.start_drag, not a selection). */
-struct wl_data_source *mw_clipboard_make_source(Display *d, Atom selection)
-{__unsafe { 
+struct wl_data_source *_Nullable mw_clipboard_make_source(Display *d,
+                                                           Atom selection)
+{
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (!dp->dnd_mgr) return NULL;
-    struct wl_data_source *__single src = ((struct wl_data_source *__single)(wl_data_device_manager_create_data_source(dp->dnd_mgr)));
+    struct wl_data_source *__single src = wl_data_device_manager_create_data_source(dp->dnd_mgr);
     if (!src) return NULL;
-    wl_data_source_add_listener(src, &source_listener, d);
+    CLIP_ADD_LISTENER(wl_data_source_add_listener, src, &source_listener, d);
     MwWlSource *__single s = ((MwWlSource *__single)(calloc(1, sizeof *s)));
     if (!s) { wl_data_source_destroy(src); return NULL; }
-    s->source = src;
+    s->data_source = src;
     s->selection = selection;
     s->next = dp->wl_sources;
     dp->wl_sources = s;
     return src;
- }}
+ }
 
-void mw_clipboard_free_source(Display *d, struct wl_data_source *src)
-{__unsafe { 
-    MwWlSource *__single s = ((MwWlSource *__single)(source_by_proxy(d, src)));
+void mw_clipboard_free_source(Display *d,
+                              struct wl_data_source *_Nullable src)
+{
+    MwWlSource *__single s = source_by_wl(d, src);
     if (s) source_free(d, s);
     else if (src) wl_data_source_destroy(src);
- }}
+ }
 
 /* ----------------------------------------------------------- data device */
 
@@ -641,7 +780,7 @@ void mw_clipboard_free_source(Display *d, struct wl_data_source *src)
  * which is exactly what happened after cutting in NEdit and then copying in a
  * Wayland application. */
 static void sync_x_owner(Display *d)
-{__unsafe { 
+{ 
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     Atom clip = clipboard_atom(d);
     bool has_data = dp->wayland_offer &&
@@ -663,11 +802,11 @@ static void sync_x_owner(Display *d)
     if (!we_published && dp->clip_window != None &&
         XGetSelectionOwner(d, clip) == dp->clip_window)
         XSetSelectionOwner(d, clip, None, CurrentTime);
- }}
+ }
 
 /* The same, for the X PRIMARY selection and the Wayland primary offer. */
 static void sync_x_owner_primary(Display *d)
-{__unsafe { 
+{ 
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     bool has_data = dp->primary_offer &&
                     (dp->primary_offer->mime || dp->primary_offer->nmimes > 0);
@@ -682,27 +821,27 @@ static void sync_x_owner_primary(Display *d)
     if (!we_published && dp->clip_window != None &&
         XGetSelectionOwner(d, XA_PRIMARY) == dp->clip_window)
         XSetSelectionOwner(d, XA_PRIMARY, None, CurrentTime);
- }}
+ }
 
 static void dd_data_offer(void *data, struct wl_data_device *dd, struct wl_data_offer *id)
-{__unsafe { 
-    Display *__single d = ((Display *__single)(data));
+{ 
+    Display *__single d = clip_display(data);
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     (void)dd;
     MwWlOffer *__single o = ((MwWlOffer *__single)(calloc(1, sizeof *o)));
     if (!o) { wl_data_offer_destroy(id); return; }
     o->offer = id;
     o->d = d;
-    wl_data_offer_add_listener(id, &offer_listener, o);
+    CLIP_ADD_LISTENER(wl_data_offer_add_listener, id, &offer_listener, o);
     /* selected offers are promoted in dd_selection(); anything left here when
      * the next offer arrives was not selected. */
     offer_free(dp->pending_offer);
     dp->pending_offer = o;
- }}
+ }
 
 static void dd_selection(void *data, struct wl_data_device *dd, struct wl_data_offer *id)
-{__unsafe { 
-    Display *__single d = ((Display *__single)(data));
+{ 
+    Display *__single d = clip_display(data);
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     (void)dd;
 
@@ -720,13 +859,13 @@ static void dd_selection(void *data, struct wl_data_device *dd, struct wl_data_o
     /* Make X clients see an owner for the compositor clipboard so that a paste
      * request reaches us instead of nobody. */
     sync_x_owner(d);
- }}
+ }
 
 static void dd_enter(void *data, struct wl_data_device *dd, uint32_t serial,
                      struct wl_surface *s, wl_fixed_t x, wl_fixed_t y,
                      struct wl_data_offer *offer)
-{__unsafe { 
-    Display *__single d = ((Display *__single)(data));
+{ 
+    Display *__single d = clip_display(data);
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     (void)dd;
 
@@ -742,7 +881,8 @@ static void dd_enter(void *data, struct wl_data_device *dd, uint32_t serial,
             if (o) {
                 o->offer = offer;
                 o->d = d;
-                wl_data_offer_add_listener(offer, &offer_listener, o);
+                CLIP_ADD_LISTENER(wl_data_offer_add_listener, offer,
+                                  &offer_listener, o);
             }
         }
     }
@@ -759,11 +899,11 @@ static void dd_enter(void *data, struct wl_data_device *dd, uint32_t serial,
     /* Tell the compositor which type we would take and that we are a copy
      * target, so it keeps sending motion and a drop.  An XDND window takes
      * non-text types too (image/png, text/uri-list ...). */
-    const char *__single motif_drag = o ? o->motif_drag : NULL;
-    const char *__single mime = o ? o->mime : NULL;
+    const char *__null_terminated _Nullable motif_drag = o ? o->motif_drag : NULL;
+    const char *__null_terminated _Nullable mime = o ? o->mime : NULL;
     bool xdnd_target = !motif_drag && mw_xdnd_aware(d, dp->drag_window);
     if (o) drag_accept(dp, o, xdnd_target);
-    if (offer && wl_proxy_get_version((struct wl_proxy *)offer) >= 3)
+    if (offer && wl_data_offer_get_version(offer) >= 3)
         wl_data_offer_set_actions(offer,
             WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY |
             WL_DATA_DEVICE_MANAGER_DND_ACTION_MOVE,
@@ -782,12 +922,12 @@ static void dd_enter(void *data, struct wl_data_device *dd, uint32_t serial,
     } else if (o) {
         mw_dnd_wl_enter(d, s, fx, fy, mime, motif_drag);
     }
- }}
+ }
 
 static void dd_leave(void *data, struct wl_data_device *dd)
-{__unsafe { 
+{ 
     (void)dd;
-    Display *__single d = ((Display *__single)(data));
+    Display *__single d = clip_display(data);
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (!dp->drag_active) return;
     dp->drag_active = false;
@@ -802,13 +942,13 @@ static void dd_leave(void *data, struct wl_data_device *dd)
     } else if (!(dp->clip_fetch.active && dp->clip_fetch.is_dnd)) {
         mw_dnd_wl_leave(d);
     }
- }}
+ }
 
 static void dd_motion(void *data, struct wl_data_device *dd, uint32_t time,
                       wl_fixed_t x, wl_fixed_t y)
-{__unsafe { 
+{ 
     (void)dd; (void)time;
-    Display *__single d = ((Display *__single)(data));
+    Display *__single d = clip_display(data);
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (!dp->drag_active) return;
     dp->drag_x = wl_fixed_to_double(x);
@@ -818,12 +958,12 @@ static void dd_motion(void *data, struct wl_data_device *dd, uint32_t time,
         mw_xdnd_wl_motion(d, dp->drag_x, dp->drag_y);
     else
         mw_dnd_wl_motion(d, dp->drag_x, dp->drag_y);
- }}
+ }
 
 static void dd_drop(void *data, struct wl_data_device *dd)
-{__unsafe { 
+{ 
     (void)dd;
-    Display *__single d = ((Display *__single)(data));
+    Display *__single d = clip_display(data);
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
 
     /* A Motif-to-Motif drag carries no data over Wayland: the transfer is the
@@ -840,18 +980,18 @@ static void dd_drop(void *data, struct wl_data_device *dd)
      * with the drag, and tell the target it may drop once they are in hand. */
     if (dp->drag_xdnd) {
         MwWlOffer *__single o = ((MwWlOffer *__single)(dp->drag_offer));
-        const char *m = o ? (o->mime ? o->mime : (o->nmimes ? ((char * *__unsafe_indexable)(o->mimes))[0] : NULL)) : NULL;
+        const char *__null_terminated _Nullable m = drag_accept_mime(o, true);
         if (!m || dp->clip_fetch.active || !o || !o->offer) {
             mw_xdnd_wl_drop(d);
             return;
         }
         int fds[2];
         if (pipe(fds) != 0) { mw_xdnd_wl_drop(d); return; }
-        fcntl(((int *__unsafe_indexable)(fds))[0], F_SETFL, fcntl(((int *__unsafe_indexable)(fds))[0], F_GETFL) | O_NONBLOCK);
-        fcntl(((int *__unsafe_indexable)(fds))[1], F_SETFD, FD_CLOEXEC);
-        fcntl(((int *__unsafe_indexable)(fds))[0], F_SETFD, FD_CLOEXEC);
-        wl_data_offer_receive(o->offer, m, ((int *__unsafe_indexable)(fds))[1]);
-        close(((int *__unsafe_indexable)(fds))[1]);
+        fcntl(fds[0], F_SETFL, fcntl(fds[0], F_GETFL) | O_NONBLOCK);
+        fcntl(fds[1], F_SETFD, FD_CLOEXEC);
+        fcntl(fds[0], F_SETFD, FD_CLOEXEC);
+        wl_data_offer_receive(o->offer, m, fds[1]);
+        close(fds[1]);
         /* Without finish a v3 source treats the drop as cancelled (a MOVE
          * source keeps its data, and some abort the transfer). */
         drag_finish(o);
@@ -862,7 +1002,7 @@ static void dd_drop(void *data, struct wl_data_device *dd)
         f->is_dnd = true;
         f->latin1 = false;
         f->xdnd = true;
-        f->fd = ((int *__unsafe_indexable)(fds))[0];
+        f->fd = fds[0];
         f->data = NULL;
         f->len = f->cap = 0;
         f->selection = None;
@@ -885,12 +1025,12 @@ static void dd_drop(void *data, struct wl_data_device *dd)
     if (dp->clip_fetch.active) { dd_leave(data, dd); return; }
     int fds[2];
     if (pipe(fds) != 0) { dd_leave(data, dd); return; }
-    fcntl(((int *__unsafe_indexable)(fds))[0], F_SETFL, fcntl(((int *__unsafe_indexable)(fds))[0], F_GETFL) | O_NONBLOCK);
-    fcntl(((int *__unsafe_indexable)(fds))[0], F_SETFD, FD_CLOEXEC);
-    fcntl(((int *__unsafe_indexable)(fds))[1], F_SETFD, FD_CLOEXEC);
+    fcntl(fds[0], F_SETFL, fcntl(fds[0], F_GETFL) | O_NONBLOCK);
+    fcntl(fds[0], F_SETFD, FD_CLOEXEC);
+    fcntl(fds[1], F_SETFD, FD_CLOEXEC);
 
-    wl_data_offer_receive(dp->drag_offer->offer, dp->drag_offer->mime, ((int *__unsafe_indexable)(fds))[1]);
-    close(((int *__unsafe_indexable)(fds))[1]);
+    wl_data_offer_receive(dp->drag_offer->offer, dp->drag_offer->mime, fds[1]);
+    close(fds[1]);
     drag_finish(dp->drag_offer);
     wl_display_flush(dp->wl_display);
 
@@ -898,7 +1038,7 @@ static void dd_drop(void *data, struct wl_data_device *dd)
     f->active = true;
     f->is_dnd = true;
     f->latin1 = false;
-    f->fd = ((int *__unsafe_indexable)(fds))[0];
+    f->fd = fds[0];
     f->data = NULL;
     f->len = f->cap = 0;
     f->selection = None;
@@ -908,7 +1048,7 @@ static void dd_drop(void *data, struct wl_data_device *dd)
     f->time = CurrentTime;
     f->deadline_ms = now_ms() + CLIP_FETCH_TIMEOUT_MS;
     mw_io_update_wake(d);
- }}
+ }
 
 static const struct wl_data_device_listener device_listener = {
     .data_offer = dd_data_offer,
@@ -922,7 +1062,7 @@ static const struct wl_data_device_listener device_listener = {
 /* -------------------------------------------------------------- lifecycle */
 
 void mw_clipboard_init(Display *d)
-{__unsafe { 
+{ 
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     dp->clip_fetch.fd = -1;
     dp->clip_fetch.is_dnd = false;
@@ -931,20 +1071,22 @@ void mw_clipboard_init(Display *d)
     if (dp->dnd_mgr && dp->wl_seat && !dp->data_device) {
         dp->data_device = wl_data_device_manager_get_data_device(dp->dnd_mgr, dp->wl_seat);
         if (dp->data_device)
-            wl_data_device_add_listener(dp->data_device, &device_listener, d);
+            CLIP_ADD_LISTENER(wl_data_device_add_listener, dp->data_device,
+                              &device_listener, d);
     }
     if (dp->primary_mgr && dp->wl_seat && !dp->primary_device) {
         dp->primary_device = zwp_primary_selection_device_manager_v1_get_device(
                                  dp->primary_mgr, dp->wl_seat);
         if (dp->primary_device)
-            zwp_primary_selection_device_v1_add_listener(dp->primary_device,
-                                                         &primary_device_listener, d);
+            CLIP_ADD_LISTENER(zwp_primary_selection_device_v1_add_listener,
+                              dp->primary_device,
+                              &primary_device_listener, d);
     }
     mw_dnd_init(d);
- }}
+ }
 
 void mw_clipboard_fini(Display *d)
-{__unsafe { 
+{ 
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (dp->clip_fetch.active) {
         if (dp->clip_fetch.fd >= 0) close(dp->clip_fetch.fd);
@@ -979,25 +1121,25 @@ void mw_clipboard_fini(Display *d)
         dp->primary_device = NULL;
     }
     if (dp->data_device) { wl_data_device_destroy(dp->data_device); dp->data_device = NULL; }
- }}
+ }
 
 /* -------------------------------------------------------------- polling */
 
 int mw_clipboard_poll_fd(Display *d)
-{__unsafe { 
+{ 
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (dp->clip_fetch.active && dp->clip_fetch.fd >= 0) return dp->clip_fetch.fd;
     return -1;
- }}
+ }
 
 static void fetch_finish(Display *d)
-{__unsafe { 
+{
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     MwClipFetch *__single f = ((MwClipFetch *__single)(&dp->clip_fetch));
 
-    unsigned char *__single out = ((unsigned char *__single)(f->data));
+    unsigned char *out = f->data;
     size_t outlen = f->len;
-    unsigned char *__single conv = ((unsigned char *__single)(NULL));
+    char *__null_terminated _Nullable conv = NULL;
     Atom type = f->target;
 
     if (f->is_dnd) {
@@ -1008,8 +1150,8 @@ static void fetch_finish(Display *d)
         if (f->xdnd) mw_xdnd_store_drop(d, out, outlen);
         else         mw_dnd_wl_drop(d, out, outlen);
         free(f->data);
-        f->data = NULL;
-        f->len = f->cap = 0;
+        f->data = NULL, f->cap = 0;
+        f->len = 0;
         f->active = false;
         f->is_dnd = false;
         f->xdnd = false;
@@ -1018,8 +1160,8 @@ static void fetch_finish(Display *d)
 
     if (f->latin1) {
         /* The offer's bytes are UTF-8; the requestor asked for STRING/TEXT. */
-        conv = (unsigned char *)mw_clipboard_from_utf8(f->data, f->len, &outlen);
-        out = conv;
+        conv = mw_clipboard_from_utf8(f->data, f->len, &outlen);
+        out = clip_str_bytes(conv ? conv : "", outlen);
     }
 
     if (f->fd >= 0) close(f->fd);
@@ -1029,26 +1171,18 @@ static void fetch_finish(Display *d)
         XChangeProperty(d, f->requestor, f->property, type, 8,
                         PropModeReplace, out, (int)outlen);
 
-    XSelectionEvent se;
-    mw_memset(&se, 0, sizeof se);
-    se.type = SelectionNotify;
-    se.display = d;
-    se.requestor = f->requestor;
-    se.selection = f->selection;
-    se.target = f->target;
-    se.property = (out && outlen > 0) ? f->property : None;
-    se.time = f->time;
-    mw_put_event(d, (XEvent *)&se);
+    mw_send_selection_notify(d, f->requestor, f->selection, f->target,
+                             (out && outlen > 0) ? f->property : None, f->time);
 
     free(conv);
     free(f->data);
-    f->data = NULL;
-    f->len = f->cap = 0;
+    f->data = NULL, f->cap = 0;
+    f->len = 0;
     f->active = false;
- }}
+ }
 
 static void serve_end(XDisplayImpl *dp)
-{__unsafe { 
+{
     MwClipServe *__single sv = ((MwClipServe *__single)(&dp->clip_serve));
     if (MW_TRACE())
         fprintf(stderr, "MW: clip serve end fd=%d written=%zu/%zu\n",
@@ -1056,29 +1190,34 @@ static void serve_end(XDisplayImpl *dp)
     if (sv->fd >= 0) close(sv->fd);
     sv->fd = -1;
     free(sv->pend);
-    sv->pend = NULL;
-    sv->pend_len = sv->pend_off = sv->pend_cap = 0;
+    sv->pend = NULL, sv->pend_cap = 0;
+    sv->pend_len = sv->pend_off = 0;
     sv->incr = false;
     sv->incr_prop = None;
     sv->active = false;
     if (sv->nqueue > 0) {
         Atom sel = sv->queue[0].selection;
-        char *__single mime = sv->queue[0].mime;
+        char *__null_terminated _Nullable mime = sv->queue[0].mime;
         int fd = sv->queue[0].fd;
         sv->nqueue--;
-        memmove(&sv->queue[0], &sv->queue[1], (size_t)sv->nqueue * sizeof sv->queue[0]);
-        serve_start((Display *)dp, sel, mime, fd);
+        for (int i = 0; i < sv->nqueue; i++)
+            sv->queue[i] = sv->queue[i + 1];
+        sv->queue[sv->nqueue].mime = NULL;
+        if (mime) serve_start((Display *)dp, sel, mime, fd);
+        else close(fd);
         free(mime);
     }
- }}
+ }
 
 /* Queue converted bytes behind whatever is still waiting to be written. */
-static void serve_append(MwClipServe *sv, const unsigned char *b, size_t n)
-{__unsafe { 
+static void serve_append(MwClipServe *sv,
+                         const unsigned char *__counted_by_or_null(n) b, size_t n)
+{
     if (!n) return;
+    if (!b) return;
     if (sv->pend && sv->pend_off > 0) {
         size_t rem = sv->pend_len - sv->pend_off;
-        if (rem > 0) memmove(sv->pend, ((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(sv->pend)) + (sv->pend_off)))), rem);
+        if (rem > 0) memmove(sv->pend, sv->pend + sv->pend_off, rem);
         sv->pend_len = rem;
         sv->pend_off = 0;
     }
@@ -1089,24 +1228,24 @@ static void serve_append(MwClipServe *sv, const unsigned char *b, size_t n)
         size_t ncap = sv->pend_cap ? sv->pend_cap * 2 : 4096;
         while (ncap < sv->pend_len + n) ncap *= 2;
         if (ncap > CLIP_MAX_BYTES) ncap = CLIP_MAX_BYTES;
-        unsigned char *__single nb = ((unsigned char *__single)(realloc(sv->pend, ncap)));
+        unsigned char *nb = realloc(sv->pend, ncap);
         if (!nb) return;
-        sv->pend = nb;
-        sv->pend_cap = ncap;
+        sv->pend = nb, sv->pend_cap = ncap;
     }
-    mw_memcpy(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(sv->pend)) + (sv->pend_len)))), b, n);
+    if (!sv->pend) return;
+    memcpy(sv->pend + sv->pend_len, b, n);
     sv->pend_len += n;
- }}
+ }
 
 /* Write what the peer's pipe will take now; the rest waits for the next
  * pump (the wakeup thread watches the fd for POLLOUT). */
 static void serve_flush(Display *d)
-{__unsafe { 
+{
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     MwClipServe *__single sv = ((MwClipServe *__single)(&dp->clip_serve));
     if (!sv->active || !sv->pend) return;
     while (sv->pend_off < sv->pend_len) {
-        ssize_t n = mw_write_some(sv->fd, ((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(sv->pend)) + (sv->pend_off)))),
+        ssize_t n = mw_write_some(sv->fd, sv->pend + sv->pend_off,
                                   sv->pend_len - sv->pend_off);
         if (n < 0) { serve_end(dp); return; }        /* the peer went away */
         if (n == 0) return;                           /* not ready: later */
@@ -1114,10 +1253,10 @@ static void serve_flush(Display *d)
         sv->deadline_ms = now_ms() + CLIP_SERVE_TIMEOUT_MS;   /* progressing */
     }
     if (!sv->incr) serve_end(dp);      /* INCR: more chunks may follow */
- }}
+ }
 
 void mw_clipboard_handle_ready(Display *d)
-{__unsafe { 
+{
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     MwClipFetch *__single f = ((MwClipFetch *__single)(&dp->clip_fetch));
 
@@ -1130,12 +1269,12 @@ void mw_clipboard_handle_ready(Display *d)
                 size_t ncap = f->cap ? f->cap * 2 : 65536;
                 if (ncap < f->len + chunk) ncap = f->len + chunk;
                 if (ncap > CLIP_MAX_BYTES) ncap = CLIP_MAX_BYTES;
-                unsigned char *__single nd = ((unsigned char *__single)(realloc(f->data, ncap)));
+                unsigned char *nd = realloc(f->data, ncap);
                 if (!nd) { fetch_finish(d); break; }
-                f->data = nd;
-                f->cap = ncap;
+                f->data = nd, f->cap = ncap;
             }
-            ssize_t n = read(f->fd, ((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(f->data)) + (f->len)))), chunk);
+            if (!f->data) { fetch_finish(d); break; }
+            ssize_t n = clip_read_fd(f->fd, f->data + f->len, chunk);
             if (n > 0) { f->len += (size_t)n; continue; }
             if (n == 0) { fetch_finish(d); break; }              /* EOF */
             if (errno == EINTR) continue;
@@ -1157,31 +1296,31 @@ void mw_clipboard_handle_ready(Display *d)
         serve_end(dp);
     }
     mw_io_update_wake(d);
- }}
+ }
 
 /* ----------------------------------------------------- Wayland -> X serve */
 
 static bool make_nb_pipe(int fds[2])
-{__unsafe { 
+{
     if (pipe(fds) != 0) return false;
-    fcntl(((int *__unsafe_indexable)(fds))[0], F_SETFL, fcntl(((int *__unsafe_indexable)(fds))[0], F_GETFL) | O_NONBLOCK);
-    fcntl(((int *__unsafe_indexable)(fds))[1], F_SETFD, FD_CLOEXEC);
-    fcntl(((int *__unsafe_indexable)(fds))[0], F_SETFD, FD_CLOEXEC);
+    fcntl(fds[0], F_SETFL, fcntl(fds[0], F_GETFL) | O_NONBLOCK);
+    fcntl(fds[1], F_SETFD, FD_CLOEXEC);
+    fcntl(fds[0], F_SETFD, FD_CLOEXEC);
     return true;
- }}
+ }
 
 static void start_clip_fetch(Display *d, int read_fd, bool is_dnd, bool latin1,
                              Atom selection, Atom target, Atom prop,
                              Window requestor, Time time)
-{__unsafe { 
+{
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     MwClipFetch *__single f = ((MwClipFetch *__single)(&dp->clip_fetch));
     f->active = true;
     f->is_dnd = is_dnd;
     f->latin1 = latin1;
     f->fd = read_fd;
-    f->data = NULL;
-    f->len = f->cap = 0;
+    f->data = NULL, f->cap = 0;
+    f->len = 0;
     f->selection = selection;
     f->target = target;
     f->property = prop;
@@ -1189,56 +1328,58 @@ static void start_clip_fetch(Display *d, int read_fd, bool is_dnd, bool latin1,
     f->time = time;
     f->deadline_ms = now_ms() + CLIP_FETCH_TIMEOUT_MS;
     mw_io_update_wake(d);
- }}
+ }
 
 /* Serve an X PRIMARY convert from the current Wayland primary offer. */
 static bool prim_xconvert(Display *d, Atom target, Atom property,
                           Window requestor, Time time)
-{__unsafe { 
+{
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     MwPrimOffer *__single o = ((MwPrimOffer *__single)(dp->primary_offer));
-    if (!o || (!o->mime && o->nmimes == 0)) return false;
+    if (!o || (!o->mime && o->nmimes == 0) || !o->offer) return false;
     if (dp->primary_device == NULL) return false;
 
     Atom prop = property == None ? target : property;
 
     if (target == a_targets(d)) {
         int n = 0;
-        Atom *__single list = ((Atom *__single)(targets_from_mimes(d, o->mimes, o->nmimes, o->mime, &n)));
+        Atom *list = targets_from_mimes(d, o->mimes, o->nmimes, o->mime, &n);
         XChangeProperty(d, requestor, prop, XA_ATOM, 32, PropModeReplace,
                         (const unsigned char *)list, n);
         free(list);
-        post_selection_notify(d, requestor, XA_PRIMARY, target, prop, time);
+        mw_send_selection_notify(d, requestor, XA_PRIMARY, target, prop, time);
         return true;
     }
 
     if (dp->clip_fetch.active) return false;
 
     bool latin1 = false;
-    const char *__single m = mw_cstr(mime_for_target(d, o->mimes, o->nmimes, o->mime, target, &latin1));
+    const char *__null_terminated _Nullable m =
+        mime_for_target(d, o->mimes, o->nmimes, o->mime, target, &latin1);
     if (!m) return false;
 
     int fds[2];
     if (!make_nb_pipe(fds)) return false;
 
-    zwp_primary_selection_offer_v1_receive(o->offer, m, ((int *__unsafe_indexable)(fds))[1]);
-    close(((int *__unsafe_indexable)(fds))[1]);
+    zwp_primary_selection_offer_v1_receive(o->offer, m, fds[1]);
+    close(fds[1]);
     wl_display_flush(dp->wl_display);
 
-    start_clip_fetch(d, ((int *__unsafe_indexable)(fds))[0], false, latin1, XA_PRIMARY, target, prop, requestor, time);
+    start_clip_fetch(d, fds[0], false, latin1, XA_PRIMARY, target, prop,
+                     requestor, time);
     return true;
- }}
+ }
 
 bool mw_clipboard_xconvert(Display *d, Atom selection, Atom target,
                            Atom property, Window requestor, Time time)
-{__unsafe { 
+{
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (selection == XA_PRIMARY)
         return prim_xconvert(d, target, property, requestor, time);
 
     MwWlOffer *__single o = ((MwWlOffer *__single)(dp->wayland_offer));
     if (selection != clipboard_atom(d)) return false;
-    if (!o || (!o->mime && o->nmimes == 0)) return false;
+    if (!o || (!o->mime && o->nmimes == 0) || !o->offer) return false;
     if (dp->data_device == NULL) return false;
 
     Atom prop = property == None ? target : property;
@@ -1246,18 +1387,19 @@ bool mw_clipboard_xconvert(Display *d, Atom selection, Atom target,
     /* TARGETS: answer from the offer's MIME list; nothing to fetch. */
     if (target == a_targets(d)) {
         int n = 0;
-        Atom *__single list = ((Atom *__single)(targets_from_mimes(d, o->mimes, o->nmimes, o->mime, &n)));
+        Atom *list = targets_from_mimes(d, o->mimes, o->nmimes, o->mime, &n);
         XChangeProperty(d, requestor, prop, XA_ATOM, 32, PropModeReplace,
                         (const unsigned char *)list, n);
         free(list);
-        post_selection_notify(d, requestor, selection, target, prop, time);
+        mw_send_selection_notify(d, requestor, selection, target, prop, time);
         return true;
     }
 
     if (dp->clip_fetch.active) return false;
 
     bool latin1 = false;
-    const char *__single m = mw_cstr(mime_for_target(d, o->mimes, o->nmimes, o->mime, target, &latin1));
+    const char *__null_terminated _Nullable m =
+        mime_for_target(d, o->mimes, o->nmimes, o->mime, target, &latin1);
     if (!m) return false;
 
     int fds[2];
@@ -1265,18 +1407,19 @@ bool mw_clipboard_xconvert(Display *d, Atom selection, Atom target,
 
     /* The compositor hands the write end to the source and we read the data.
      * receive() takes ownership of the fd, so we must not close it ourselves. */
-    wl_data_offer_receive(o->offer, m, ((int *__unsafe_indexable)(fds))[1]);
-    close(((int *__unsafe_indexable)(fds))[1]);
+    wl_data_offer_receive(o->offer, m, fds[1]);
+    close(fds[1]);
     wl_display_flush(dp->wl_display);
 
-    start_clip_fetch(d, ((int *__unsafe_indexable)(fds))[0], false, latin1, selection, target, prop, requestor, time);
+    start_clip_fetch(d, fds[0], false, latin1, selection, target, prop,
+                     requestor, time);
     return true;
- }}
+ }
 
 /* ----------------------------------------------------- X -> Wayland serve */
 
 bool mw_clipboard_serve_notify(Display *d, XSelectionEvent *se)
-{__unsafe { 
+{
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     MwClipServe *__single sv = ((MwClipServe *__single)(&dp->clip_serve));
     if (!sv->active || dp->clip_window == None ||
@@ -1299,7 +1442,7 @@ bool mw_clipboard_serve_notify(Display *d, XSelectionEvent *se)
     Atom type = None;
     int format = 0;
     unsigned long n = 0, ba = 0;
-    unsigned char *__single data = ((unsigned char *__single)(NULL));
+    unsigned char *__single _Nullable data = NULL;
     if (se->property != None)
         XGetWindowProperty(d, dp->clip_window, se->property, 0, 0x7fffffff, True,
                            AnyPropertyType, &type, &format, &n, &ba, &data);
@@ -1313,7 +1456,7 @@ bool mw_clipboard_serve_notify(Display *d, XSelectionEvent *se)
          * XGetWindowProperty as longs and goes out as 32-bit words; an INCR
          * reply (a size announcement, not the data) is not forwarded. */
         Atom incr = mw_intern_atom(d, "INCR", False);
-        unsigned char *__single bytes = ((unsigned char *__single)(NULL));
+        unsigned char *__bidi_indexable bytes = NULL;
         size_t blen = 0;
         if (type == incr) {
             /* The owner will send the data in chunks: watch for them (the
@@ -1325,31 +1468,27 @@ bool mw_clipboard_serve_notify(Display *d, XSelectionEvent *se)
             MwWindow *__single cw = ((MwWindow *__single)(mw_window(d, dp->clip_window)));
             if (cw) cw->event_mask |= PropertyChangeMask;
             sv->deadline_ms = now_ms() + CLIP_SERVE_TIMEOUT_MS;
-        } else if (format == 32) {
-            bytes = malloc(n * 4 + 1);
-            if (bytes) {
-                const long *__single l = ((const long *__single)((const long *)data));
-                for (unsigned long i = 0; i < n; i++) {
-                    uint32_t v = (uint32_t)((const long *__unsafe_indexable)(l))[i];
-                    mw_memcpy(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(bytes)) + (i * 4)))), &v, 4);
-                }
-                blen = n * 4;
-            }
         } else {
-            blen = n * (format == 16 ? 2 : 1);
+            blen = n * (format == 32 ? 4 : format == 16 ? 2 : 1);
             bytes = malloc(blen + 1);
-            if (bytes) mw_memcpy(bytes, data, blen);
-            else blen = 0;
+            if (bytes) {
+                clip_prop_copy(bytes, blen, data, format, n);
+                bytes[blen] = 0;
+            } else {
+                blen = 0;
+            }
         }
-        if (sv->to_utf8 && format == 8 && blen) {
+        if (sv->to_utf8 && format == 8 && blen && bytes) {
             size_t olen = 0;
-            char *__single enc = mw_cstr(mw_clipboard_to_utf8(bytes, blen, &olen));
+            char *__null_terminated _Nullable enc =
+                mw_clipboard_to_utf8(bytes, blen, &olen);
             free(bytes);
-            bytes = (unsigned char *)enc;
+            bytes = enc ? clip_str_bytes(enc, olen) : NULL;
             blen = enc ? olen : 0;
         }
         if (bytes && blen) {
-            sv->pend = bytes;
+            free(sv->pend);
+            sv->pend = bytes, sv->pend_cap = blen + 1;
             sv->pend_len = blen;
             sv->pend_off = 0;
             sv->deadline_ms = now_ms() + CLIP_SERVE_TIMEOUT_MS;
@@ -1357,7 +1496,7 @@ bool mw_clipboard_serve_notify(Display *d, XSelectionEvent *se)
             free(bytes);
         }
     }
-    if (data) XFree(data);
+    if (data) free(data);
     if (sv->pend) {
         serve_flush(d);            /* as much as fits now, the rest later */
         mw_io_update_wake(d);
@@ -1367,24 +1506,24 @@ bool mw_clipboard_serve_notify(Display *d, XSelectionEvent *se)
         serve_end(dp);
     }
     return true;
- }}
+ }
 
 /* An INCR chunk: append it and delete the property, which asks the owner
  * for the next; a zero-length chunk ends the transfer. */
 void mw_clipboard_incr_notify(Display *d, Atom property)
-{__unsafe { 
+{
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     MwClipServe *__single sv = ((MwClipServe *__single)(&dp->clip_serve));
     if (!sv->active || !sv->incr || property != sv->incr_prop) return;
     Atom type = None;
     int format = 0;
     unsigned long n = 0, ba = 0;
-    unsigned char *__single data = ((unsigned char *__single)(NULL));
+    unsigned char *__single _Nullable data = NULL;
     XGetWindowProperty(d, dp->clip_window, property, 0, 0x7fffffff, True,
                        AnyPropertyType, &type, &format, &n, &ba, &data);
     sv->deadline_ms = now_ms() + CLIP_SERVE_TIMEOUT_MS;
     if (n == 0) {                          /* the end */
-        if (data) XFree(data);
+        if (data) free(data);
         sv->incr = false;
         if (sv->pend && sv->pend_off < sv->pend_len) serve_flush(d);
         else serve_end(dp);
@@ -1392,39 +1531,34 @@ void mw_clipboard_incr_notify(Display *d, Atom property)
         return;
     }
     size_t blen = format == 32 ? n * 4 : format == 16 ? n * 2 : n;
-    unsigned char *__single bytes = ((unsigned char *__single)(NULL));
-    if (format == 32) {
-        bytes = malloc(blen);
-        if (!bytes) {               /* never fall back to the long array */
-            if (data) XFree(data);
-            serve_end(dp);
-            mw_io_update_wake(d);
-            return;
-        }
-        for (unsigned long i = 0; i < n; i++) {
-            uint32_t v = (uint32_t)((const long *__unsafe_indexable)(((const long *)data)))[i];
-            mw_memcpy(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(bytes)) + (i * 4)))), &v, 4);
-        }
+    unsigned char *__bidi_indexable bytes = malloc(blen ? blen : 1);
+    if (!bytes) {
+        if (data) free(data);
+        serve_end(dp);
+        mw_io_update_wake(d);
+        return;
     }
-    const unsigned char *__single src = ((const unsigned char *__single)(bytes ? bytes : data));
+    if (data) clip_prop_copy(bytes, blen, data, format, n);
+    const unsigned char *b = bytes;
     if (sv->to_utf8 && format == 8) {
         size_t olen = 0;
-        char *__single enc = mw_cstr(mw_clipboard_to_utf8(src, blen, &olen));   /* per byte: chunk-safe */
-        if (enc) serve_append(sv, (unsigned char *)enc, olen);
+        char *__null_terminated _Nullable enc =
+            mw_clipboard_to_utf8(bytes, blen, &olen);   /* per byte: chunk-safe */
+        if (enc) serve_append(sv, clip_str_bytes(enc, olen), olen);
         free(enc);
     } else {
-        serve_append(sv, src, blen);
+        serve_append(sv, b, blen);
     }
     free(bytes);
-    if (data) XFree(data);
+    if (data) free(data);
     serve_flush(d);
     mw_io_update_wake(d);
- }}
+ }
 
 /* ----------------------------------------------- X ownership -> Wayland */
 
 void mw_clipboard_owner_changed(Display *d, Atom selection, Window owner)
-{__unsafe { 
+{
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     bool is_prim = (selection == XA_PRIMARY);
     if (!is_prim && selection != clipboard_atom(d)) return;
@@ -1437,7 +1571,7 @@ void mw_clipboard_owner_changed(Display *d, Atom selection, Window owner)
     }
 
     /* Drop any previous source for this selection. */
-    MwWlSource *__single old = ((MwWlSource *__single)(source_find(d, selection)));
+    MwWlSource *__single old = source_find(d, selection);
     if (old) source_free(d, old);
 
     if (owner == None) {
@@ -1449,28 +1583,32 @@ void mw_clipboard_owner_changed(Display *d, Atom selection, Window owner)
     if (!s) return;
     s->selection = selection;
     if (is_prim) {
-        s->source = zwp_primary_selection_device_manager_v1_create_source(dp->primary_mgr);
-        if (!s->source) { free(s); return; }
-        zwp_primary_selection_source_v1_add_listener(s->source, &prim_source_listener, d);
+        s->primary_source = zwp_primary_selection_device_manager_v1_create_source(dp->primary_mgr);
+        if (!s->primary_source) { free(s); return; }
+        CLIP_ADD_LISTENER(zwp_primary_selection_source_v1_add_listener,
+                          s->primary_source, &prim_source_listener, d);
     } else {
-        s->source = wl_data_device_manager_create_data_source(dp->dnd_mgr);
-        if (!s->source) { free(s); return; }
-        wl_data_source_add_listener(s->source, &source_listener, d);
+        s->data_source = wl_data_device_manager_create_data_source(dp->dnd_mgr);
+        if (!s->data_source) { free(s); return; }
+        CLIP_ADD_LISTENER(wl_data_source_add_listener, s->data_source,
+                          &source_listener, d);
     }
-    for (int i = 0; ((const char * *__unsafe_indexable)(mime_priority))[i]; i++) source_offer(s, ((const char * *__unsafe_indexable)(mime_priority))[i]);
+    for (int i = 0; mime_priority[i]; i++) source_offer(s, mime_priority[i]);
     /* Non-text types too: source_send() converts the matching X target, and an
      * owner that cannot serve one simply yields nothing. */
-    for (int i = 0; ((const char * *__unsafe_indexable)(extra_mime))[i]; i++) source_offer(s, ((const char * *__unsafe_indexable)(extra_mime))[i]);
+    for (int i = 0; extra_mime[i]; i++) source_offer(s, extra_mime[i]);
     s->next = dp->wl_sources;
     dp->wl_sources = s;
 
     /* set_selection() is only honoured with a serial from recent input; the
      * user has just selected or pressed the paste shortcut. */
-    if (is_prim)
-        zwp_primary_selection_device_v1_set_selection(dp->primary_device, s->source,
+    if (is_prim && s->primary_source)
+        zwp_primary_selection_device_v1_set_selection(dp->primary_device,
+                                                      s->primary_source,
                                                       dp->last_input_serial);
-    else
-        wl_data_device_set_selection(dp->data_device, s->source, dp->last_input_serial);
+    else if (s->data_source)
+        wl_data_device_set_selection(dp->data_device, s->data_source,
+                                     dp->last_input_serial);
     wl_display_flush(dp->wl_display);
     if (is_prim) sync_x_owner_primary(d); else sync_x_owner(d);
- }}
+ }
