@@ -158,6 +158,10 @@ __unsafe static uint32_t *px_at(uint32_t *base, size_t i)
 {
     return __unsafe_forge_single(uint32_t *, &((uint32_t *__unsafe_indexable)base)[i]);
 }
+__unsafe static const uint32_t *cpx_at(const uint32_t *base, size_t i)
+{
+    return __unsafe_forge_single(const uint32_t *, &((const uint32_t *__unsafe_indexable)base)[i]);
+}
 __unsafe static const XRectangle *rect_at(const XRectangle *r, int i)
 {
     return __unsafe_forge_single(const XRectangle *, &((const XRectangle *__unsafe_indexable)r)[i]);
@@ -210,6 +214,11 @@ __unsafe static uint32_t *_Nullable surface_pixels(MwSurface *s)
 {
     void *__single _Nullable p = mw_surface_data(s);
     return p ? (uint32_t *)p : NULL;
+}
+/* Typed view of a scratch Cairo image surface's pixel buffer. */
+__unsafe static uint32_t *image_px(cairo_surface_t *cs)
+{
+    return (uint32_t *)cairo_image_surface_get_data(cs);
 }
 /* mw_register takes a type-erased void *; isolate the pointer-carrying
  * Render picture at this registration boundary. */
@@ -636,12 +645,14 @@ static int op_factors(int op, double srca, double dsta, double *Fa, double *Fb)
 static void apply_disjoint(Display *d, MwRenderPicture *dst, int op,
                            const uint32_t *sp, int sstride,
                            int xd, int yd, int w, int h)
-{__unsafe { 
+{
     MwSurface *__single ds = ((MwSurface *__single)(pic_surface(d, dst)));
-    cairo_surface_t *__single dcs = ((cairo_surface_t *__single)(ds ? mw_surface_native(ds) : NULL));
+    if (!ds) return;
+    cairo_surface_t *_Nullable dcs = surface_native(ds);
     if (!dcs || !sp) return;
     cairo_surface_flush(dcs);
-    uint32_t *__single dp = ((uint32_t *__single)(mw_surface_data(ds)));
+    uint32_t *_Nullable dp = surface_pixels(ds);
+    if (!dp) return;
     int dstride = mw_surface_stride(ds) / 4;
     int dsc = mw_surface_scale(ds);            /* HiDPI: physical = logical * dsc */
     int dw = mw_surface_width(ds), dh = mw_surface_height(ds);
@@ -654,10 +665,11 @@ static void apply_disjoint(Display *d, MwRenderPicture *dst, int op,
     int nboxes = 0;
     pixman_box32_t *__single boxes = ((pixman_box32_t *__single)(pixman_region32_rectangles(&clip, &nboxes)));
     for (int b = 0; b < nboxes; b++) {
-        int x0 = ((pixman_box32_t *__unsafe_indexable)(boxes))[b].x1 < xd ? xd : ((pixman_box32_t *__unsafe_indexable)(boxes))[b].x1;
-        int y0 = ((pixman_box32_t *__unsafe_indexable)(boxes))[b].y1 < yd ? yd : ((pixman_box32_t *__unsafe_indexable)(boxes))[b].y1;
-        int x1 = ((pixman_box32_t *__unsafe_indexable)(boxes))[b].x2 > xd + w ? xd + w : ((pixman_box32_t *__unsafe_indexable)(boxes))[b].x2;
-        int y1 = ((pixman_box32_t *__unsafe_indexable)(boxes))[b].y2 > yd + h ? yd + h : ((pixman_box32_t *__unsafe_indexable)(boxes))[b].y2;
+        const pixman_box32_t *box = box_at(boxes, b);
+        int x0 = box->x1 < xd ? xd : box->x1;
+        int y0 = box->y1 < yd ? yd : box->y1;
+        int x1 = box->x2 > xd + w ? xd + w : box->x2;
+        int y1 = box->y2 > yd + h ? yd + h : box->y2;
         if (x0 < 0) x0 = 0;
         if (y0 < 0) y0 = 0;
         if (x1 > dw) x1 = dw;
@@ -666,8 +678,8 @@ static void apply_disjoint(Display *d, MwRenderPicture *dst, int op,
             for (int xx = x0; xx < x1; xx++) {
                 int i = xx - xd, j = yy - yd;
                 if (i < 0 || j < 0 || i >= w || j >= h) continue;
-                uint32_t sv = ((const uint32_t *__unsafe_indexable)(sp))[(size_t)j * sstride + i];
-                uint32_t dv = ((uint32_t *__unsafe_indexable)(dp))[(size_t)(yy * dsc) * dstride + (size_t)(xx * dsc)];
+                uint32_t sv = *cpx_at(sp, (size_t)j * sstride + i);
+                uint32_t dv = *px_at(dp, (size_t)(yy * dsc) * dstride + (size_t)(xx * dsc));
                 uint32_t dcanon = fmt_dst_rgb(dv, dst->format);
                 double sa = ((sv >> 24) & 0xff) / 255.0;
                 double sr = ((sv >> 16) & 0xff) / 255.0;
@@ -698,7 +710,7 @@ static void apply_disjoint(Display *d, MwRenderPicture *dst, int op,
     cairo_surface_mark_dirty(dcs);
     MwWindow *__single win = ((MwWindow *__single)(pic_window(d, dst)));
     if (win) mw_window_damage(win);
- }}
+ }
 
 static int is_disjoint_op(int op)
 { 
@@ -820,11 +832,11 @@ static cairo_surface_t *_Nullable scratch_argb(int w, int h)
  }
 
 /* Builds an ARGB clip-mask image from raw depth-1/depth-32 surface pixels. */
-static cairo_surface_t *clip_mask_image(Display *d, MwRenderPicture *dst,
-                                        int xd, int yd, int w, int h)
-{__unsafe { 
+static cairo_surface_t *_Nullable clip_mask_image(Display *d, MwRenderPicture *dst,
+                                                  int xd, int yd, int w, int h)
+{
     if (!dst->has_clip_mask || w <= 0 || h <= 0) return NULL;
-    MwSurface *__single ms = ((MwSurface *__single)(NULL));
+    MwSurface *_Nullable ms = NULL;
     bool bit = false;
     MwRenderPicture *__single cmp = ((MwRenderPicture *__single)(pic(d, dst->clip_mask)));
     if (cmp) {
@@ -836,43 +848,49 @@ static cairo_surface_t *clip_mask_image(Display *d, MwRenderPicture *dst,
     }
     cairo_surface_t *__single out = ((cairo_surface_t *__single)(scratch_argb(w, h)));
     if (!out) return NULL;
-    uint32_t *__single op = ((uint32_t *__single)((uint32_t *)cairo_image_surface_get_data(out)));
+    uint32_t *__single op = image_px(out);
     int ost = cairo_image_surface_get_stride(out) / 4;
-    mw_memset(op, 0, (size_t)ost * 4 * (size_t)h);
+    for (size_t i = 0; i < (size_t)ost * (size_t)h; i++)
+        *px_at(op, i) = 0;
     if (ms) {
-        cairo_surface_t *__single cs = ((cairo_surface_t *__single)(mw_surface_native(ms)));
-        cairo_surface_flush(cs);
-        const uint32_t *__single mp = ((const uint32_t *__single)((const uint32_t *)cairo_image_surface_get_data(cs)));
-        int mst = cairo_image_surface_get_stride(cs) / 4;
-        int sc = mw_surface_scale(ms);
-        int mw = mw_surface_width(ms), mh = mw_surface_height(ms);
-        for (int j = 0; j < h; j++) {
-            int my = yd + j - dst->cm_y;
-            if (my < 0 || my >= mh) continue;
-            for (int i = 0; i < w; i++) {
-                int mx = xd + i - dst->cm_x;
-                if (mx < 0 || mx >= mw) continue;
-                uint32_t v = ((const uint32_t *__unsafe_indexable)(mp))[(size_t)(my * sc) * mst + (size_t)(mx * sc)];
-                /* Depth 1: bit 0 is the value (Render keeps A1 pixels in
-                 * that form too, see a1_normalize). */
-                uint32_t a = bit ? ((v & 1u) ? 0xff : 0) : (v >> 24);
-                ((uint32_t *__unsafe_indexable)(op))[(size_t)j * ost + i] = a * 0x01010101u;
+        cairo_surface_t *_Nullable cs = surface_native(ms);
+        if (cs) {
+            cairo_surface_flush(cs);
+            const uint32_t *__single mp = image_px(cs);
+            int mst = cairo_image_surface_get_stride(cs) / 4;
+            int sc = mw_surface_scale(ms);
+            int mw = mw_surface_width(ms), mh = mw_surface_height(ms);
+            for (int j = 0; j < h; j++) {
+                int my = yd + j - dst->cm_y;
+                if (my < 0 || my >= mh) continue;
+                for (int i = 0; i < w; i++) {
+                    int mx = xd + i - dst->cm_x;
+                    if (mx < 0 || mx >= mw) continue;
+                    uint32_t v = *cpx_at(mp, (size_t)(my * sc) * mst + (size_t)(mx * sc));
+                    /* Depth 1: bit 0 is the value (Render keeps A1 pixels in
+                     * that form too, see a1_normalize). */
+                    uint32_t a = bit ? ((v & 1u) ? 0xff : 0) : (v >> 24);
+                    *px_at(op, (size_t)j * ost + i) = a * 0x01010101u;
+                }
             }
         }
     }
     cairo_surface_mark_dirty(out);
     return out;
- }}
+ }
 
 /* Software component-alpha/disjoint compositor over raw Cairo pixel buffers. */
 static void composite_manual(Display *d, MwRenderPicture *dst, MwRenderPicture *src,
                              MwRenderPicture *mask, int op,
                              int xs, int ys, int xm, int ym,
                              int xd, int yd, int w, int h)
-{__unsafe { 
+{
     MwSurface *__single ds = ((MwSurface *__single)(pic_surface(d, dst)));
-    cairo_surface_t *__single dcs = ((cairo_surface_t *__single)(ds ? mw_surface_native(ds) : NULL));
+    if (!ds) return;
+    cairo_surface_t *_Nullable dcs = surface_native(ds);
     if (!dcs || w <= 0 || h <= 0) return;
+    uint32_t *_Nullable dp = surface_pixels(ds);
+    if (!dp) return;
     int component = mask && mask->component_alpha;
 
     cairo_surface_t *__single stmp = ((cairo_surface_t *__single)(scratch_argb(w, h)));
@@ -898,23 +916,22 @@ static void composite_manual(Display *d, MwRenderPicture *dst, MwRenderPicture *
         cairo_surface_flush(mtmp);
     }
 
-    const uint32_t *__single sp = ((const uint32_t *__single)((const uint32_t *)cairo_image_surface_get_data(stmp)));
+    const uint32_t *__single sp = image_px(stmp);
     int sstride = cairo_image_surface_get_stride(stmp) / 4;
     if (src && fmt_legacy(src->format))
-        fmt_to_argb((uint32_t *)cairo_image_surface_get_data(stmp), (size_t)w * h, src->format);
+        fmt_to_argb(image_px(stmp), (size_t)w * h, src->format);
     if (mtmp && mask && fmt_legacy(mask->format))
-        fmt_to_argb((uint32_t *)cairo_image_surface_get_data(mtmp), (size_t)w * h, mask->format);
-    const uint32_t *__single mp_px = ((const uint32_t *__single)(mtmp ? (const uint32_t *)cairo_image_surface_get_data(mtmp) : NULL));
+        fmt_to_argb(image_px(mtmp), (size_t)w * h, mask->format);
+    const uint32_t *_Nullable mp_px = mtmp ? image_px(mtmp) : NULL;
     int mstride = mtmp ? cairo_image_surface_get_stride(mtmp) / 4 : 0;
 
     /* CPClipMask: an alpha clip mask on the destination picture, applied as a
      * multiplier on the source. */
-    cairo_surface_t *__single ctmp = ((cairo_surface_t *__single)(clip_mask_image(d, dst, xd, yd, w, h)));
-    const uint32_t *__single cp_px = ((const uint32_t *__single)(ctmp ? (const uint32_t *)cairo_image_surface_get_data(ctmp) : NULL));
+    cairo_surface_t *_Nullable ctmp = clip_mask_image(d, dst, xd, yd, w, h);
+    const uint32_t *_Nullable cp_px = ctmp ? image_px(ctmp) : NULL;
     int cstride = ctmp ? cairo_image_surface_get_stride(ctmp) / 4 : 0;
 
     cairo_surface_flush(dcs);
-    uint32_t *__single dp = ((uint32_t *__single)(mw_surface_data(ds)));
     int dstride = mw_surface_stride(ds) / 4;
     int dsc = mw_surface_scale(ds);            /* HiDPI: physical = logical * dsc */
     int dw = mw_surface_width(ds), dh = mw_surface_height(ds);
@@ -927,10 +944,11 @@ static void composite_manual(Display *d, MwRenderPicture *dst, MwRenderPicture *
     int nboxes = 0;
     pixman_box32_t *__single boxes = ((pixman_box32_t *__single)(pixman_region32_rectangles(&clip, &nboxes)));
     for (int b = 0; b < nboxes; b++) {
-        int x0 = ((pixman_box32_t *__unsafe_indexable)(boxes))[b].x1 < xd ? xd : ((pixman_box32_t *__unsafe_indexable)(boxes))[b].x1;
-        int y0 = ((pixman_box32_t *__unsafe_indexable)(boxes))[b].y1 < yd ? yd : ((pixman_box32_t *__unsafe_indexable)(boxes))[b].y1;
-        int x1 = ((pixman_box32_t *__unsafe_indexable)(boxes))[b].x2 > xd + w ? xd + w : ((pixman_box32_t *__unsafe_indexable)(boxes))[b].x2;
-        int y1 = ((pixman_box32_t *__unsafe_indexable)(boxes))[b].y2 > yd + h ? yd + h : ((pixman_box32_t *__unsafe_indexable)(boxes))[b].y2;
+        const pixman_box32_t *box = box_at(boxes, b);
+        int x0 = box->x1 < xd ? xd : box->x1;
+        int y0 = box->y1 < yd ? yd : box->y1;
+        int x1 = box->x2 > xd + w ? xd + w : box->x2;
+        int y1 = box->y2 > yd + h ? yd + h : box->y2;
         if (x0 < 0) x0 = 0;
         if (y0 < 0) y0 = 0;
         if (x1 > dw) x1 = dw;
@@ -939,10 +957,10 @@ static void composite_manual(Display *d, MwRenderPicture *dst, MwRenderPicture *
             for (int xx = x0; xx < x1; xx++) {
                 int i = xx - xd, j = yy - yd;
                 if (i < 0 || j < 0 || i >= w || j >= h) continue;
-                uint32_t sv = ((const uint32_t *__unsafe_indexable)(sp))[(size_t)j * sstride + i];
-                uint32_t dv = ((uint32_t *__unsafe_indexable)(dp))[(size_t)(yy * dsc) * dstride + (size_t)(xx * dsc)];
-                uint32_t mv = mp_px ? ((const uint32_t *__unsafe_indexable)(mp_px))[(size_t)j * mstride + i] : 0;
-                uint32_t cv = cp_px ? ((const uint32_t *__unsafe_indexable)(cp_px))[(size_t)j * cstride + i] : 0;
+                uint32_t sv = *cpx_at(sp, (size_t)j * sstride + i);
+                uint32_t dv = *px_at(dp, (size_t)(yy * dsc) * dstride + (size_t)(xx * dsc));
+                uint32_t mv = mp_px ? *cpx_at(mp_px, (size_t)j * mstride + i) : 0;
+                uint32_t cv = cp_px ? *cpx_at(cp_px, (size_t)j * cstride + i) : 0;
                 put_logical(dp, dstride, dsc, xx, yy,
                     manual_op(op, component, dsta_opaque, dst->format,
                               sv, dv, mv, mp_px != NULL, cv, cp_px != NULL));
@@ -956,7 +974,7 @@ static void composite_manual(Display *d, MwRenderPicture *dst, MwRenderPicture *
     cairo_surface_mark_dirty(dcs);
     MwWindow *__single win = ((MwWindow *__single)(pic_window(d, dst)));
     if (win) mw_window_damage(win);
- }}
+ }
 
 /* The software compositor when the destination picture carries a transform.
  * Render defines the operation in the destination picture's coordinate space
@@ -968,9 +986,10 @@ static void composite_manual_xform(Display *d, MwRenderPicture *dst,
                                    MwRenderPicture *src, MwRenderPicture *mask,
                                    int op, int xs, int ys, int xm, int ym,
                                    int xd, int yd, int w, int h)
-{__unsafe { 
+{
     MwSurface *__single ds = ((MwSurface *__single)(pic_surface(d, dst)));
-    cairo_surface_t *__single dcs = ((cairo_surface_t *__single)(ds ? mw_surface_native(ds) : NULL));
+    if (!ds) return;
+    cairo_surface_t *_Nullable dcs = surface_native(ds);
     if (!dcs || w <= 0 || h <= 0) return;
     int component = mask && mask->component_alpha;
 
@@ -991,7 +1010,7 @@ static void composite_manual_xform(Display *d, MwRenderPicture *dst,
     cairo_destroy(sc);
     cairo_surface_flush(stmp);
     if (src && fmt_legacy(src->format))
-        fmt_to_argb((uint32_t *)cairo_image_surface_get_data(stmp), (size_t)w * h, src->format);
+        fmt_to_argb(image_px(stmp), (size_t)w * h, src->format);
 
     cairo_surface_t *__single mtmp = ((cairo_surface_t *__single)(NULL));
     if (mask) {
@@ -1006,10 +1025,10 @@ static void composite_manual_xform(Display *d, MwRenderPicture *dst,
         cairo_destroy(mc);
         cairo_surface_flush(mtmp);
         if (fmt_legacy(mask->format))
-            fmt_to_argb((uint32_t *)cairo_image_surface_get_data(mtmp), (size_t)w * h, mask->format);
+            fmt_to_argb(image_px(mtmp), (size_t)w * h, mask->format);
     }
 
-    cairo_surface_t *__single ctmp = ((cairo_surface_t *__single)(clip_mask_image(d, dst, xd, yd, w, h)));
+    cairo_surface_t *_Nullable ctmp = clip_mask_image(d, dst, xd, yd, w, h);
 
     /* The destination, sampled into picture space through the inverse map.
      * ptmp(i,j) must hold dcs(T(xd+i, yd+j)), so the source is offset by
@@ -1032,13 +1051,13 @@ static void composite_manual_xform(Display *d, MwRenderPicture *dst,
     cairo_destroy(pc);
     cairo_surface_flush(ptmp);
 
-    const uint32_t *__single sp = ((const uint32_t *__single)((const uint32_t *)cairo_image_surface_get_data(stmp)));
+    const uint32_t *__single sp = image_px(stmp);
     int sstride = cairo_image_surface_get_stride(stmp) / 4;
-    const uint32_t *__single mp_px = ((const uint32_t *__single)(mtmp ? (const uint32_t *)cairo_image_surface_get_data(mtmp) : NULL));
+    const uint32_t *_Nullable mp_px = mtmp ? image_px(mtmp) : NULL;
     int mstride = mtmp ? cairo_image_surface_get_stride(mtmp) / 4 : 0;
-    const uint32_t *__single cp_px = ((const uint32_t *__single)(ctmp ? (const uint32_t *)cairo_image_surface_get_data(ctmp) : NULL));
+    const uint32_t *_Nullable cp_px = ctmp ? image_px(ctmp) : NULL;
     int cstride = ctmp ? cairo_image_surface_get_stride(ctmp) / 4 : 0;
-    uint32_t *__single pp = ((uint32_t *__single)((uint32_t *)cairo_image_surface_get_data(ptmp)));
+    uint32_t *__single pp = image_px(ptmp);
     int pstride = cairo_image_surface_get_stride(ptmp) / 4;
     int dsta_opaque = fmt_is_opaque(dst->format);
 
@@ -1047,11 +1066,11 @@ static void composite_manual_xform(Display *d, MwRenderPicture *dst,
             if (dst->has_clip &&
                 !pixman_region32_contains_point(&dst->clip, xd + i, yd + j, NULL))
                 continue;
-            uint32_t sv = ((const uint32_t *__unsafe_indexable)(sp))[(size_t)j * sstride + i];
-            uint32_t dv = ((uint32_t *__unsafe_indexable)(pp))[(size_t)j * pstride + i];
-            uint32_t mv = mp_px ? ((const uint32_t *__unsafe_indexable)(mp_px))[(size_t)j * mstride + i] : 0;
-            uint32_t cv = cp_px ? ((const uint32_t *__unsafe_indexable)(cp_px))[(size_t)j * cstride + i] : 0;
-            ((uint32_t *__unsafe_indexable)(pp))[(size_t)j * pstride + i] =
+            uint32_t sv = *cpx_at(sp, (size_t)j * sstride + i);
+            uint32_t dv = *px_at(pp, (size_t)j * pstride + i);
+            uint32_t mv = mp_px ? *cpx_at(mp_px, (size_t)j * mstride + i) : 0;
+            uint32_t cv = cp_px ? *cpx_at(cp_px, (size_t)j * cstride + i) : 0;
+            *px_at(pp, (size_t)j * pstride + i) =
                 manual_op(op, component, dsta_opaque, dst->format,
                           sv, dv, mv, mp_px != NULL, cv, cp_px != NULL);
         }
@@ -1067,9 +1086,11 @@ static void composite_manual_xform(Display *d, MwRenderPicture *dst,
     if (dst->has_clip) {
         int nb = 0;
         pixman_box32_t *__single bx = ((pixman_box32_t *__single)(pixman_region32_rectangles(&dst->clip, &nb)));
-        for (int b = 0; b < nb; b++)
-            cairo_rectangle(wc, ((pixman_box32_t *__unsafe_indexable)(bx))[b].x1, ((pixman_box32_t *__unsafe_indexable)(bx))[b].y1,
-                            ((pixman_box32_t *__unsafe_indexable)(bx))[b].x2 - ((pixman_box32_t *__unsafe_indexable)(bx))[b].x1, ((pixman_box32_t *__unsafe_indexable)(bx))[b].y2 - ((pixman_box32_t *__unsafe_indexable)(bx))[b].y1);
+        for (int b = 0; b < nb; b++) {
+            const pixman_box32_t *box = box_at(bx, b);
+            cairo_rectangle(wc, box->x1, box->y1,
+                            box->x2 - box->x1, box->y2 - box->y1);
+        }
         cairo_clip(wc);
     }
     cairo_set_source_surface(wc, ptmp, xd, yd);
@@ -1085,7 +1106,7 @@ static void composite_manual_xform(Display *d, MwRenderPicture *dst,
     cairo_surface_mark_dirty(dcs);
     MwWindow *__single win = ((MwWindow *__single)(pic_window(d, dst)));
     if (win) mw_window_damage(win);
- }}
+ }
 
 /* The core Composite. */
 /* An A1 picture shares its pixmap with core drawing, which keeps a bitmap's
@@ -1740,12 +1761,14 @@ static void req_add_glyphs(Display *d, const unsigned char *b, size_t len)
 /* Applies glyph coverage masks over raw Cairo pixel buffers and clip masks. */
 static void composite_coverage(Display *d, MwRenderPicture *dst,
                                MwRenderPicture *src, int op,
-                               cairo_surface_t *mask, int bx, int by, int w, int h,
-                               int src_dx, int src_dy, int src_x, int src_y)
-{__unsafe { 
+                               cairo_surface_t *_Nullable mask, int bx, int by,
+                               int w, int h, int src_dx, int src_dy,
+                               int src_x, int src_y)
+{
     MwSurface *__single ds = ((MwSurface *__single)(pic_surface(d, dst)));
-    cairo_surface_t *__single dcs = ((cairo_surface_t *__single)(ds ? mw_surface_native(ds) : NULL));
-    if (!dcs) return;
+    if (!ds) return;
+    cairo_surface_t *_Nullable dcs = surface_native(ds);
+    if (!dcs || !mask) return;
     if (fmt_is_opaque(dst->format)) force_opaque(ds, bx, by, w, h);
     cairo_t *__single cr = ((cairo_t *__single)(cairo_create(dcs)));
     cairo_save(cr);
@@ -1758,19 +1781,20 @@ static void composite_coverage(Display *d, MwRenderPicture *dst,
      * position), as the server does -- not at the destination position. */
     set_source(d, cr, src, src_dx, src_dy, src_x, src_y);
     /* A CPClipMask on the destination scales the coverage. */
-    cairo_surface_t *__single cm = ((cairo_surface_t *__single)(clip_mask_image(d, dst, bx, by, w, h)));
+    cairo_surface_t *_Nullable cm = clip_mask_image(d, dst, bx, by, w, h);
     if (cm) {
         cairo_surface_flush(mask);
-        const uint32_t *__single gp = ((const uint32_t *__single)((const uint32_t *)cairo_image_surface_get_data(mask)));
+        const uint32_t *__single gp = image_px(mask);
         int gst = cairo_image_surface_get_stride(mask) / 4;
-        uint32_t *__single cp = ((uint32_t *__single)((uint32_t *)cairo_image_surface_get_data(cm)));
+        uint32_t *__single cp = image_px(cm);
         int cst = cairo_image_surface_get_stride(cm) / 4;
         for (int j = 0; j < h; j++)
             for (int i = 0; i < w; i++) {
-                uint32_t c = ((uint32_t *__unsafe_indexable)(cp))[(size_t)j * cst + i] >> 24;
-                uint32_t g = ((const uint32_t *__unsafe_indexable)(gp))[(size_t)j * gst + i];
+                size_t idx = (size_t)j * (size_t)cst + (size_t)i;
+                uint32_t c = *px_at(cp, idx) >> 24;
+                uint32_t g = *cpx_at(gp, (size_t)j * (size_t)gst + (size_t)i);
                 uint32_t a = (((g >> 24) & 0xff) * c) / 255;
-                ((uint32_t *__unsafe_indexable)(cp))[(size_t)j * cst + i] = a << 24;
+                *px_at(cp, idx) = a << 24;
             }
         cairo_surface_mark_dirty(cm);
         cairo_mask_surface(cr, cm, bx, by);
@@ -1784,7 +1808,7 @@ static void composite_coverage(Display *d, MwRenderPicture *dst,
     mw_surface_mark_dirty(ds);
     MwWindow *__single win = ((MwWindow *__single)(pic_window(d, dst)));
     if (win) mw_window_damage_rect(win, bx, by, w, h);
- }}
+ }
 
 /* One glyph of a run, placed: its bitmap's top-left is at (bx,by). */
 typedef struct { MwGlyph *_Unchecked _Nullable g; int bx, by; } MwPlacedGlyph;
@@ -1796,24 +1820,34 @@ typedef struct { MwGlyph *_Unchecked _Nullable g; int bx, by; } MwPlacedGlyph;
  * box once. */
 /* Composites a placed glyph run through raw glyph/surface arrays. */
 static void draw_glyph_run(Display *d, MwRenderPicture *dst, MwRenderPicture *src,
-                           int op, bool masked, const MwPlacedGlyph *pg, int n,
+                           int op, bool masked,
+                           const MwPlacedGlyph *__counted_by_or_null(n) pg, int n,
                            int src_dx, int src_dy, int src_x, int src_y)
-{__unsafe { 
-    if (n <= 0) return;
+{
+    if (n <= 0 || !pg) return;
     if (!masked || n == 1) {
-        for (int i = 0; i < n; i++)
-            composite_coverage(d, dst, src, op, mw_surface_native(((const MwPlacedGlyph *__unsafe_indexable)(pg))[i].g->surface),
-                               ((const MwPlacedGlyph *__unsafe_indexable)(pg))[i].bx, ((const MwPlacedGlyph *__unsafe_indexable)(pg))[i].by, ((const MwPlacedGlyph *__unsafe_indexable)(pg))[i].g->w, ((const MwPlacedGlyph *__unsafe_indexable)(pg))[i].g->h,
-                               src_dx, src_dy, src_x, src_y);
+        for (int i = 0; i < n; i++) {
+            const MwGlyph *g = pg[i].g;
+            if (!g) continue;
+            MwSurface *_Nullable gs = g->surface;
+            if (!gs) continue;
+            cairo_surface_t *_Nullable ms = surface_native(gs);
+            composite_coverage(d, dst, src, op, ms, pg[i].bx, pg[i].by,
+                               g->w, g->h, src_dx, src_dy, src_x, src_y);
+        }
         return;
     }
-    int x1 = ((const MwPlacedGlyph *__unsafe_indexable)(pg))[0].bx, y1 = ((const MwPlacedGlyph *__unsafe_indexable)(pg))[0].by;
-    int x2 = x1 + ((const MwPlacedGlyph *__unsafe_indexable)(pg))[0].g->w, y2 = y1 + ((const MwPlacedGlyph *__unsafe_indexable)(pg))[0].g->h;
+    const MwGlyph *g0 = pg[0].g;
+    if (!g0) return;
+    int x1 = pg[0].bx, y1 = pg[0].by;
+    int x2 = x1 + g0->w, y2 = y1 + g0->h;
     for (int i = 1; i < n; i++) {
-        if (((const MwPlacedGlyph *__unsafe_indexable)(pg))[i].bx < x1) x1 = ((const MwPlacedGlyph *__unsafe_indexable)(pg))[i].bx;
-        if (((const MwPlacedGlyph *__unsafe_indexable)(pg))[i].by < y1) y1 = ((const MwPlacedGlyph *__unsafe_indexable)(pg))[i].by;
-        if (((const MwPlacedGlyph *__unsafe_indexable)(pg))[i].bx + ((const MwPlacedGlyph *__unsafe_indexable)(pg))[i].g->w > x2) x2 = ((const MwPlacedGlyph *__unsafe_indexable)(pg))[i].bx + ((const MwPlacedGlyph *__unsafe_indexable)(pg))[i].g->w;
-        if (((const MwPlacedGlyph *__unsafe_indexable)(pg))[i].by + ((const MwPlacedGlyph *__unsafe_indexable)(pg))[i].g->h > y2) y2 = ((const MwPlacedGlyph *__unsafe_indexable)(pg))[i].by + ((const MwPlacedGlyph *__unsafe_indexable)(pg))[i].g->h;
+        const MwGlyph *g = pg[i].g;
+        if (!g) continue;
+        if (pg[i].bx < x1) x1 = pg[i].bx;
+        if (pg[i].by < y1) y1 = pg[i].by;
+        if (pg[i].bx + g->w > x2) x2 = pg[i].bx + g->w;
+        if (pg[i].by + g->h > y2) y2 = pg[i].by + g->h;
     }
     /* Keep the mask within the destination (plus the glyph bearings): a run
      * placed far off-picture needs no huge mask. */
@@ -1835,16 +1869,20 @@ static void draw_glyph_run(Display *d, MwRenderPicture *dst, MwRenderPicture *sr
     cairo_t *__single mc = ((cairo_t *__single)(cairo_create(mask)));
     cairo_set_operator(mc, CAIRO_OPERATOR_ADD);
     for (int i = 0; i < n; i++) {
-        cairo_set_source_surface(mc, mw_surface_native(((const MwPlacedGlyph *__unsafe_indexable)(pg))[i].g->surface),
-                                 ((const MwPlacedGlyph *__unsafe_indexable)(pg))[i].bx - x1, ((const MwPlacedGlyph *__unsafe_indexable)(pg))[i].by - y1);
+        const MwGlyph *g = pg[i].g;
+        if (!g) continue;
+        MwSurface *_Nullable gs = g->surface;
+        if (!gs) continue;
+        cairo_surface_t *_Nullable ms = surface_native(gs);
+        if (!ms) continue;
+        cairo_set_source_surface(mc, ms, pg[i].bx - x1, pg[i].by - y1);
         cairo_paint(mc);
     }
     cairo_destroy(mc);
     composite_coverage(d, dst, src, op, mask, x1, y1, x2 - x1, y2 - y1,
                        src_dx, src_dy, src_x, src_y);
     cairo_surface_destroy(mask);
- }}
-
+ }
 /* Decodes packed composite-glyph wire streams and dispatches glyph runs. */
 static void req_composite_glyphs(Display *d, const unsigned char *b, size_t len,
                                  int glyph_bytes)
