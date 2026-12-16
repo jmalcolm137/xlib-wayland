@@ -112,9 +112,9 @@ void mw_rect(MwCanvas *c, double x, double y, double w, double h);
 void mw_arc(MwCanvas *c, double x, double y, double w, double h,
             double a1, double a2, int mode);
 /* relative != 0 => each point is relative to the previous (polyline). */
-void mw_polygon(MwCanvas *c, const XPoint *pts, int n, int relative, int filled);
-void mw_segments(MwCanvas *c, const XSegment *seg, int n);
-void mw_rects(MwCanvas *c, const XRectangle *r, int n, int filled);
+void mw_polygon(MwCanvas *c, const XPoint *__counted_by_or_null(n) pts, int n, int relative, int filled);
+void mw_segments(MwCanvas *c, const XSegment *__counted_by_or_null(n) seg, int n);
+void mw_rects(MwCanvas *c, const XRectangle *__counted_by_or_null(n) r, int n, int filled);
 
 /* ------------------------------------------------------------------ pixels */
 
@@ -138,7 +138,8 @@ void mw_surface_get(MwSurface *s, int x, int y, int w, int h,
 /* -------------------------------------------------------------------- fonts */
 
 /* Create a font from an XLFD/Fontconfig pattern (nullable => default). */
-MwFont *mw_font_create(const char *pattern, int pixel_size_hint);
+MwFont *_Nullable mw_font_create(const char *__null_terminated _Nullable pattern,
+                                 int pixel_size_hint);
 /* Create a font from a fontconfig pattern (the Xft path).  antialias enables
  * grayscale smoothing; the X core-font path leaves it off so glyph advances
  * stay consistent with the metrics reported through XTextWidth. */
@@ -171,8 +172,10 @@ void mw_show_utf8(MwCanvas *c, MwFont *f, const char *__sized_by(len) s _Noescap
 /* Draw a run of FreeType glyph indices at explicit baselines.  `glyphs` are
  * indices from the same face as mw_font_char_index(); `xs`/`ys` are length n.
  * This is the glyph-level path Xft's XftDrawGlyphSpec and friends need. */
-void mw_show_glyphs(MwCanvas *c, MwFont *f, const unsigned int *glyphs,
-                    const int *xs, const int *ys, int n);
+void mw_show_glyphs(MwCanvas *c, MwFont *f,
+                    const unsigned int *__counted_by_or_null(n) glyphs,
+                    const int *__counted_by_or_null(n) xs,
+                    const int *__counted_by_or_null(n) ys, int n);
 
 /* Initialise/teardown any backend-global state. */
 int  mw_raster_init(void);
