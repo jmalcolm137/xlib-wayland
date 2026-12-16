@@ -55,7 +55,7 @@
    6 tests/clip_wl.c
    8 tests/clip_x.c
    3 tests/dnd_target_wl.c
-   8 tests/harness.h
+   2 tests/harness.h
    1 tests/mw_wait.h
    7 tests/test_broker.c
    1 tests/test_composite.c
