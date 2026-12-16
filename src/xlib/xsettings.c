@@ -118,19 +118,6 @@ __unsafe static Atom xs_intern(Display *d, const char *__null_terminated name _N
     return XInternAtom(d, name, False);
 }
 
-/* mw_register takes a type-erased void *; isolate the typed window pointer. */
-__unsafe static void xsetting_register_window(Display *d, XID id, MwWindow *win)
-{
-    mw_register(d, id, MW_OBJ_WINDOW, win);
-}
-
-/* Restores the NUL-terminated result contract for strdup'd settings strings. */
-__unsafe static char *__null_terminated _Nullable xs_strdup(const char *s)
-{
-    if (!s) return NULL;
-    return __unsafe_forge_null_terminated(char *, strdup(s));
-}
-
 static void xb8(XBuf *b, unsigned v)
 {
     unsigned char x = (unsigned char)v;
@@ -223,7 +210,7 @@ static void xsetting_set(MwXSettings *x, const char *__null_terminated name, int
         if (cur->name && strcmp(cur->name, name) == 0) {
             it = cur;
             free(it->s);
-            it->type = type; it->i = i; it->s = s ? xs_strdup(s) : NULL;
+            it->type = type; it->i = i; it->s = s ? mw_strdup_term(s) : NULL;
             return;
         }
     }
@@ -236,9 +223,9 @@ static void xsetting_set(MwXSettings *x, const char *__null_terminated name, int
     it->s = NULL;
     it->type = type;
     it->i = i;
-    it->name = xs_strdup(name);
+    it->name = mw_strdup_term(name);
     if (!it->name) { x->n--; return; }
-    it->s = s ? xs_strdup(s) : NULL;
+    it->s = s ? mw_strdup_term(s) : NULL;
 }
 
 /* Config lines are parsed in-place with pointer scans and strtol end pointers;
@@ -365,7 +352,7 @@ static Window xsettings_make_window(Display *d)
     if (!win) { dp->next_id = saved; return None; }
     mw_unregister(d, win->id);          /* keeps the object, drops the id */
     win->id = XS_MANAGER_ID;
-    xsetting_register_window(d, win->id, win);
+    mw_register(d, win->id, MW_OBJ_WINDOW, win);
     dp->next_id = saved;                /* give the sequential space back */
     return win->id;
 }
@@ -389,7 +376,7 @@ void mw_xsettings_init(Display *d)
     char pathbuf[1024];
     const char *__null_terminated _Nullable path =
         xsettings_path(pathbuf, sizeof pathbuf);
-    x->path = path ? xs_strdup(path) : NULL;
+    x->path = path ? mw_strdup_term(path) : NULL;
 
     xsettings_load(x);
     XSetSelectionOwner(d, x->sel, x->win, CurrentTime);

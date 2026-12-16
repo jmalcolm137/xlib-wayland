@@ -48,13 +48,6 @@ __unsafe static void atom_name_set(XDisplayImpl *dp, int i,
         v ? __unsafe_forge_single(char *, v) : NULL;
 }
 
-/* Restores the NUL-terminated contract for strdup'd atom names. */
-__unsafe static char *__null_terminated _Nullable atom_strdup(const char *s)
-{
-    if (!s) return NULL;
-    return __unsafe_forge_null_terminated(char *, strdup(s));
-}
-
 /* Format-32 Xlib property data is a legacy long array carried behind the
  * ABI's unsigned char* data pointer; recover the typed view here. */
 __unsafe static const long *__counted_by(n) prop_long_view(const unsigned char *data,
@@ -222,7 +215,7 @@ void mw_init_atoms(Display *d)
     }
     for (int i = 1; i <= MW_ATOM_LAST_PREDEF; i++) {
         const char *s = predef[i] ? predef[i] : "";
-        atom_name_set(dp, i, atom_strdup(s));
+        atom_name_set(dp, i, mw_strdup_term(s));
     }
     dp->natoms = XA_LAST_PREDEFINED + 1;
     atom_file_load(d);
@@ -256,7 +249,7 @@ Atom mw_intern_atom(Display *d, const char *__null_terminated _Nullable name,
             atom_table_ensure(d, gid);
             if (dp->atom_names && gid < dp->atoms_cap) {
                 if (!atom_name_at(dp, gid))
-                    atom_name_set(dp, gid, atom_strdup(name));
+                    atom_name_set(dp, gid, mw_strdup_term(name));
                 if (gid >= dp->natoms) dp->natoms = gid + 1;
                 return (Atom)gid;
             }
@@ -265,7 +258,7 @@ Atom mw_intern_atom(Display *d, const char *__null_terminated _Nullable name,
     if (only_if_exists) return None;
     if (!atom_table_ensure(d, dp->natoms)) return None;
     int id = dp->natoms++;
-    atom_name_set(dp, id, atom_strdup(name));
+    atom_name_set(dp, id, mw_strdup_term(name));
     return (Atom)id;
  }
 
@@ -288,7 +281,7 @@ static char *__null_terminated _Nullable atom_file_lookup_id(int id)
         if (mw_parse_int(line) == id) {
             char *nm = ((char *)mw_forge((( (char *__unsafe_indexable)(sp)) + (1))));
             ((char *__unsafe_indexable)(nm))[strcspn(nm, "\r\n")] = 0;
-            result = atom_strdup(nm);
+            result = mw_strdup_term(nm);
             break;
         }
     }
@@ -350,7 +343,7 @@ Status XGetAtomNames(Display *d, Atom *__counted_by(count) atoms, int count,
     if (count < 0) return 0;
     for (int i = 0; i < count; i++) {
         char *__null_terminated _Nullable n = mw_atom_name(d, atoms[i]);
-        char *__null_terminated _Nullable copy = atom_strdup(n);
+        char *__null_terminated _Nullable copy = mw_strdup_term(n);
         if (!copy) {
             for (int j = 0; j < i; j++) { free(names_return[j]); names_return[j] = NULL; }
             return 0;

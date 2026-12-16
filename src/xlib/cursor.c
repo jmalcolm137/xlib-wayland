@@ -40,12 +40,6 @@ static const char *cursor_name_for(unsigned int glyph)
     return "left_ptr";
  }
 
-/* Cursor registration is type-erased through the display object table. */
-__unsafe static void cursor_register(Display *d, XID id, MwCursor *c)
-{
-    mw_register(d, id, MW_OBJ_CURSOR, c);
-}
-
 /* libwayland-cursor's struct wl_cursor exposes images as an unannotated
  * pointer array plus image_count; index the first image at this boundary. */
 __unsafe static struct wl_cursor_image *_Nullable
@@ -92,7 +86,7 @@ Cursor XCreateFontCursor(Display *d, unsigned int shape)
         c->wl = wc;
     }
     c->wl_name = strdup(cursor_name_for(shape));
-    cursor_register(d, c->id, c);
+    mw_register(d, c->id, MW_OBJ_CURSOR, c);
     return c->id;
  }
 
@@ -106,7 +100,7 @@ Cursor XCreatePixmapCursor(Display *d, Pixmap source, Pixmap mask,
     c->id = mw_alloc_id(d);
     if (foreground) c->fg = 0xff000000u | (uint32_t)(foreground->pixel & 0xffffff);
     if (background) c->bg = 0xff000000u | (uint32_t)(background->pixel & 0xffffff);
-    cursor_register(d, c->id, c);
+    mw_register(d, c->id, MW_OBJ_CURSOR, c);
     return c->id;
  }
 
@@ -128,7 +122,7 @@ Cursor XCreateGlyphCursor(Display *d, Font source_font, Font mask_font,
         c->wl = wc;
     }
     c->wl_name = strdup(cursor_name_for(source_char));
-    cursor_register(d, c->id, c);
+    mw_register(d, c->id, MW_OBJ_CURSOR, c);
     return c->id;
  }
 
@@ -196,7 +190,7 @@ static void apply_cursor(Display *d, MwCursor *c)
                     dc->id = mw_alloc_id(d);
                     dc->wl = def;
                     dc->wl_name = strdup("left_ptr");
-                    cursor_register(d, dc->id, dc);
+                    mw_register(d, dc->id, MW_OBJ_CURSOR, dc);
                     dp->default_cursor = dc;
                 }
             }
@@ -349,7 +343,7 @@ Cursor mw_cursor_load_named(Display *d, const char *name)
     c->id = mw_alloc_id(d);
     c->wl = wc;
     c->wl_name = strdup(name);
-    cursor_register(d, c->id, c);
+    mw_register(d, c->id, MW_OBJ_CURSOR, c);
     return c->id;
  }
 
@@ -370,8 +364,8 @@ Cursor mw_cursor_from_image(Display *d, int w, int h, int xhot, int yhot,
     c->img_w = w; c->img_h = h; c->img_hx = xhot; c->img_hy = yhot;
     c->img_pixels = malloc((size_t)w * h * 4);
     if (!c->img_pixels) { free(c); return None; }
-    __unsafe { memcpy(c->img_pixels, pixels, (size_t)w * h * 4); }
-    cursor_register(d, c->id, c);
+    memcpy(c->img_pixels, pixels, (size_t)w * h * 4);
+    mw_register(d, c->id, MW_OBJ_CURSOR, c);
     return c->id;
  }
 
@@ -437,7 +431,7 @@ uint32_t *_Nullable mw_cursor_pixels(Display *d, MwCursor *c, int *w, int *h,
         size_t bytes = (size_t)c->img_w * (size_t)c->img_h * 4;
         uint32_t *__bidi_indexable px = malloc(bytes);
         if (!px) return NULL;
-        __unsafe { memcpy(px, c->img_pixels, bytes); }
+        memcpy(px, c->img_pixels, bytes);
         *w = c->img_w; *h = c->img_h; *xhot = c->img_hx; *yhot = c->img_hy;
         return px;
     }

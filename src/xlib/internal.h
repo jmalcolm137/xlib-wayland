@@ -1094,6 +1094,8 @@ void  mw_init_atoms(Display *d);
        __unsafe { __mw_lookup_r = (type *__single)mw_lookup((d), (id), (kind)); } \
        __mw_lookup_r; })
 
+char *__null_terminated _Nullable mw_strdup_term(const char *_Nullable s);
+
 /* -------------------------------------------------------------- object table */
 
 const void *_Nullable mw_lookup(Display *d, XID id, MwObjKind kind);   /* kind MW_OBJ_FREE = any */

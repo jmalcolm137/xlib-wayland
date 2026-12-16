@@ -465,10 +465,10 @@ const char *XDefaultString(void) {  return "";  }
  * number of characters that could not be converted (replaced by '?'). */
 
 static bool locale_is_utf8(void)
-{__unsafe { 
-    const char *__single cs = mw_cstr(nl_langinfo(CODESET));
+{
+    const char *cs = nl_langinfo(CODESET);
     return cs && (!strcmp(cs, "UTF-8") || !strcmp(cs, "utf8"));
- }}
+ }
 
 /* Decode one character of `p` in the given input encoding. */
 static unsigned int text_next(const char **p, const char *end, bool utf8)

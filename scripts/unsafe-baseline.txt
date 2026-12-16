@@ -8,16 +8,16 @@
    4 src/xfixes/xfixes.c
    8 src/xft/xft.c
    1 src/xlib/aliases.c
-  17 src/xlib/atom.c
+  16 src/xlib/atom.c
   14 src/xlib/broker.c
    4 src/xlib/cde.c
    1 src/xlib/color.c
    8 src/xlib/compat.c
    1 src/xlib/context.c
-   6 src/xlib/cursor.c
+   3 src/xlib/cursor.c
    4 src/xlib/display.c
   11 src/xlib/dnd.c
-   5 src/xlib/drawing.c
+   1 src/xlib/drawing.c
   13 src/xlib/event.c
    3 src/xlib/extension.c
    5 src/xlib/fdio.c
@@ -36,7 +36,7 @@
    6 src/xlib/session.c
    2 src/xlib/smprops.c
    3 src/xlib/utf8.h
-   2 src/xlib/util.c
+   3 src/xlib/util.c
    8 src/xlib/window.c
    6 src/xlib/xcursor_io.h
    2 src/xlib/xdamage.c
@@ -44,12 +44,12 @@
    4 src/xlib/xfixes.c
    1 src/xlib/xftbridge.c
    8 src/xlib/xi2.c
-  31 src/xlib/xim.c
+  29 src/xlib/xim.c
    4 src/xlib/xkb.c
    7 src/xlib/xlibint.c
-   8 src/xlib/xmb.c
+   7 src/xlib/xmb.c
    4 src/xlib/xresources.c
-   9 src/xlib/xsettings.c
+   7 src/xlib/xsettings.c
    3 src/xlib/xshape.c
    1 src/xlib/xtcompat.c
    4 src/xrandr/xrandr.c

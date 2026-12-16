@@ -128,17 +128,6 @@ __unsafe static Display *xim_display(void *data)
 /* Wayland protocol listener registration takes type-erased callback data. */
 #define XIM_ADD_LISTENER(fn, ...) do { __unsafe { (void)fn(__VA_ARGS__); } } while (0)
 
-/* Restores the NUL-terminated contract for strdup'd XIM strings. */
-__unsafe static char *__null_terminated _Nullable xim_strdup(const char *__null_terminated _Nullable p)
-{
-    return p ? __unsafe_forge_null_terminated(char *, strdup(p)) : NULL;
-}
-/* Raw/C-string strdup variant for Wayland callback text pointers. */
-__unsafe static char *__null_terminated _Nullable xim_strdup_raw(const char *p)
-{
-    return p ? __unsafe_forge_null_terminated(char *, strdup(p)) : NULL;
-}
-
 /* XIM attribute lists pack typed pointers into legacy long values. */
 /* Legacy attribute pointer packed into long. */
 __unsafe static XIMCallback *xim_cb_ptr(long v) { return __unsafe_forge_single(XIMCallback *, (void *)(uintptr_t)v); }
@@ -524,7 +513,7 @@ static void set_preedit(struct _XIC *ic, const char *__null_terminated _Nullable
     }
     int old = ic->preedit_chars;
     free(ic->preedit);
-    ic->preedit = xim_strdup(s);
+    ic->preedit = mw_strdup_term(s);
     if (!ic->preedit) {
         ic->preedit_len = ic->preedit_chars = ic->preedit_cursor = 0;
         return;
@@ -637,7 +626,7 @@ static void ti_preedit_string(void *data, struct zwp_text_input_v3 *ti,
     struct _XIC *__single ic = xim_display_ic(d);
     if (!ic) return;
     free(ic->pend.preedit);
-    ic->pend.preedit = text ? xim_strdup_raw(text) : NULL;
+    ic->pend.preedit = text ? mw_strdup_term(text) : NULL;
     ic->pend.preedit_set = true;
     ic->pend.cbegin = cursor_begin;
     ic->pend.cend = cursor_end;
@@ -651,7 +640,7 @@ static void ti_commit_string(void *data, struct zwp_text_input_v3 *ti,
     struct _XIC *__single ic = xim_display_ic(d);
     if (!ic) return;
     free(ic->pend.commit);
-    ic->pend.commit = text ? xim_strdup_raw(text) : NULL;
+    ic->pend.commit = text ? mw_strdup_term(text) : NULL;
  }
 
 static void ti_delete_surrounding_text(void *data, struct zwp_text_input_v3 *ti,

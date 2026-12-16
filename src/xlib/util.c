@@ -44,6 +44,13 @@ unsigned int mw_trace_flags(void)
     return f;
 }
 
+/* Duplicates a C string and restores the NUL-terminated result contract. */
+char *__null_terminated _Nullable mw_strdup_term(const char *_Nullable s)
+{__unsafe {
+    if (!s) return NULL;
+    return __unsafe_forge_null_terminated(char *, strdup(s));
+}}
+
 /* ------------------------------------------------------- monotonic clock */
 
 uint64_t mw_now_ms(void)
