@@ -15,7 +15,7 @@
 
 /* Open a font from a fontconfig pattern (the pattern is not consumed).
  * antialias enables grayscale smoothing. */
-void *mw_xft_font_open(const void *fc_pattern, int pixel_size_hint, int antialias);
+void *_Nullable mw_xft_font_open(const void *fc_pattern, int pixel_size_hint, int antialias);
 void  mw_xft_font_close(void *font);
 
 int   mw_xft_ascent      (const void *font);
@@ -25,7 +25,7 @@ int   mw_xft_char_width  (const void *font, unsigned int ucs4);
 int   mw_xft_text_width  (const void *font,
                           const char *__sized_by(len) utf8, int len);
 unsigned int mw_xft_char_index(const void *font, unsigned int ucs4);
-void *mw_xft_face        (const void *font);
+void *_Nullable mw_xft_face(const void *font);
 
 /* Draw UTF-8 text at baseline (x,y) in the given ARGB colour, clipped to
  * `clip` (nclip rectangles, already in drawable coordinates) when non-NULL. */

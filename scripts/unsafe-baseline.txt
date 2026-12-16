@@ -9,7 +9,7 @@
    8 src/xft/xft.c
    1 src/xlib/aliases.c
   25 src/xlib/atom.c
-  27 src/xlib/broker.c
+  16 src/xlib/broker.c
   11 src/xlib/cde.c
    2 src/xlib/color.c
    8 src/xlib/compat.c
@@ -41,7 +41,7 @@
    2 src/xlib/xdamage.c
    4 src/xlib/xdnd.c
    4 src/xlib/xfixes.c
-  14 src/xlib/xftbridge.c
+   1 src/xlib/xftbridge.c
   12 src/xlib/xi2.c
   42 src/xlib/xim.c
    4 src/xlib/xkb.c

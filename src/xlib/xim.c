@@ -1493,6 +1493,6 @@ void mw_xim_overlay(Display *d, MwToplevel *tl)
     mw_set_source_argb(c, fg);
     mw_rect(c, x, y + desc - 1, tw + 2, 1);
     mw_fill_path(c);
-    mw_show_utf8(c, f, ic->preedit, ic->preedit_len, x + 1, y);
+    mw_show_utf8(c, f, __null_terminated_to_indexable(ic->preedit), ic->preedit_len, x + 1, y);
     mw_canvas_end(c);
  }}

@@ -10,7 +10,8 @@
 /* --------------------------------------------------------------- helpers */
 
 MwCanvas *_Nullable mw_canvas_for_drawable(Display *d, Drawable dr,
-                                           struct _XGC *gc, int *w, int *h)
+                                           struct _XGC *_Nullable gc,
+                                           int *_Nullable w, int *_Nullable h)
 { 
     /* Core drawing must observe anything Render has drawn to the same drawable
      * (Render requests are buffered and dispatched lazily). */

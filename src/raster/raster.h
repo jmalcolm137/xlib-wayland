@@ -165,7 +165,8 @@ void mw_set_font(MwCanvas *c, MwFont *f);
 /* Draw UTF-8 text at baseline (x,y). */
 /* The largest raster-op coverage mask allocated so far, in bytes (tests). */
 extern _Atomic size_t mw_rop_mask_peak;
-void mw_show_utf8(MwCanvas *c, MwFont *f, const char *s _Noescape, int len, int x, int y);
+void mw_show_utf8(MwCanvas *c, MwFont *f, const char *__sized_by(len) s _Noescape,
+                  int len, int x, int y);
 
 /* Draw a run of FreeType glyph indices at explicit baselines.  `glyphs` are
  * indices from the same face as mw_font_char_index(); `xs`/`ys` are length n.

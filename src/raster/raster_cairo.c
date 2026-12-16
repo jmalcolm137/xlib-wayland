@@ -1444,13 +1444,14 @@ static void show_glyph_array(MwCanvas *c, cairo_glyph_t *g, int n)
  }}
 
 /* Builds a Cairo glyph array from UTF-8 text and FreeType glyph indices. */
-void mw_show_utf8(MwCanvas *c, MwFont *f, const char *s _Noescape, int len, int x, int y)
+void mw_show_utf8(MwCanvas *c, MwFont *f, const char *__sized_by(len) s _Noescape,
+                  int len, int x, int y)
 {__unsafe { 
     if (!c || !f || !s) return;
 
     if (f->scaled) cairo_set_scaled_font(c->cr, f->scaled);
     else { cairo_set_font_face(c->cr, f->face); cairo_set_font_size(c->cr, f->pixel_size); }
-    if (len < 0) len = (int)strlen(s);
+    int slen = len < 0 ? (int)strlen(s) : len;
 
     /* Advance one character at a time using the same width XTextWidth()
      * reports.  Letting cairo lay out the whole string itself drifts from that
@@ -1465,15 +1466,15 @@ void mw_show_utf8(MwCanvas *c, MwFont *f, const char *s _Noescape, int len, int 
      * issued thousands of calls and blocked the application for seconds. */
     cairo_glyph_t stack_glyphs[256];
     cairo_glyph_t *__single glyphs = ((cairo_glyph_t *__single)(stack_glyphs));
-    if (len > (int)(sizeof stack_glyphs / sizeof ((cairo_glyph_t *__unsafe_indexable)(stack_glyphs))[0])) {
-        glyphs = malloc(sizeof *glyphs * (size_t)len);
+    if (slen > (int)(sizeof stack_glyphs / sizeof ((cairo_glyph_t *__unsafe_indexable)(stack_glyphs))[0])) {
+        glyphs = malloc(sizeof *glyphs * (size_t)slen);
         if (!glyphs) return;
     }
     int ng = 0;
     double px = x;
-    for (int i = 0; i < len; ) {
+    for (int i = 0; i < slen; ) {
         unsigned int cp = 0;
-        int n = utf8_next(s, len, i, &cp);
+        int n = utf8_next(s, slen, i, &cp);
         if (f->ft_m) {
             FT_UInt gi = FT_Get_Char_Index(f->ft_m, cp);
             if (gi != 0) {

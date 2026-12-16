@@ -47,14 +47,15 @@
 #define MWB_DEADLINE_MS 5000
 
 static int mwb_trace(void)
-{__unsafe { 
+{ 
     return MW_TRACE_DND();
- }}
+ }
 #define TR(...) do { if (mwb_trace()) { fprintf(stderr, "MWB[%d] ", (int)getpid()); fprintf(stderr, __VA_ARGS__); } } while (0)
 
 
 /* ------------------------------------------------------------------ utils */
 
+/* Reads CLOCK_MONOTONIC into a timespec through the libc time ABI. */
 static uint64_t now_ms(void)
 {__unsafe { 
     struct timespec ts;
@@ -62,6 +63,7 @@ static uint64_t now_ms(void)
     return (uint64_t)ts.tv_sec * 1000u + (uint64_t)(ts.tv_nsec / 1000000);
  }}
 
+/* Hex-encodes a legacy C string into a caller buffer through raw char pointers. */
 static void hexenc_str(const char *s, char *out, size_t outsz)
 {__unsafe { 
     if (!out || outsz == 0) return;
@@ -78,6 +80,8 @@ static void hexenc_str(const char *s, char *out, size_t outsz)
 #define MWB_REG_MAX ((size_t)1 << 20)
 #define MWB_PROP_MAX ((size_t)64 << 20)
 
+/* Rewrites the shared selection-registry file under flock using raw file
+ * buffers/string scans. */
 static void reg_set(MwBroker *b, const char *name, int pid)
 {__unsafe { 
     if (!name || !*name || strpbrk(name, "\t\r\n")) return;
@@ -138,6 +142,8 @@ static void reg_set(MwBroker *b, const char *name, int pid)
     close(fd);
  }}
 
+/* Scans the shared selection-registry file using raw line/socket/file
+ * parsing. */
 static int reg_get(MwBroker *b, const char *name)
 {__unsafe { 
     int fd = open(b->reg_path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
@@ -162,6 +168,7 @@ static int reg_get(MwBroker *b, const char *name)
 
 /* --------------------------------------------------------------- helpers */
 
+/* Compares selection names against the raw char** prefix set. */
 static bool atom_is_shared(MwBroker *b, Display *d, Atom selection)
 {__unsafe { 
     if (!b->enabled) return false;
@@ -179,12 +186,14 @@ static bool atom_is_shared(MwBroker *b, Display *d, Atom selection)
 /* ----------------------------------------------------------- lifecycle */
 
 static void broker_sync_wake(MwBroker *b)
-{__unsafe { 
+{ 
     if (!b || !b->dp) return;
     int lfd = (!b->serve.active && b->accept_fd < 0) ? b->listen_fd : -1;
     mw_wakeup_watch_broker(b->dp, lfd, b->xfer_fd, b->accept_fd, b->send_fd);
- }}
+ }
 
+/* Initializes broker state, parses environment prefixes and creates the
+ * Unix listener socket from raw string/path buffers. */
 void mw_broker_init(Display *d)
 {__unsafe { 
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
@@ -248,6 +257,7 @@ void mw_broker_init(Display *d)
     broker_sync_wake(b);
  }}
 
+/* Releases raw broker queues, pointer arrays and socket resources. */
 void mw_broker_fini(Display *d)
 {__unsafe { 
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
@@ -275,12 +285,13 @@ void mw_broker_fini(Display *d)
  }}
 
 static void poke(MwBroker *b)
-{__unsafe { 
+{ 
     broker_sync_wake(b);
- }}
+ }
 
 /* ------------------------------------------------------------- ownership */
 
+/* Updates the shared registry through raw atom-name/file operations. */
 void mw_broker_owner_changed(Display *d, Atom selection, Window owner)
 {__unsafe { 
     MwBroker *__single b = ((MwBroker *__single)(MWD(d)->broker));
@@ -301,6 +312,8 @@ void mw_broker_owner_changed(Display *d, Atom selection, Window owner)
 /* Start the conversion for one request.  Returns true when it is in flight (or
  * was handed off); false when it cannot be served at all (no local/registered
  * owner). */
+/* Starts an outbound Unix-socket conversion with raw sockaddr/string
+ * buffers. */
 static bool xfer_start(Display *d, Atom selection, Atom target, Atom property,
                        Window requestor, Time time)
 {__unsafe { 
@@ -368,6 +381,8 @@ static bool xfer_start(Display *d, Atom selection, Atom target, Atom property,
 
 /* Start the next queued conversion, or refuse it so the waiting client is not
  * left without a SelectionNotify. */
+/* Pops raw queued conversion requests and posts SelectionNotify events
+ * through the untagged XEvent union. */
 static void xfer_next(Display *d)
 {__unsafe { 
     MwBroker *__single b = ((MwBroker *__single)(MWD(d)->broker));
@@ -396,7 +411,7 @@ static void xfer_next(Display *d)
 
 bool mw_broker_convert(Display *d, Atom selection, Atom target, Atom property,
                        Window requestor, Time time)
-{__unsafe { 
+{ 
     MwBroker *__single b = ((MwBroker *__single)(MWD(d)->broker));
     if (!b || !atom_is_shared(b, d, selection)) return false;
     if (!b->xfer.active)
@@ -418,7 +433,7 @@ bool mw_broker_convert(Display *d, Atom selection, Atom target, Atom property,
     *pp = r;
     TR("queued convert %lu (xfer busy)\n", (unsigned long)selection);
     return true;
- }}
+ }
 
 /* -------------------------------------------------------------- server */
 
@@ -427,20 +442,21 @@ bool mw_broker_convert(Display *d, Atom selection, Atom target, Atom property,
  * (while a serve is running it stays readable, and re-arming it would bounce
  * wakeups between the two threads until the serve ends). */
 static void broker_rearm(MwBroker *b)
-{__unsafe { 
+{ 
     broker_sync_wake(b);
- }}
+ }
 
 int mw_broker_out_fd(Display *d)
-{__unsafe { 
+{ 
     MwBroker *__single b = ((MwBroker *__single)(MWD(d)->broker));
     return b ? b->send_fd : -1;
- }}
+ }
 
 /* The serve is over (sent, refused or abandoned): release it. */
 static void serve_close(Display *d)
-{__unsafe { 
+{ 
     MwBroker *__single b = ((MwBroker *__single)(MWD(d)->broker));
+    if (!b) return;
     bool motif = b->serve.motif;
     atomic_store_explicit(&b->send_fd, -1, memory_order_seq_cst);
     if (b->serve.fd >= 0) close(b->serve.fd);
@@ -458,12 +474,13 @@ static void serve_close(Display *d)
     if (motif) mw_dnd_serve_done(d);
     broker_rearm(b);
     mw_io_update_wake(d);
- }}
+ }
 
 /* Write as much of the reply as the peer takes now; the rest goes when the
  * socket is writable again (the broker thread wakes us).  Each bit of
  * progress extends the deadline, so only a peer that stops reading
  * altogether is given up on. */
+/* Writes raw outgoing reply buffers to the peer socket. */
 static void serve_send(Display *d)
 {__unsafe { 
     MwBroker *__single b = ((MwBroker *__single)(MWD(d)->broker));
@@ -487,6 +504,7 @@ static void serve_send(Display *d)
  }}
 
 /* Build the reply (the data, or a refusal) and start sending it. */
+/* Builds the hex-encoded reply from raw property data and atom names. */
 static void serve_finish(Display *d, bool refuse)
 {__unsafe { 
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
@@ -556,9 +574,11 @@ static void serve_finish(Display *d, bool refuse)
     serve_send(d);
  }}
 
+/* Reads/parses a raw text CONVERT request from the peer socket. */
 static void serve_read(Display *d);
 
 /* Accept a connection and start servicing a CONVERT. */
+/* Accepts a peer socket connection for a selection conversion. */
 static void serve_accept(Display *d)
 {__unsafe { 
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
@@ -685,6 +705,7 @@ static void serve_read(Display *d)
  }}
 
 /* The owner's converter wrote the property: capture it. */
+/* Copies raw property payload bytes into the pending broker reply. */
 bool mw_broker_capture_prop(Display *d, Window w, Atom property, Atom type,
                             int format, const unsigned char *data,
                             unsigned long nitems)
@@ -719,7 +740,7 @@ bool mw_broker_capture_prop(Display *d, Window w, Atom property, Atom type,
 
 /* The owner's converter sent the SelectionNotify: finish the transfer. */
 bool mw_broker_serve_notify(Display *d, XSelectionEvent *se)
-{__unsafe { 
+{ 
     MwBroker *__single b = ((MwBroker *__single)(MWD(d)->broker));
     if (!b || !b->serve.active || b->serve.sending) return false;
     if (se->requestor != b->serve.proxy_win) return false;
@@ -727,9 +748,11 @@ bool mw_broker_serve_notify(Display *d, XSelectionEvent *se)
     TR("serve notify refuse=%d\n", refuse);
     serve_finish(d, refuse);
     return true;
- }}
+ }
 
 /* A reply (DATA/REFUSE) arrived for our convert request. */
+/* Reads/parses raw DATA/REFUSE replies and allocates property/format-32
+ * buffers. */
 static void xfer_read(Display *d)
 {__unsafe { 
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
@@ -887,7 +910,7 @@ static void xfer_read(Display *d)
  * none: the wakeup thread fires it, so a stalled conversion is given up even
  * in an idle client that sits in select(). */
 uint64_t mw_broker_deadline(Display *d)
-{__unsafe { 
+{ 
     MwBroker *__single b = ((MwBroker *__single)(MWD(d)->broker));
     if (!b) return 0;
     uint64_t t = 0;
@@ -895,19 +918,19 @@ uint64_t mw_broker_deadline(Display *d)
     if (b->accept_fd >= 0 && (!t || b->accept_deadline_ms < t)) t = b->accept_deadline_ms;
     if (b->serve.active && (!t || b->serve.deadline_ms < t)) t = b->serve.deadline_ms;
     return t;
- }}
+ }
 
 int mw_broker_poll_fd(Display *d)
-{__unsafe { 
+{ 
     MwBroker *__single b = ((MwBroker *__single)(MWD(d)->broker));
     if (!b) return -1;
     if (b->accept_fd >= 0) return b->accept_fd;
     if (b->xfer.active) return b->xfer.fd;
     return b->listen_fd;
- }}
+ }
 
 void mw_broker_handle_ready(Display *d)
-{__unsafe { 
+{ 
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     MwBroker *__single b = ((MwBroker *__single)(dp->broker));
     if (!b) return;
@@ -931,4 +954,4 @@ void mw_broker_handle_ready(Display *d)
     if (b->listen_fd >= 0) serve_accept(d);
     broker_rearm(b);
     mw_io_update_wake(d);
- }}
+ }

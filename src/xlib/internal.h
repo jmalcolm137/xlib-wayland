@@ -1244,7 +1244,8 @@ MwSurface *mw_gc_stipple_surface(Display *d, struct _XGC *gc, bool *is_stipple);
 
 /* Begin a canvas on a drawable with the GC's clip installed. */
 MwCanvas *_Nullable mw_canvas_for_drawable(Display *d, Drawable dr,
-                                           struct _XGC *gc, int *w, int *h);
+                                           struct _XGC *_Nullable gc,
+                                           int *_Nullable w, int *_Nullable h);
 void      mw_apply_gc(MwCanvas *c, Display *d, struct _XGC *gc);
 
 /* ------------------------------------------------------------------ events */
