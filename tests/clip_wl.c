@@ -46,7 +46,9 @@ static void reg_global(void *data, struct wl_registry *reg, uint32_t name,
  }}
 
 static void reg_global_remove(void *data, struct wl_registry *reg, uint32_t name)
-{__unsafe {  (void)data; (void)reg; (void)name;  }}
+{
+ (void)data; (void)reg; (void)name;
+ }
 
 static const struct wl_registry_listener reg_listener = {
     .global = reg_global,
@@ -54,13 +56,15 @@ static const struct wl_registry_listener reg_listener = {
 };
 
 static int is_text_mime(const char *m)
-{__unsafe { 
+{
+
     return !strncasecmp(m, "text/", 5) || !strcasecmp(m, "UTF8_STRING") ||
            !strcasecmp(m, "STRING") || !strcasecmp(m, "TEXT");
- }}
+ }
 
 static void offer_mime_ev(void *data, struct wl_data_offer *offer, const char *mime)
-{__unsafe { 
+{
+
     (void)data; (void)offer;
     if (want_mime) {
         if (!offer_mime && strcasecmp(mime, want_mime) == 0)
@@ -68,7 +72,7 @@ static void offer_mime_ev(void *data, struct wl_data_offer *offer, const char *m
     } else if (!offer_mime && is_text_mime(mime)) {
         offer_mime = mw_strdup(mime);
     }
- }}
+ }
 
 static const struct wl_data_offer_listener offer_listener = {
     .offer = offer_mime_ev,
@@ -82,19 +86,28 @@ static void dd_data_offer(void *data, struct wl_data_device *dd, struct wl_data_
  }}
 
 static void dd_selection(void *data, struct wl_data_device *dd, struct wl_data_offer *id)
-{__unsafe { 
+{
+
     (void)data; (void)dd;
     selected = 1;
     if (id != cur_offer) { cur_offer = id; offer_mime = NULL; }
- }}
+ }
 
 static void dd_enter(void *d, struct wl_data_device *dd, uint32_t s, struct wl_surface *su,
                      wl_fixed_t x, wl_fixed_t y, struct wl_data_offer *o)
-{__unsafe {  (void)d;(void)dd;(void)s;(void)su;(void)x;(void)y;(void)o;  }}
-static void dd_leave(void *d, struct wl_data_device *dd) {__unsafe {  (void)d;(void)dd;  }}
+{
+ (void)d;(void)dd;(void)s;(void)su;(void)x;(void)y;(void)o;
+ }
+static void dd_leave(void *d, struct wl_data_device *dd) {
+ (void)d;(void)dd;
+ }
 static void dd_motion(void *d, struct wl_data_device *dd, uint32_t t, wl_fixed_t x, wl_fixed_t y)
-{__unsafe {  (void)d;(void)dd;(void)t;(void)x;(void)y;  }}
-static void dd_drop(void *d, struct wl_data_device *dd) {__unsafe {  (void)d;(void)dd;  }}
+{
+ (void)d;(void)dd;(void)t;(void)x;(void)y;
+ }
+static void dd_drop(void *d, struct wl_data_device *dd) {
+ (void)d;(void)dd;
+ }
 
 static const struct wl_data_device_listener dd_listener = {
     .data_offer = dd_data_offer,
@@ -112,7 +125,8 @@ static int prim_selected;
 
 static void po_offer(void *data, struct zwp_primary_selection_offer_v1 *offer,
                      const char *mime)
-{__unsafe { 
+{
+
     (void)data; (void)offer;
     if (want_mime) {
         if (!offer_mime && strcasecmp(mime, want_mime) == 0)
@@ -120,7 +134,7 @@ static void po_offer(void *data, struct zwp_primary_selection_offer_v1 *offer,
     } else if (!offer_mime && is_text_mime(mime)) {
         offer_mime = mw_strdup(mime);
     }
- }}
+ }
 
 static const struct zwp_primary_selection_offer_v1_listener po_listener = {
     .offer = po_offer,
@@ -136,11 +150,12 @@ static void pdev_data_offer(void *data, struct zwp_primary_selection_device_v1 *
 
 static void pdev_selection(void *data, struct zwp_primary_selection_device_v1 *dev,
                            struct zwp_primary_selection_offer_v1 *id)
-{__unsafe { 
+{
+
     (void)data; (void)dev;
     prim_selected = 1;
     if (id != prim_cur) { prim_cur = id; free(offer_mime); offer_mime = NULL; }
- }}
+ }
 
 static const struct zwp_primary_selection_device_v1_listener pdev_listener = {
     .data_offer = pdev_data_offer,
@@ -152,7 +167,9 @@ static const struct zwp_primary_selection_device_v1_listener pdev_listener = {
 static const char *_Nullable offer_text;
 
 static void src_target(void *d, struct wl_data_source *s, const char *m)
-{__unsafe {  (void)d;(void)s;(void)m;  }}
+{
+ (void)d;(void)s;(void)m;
+ }
 
 static void serve_offer(int32_t fd)
 {__unsafe { 
@@ -167,30 +184,42 @@ static void serve_offer(int32_t fd)
  }}
 
 static void src_send(void *d, struct wl_data_source *s, const char *mime, int32_t fd)
-{__unsafe { 
+{
+
     (void)d; (void)s; (void)mime;
     serve_offer(fd);
- }}
+ }
 
 static void psrc_send(void *d, struct zwp_primary_selection_source_v1 *s,
                       const char *mime, int32_t fd)
-{__unsafe { 
+{
+
     (void)d; (void)s; (void)mime;
     serve_offer(fd);
- }}
+ }
 
 static void psrc_cancelled(void *d, struct zwp_primary_selection_source_v1 *s)
-{__unsafe {  (void)d; (void)s;  }}
+{
+ (void)d; (void)s;
+ }
 
 static const struct zwp_primary_selection_source_v1_listener psrc_listener = {
     .send = psrc_send,
     .cancelled = psrc_cancelled,
 };
 
-static void src_cancelled(void *d, struct wl_data_source *s) {__unsafe {  (void)d;(void)s;  }}
-static void src_drop(void *d, struct wl_data_source *s) {__unsafe {  (void)d;(void)s;  }}
-static void src_finished(void *d, struct wl_data_source *s) {__unsafe {  (void)d;(void)s;  }}
-static void src_action(void *d, struct wl_data_source *s, uint32_t a) {__unsafe {  (void)d;(void)s;(void)a;  }}
+static void src_cancelled(void *d, struct wl_data_source *s) {
+ (void)d;(void)s;
+ }
+static void src_drop(void *d, struct wl_data_source *s) {
+ (void)d;(void)s;
+ }
+static void src_finished(void *d, struct wl_data_source *s) {
+ (void)d;(void)s;
+ }
+static void src_action(void *d, struct wl_data_source *s, uint32_t a) {
+ (void)d;(void)s;(void)a;
+ }
 
 static const struct wl_data_source_listener src_listener = {
     .target = src_target,

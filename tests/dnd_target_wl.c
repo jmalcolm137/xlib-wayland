@@ -26,21 +26,39 @@ static struct wl_seat *_Nullable seat;
 static struct wl_data_device_manager *_Nullable dd_mgr;
 
 static void ptr_enter(void *d, struct wl_pointer *p, uint32_t s, struct wl_surface *surf, wl_fixed_t x, wl_fixed_t y)
-{__unsafe {  (void)d; (void)p; (void)s; (void)surf; (void)x; (void)y;  }}
+{
+ (void)d; (void)p; (void)s; (void)surf; (void)x; (void)y;
+ }
 static void ptr_leave(void *d, struct wl_pointer *p, uint32_t s, struct wl_surface *surf)
-{__unsafe {  (void)d; (void)p; (void)s; (void)surf;  }}
+{
+ (void)d; (void)p; (void)s; (void)surf;
+ }
 static void ptr_motion(void *d, struct wl_pointer *p, uint32_t t, wl_fixed_t x, wl_fixed_t y)
-{__unsafe {  (void)d; (void)p; (void)t; (void)x; (void)y;  }}
+{
+ (void)d; (void)p; (void)t; (void)x; (void)y;
+ }
 static void ptr_button(void *d, struct wl_pointer *p, uint32_t s, uint32_t t, uint32_t b, uint32_t st)
-{__unsafe {  (void)d; (void)p; (void)s; (void)t; (void)b; (void)st;  }}
+{
+ (void)d; (void)p; (void)s; (void)t; (void)b; (void)st;
+ }
 static void ptr_axis(void *d, struct wl_pointer *p, uint32_t t, uint32_t a, wl_fixed_t v)
-{__unsafe {  (void)d; (void)p; (void)t; (void)a; (void)v;  }}
-static void ptr_frame(void *d, struct wl_pointer *p) {__unsafe {  (void)d; (void)p;  }}
-static void ptr_axis_source(void *d, struct wl_pointer *p, uint32_t s) {__unsafe {  (void)d; (void)p; (void)s;  }}
+{
+ (void)d; (void)p; (void)t; (void)a; (void)v;
+ }
+static void ptr_frame(void *d, struct wl_pointer *p) {
+ (void)d; (void)p;
+ }
+static void ptr_axis_source(void *d, struct wl_pointer *p, uint32_t s) {
+ (void)d; (void)p; (void)s;
+ }
 static void ptr_axis_stop(void *d, struct wl_pointer *p, uint32_t t, uint32_t a)
-{__unsafe {  (void)d; (void)p; (void)t; (void)a;  }}
+{
+ (void)d; (void)p; (void)t; (void)a;
+ }
 static void ptr_axis_discrete(void *d, struct wl_pointer *p, uint32_t a, int32_t v)
-{__unsafe {  (void)d; (void)p; (void)a; (void)v;  }}
+{
+ (void)d; (void)p; (void)a; (void)v;
+ }
 static const struct wl_pointer_listener ptr_listener = {
     .enter = ptr_enter, .leave = ptr_leave, .motion = ptr_motion,
     .button = ptr_button, .axis = ptr_axis, .frame = ptr_frame,
@@ -73,24 +91,33 @@ static void reg_global(void *data, struct wl_registry *reg, uint32_t name,
         wm_base = wl_registry_bind(reg, name, &xdg_wm_base_interface, ver < 6 ? ver : 6);
  }}
 static void reg_global_remove(void *d, struct wl_registry *r, uint32_t n)
-{__unsafe {  (void)d; (void)r; (void)n;  }}
+{
+ (void)d; (void)r; (void)n;
+ }
 static const struct wl_registry_listener reg_listener = { reg_global, reg_global_remove };
 
 static void wm_ping(void *d, struct xdg_wm_base *b, uint32_t serial)
-{__unsafe {  (void)d; xdg_wm_base_pong(b, serial);  }}
+{
+ (void)d; xdg_wm_base_pong(b, serial);
+ }
 static const struct xdg_wm_base_listener wm_listener = { .ping = wm_ping };
 
 static void offer_ev(void *data, struct wl_data_offer *o, const char *mime)
-{__unsafe { 
+{
+
     (void)data; (void)o;
     if (!offer_mime) offer_mime = mw_strdup(mime);
- }}
+ }
 /* A version-3 offer also reports the source's actions and the negotiated
  * one; libwayland aborts the client if either handler is missing. */
 static void offer_source_actions(void *data, struct wl_data_offer *o, uint32_t a)
-{__unsafe {  (void)data; (void)o; (void)a;  }}
+{
+ (void)data; (void)o; (void)a;
+ }
 static void offer_action(void *data, struct wl_data_offer *o, uint32_t a)
-{__unsafe {  (void)data; (void)o; (void)a;  }}
+{
+ (void)data; (void)o; (void)a;
+ }
 static const struct wl_data_offer_listener offer_listener = {
     .offer = offer_ev,
     .source_actions = offer_source_actions,
@@ -98,47 +125,57 @@ static const struct wl_data_offer_listener offer_listener = {
 };
 
 static void dd_data_offer(void *data, struct wl_data_device *dd, struct wl_data_offer *o)
-{__unsafe { 
+{
+
     (void)data; (void)dd;
     offer = o;
     wl_data_offer_add_listener(o, &offer_listener, NULL);
- }}
+ }
 static void dd_enter(void *data, struct wl_data_device *dd, uint32_t serial,
                      struct wl_surface *s, wl_fixed_t x, wl_fixed_t y,
                      struct wl_data_offer *o)
-{__unsafe { 
+{
+
     (void)data; (void)dd; (void)s; (void)x; (void)y; (void)o;
     if (!offer || !offer_mime) return;
     wl_data_offer_accept(offer, serial, offer_mime);
     if (wl_data_offer_get_version(offer) >= 3)
         wl_data_offer_set_actions(offer, WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY,
                                   WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY);
- }}
-static void dd_leave(void *d, struct wl_data_device *dd) {__unsafe {  (void)d; (void)dd;  }}
+ }
+static void dd_leave(void *d, struct wl_data_device *dd) {
+ (void)d; (void)dd;
+ }
 static void dd_motion(void *d, struct wl_data_device *dd, uint32_t t, wl_fixed_t x, wl_fixed_t y)
-{__unsafe {  (void)d; (void)dd; (void)t; (void)x; (void)y;  }}
+{
+ (void)d; (void)dd; (void)t; (void)x; (void)y;
+ }
 static void dd_drop(void *data, struct wl_data_device *dd)
-{__unsafe { 
+{
+
     (void)data; (void)dd;
     if (!offer || !offer_mime) { printf("WLDRAG:NONE\n"); fflush(stdout); return; }
     int fds[2];
     if (pipe(fds) != 0) { printf("WLDRAG:NONE\n"); fflush(stdout); return; }
-    drop_read_fd = ((int *__unsafe_indexable)(fds))[0];
-    wl_data_offer_receive(offer, offer_mime, ((int *__unsafe_indexable)(fds))[1]);
+    drop_read_fd = fds[0];
+    wl_data_offer_receive(offer, offer_mime, fds[1]);
     /* The fd is sent with the request; flush before closing the write end, or
      * the sendmsg would reference a closed descriptor. */
     wl_display_flush(g_disp);
-    close(((int *__unsafe_indexable)(fds))[1]);
- }}
+    close(fds[1]);
+ }
 static void dd_selection(void *d, struct wl_data_device *dd, struct wl_data_offer *o)
-{__unsafe {  (void)d; (void)dd; (void)o;  }}
+{
+ (void)d; (void)dd; (void)o;
+ }
 static const struct wl_data_device_listener dd_listener = {
     .data_offer = dd_data_offer, .enter = dd_enter, .leave = dd_leave,
     .motion = dd_motion, .drop = dd_drop, .selection = dd_selection,
 };
 
 static void xs_configure(void *data, struct xdg_surface *xs, uint32_t serial)
-{__unsafe { 
+{
+
     (void)data;
     xdg_surface_ack_configure(xs, serial);
     if (!g_attached && g_buf && g_surf) {
@@ -147,7 +184,7 @@ static void xs_configure(void *data, struct xdg_surface *xs, uint32_t serial)
         wl_surface_commit(g_surf);
         g_attached = 1;
     }
- }}
+ }
 static const struct xdg_surface_listener xs_listener = { .configure = xs_configure };
 
 static int make_shm_file(int size)
