@@ -972,7 +972,7 @@ struct MwXSettings {
     Atom        prop;
     uint32_t    serial;
 
-    MwXSetting *_Unchecked _Nullable items;
+    MwXSetting *__counted_by_or_null(cap) _Nullable items;
     int         n, cap;
 
     char       *__null_terminated _Nullable path;

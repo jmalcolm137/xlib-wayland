@@ -53,11 +53,10 @@
 
 /* ------------------------------------------------------------- byte buffer */
 
-typedef struct { unsigned char *_Unchecked _Nullable p; size_t n, cap; bool oom; } XBuf;
+typedef struct { unsigned char *__counted_by_or_null(cap) _Nullable p; size_t n, cap; bool oom; } XBuf;
 
-/* Growable wire payload: reallocation and byte-store through the legacy
- * _Unchecked pointer stay at this audited allocation boundary. */
-__unsafe static void xb_append(XBuf *b, const unsigned char *__counted_by(n) src, size_t n)
+/* Growable wire payload with checked count/capacity pairing. */
+static void xb_append(XBuf *b, const unsigned char *__counted_by(n) src, size_t n)
 {
     if (b->oom) return;
     if (b->n + n > b->cap) {
@@ -68,12 +67,15 @@ __unsafe static void xb_append(XBuf *b, const unsigned char *__counted_by(n) src
         b->p = np;
         b->cap = c;
     }
-    if (n) mw_memcpy((unsigned char *__unsafe_indexable)b->p + b->n, src, n);
+    if (n) {
+        if (!b->p) { b->oom = true; return; }
+        memcpy(&b->p[b->n], src, n);
+    }
     b->n += n;
 }
 
 /* String bytes for the length-prefixed name/value fields. */
-__unsafe static void xb_append_cstr(XBuf *b, const char *s, size_t len)
+static void xb_append_cstr(XBuf *b, const char *__null_terminated s, size_t len)
 {
     if (b->oom) return;
     if (b->n + len > b->cap) {
@@ -84,27 +86,32 @@ __unsafe static void xb_append_cstr(XBuf *b, const char *s, size_t len)
         b->p = np;
         b->cap = c;
     }
-    if (len) mw_memcpy((unsigned char *__unsafe_indexable)b->p + b->n, s, len);
+    if (len) {
+        if (!b->p) { b->oom = true; return; }
+        const char *__bidi_indexable si = __null_terminated_to_indexable(s);
+        memcpy(&b->p[b->n], si, len);
+    }
     b->n += len;
 }
 
 /* Returns a pointer into the settings item array; the array is a raw
  * _Unchecked allocation owned by the display. */
-__unsafe static MwXSetting *xsetting_at(MwXSettings *x, int i)
+static MwXSetting *xsetting_at(MwXSettings *x, int i)
 {
-    return __unsafe_forge_single(MwXSetting *,
-        &((MwXSetting *__unsafe_indexable)x->items)[i]);
+    if (!x->items || i < 0 || i >= x->cap) abort();
+    return &x->items[i];
 }
 
 /* Grows the settings item array, moving the pointer-bearing entries into the
  * new calloc'd block; the old block is only released after the move. */
-__unsafe static bool xsetting_grow(MwXSettings *x)
+static bool xsetting_grow(MwXSettings *x)
 {
     int cap = x->cap ? x->cap * 2 : 16;
     MwXSetting *n = calloc((size_t)cap, sizeof *n);
     if (!n) return false;
-    for (int k = 0; k < x->n; k++)
-        n[k] = ((MwXSetting *__unsafe_indexable)x->items)[k];
+    if (x->items)
+        for (int k = 0; k < x->n; k++)
+            n[k] = x->items[k];
     free(x->items);
     x->items = n;
     x->cap = cap;
@@ -113,7 +120,7 @@ __unsafe static bool xsetting_grow(MwXSettings *x)
 
 /* Interns a caller-built atom name string; isolates XInternAtom's string
  * retention contract for the stack-built _XSETTINGS_S<n> name. */
-__unsafe static Atom xs_intern(Display *d, const char *__null_terminated name _Noescape)
+static Atom xs_intern(Display *d, const char *__null_terminated name _Noescape)
 {
     return XInternAtom(d, name, False);
 }
