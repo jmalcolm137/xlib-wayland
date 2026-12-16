@@ -31,7 +31,7 @@ MwCanvas *_Nullable mw_canvas_for_drawable(Display *d, Drawable dr,
     MwCanvas *__single c = ((MwCanvas *__single)(mw_canvas_begin(surf, clip, nclip,
                                   gc ? gc->clip_x_origin : 0,
                                   gc ? gc->clip_y_origin : 0)));
-    if (gc) mw_apply_gc(c, d, gc);
+    if (gc && c) mw_apply_gc(c, d, gc);
     return c;
  }
 

@@ -42,7 +42,7 @@ void mw_surface_destroy(MwSurface *s);
 int  mw_surface_width(const MwSurface *s);   /* logical */
 int  mw_surface_height(const MwSurface *s);  /* logical */
 int  mw_surface_stride(const MwSurface *s);  /* physical row pitch, bytes */
-void *mw_surface_data(const MwSurface *s);   /* physical pixels */
+void *_Nullable mw_surface_data(const MwSurface *s);   /* physical pixels */
 int  mw_surface_scale(const MwSurface *s);   /* device scale, >= 1 */
 
 /* Fill the whole surface with a pixel. */
@@ -60,8 +60,8 @@ void mw_surface_flush(MwSurface *s);
 
 /* Begin drawing.  Pushes a saved state and installs the given clip (in
  * surface coordinates).  Region is copied by the backend. */
-MwCanvas *mw_canvas_begin(MwSurface *s, const XRectangle *_Nullable clip, int nclip,
-                          int clip_x_origin, int clip_y_origin);
+MwCanvas *_Nullable mw_canvas_begin(MwSurface *s, const XRectangle *_Nullable clip,
+                                    int nclip, int clip_x_origin, int clip_y_origin);
 void mw_canvas_end(MwCanvas *c);
 
 /* GC state. */
@@ -76,14 +76,16 @@ void mw_set_fill(MwCanvas *c, int fill_style, int fill_rule, int arc_mode);
 void mw_set_plane_mask(MwCanvas *c, unsigned long plane_mask);
 
 /* Clip management, in drawable coordinates. */
-void mw_clip_rects(MwCanvas *c, const XRectangle *r, int n, int x_org, int y_org);
+void mw_clip_rects(MwCanvas *c, const XRectangle *__counted_by(n) r, int n,
+                   int x_org, int y_org);
 void mw_clip_mask(MwCanvas *c, MwSurface *mask, int x_org, int y_org);
 /* Save/restore canvas state and intersect additional clip rects (used by the
  * window-tree compositor so a single canvas spans the whole frame). */
 void mw_canvas_save(MwCanvas *c);
 void mw_canvas_restore(MwCanvas *c);
 void mw_canvas_clip_rect(MwCanvas *c, int x, int y, int w, int h);
-void mw_canvas_clip_rects_intersect(MwCanvas *c, const XRectangle *r, int n,
+void mw_canvas_clip_rects_intersect(MwCanvas *c,
+                                    const XRectangle *__counted_by(n) r, int n,
                                     int x_org, int y_org);
 void mw_canvas_blit_over(MwCanvas *dst, MwSurface *src, int dx, int dy,
                          int w, int h);
@@ -140,7 +142,8 @@ MwFont *mw_font_create(const char *pattern, int pixel_size_hint);
 /* Create a font from a fontconfig pattern (the Xft path).  antialias enables
  * grayscale smoothing; the X core-font path leaves it off so glyph advances
  * stay consistent with the metrics reported through XTextWidth. */
-MwFont *mw_font_create_fc(const void *fc_pattern, int pixel_size_hint, int antialias);
+MwFont *_Nullable mw_font_create_fc(const void *fc_pattern, int pixel_size_hint,
+                                    int antialias);
 void    mw_font_destroy(MwFont *f);
 
 /* Metrics. */
@@ -153,7 +156,7 @@ void mw_font_char_metrics(const MwFont *f, unsigned int ch,
                           int *width, int *lbearing, int *rbearing);
 /* FreeType glyph index for a UCS-4 code, and the underlying face (for Xft). */
 int mw_font_char_index(const MwFont *f, unsigned int ch);
-void *mw_font_ft_face(const MwFont *f);
+void *_Nullable mw_font_ft_face(const MwFont *f);
 /* Advance for a UTF-8 buffer. */
 int mw_font_text_width_utf8(const MwFont *f,
                             const char *__sized_by(len) s, int len);
@@ -178,6 +181,6 @@ int  mw_raster_init(void);
  * Render extension is itself a rasteriser, so render.c translates Render's
  * Composite/Fill/Glyph/Trap operations onto the active backend through this
  * one accessor and the drawing helpers above. */
-void *mw_surface_native(MwSurface *s);
+void *_Nullable mw_surface_native(MwSurface *s);
 
 #endif /* MW_RASTER_H */
