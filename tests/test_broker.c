@@ -24,13 +24,16 @@
 #define NBYTES (200 * 1024)
 
 static long now_ms(void)
-{__unsafe { 
+{
+
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return ts.tv_sec * 1000L + ts.tv_nsec / 1000000L;
- }}
+ }
 
-static unsigned char pattern(size_t i) {__unsafe {  return (unsigned char)('a' + i % 26);  }}
+static unsigned char pattern(size_t i) {
+ return (unsigned char)('a' + i % 26);
+ }
 
 static int owner(int ready_fd)
 {__unsafe { 

@@ -26,13 +26,14 @@ static int g_pass = 0, g_fail = 0;
 } while (0)
 
 static uint32_t get_px(Display *d, Pixmap pm, int x, int y)
-{__unsafe { 
+{
+
     XImage *__single img = ((XImage *__single)(XGetImage(d, pm, x, y, 1, 1, AllPlanes, ZPixmap)));
     if (!img) return 0;
     uint32_t px = (uint32_t)XGetPixel(img, 0, 0);
     XDestroyImage(img);
     return px;
- }}
+ }
 
 static void test_render_ops_and_transforms(Display *d)
 {__unsafe { 
@@ -331,28 +332,31 @@ static void test_xim_and_xic(Display *d)
  }}
 
 static int after_fn(Display *d)
-{__unsafe { 
+{
+
     (void)d;
     return 0;
- }}
+ }
 
 static int g_ext_closed = 0;
 static int ext_close_cb(Display *d, XExtCodes *codes)
-{__unsafe { 
+{
+
     (void)d; (void)codes;
     g_ext_closed++;
     return 0;
- }}
+ }
 
 static int g_trap_code = 0;
 static unsigned long g_trap_serial = 0;
 static int trap_err_cb(Display *d, XErrorEvent *ev)
-{__unsafe { 
+{
+
     (void)d;
     g_trap_code = ev->error_code;
     g_trap_serial = ev->serial;
     return 0;
- }}
+ }
 
 static void test_xlib_internals_and_errors(Display *d)
 {__unsafe { 
@@ -427,7 +431,8 @@ static void test_xlib_internals_and_errors(Display *d)
  }}
 
 int main(void)
-{__unsafe { 
+{
+
     Display *__single d = ((Display *__single)(XOpenDisplay(NULL)));
     if (!d) {
         printf("1..0 # SKIP cannot open display\n");
@@ -442,4 +447,4 @@ int main(void)
     CHECK(g_ext_closed == 1);
     printf("1..%d\n", g_pass + g_fail);
     return g_fail ? 1 : 0;
- }}
+ }

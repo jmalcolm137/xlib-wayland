@@ -57,15 +57,15 @@
    3 tests/dnd_target_wl.c
    2 tests/harness.h
    1 tests/mw_wait.h
-   7 tests/test_broker.c
+   5 tests/test_broker.c
    1 tests/test_composite.c
-   8 tests/test_conformance_core.c
+   6 tests/test_conformance_core.c
    5 tests/test_conformance_ext.c
    6 tests/test_conformance_input_draw.c
-   9 tests/test_conformance_render_xim.c
-   7 tests/test_conformance_x11_core.c
+   4 tests/test_conformance_render_xim.c
+   5 tests/test_conformance_x11_core.c
    4 tests/test_conformance_xkb_misc.c
-  15 tests/test_core.c
+  13 tests/test_core.c
    3 tests/test_draw.c
    4 tests/test_ext.c
    2 tests/test_global_pointer.c

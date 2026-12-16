@@ -704,12 +704,14 @@ static void check_text_raster_op(Display *d, Window root)
  * CapNotLast leaves out the final one.  A polyline's shared vertices and a
  * closed polyline's closing point are drawn once (so GXxor keeps them). */
 static int inked(Display *d, Pixmap pm, int x, int y)
-{__unsafe { 
+{
+
     return pixel_at(d, pm, x, y) != 0xffffff;
- }}
+ }
 
 static void check_thin_line_ends(Display *d, Window root)
-{__unsafe { 
+{
+
     Pixmap pm = filled_pixmap(d, root, 30, 30, 0xffffff);
     GC gc = XCreateGC(d, pm, 0, NULL);
     XGCValues v;
@@ -764,7 +766,7 @@ static void check_thin_line_ends(Display *d, Window root)
     if (im) XDestroyImage(im);
     XFreeGC(d, gc);
     XFreePixmap(d, pm);
- }}
+ }
 
 /* Core font metrics, as Motif and Xaw lay text out with them. */
 static void check_font_metrics(Display *d)

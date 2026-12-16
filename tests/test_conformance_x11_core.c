@@ -23,11 +23,12 @@ static int g_pass = 0, g_fail = 0;
 
 static int g_last_err = 0;
 static int err_capture(Display *d, XErrorEvent *ev)
-{__unsafe { 
+{
+
     (void)d;
     g_last_err = ev->error_code;
     return 0;
- }}
+ }
 
 static int query_order(Display *d, Window par, Window *out, int cap)
 {__unsafe { 
@@ -452,7 +453,8 @@ static void test_image_and_bitmap_roundtrip(Display *d)
  }}
 
 int main(void)
-{__unsafe { 
+{
+
     Display *__single d = ((Display *__single)(XOpenDisplay(NULL)));
     if (!d) {
         printf("1..0 # SKIP cannot open display\n");
@@ -467,4 +469,4 @@ int main(void)
     XCloseDisplay(d);
     printf("1..%d\n", g_pass + g_fail);
     return g_fail ? 1 : 0;
- }}
+ }

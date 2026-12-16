@@ -160,11 +160,12 @@ static int enum_count;
 static Bool enum_cb(XrmDatabase *db, XrmBindingList bindings,
                     XrmQuarkList quarks, XrmRepresentation *type,
                     XrmValue *value, XPointer closure)
-{__unsafe { 
+{
+
     (void)db; (void)bindings; (void)quarks; (void)type; (void)value; (void)closure;
     enum_count++;
     return False;
- }}
+ }
 
 static void check_xrm(void)
 {__unsafe { 
@@ -524,7 +525,8 @@ static void check_icccm_and_props(Display *d, Window w)
  }}
 
 int main(void)
-{__unsafe { 
+{
+
     check_xrm();
 
     Display *__single d = ((Display *__single)(XOpenDisplay(NULL)));
@@ -540,4 +542,4 @@ int main(void)
     XDestroyWindow(d, w);
     XCloseDisplay(d);
     return mw_test_done();
- }}
+ }
