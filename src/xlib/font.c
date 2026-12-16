@@ -101,8 +101,10 @@ static void release_font_id(Display *d, Font id)
 /* Fills XFontStruct's per_char array and bounds directly through the legacy
  * Xlib pointer fields, which have no Safe C counted annotations. */
 static bool fill_font_struct(Display *d, MwXFont *xf, XFontStruct *fs)
-{__unsafe { 
+{
     (void)d;
+    MwFont *_Nullable rf = xf->rfont;
+    if (!rf) return false;
     fs->ext_data = NULL;
     fs->direction = FontLeftToRight;
     fs->min_byte1 = 0;
@@ -113,40 +115,39 @@ static bool fill_font_struct(Display *d, MwXFont *xf, XFontStruct *fs)
     fs->default_char = '?';
     fs->n_properties = 0;
     fs->properties = NULL;
-    fs->per_char = calloc(256, sizeof(XCharStruct));
-    if (!fs->per_char) return false;
+    XCharStruct *__bidi_indexable pc = calloc(256, sizeof *pc);
+    if (!pc) return false;
+    fs->per_char = pc;
     fs->ascent = xf->ascent;
     fs->descent = xf->descent;
 
-    XCharStruct *__single pc = ((XCharStruct *__single)(fs->per_char));
     for (int c = 0; c < 256; c++) {
         int w = 0, lb = 0, rsb = 0;
-        mw_font_char_metrics(xf->rfont, (unsigned)c, &w, &lb, &rsb);
-        ((XCharStruct *__unsafe_indexable)(pc))[c].lbearing = (short)lb;
+        mw_font_char_metrics(rf, (unsigned)c, &w, &lb, &rsb);
+        pc[c].lbearing = (short)lb;
         /* X's rbearing is where the ink ends, measured from the origin:
          * the advance less the right side bearing. */
-        ((XCharStruct *__unsafe_indexable)(pc))[c].rbearing = (short)(w - rsb);
-        if (((XCharStruct *__unsafe_indexable)(pc))[c].rbearing < ((XCharStruct *__unsafe_indexable)(pc))[c].lbearing) ((XCharStruct *__unsafe_indexable)(pc))[c].rbearing = ((XCharStruct *__unsafe_indexable)(pc))[c].lbearing;
-        ((XCharStruct *__unsafe_indexable)(pc))[c].width = (short)w;
-        ((XCharStruct *__unsafe_indexable)(pc))[c].ascent = (short)xf->ascent;
-        ((XCharStruct *__unsafe_indexable)(pc))[c].descent = (short)xf->descent;
-        ((XCharStruct *__unsafe_indexable)(pc))[c].attributes = 0;
+        pc[c].rbearing = (short)(w - rsb);
+        if (pc[c].rbearing < pc[c].lbearing) pc[c].rbearing = pc[c].lbearing;
+        pc[c].width = (short)w;
+        pc[c].ascent = (short)xf->ascent;
+        pc[c].descent = (short)xf->descent;
+        pc[c].attributes = 0;
     }
     /* The bounds are the per-field minimum and maximum over every
      * character (they used to be copied from 'x'). */
-    fs->min_bounds = ((XCharStruct *__unsafe_indexable)(pc))[0];
-    fs->max_bounds = ((XCharStruct *__unsafe_indexable)(pc))[0];
+    fs->min_bounds = pc[0];
+    fs->max_bounds = pc[0];
     for (int c = 1; c < 256; c++) {
 #define MW_BOUND(f) do { \
-        if (((XCharStruct *__unsafe_indexable)(pc))[c].f < fs->min_bounds.f) fs->min_bounds.f = ((XCharStruct *__unsafe_indexable)(pc))[c].f; \
-        if (((XCharStruct *__unsafe_indexable)(pc))[c].f > fs->max_bounds.f) fs->max_bounds.f = ((XCharStruct *__unsafe_indexable)(pc))[c].f; } while (0)
+        if (pc[c].f < fs->min_bounds.f) fs->min_bounds.f = pc[c].f; \
+        if (pc[c].f > fs->max_bounds.f) fs->max_bounds.f = pc[c].f; } while (0)
         MW_BOUND(lbearing); MW_BOUND(rbearing); MW_BOUND(width);
         MW_BOUND(ascent); MW_BOUND(descent);
 #undef MW_BOUND
     }
     return true;
- }}
-
+ }
 Font XLoadFont(Display *d, _Xconst char *__null_terminated _Nullable name)
 {
     MwXFont *__single xf = ((MwXFont *__single)(load_xfont(d, name, false)));
@@ -187,34 +188,33 @@ int XUnloadFont(Display *d, Font font)
 
 /* XListFonts returns a caller-owned NULL-terminated char** list; the raw
  * pointer-array allocation/ownership is the audited boundary. */
-char **XListFonts(Display *d, _Xconst char *pattern, int maxnames, int *count)
-{__unsafe { 
+char **_Nullable XListFonts(Display *d, _Xconst char *pattern, int maxnames, int *count)
+{
     (void)d; (void)pattern;
     if (maxnames <= 0) {
         if (count) *count = 0;
         return NULL;
     }
-    const char *names[] = {
+    static const char *const names[] = {
         "-misc-fixed-medium-r-normal--13-120-75-75-c-70-iso8859-1",
         "-misc-fixed-medium-r-normal--14-130-75-75-c-70-iso8859-1",
         "-adobe-helvetica-medium-r-normal--12-120-75-75-p-67-iso8859-1",
         "fixed",
     };
-    int n = (int)(sizeof(names) / sizeof(((const char * *__unsafe_indexable)(names))[0]));
+    int n = (int)(sizeof names / sizeof names[0]);
     if (n > maxnames) n = maxnames;
     /* NULL-terminated: XFreeFontNames walks the list to its NULL. */
-    char **__single out = ((char **__single)(calloc((size_t)n + 1, sizeof(char *))));
+    char **__bidi_indexable out = calloc((size_t)n + 1, sizeof(char *));
     if (!out) { if (count) *count = 0; return NULL; }
     int actual = 0;
     for (int i = 0; i < n; i++) {
-        ((char * *__unsafe_indexable)(out))[actual] = mw_strdup(((const char * *__unsafe_indexable)(names))[i]);
-        if (!((char * *__unsafe_indexable)(out))[actual]) break;
-        actual++;
+        char *copy = mw_strdup(names[i]);
+        if (!copy) break;
+        out[actual++] = copy;
     }
     if (count) *count = actual;
     return out;
- }}
-
+ }
 int XFreeFontNames(char **__null_terminated list)
 {
     if (!list) return 0;

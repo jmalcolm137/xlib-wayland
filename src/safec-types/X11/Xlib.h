@@ -62,6 +62,8 @@ int XQueryTextExtents16(Display *d, XID font_ID,
                         int nchars, int *dir, int *font_ascent,
                         int *font_descent, XCharStruct *overall);
 XIM _Nullable XIMOfIC(XIC ic);
+char **_Nullable XListFonts(Display *dpy, _Xconst char *pattern,
+                            int maxnames, int *_Nullable count_return);
 char *_Nullable XGetAtomName(Display *dpy, Atom atom);
 Atom *_Nullable XListProperties(Display *dpy, Window w,
                                 int *_Nullable num_prop_return);

@@ -887,10 +887,10 @@ static void include_file(XrmDatabase db, const char *line,
 
 /* Wrapper around the audited database text parser. */
 static void
-parse_database(XrmDatabase db, const char *data, Bool doall)
-{__unsafe { 
+parse_database(XrmDatabase db, const char *__null_terminated data, Bool doall)
+{
     parse_database_in(db, data, doall, NULL, 0, NULL);
- }}
+ }
 
 /* Scans resource-database text with raw pointer advancement, directive and
  * logical-line parsing. */
