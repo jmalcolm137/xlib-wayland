@@ -37,6 +37,13 @@
 #include <X11/Xresource.h>
 #pragma GCC visibility pop
 
+/* Raw quark-array accessor used by checked resource paths after their own
+ * bounds checks. */
+#define RES_AT(type, base, i) \
+    ({ type *__single __r; \
+       __unsafe { __r = __unsafe_forge_single(type *, &((type *__unsafe_indexable)(base))[(i)]); } \
+       __r; })
+
 /* ================================================================== quarks */
 
 typedef struct QuarkNode {
@@ -202,16 +209,16 @@ XrmQuarkToString(XrmQuark quark)
     return res;
  }}
 
-/* Scans a NULLQUARK-terminated raw XrmQuarkList. */
+/* Scans a NULLQUARK-terminated quark list. */
 static int
 quark_list_len(XrmQuarkList q)
-{__unsafe { 
+{
     int n = 0;
     if (q)
-        while (((int *__unsafe_indexable)(q))[n] != NULLQUARK)
+        while (*RES_AT(const XrmQuark, q, n) != NULLQUARK)
             n++;
     return n;
- }}
+ }
 
 /* =========================================== string -> quark list parsing */
 
@@ -365,22 +372,25 @@ destroy_database(XrmDatabase _Nullable db)
     free(db);
  }
 
-/* Compares legacy quark/binding arrays by raw indexing. */
+/* Compares entry quark/binding arrays. */
 static Bool
 entry_key_equal(const RmEntry *e, XrmBindingList _Nullable bindings,
                 XrmQuarkList _Nullable quarks)
-{__unsafe { 
+{
     int i;
+    if (!quarks || !e->quarks || !e->bindings) return False;
     for (i = 0; i < e->n; i++)
-        if (((XrmQuark *__unsafe_indexable)(e->quarks))[i] != ((int *__unsafe_indexable)(quarks))[i])
+        if (*RES_AT(const XrmQuark, e->quarks, i) !=
+            *RES_AT(const XrmQuark, quarks, i))
             return False;
     for (i = 0; i < e->n; i++) {
-        XrmBinding b = bindings ? ((XrmBinding *__unsafe_indexable)(bindings))[i] : XrmBindTightly;
-        if (((XrmBinding *__unsafe_indexable)(e->bindings))[i] != b)
+        XrmBinding b = bindings ? *RES_AT(const XrmBinding, bindings, i)
+                                : XrmBindTightly;
+        if (*RES_AT(const XrmBinding, e->bindings, i) != b)
             return False;
     }
     return True;
- }}
+ }
 
 /* Allocates/copies raw entry quark, binding and value buffers; audited
  * database-entry ownership boundary. */
@@ -485,49 +495,52 @@ match_rank(XrmQuark v, XrmQuark name, XrmQuark cls, Bool tight)
  * explored earliest-position-first, so the first successful alignment found is
  * also the lexicographically most specific one for this entry.
  */
-/* Recursive wildcard matcher indexing legacy quark/rank arrays directly. */
+/* Recursive wildcard matcher over entry/query quark lists. */
 static Bool
 match_rec(const RmEntry *e, int ei, int qi, XrmQuarkList names,
           XrmQuarkList classes, int m, int *ranks)
-{__unsafe { 
+{
     XrmQuark v;
-
+    if (!e->quarks || !e->bindings || !names || !classes || !ranks)
+        return False;
     if (ei == e->n)
         return qi == m;
     if (qi > m)
         return False;
 
-    v = ((XrmQuark *__unsafe_indexable)(e->quarks))[ei];
-    if (((XrmBinding *__unsafe_indexable)(e->bindings))[ei] == XrmBindTightly) {
+    v = *RES_AT(const XrmQuark, e->quarks, ei);
+    if (*RES_AT(const XrmBinding, e->bindings, ei) == XrmBindTightly) {
         int r;
         int old;
         if (qi >= m)
             return False;
-        r = match_rank(v, ((int *__unsafe_indexable)(names))[qi], ((int *__unsafe_indexable)(classes))[qi], True);
+        r = match_rank(v, *RES_AT(const XrmQuark, names, qi),
+                       *RES_AT(const XrmQuark, classes, qi), True);
         if (r < 0)
             return False;
-        old = ((int *__unsafe_indexable)(ranks))[qi];
-        ((int *__unsafe_indexable)(ranks))[qi] = r;
+        old = *RES_AT(int, ranks, qi);
+        *RES_AT(int, ranks, qi) = r;
         if (match_rec(e, ei + 1, qi + 1, names, classes, m, ranks))
             return True;
-        ((int *__unsafe_indexable)(ranks))[qi] = old;
+        *RES_AT(int, ranks, qi) = old;
         return False;
     } else {
         int j;
         for (j = qi; j < m; j++) {
-            int r = match_rank(v, ((int *__unsafe_indexable)(names))[j], ((int *__unsafe_indexable)(classes))[j], False);
+            int r = match_rank(v, *RES_AT(const XrmQuark, names, j),
+                               *RES_AT(const XrmQuark, classes, j), False);
             int old;
             if (r < 0)
                 continue;
-            old = ((int *__unsafe_indexable)(ranks))[j];
-            ((int *__unsafe_indexable)(ranks))[j] = r;
+            old = *RES_AT(int, ranks, j);
+            *RES_AT(int, ranks, j) = r;
             if (match_rec(e, ei + 1, j + 1, names, classes, m, ranks))
                 return True;
-            ((int *__unsafe_indexable)(ranks))[j] = old;
+            *RES_AT(int, ranks, j) = old;
         }
         return False;
     }
- }}
+ }
 
 static int
 cmp_ranks(const int *__counted_by(n) a, const int *__counted_by(n) b, int n)
@@ -538,50 +551,55 @@ cmp_ranks(const int *__counted_by(n) a, const int *__counted_by(n) b, int n)
     return 0;
  }
 
-/* Evaluates all entries against raw query/rank arrays, using stack or heap
- * scratch arrays selected through a plain pointer. */
-static RmEntry *
+/* Evaluates all entries against query/rank arrays. */
+static RmEntry *_Nullable
 best_match(XrmDatabase db, XrmQuarkList names, XrmQuarkList classes, int m)
-{__unsafe { 
-    RmEntry *__single best = ((RmEntry *__single)(NULL));
+{
+    RmEntry *__single _Nullable best = NULL;
     int stack_ranks[32], stack_best[32];
-    int *__single ranks = ((int *__single)(m <= 32 ? stack_ranks : (int *)malloc((size_t)m * sizeof(int))));
-    int *__single best_ranks = ((int *__single)(m <= 32 ? stack_best : (int *)malloc((size_t)m * sizeof(int))));
+    int *__single ranks = stack_ranks;
+    int *__single best_ranks = stack_best;
+    if (m > 32) {
+        ranks = malloc((size_t)m * sizeof(int));
+        best_ranks = malloc((size_t)m * sizeof(int));
+    }
     RmEntry *__single e;
 
     xrm_init_once();
-    if (!db || m <= 0 || !ranks || !best_ranks) {
+    if (!db || m <= 0 || !names || !ranks || !best_ranks) {
         if (ranks != stack_ranks) free(ranks);
         if (best_ranks != stack_best) free(best_ranks);
         return NULL;
     }
 
-    XrmQuark last_n = ((int *__unsafe_indexable)(names))[m - 1];
-    XrmQuark last_c = classes ? ((int *__unsafe_indexable)(classes))[m - 1] : NULLQUARK;
+    XrmQuark last_n = *RES_AT(const XrmQuark, names, m - 1);
+    XrmQuark last_c = classes ? *RES_AT(const XrmQuark, classes, m - 1)
+                              : NULLQUARK;
 
     for (e = db->entries; e; e = e->next) {
         int i;
-        if (e->n < 1)
+        if (e->n < 1 || !e->quarks)
             continue;
         /* Fast reject on the leaf quark: in Xrm the final component of a rule
          * must match the final component of the query (name, class, or '?'). */
-        XrmQuark eq = ((XrmQuark *__unsafe_indexable)(e->quarks))[e->n - 1];
+        XrmQuark eq = *RES_AT(const XrmQuark, e->quarks, e->n - 1);
         if (eq != last_n && eq != last_c && eq != quark_ANY)
             continue;
         for (i = 0; i < m; i++)
-            ((int *__unsafe_indexable)(ranks))[i] = RANK_SKIP;
+            *RES_AT(int, ranks, i) = RANK_SKIP;
         if (!match_rec(e, 0, 0, names, classes, m, ranks))
             continue;
         if (!best || cmp_ranks(ranks, best_ranks, m) < 0) {
             best = e;
-            mw_memcpy(best_ranks, ranks, (size_t)m * sizeof(int));
+            for (i = 0; i < m; i++)
+                *RES_AT(int, best_ranks, i) = *RES_AT(int, ranks, i);
         }
     }
 
     if (ranks != stack_ranks) free(ranks);
     if (best_ranks != stack_best) free(best_ranks);
     return best;
- }}
+ }
 
 /* ========================================================== put interface */
 
@@ -1307,13 +1325,14 @@ typedef Bool (*XrmEnumProc)(XrmDatabase *, XrmBindingList, XrmQuarkList,
 
 /* Match a name/class prefix against the start of an entry.  Returns True when
  * the prefix is consumed and the residual length satisfies the mode. */
-/* Recursive enumeration-prefix matcher indexing raw quark/binding arrays. */
+/* Recursive enumeration-prefix matcher. */
 static Bool
 enum_match_rec(const RmEntry *e, int ei, int qi, XrmQuarkList names,
                XrmQuarkList classes, int m, int mode, int *remaining)
-{__unsafe { 
+{
     XrmQuark v;
-
+    if (!e->quarks || !e->bindings || !names || !classes || !remaining)
+        return False;
     if (qi == m) {
         int rem = e->n - ei;
         if (mode == XrmEnumAllLevels || rem == 1) {
@@ -1325,16 +1344,18 @@ enum_match_rec(const RmEntry *e, int ei, int qi, XrmQuarkList names,
     if (ei >= e->n)
         return False;
 
-    v = ((XrmQuark *__unsafe_indexable)(e->quarks))[ei];
-    if (((XrmBinding *__unsafe_indexable)(e->bindings))[ei] == XrmBindTightly) {
-        if (match_rank(v, ((int *__unsafe_indexable)(names))[qi], ((int *__unsafe_indexable)(classes))[qi], True) < 0)
+    v = *RES_AT(const XrmQuark, e->quarks, ei);
+    if (*RES_AT(const XrmBinding, e->bindings, ei) == XrmBindTightly) {
+        if (match_rank(v, *RES_AT(const XrmQuark, names, qi),
+                       *RES_AT(const XrmQuark, classes, qi), True) < 0)
             return False;
         return enum_match_rec(e, ei + 1, qi + 1, names, classes, m, mode,
                               remaining);
     } else {
         int j;
         for (j = qi; j < m; j++) {
-            if (match_rank(v, ((int *__unsafe_indexable)(names))[j], ((int *__unsafe_indexable)(classes))[j], False) < 0)
+            if (match_rank(v, *RES_AT(const XrmQuark, names, j),
+                           *RES_AT(const XrmQuark, classes, j), False) < 0)
                 continue;
             if (enum_match_rec(e, ei + 1, j + 1, names, classes, m, mode,
                                remaining))
@@ -1342,7 +1363,7 @@ enum_match_rec(const RmEntry *e, int ei, int qi, XrmQuarkList names,
         }
         return False;
     }
- }}
+ }
 
 /* Walks database entries and invokes the caller callback with raw copied
  * binding/quark arrays. */
@@ -1418,23 +1439,21 @@ dump_binding_quarks(FILE *f, XrmBindingList bindings, XrmQuarkList quarks)
     }
  }}
 
-/* Walks the raw value byte buffer through its legacy addr/size pair. */
+/* Prints a resource value from its legacy addr/size pair. */
 static void
 dump_value(FILE *f, XrmRepresentation type, XrmValue *value)
-{__unsafe { 
+{
     unsigned int i = value->size;
-    const unsigned char *__single s = ((const unsigned char *__single)((const unsigned char *)value->addr));
-
-    if (!s)
-        i = 0;
+    if (!value->addr) return;
+    const unsigned char *__single s = (const unsigned char *)value->addr;
     if (type == quark_String) {
         if (i)
             i--;                  /* drop the trailing NUL */
     }
     if (i && (*s == ' ' || *s == '\t'))
         fputc('\\', f);           /* preserve leading whitespace */
-    while (i--) {
-        unsigned char c = *({ const unsigned char *__mw_old = (s); (s) = ((const unsigned char *)mw_forge((( (const unsigned char *__unsafe_indexable)(s)) + (1)))); __mw_old; });
+    for (unsigned int k = 0; k < i; k++) {
+        unsigned char c = *RES_AT(const unsigned char, s, k);
         if (c == '\n')
             fputs("\\n", f);
         else if (c == '\\')
@@ -1444,7 +1463,7 @@ dump_value(FILE *f, XrmRepresentation type, XrmValue *value)
         else
             fputc(c, f);
     }
- }}
+ }
 
 /* Enumeration callback invoking the raw value/name dump helpers. */
 static Bool
@@ -1518,28 +1537,29 @@ XrmDestroyDatabase(XrmDatabase _Nullable db)
 
 /* ====================================================== command line parse */
 
-/* Builds raw prefix + specifier binding/quark arrays for command options. */
+/* Builds prefix + specifier binding/quark arrays for command options. */
 static void
 put_command_resource(XrmDatabase *pdb, XrmQuark prefix, const char *specifier,
                      const char *value)
-{__unsafe { 
+{
     size_t cap = strlen(specifier ? specifier : "") + 3;
-    XrmBinding *__single bindings = ((XrmBinding *__single)((XrmBinding *)malloc(cap * sizeof(XrmBinding))));
-    XrmQuark *__single quarks = ((XrmQuark *__single)((XrmQuark *)malloc(cap * sizeof(XrmQuark))));
+    XrmBinding *__single bindings = malloc(cap * sizeof(XrmBinding));
+    XrmQuark *__single quarks = malloc(cap * sizeof(XrmQuark));
 
     if (!bindings || !quarks) {
         free(bindings);
         free(quarks);
         return;
     }
-    ((XrmBinding *__unsafe_indexable)(bindings))[0] = XrmBindTightly;
-    ((XrmQuark *__unsafe_indexable)(quarks))[0] = prefix;
-    XrmStringToBindingQuarkList(specifier ? specifier : "", ((XrmBinding *)mw_forge((( (XrmBinding *__unsafe_indexable)(bindings)) + (1)))),
-                                ((XrmQuark *)mw_forge((( (XrmQuark *__unsafe_indexable)(quarks)) + (1)))));
+    *RES_AT(XrmBinding, bindings, 0) = XrmBindTightly;
+    *RES_AT(XrmQuark, quarks, 0) = prefix;
+    XrmStringToBindingQuarkList(specifier ? specifier : "",
+                                RES_AT(XrmBinding, bindings, 1),
+                                RES_AT(XrmQuark, quarks, 1));
     XrmQPutStringResource(pdb, bindings, quarks, value ? value : "");
     free(bindings);
     free(quarks);
- }}
+ }
 
 /* Legacy argv parser walking raw char** pointers and option descriptor
  * arrays; audited command-line ABI boundary. */
