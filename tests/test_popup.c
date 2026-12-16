@@ -101,7 +101,9 @@ static void draw_item(int i, int armed)
     XFillRectangle(dpy, ((Window *__unsafe_indexable)(item))[i], gc, 0, 0, ITEM_W, ITEM_H);
     XSetForeground(dpy, gc, 0x101010);
     XDrawRectangle(dpy, ((Window *__unsafe_indexable)(item))[i], gc, 0, 0, ITEM_W - 1, ITEM_H - 1);
-    XDrawString(dpy, ((Window *__unsafe_indexable)(item))[i], gc, 8, 18, ((const char * *__unsafe_indexable)(names))[i], (int)strlen(((const char * *__unsafe_indexable)(names))[i]));
+    const char *item_name = ((const char * *__unsafe_indexable)(names))[i];
+    XDrawString(dpy, ((Window *__unsafe_indexable)(item))[i], gc, 8, 18,
+                __null_terminated_to_indexable(item_name), (int)strlen(item_name));
     XFlush(dpy);
  }}
 

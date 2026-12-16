@@ -276,31 +276,34 @@ Bool XGetFontProperty(XFontStruct *fs, Atom atom, unsigned long *value)
 
 /* --------------------------------------------------------------- metrics */
 
+static XCharStruct *char_info(XFontStruct *fs, unsigned int c);
+
 /* Core text metrics index XFontStruct.per_char directly through the legacy
  * Xlib array pointer. */
-int XTextWidth(XFontStruct *fs, _Xconst char *s, int n)
-{__unsafe { 
+int XTextWidth(XFontStruct *fs, _Xconst char *__counted_by_or_null(n) s, int n)
+{
     if (!fs) return 0;
     int total = 0;
     for (int i = 0; i < n; i++) {
-        unsigned char c = (unsigned char)((const char *__unsafe_indexable)(s))[i];
-        total += fs->per_char ? ((XCharStruct *__unsafe_indexable)(fs->per_char))[c].width : fs->max_bounds.width;
+        unsigned char c = (unsigned char)s[i];
+        total += fs->per_char ? char_info(fs, c)->width : fs->max_bounds.width;
     }
     return total;
- }}
+ }
 
 /* 16-bit core text metrics likewise index the unchecked per_char array. */
-int XTextWidth16(XFontStruct *fs, _Xconst XChar2b *s, int n)
-{__unsafe { 
+int XTextWidth16(XFontStruct *fs, _Xconst XChar2b *__counted_by_or_null(n) s,
+                 int n)
+{
     if (!fs) return 0;
     int total = 0;
     for (int i = 0; i < n; i++) {
-        unsigned int c = ((unsigned)((const XChar2b *__unsafe_indexable)(s))[i].byte1 << 8) | ((const XChar2b *__unsafe_indexable)(s))[i].byte2;
-        total += (c < 256 && fs->per_char) ? ((XCharStruct *__unsafe_indexable)(fs->per_char))[c].width
+        unsigned int c = ((unsigned)s[i].byte1 << 8) | s[i].byte2;
+        total += (c < 256 && fs->per_char) ? char_info(fs, c)->width
                                            : fs->max_bounds.width;
     }
     return total;
- }}
+ }
 
 /* The overall extents of a run, as libX11 computes them: each character
  * sits at its pen position, so lbearing/rbearing are the extreme ink edges
@@ -314,14 +317,15 @@ static XCharStruct *char_info(XFontStruct *fs, unsigned int c)
  }}
 
 /* Computes aggregate extents over a character run using per_char cells. */
-static void run_extents(XFontStruct *fs, const unsigned int *_Nullable cs,
+static void run_extents(XFontStruct *fs,
+                        const unsigned int *__counted_by_or_null(n) _Nullable cs,
                         int n, XCharStruct *overall)
-{__unsafe { 
-    mw_memset(overall, 0, sizeof *overall);
+{
+    memset(overall, 0, sizeof *overall);
     if (!cs || n <= 0) { overall->width = 0; return; }
     int x = 0;
     for (int i = 0; i < n; i++) {
-        XCharStruct *pc = char_info(fs, ((const unsigned int *__unsafe_indexable)(cs))[i]);
+        XCharStruct *pc = char_info(fs, cs[i]);
         if (i == 0 || x + pc->lbearing < overall->lbearing)
             overall->lbearing = (short)(x + pc->lbearing);
         if (i == 0 || x + pc->rbearing > overall->rbearing)
@@ -331,10 +335,11 @@ static void run_extents(XFontStruct *fs, const unsigned int *_Nullable cs,
         x += pc->width;
     }
     overall->width = (short)x;
- }}
+ }
 
-static int text_extents(XFontStruct *fs, const unsigned int *_Nullable cs, int n,
-                        int *dir, int *font_ascent, int *font_descent,
+static int text_extents(XFontStruct *fs,
+                        const unsigned int *__counted_by_or_null(n) _Nullable cs,
+                        int n, int *dir, int *font_ascent, int *font_descent,
                         XCharStruct *overall)
 {
     if (dir) *dir = FontLeftToRight;
@@ -468,25 +473,29 @@ static void char2b_to_utf8(unsigned int c, char *__counted_by(4) buf,
  * a multibyte sequence and swallow the characters after it. */
 /* Converts Latin-1 core text into a temporary UTF-8 byte buffer. */
 static int draw_latin1(Display *d, Drawable dr, GC gc, int x, int y,
-                       const char *s, int length, int fill_bg)
-{__unsafe { 
+                       const char *__counted_by_or_null(length) s, int length,
+                       int fill_bg)
+{
     if (length <= 0) return 1;
-    unsigned char stackbuf[512], *buf = stackbuf;
+    unsigned char stackbuf[512];
+    unsigned char *__bidi_indexable buf = stackbuf;
     if ((size_t)length * 2 > sizeof stackbuf) {
         buf = malloc((size_t)length * 2);
         if (!buf) return 0;
     }
     int o = 0;
     for (int i = 0; i < length; i++) {
-        unsigned char ch = (unsigned char)((const char *__unsafe_indexable)(s))[i];
-        if (ch < 0x80) ((unsigned char *__unsafe_indexable)(buf))[o++] = ch;
-        else { ((unsigned char *__unsafe_indexable)(buf))[o++] = (unsigned char)(0xc0 | (ch >> 6));
-               ((unsigned char *__unsafe_indexable)(buf))[o++] = (unsigned char)(0x80 | (ch & 0x3f)); }
+        unsigned char ch = (unsigned char)s[i];
+        if (ch < 0x80) buf[o++] = ch;
+        else {
+            buf[o++] = (unsigned char)(0xc0 | (ch >> 6));
+            buf[o++] = (unsigned char)(0x80 | (ch & 0x3f));
+        }
     }
     int r = draw_glyphs(d, dr, gc, x, y, buf, o, fill_bg);
     if (buf != stackbuf) free(buf);
     return r;
- }}
+ }
 
 /* UTF-8 text for the Xmb/Xutf8 entry points. */
 int mw_draw_utf8(Display *d, Drawable dr, GC gc, int x, int y,
@@ -496,42 +505,47 @@ int mw_draw_utf8(Display *d, Drawable dr, GC gc, int x, int y,
  }
 
 int XDrawString(Display *d, Drawable dr, GC gc, int x, int y,
-                _Xconst char *s, int length)
+                _Xconst char *__counted_by_or_null(length) s, int length)
 {  return draw_latin1(d, dr, gc, x, y, s, length, 0);  }
 
 int XDrawImageString(Display *d, Drawable dr, GC gc, int x, int y,
-                     _Xconst char *s, int length)
+                     _Xconst char *__counted_by_or_null(length) s, int length)
 {  return draw_latin1(d, dr, gc, x, y, s, length, 1);  }
+
 
 /* Converts 16-bit XChar2b runs into a temporary UTF-8 buffer for drawing. */
 static int draw_string16_common(Display *d, Drawable dr, GC gc, int x, int y,
-                                _Xconst XChar2b *s, int length, int fill_bg)
-{__unsafe { 
+                                _Xconst XChar2b *__counted_by_or_null(length) s,
+                                int length, int fill_bg)
+{
     if (!s || length <= 0) return 0;
-    char stack_buf[256];
-    char *__single buf = ((size_t)length * 4 + 1 <= sizeof stack_buf
-        ? mw_cstr(stack_buf) : mw_v(malloc((size_t)length * 4 + 1)));
-    if (!buf) return 0;
+    unsigned char stack_buf[256];
+    unsigned char *__bidi_indexable buf = stack_buf;
+    if ((size_t)length * 4 + 1 > sizeof stack_buf) {
+        buf = malloc((size_t)length * 4 + 1);
+        if (!buf) return 0;
+    }
     int o = 0;
     for (int i = 0; i < length; i++) {
-        unsigned int c = ((unsigned)((const XChar2b *__unsafe_indexable)(s))[i].byte1 << 8) | ((const XChar2b *__unsafe_indexable)(s))[i].byte2;
+        unsigned int c = ((unsigned)s[i].byte1 << 8) | s[i].byte2;
         char tmp[8]; int n;
         char2b_to_utf8(c, tmp, &n);
-        mw_memcpy(((char *)mw_forge((( (char *__unsafe_indexable)(buf)) + (o)))), tmp, (size_t)n); o += n;
+        for (int k = 0; k < n; k++) buf[o++] = (unsigned char)tmp[k];
     }
-    ((char *__unsafe_indexable)(buf))[o] = 0;
-    int r = draw_glyphs(d, dr, gc, x, y, (unsigned char *)buf, o, fill_bg);
+    buf[o] = 0;
+    int r = draw_glyphs(d, dr, gc, x, y, buf, o, fill_bg);
     if (buf != stack_buf) free(buf);
     return r;
- }}
+ }
 
 int XDrawString16(Display *d, Drawable dr, GC gc, int x, int y,
-                  _Xconst XChar2b *s, int length)
+                  _Xconst XChar2b *__counted_by_or_null(length) s, int length)
 {  return draw_string16_common(d, dr, gc, x, y, s, length, 0);  }
 
 int XDrawImageString16(Display *d, Drawable dr, GC gc, int x, int y,
-                       _Xconst XChar2b *s, int length)
+                       _Xconst XChar2b *__counted_by_or_null(length) s, int length)
 {  return draw_string16_common(d, dr, gc, x, y, s, length, 1);  }
+
 
 /* Walks caller-supplied XTextItem16 array (raw Xlib item list pointers). */
 int XDrawText16(Display *d, Drawable dr, GC gc, int x, int y,

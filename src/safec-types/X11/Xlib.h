@@ -30,6 +30,18 @@ XIM _Nullable XOpenIM(Display *dpy, struct _XrmHashBucketRec *db,
 void XDestroyIC(XIC ic);
 Display *_Nullable XDisplayOfIM(XIM im);
 char *_Nullable XLocaleOfIM(XIM im);
+int XTextWidth(XFontStruct *fs,
+               _Xconst char *__counted_by_or_null(count) s, int count);
+int XTextWidth16(XFontStruct *fs,
+                 _Xconst XChar2b *__counted_by_or_null(count) s, int count);
+int XDrawString(Display *d, Drawable dr, GC gc, int x, int y,
+                _Xconst char *__counted_by_or_null(length) s, int length);
+int XDrawImageString(Display *d, Drawable dr, GC gc, int x, int y,
+                     _Xconst char *__counted_by_or_null(length) s, int length);
+int XDrawString16(Display *d, Drawable dr, GC gc, int x, int y,
+                  _Xconst XChar2b *__counted_by_or_null(length) s, int length);
+int XDrawImageString16(Display *d, Drawable dr, GC gc, int x, int y,
+                       _Xconst XChar2b *__counted_by_or_null(length) s, int length);
 int XTextExtents(XFontStruct *fs, _Xconst char *__counted_by_or_null(nchars) s,
                  int nchars, int *dir, int *font_ascent, int *font_descent,
                  XCharStruct *overall);
