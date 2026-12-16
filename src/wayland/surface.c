@@ -1229,16 +1229,18 @@ static void toplevel_render_one(MwToplevel *tl)
 
 /* Renders toplevel frames through the raster canvas backend. */
 void mw_toplevel_render(MwToplevel *tl)
-{__unsafe { 
+{
+
     if (!tl || !tl->win) return;
     toplevel_render_one(tl);
     Display *__single d = tl->win->d;
     if (d && MWD(d)->wl_display) wl_display_flush(MWD(d)->wl_display);
- }}
+ }
 
 /* Uploads raw damage/frame pixels to the Wayland shm buffer. */
 void mw_flush_damage(Display *d)
-{__unsafe { 
+{
+
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     bool flushed = false;
     for (MwToplevel *__single tl = ((MwToplevel *__single)(dp->dirty_toplevels)); tl; tl = tl->dirty_next) {
@@ -1248,11 +1250,12 @@ void mw_flush_damage(Display *d)
         }
     }
     if (flushed && dp->wl_display) wl_display_flush(dp->wl_display);
- }}
+ }
 
 /* Schedules/deduplicates raw damage flushes for a display. */
 void mw_flush_damage_deferred(Display *d)
-{__unsafe { 
+{
+
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (!dp->table) return;
     uint64_t now = (uint64_t)mw_now();
@@ -1276,7 +1279,7 @@ void mw_flush_damage_deferred(Display *d)
         flushed = true;
     }
     if (flushed && dp->wl_display) wl_display_flush(dp->wl_display);
- }}
+ }
 
 /* ------------------------------------------------------------- listeners */
 

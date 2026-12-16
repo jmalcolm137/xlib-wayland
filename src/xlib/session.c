@@ -28,11 +28,13 @@
 #include <unistd.h>
 
 static bool session_enabled(Display *d)
-{__unsafe { 
+{
     (void)d;
-    const char *__single env = mw_cstr(mw_secure_getenv("XLIB_WAYLAND_SESSION"));
-    return env && *env && ((const char *__unsafe_indexable)(env))[0] != '0' && ((const char *__unsafe_indexable)(env))[0] != 'n' && ((const char *__unsafe_indexable)(env))[0] != 'N';
- }}
+    const char *__null_terminated _Nullable env = mw_secure_getenv("XLIB_WAYLAND_SESSION");
+    if (!env) return false;
+    const char *__bidi_indexable e = __null_terminated_to_indexable(env);
+    return e[0] && e[0] != '0' && e[0] != 'n' && e[0] != 'N';
+ }
 
 void mw_session_init(Display *d)
 {__unsafe { 

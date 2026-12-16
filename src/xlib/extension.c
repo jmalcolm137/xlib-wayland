@@ -191,11 +191,15 @@ char **_Nullable XListExtensions(Display *d, int *nextensions)
  }}
 
 /* Frees the NULL-terminated char ** list built by XListExtensions. */
-int XFreeExtensionList(char **list)
-{__unsafe {
-    if (list) { for (char **__single p = ((char **__single)(list)); *p; ({ char ** __mw_old = (p); (p) = ((char **)mw_forge((( (char * *__unsafe_indexable)(p)) + (1)))); __mw_old; })) free(*p); free(list); }
+int XFreeExtensionList(char **__null_terminated _Nullable list)
+{
+    if (list) {
+        for (char **__bidi_indexable p = __null_terminated_to_indexable(list); *p; p++)
+            free(*p);
+        free(list);
+    }
     return 1;
- }}
+ }
 
 XExtCodes *_Nullable XAddExtension(Display *d)
 {
