@@ -1721,40 +1721,46 @@ static void req_free_glyphs(Display *d, const unsigned char *b, size_t len)
  * images (each a whole number of 4-byte units), as libXrender sends them. */
 /* Decodes packed glyph ids/info/image buffers from the wire request. */
 static void req_add_glyphs(Display *d, const unsigned char *b, size_t len)
-{__unsafe { 
-    const xRenderAddGlyphsReq *__single r = ((const xRenderAddGlyphsReq *__single)((const void *)b));
-    if (len < sz_xRenderAddGlyphsReq) return;
+{
+    const xRenderAddGlyphsReq *__single r = REQ_VIEW(xRenderAddGlyphsReq, b, len);
+    if (!r) return;
     MwGlyphSet *__single gs = ((MwGlyphSet *__single)(glyphset(d, r->glyphset)));
     if (!gs) return;
     size_t n = r->nglyphs;
-    const unsigned char *base = ((const unsigned char *)mw_forge((( (const unsigned char *__unsafe_indexable)(b)) + (sz_xRenderAddGlyphsReq))));
-    const unsigned char *end = ((const unsigned char *)mw_forge((( (const unsigned char *__unsafe_indexable)(b)) + (len))));
-    if (n == 0 || (size_t)(end - base) / 16 < n) return;
-    const unsigned char *__single ids = ((const unsigned char *__single)(base)), *infos = ((const unsigned char *)mw_forge((( (const unsigned char *__unsafe_indexable)(base)) + (4 * n))));
-    const unsigned char *img = ((const unsigned char *)mw_forge((( (const unsigned char *__unsafe_indexable)(base)) + (16 * n))));
+    if (n == 0 || (len - sz_xRenderAddGlyphsReq) / 16 < n) return;
+    size_t ids_off = sz_xRenderAddGlyphsReq;
+    size_t infos_off = ids_off + 4 * n;
+    size_t img_off = ids_off + 16 * n;
     for (size_t i = 0; i < n; i++) {
-        CARD32 gid;
+        CARD32 gid = (CARD32)req_u32_at(b, len, ids_off + 4 * i);
         xGlyphInfo info;
-        mw_memcpy(&gid, ((const unsigned char *)mw_forge((( (const unsigned char *__unsafe_indexable)(ids)) + (4 * i)))), 4);
-        mw_memcpy(&info, ((const unsigned char *)mw_forge((( (const unsigned char *__unsafe_indexable)(infos)) + (12 * i)))), 12);
+        info.width = (CARD16)req_i16_at(b, len, infos_off + 12 * i);
+        info.height = (CARD16)req_i16_at(b, len, infos_off + 12 * i + 2);
+        info.x = (INT16)req_i16_at(b, len, infos_off + 12 * i + 4);
+        info.y = (INT16)req_i16_at(b, len, infos_off + 12 * i + 6);
+        info.xOff = (INT16)req_i16_at(b, len, infos_off + 12 * i + 8);
+        info.yOff = (INT16)req_i16_at(b, len, infos_off + 12 * i + 10);
         size_t gst = glyph_stride(gs->format, info.width);
-        size_t room = (size_t)(end - img);
+        size_t room = img_off <= len ? len - img_off : 0;
         if (info.height && gst > room / info.height) break;
         size_t need = gst * info.height;
         need = (need + 3) & ~(size_t)3;
         if (need > room) break;
         MwGlyph *__single g = ((MwGlyph *__single)(glyph_slot(gs, gid, 1)));
         if (g) {
-            if (g->surface) mw_surface_destroy(g->surface);
+            MwSurface *_Nullable old = g->surface;
+            if (old) mw_surface_destroy(old);
+            const unsigned char *__single img = req_payload(b, len, img_off);
+            if (!img) break;
             g->surface = glyph_surface(img, need, info.width, info.height,
                                        gs->format);
             g->w = info.width; g->h = info.height;
             g->gx = info.xOff; g->gy = info.yOff;   /* advance */
             g->gox = info.x; g->goy = info.y;       /* bearing */
         }
-        (img = ((const unsigned char *)mw_forge((( (const unsigned char *__unsafe_indexable)(img)) + (need)))));
+        img_off += need;
     }
- }}
+ }
 
 /* Composite `src` onto dst through the coverage in `mask` (a surface whose
  * alpha is the coverage), placed with its top-left at (bx,by). */
@@ -1989,7 +1995,8 @@ static void req_composite_glyphs(Display *d, const unsigned char *b, size_t len,
 /* Rasterizes raw polygon points into a coverage mask surface. */
 static cairo_surface_t *_Nullable poly_mask_new(MwSurface *ds, double x1, double y1,
                                                double x2, double y2,
-                                               int *bx, int *by, cairo_t **out)
+                                               int *bx, int *by,
+                                               cairo_t *_Nullable *out)
 {
     int mw = mw_surface_width(ds), mh = mw_surface_height(ds);
     int l = (int)floor(x1), t = (int)floor(y1);
@@ -2131,16 +2138,49 @@ static void apply_poly_mask(Display *d, MwRenderPicture *dst, MwRenderPicture *s
     if (win) mw_window_damage_rect(win, x0, y0, w, h);
  }
 
+/* Decodes packed fixed-point wire records through the checked wire readers. */
+static void decode_fixed_point(const unsigned char *b, size_t len, size_t off,
+                               xPointFixed *p)
+{
+    p->x = (INT32)req_u32_at(b, len, off);
+    p->y = (INT32)req_u32_at(b, len, off + 4);
+}
+static void decode_fixed_line(const unsigned char *b, size_t len, size_t off,
+                              xLineFixed *l)
+{
+    decode_fixed_point(b, len, off, &l->p1);
+    decode_fixed_point(b, len, off + sz_xPointFixed, &l->p2);
+}
+static void decode_trapezoid(const unsigned char *b, size_t len, size_t off,
+                             xTrapezoid *t)
+{
+    t->top = (INT32)req_u32_at(b, len, off);
+    t->bottom = (INT32)req_u32_at(b, len, off + 4);
+    decode_fixed_line(b, len, off + 8, &t->left);
+    decode_fixed_line(b, len, off + 8 + sz_xLineFixed, &t->right);
+}
+static void decode_triangle(const unsigned char *b, size_t len, size_t off,
+                            xTriangle *t)
+{
+    decode_fixed_point(b, len, off, &t->p1);
+    decode_fixed_point(b, len, off + sz_xPointFixed, &t->p2);
+    decode_fixed_point(b, len, off + 2 * sz_xPointFixed, &t->p3);
+}
+
 /* Decodes packed trapezoid wire records and composites them. */
 static void req_trapezoids(Display *d, const unsigned char *b, size_t len)
-{__unsafe { 
-    const xRenderTrapezoidsReq *__single r = ((const xRenderTrapezoidsReq *__single)((const void *)b));
-    if (len < sz_xRenderTrapezoidsReq) return;
+{
+    const xRenderTrapezoidsReq *__single r = REQ_VIEW(xRenderTrapezoidsReq, b, len);
+    if (!r) return;
     MwRenderPicture *__single dst = pic(d, r->dst), *src = pic(d, r->src);
     size_t n = (len - sz_xRenderTrapezoidsReq) / sz_xTrapezoid;
-    const unsigned char *p = ((const unsigned char *)mw_forge((( (const unsigned char *__unsafe_indexable)(b)) + (sz_xRenderTrapezoidsReq))));
-    if (MW_TRACE_RENDER() && n) {
-        xTrapezoid t0; mw_memcpy(&t0, p, sz_xTrapezoid);
+    if (n == 0) return;
+    const unsigned char *__single p = req_payload(b, len, sz_xRenderTrapezoidsReq);
+    if (!p) return;
+    size_t plen = n * sz_xTrapezoid;
+    xTrapezoid t0;
+    decode_trapezoid(p, plen, 0, &t0);
+    if (MW_TRACE_RENDER()) {
         fprintf(stderr, "MW: trapezoids dst=0x%lx src=0x%lx op=%d n=%zu "
                         "top=%.1f bot=%.1f l=%.1f..%.1f r=%.1f..%.1f\n",
                 (unsigned long)r->dst, (unsigned long)r->src, r->op, n,
@@ -2149,29 +2189,31 @@ static void req_trapezoids(Display *d, const unsigned char *b, size_t len)
                 frac(t0.right.p1.x), frac(t0.right.p2.x));
     }
     MwSurface *__single ds = ((MwSurface *__single)(pic_surface(d, dst)));
-    if (!ds || n == 0) return;
+    if (!ds) return;
     /* The edges are lines through p1 and p2, evaluated at top and bottom
      * (cairo-xlib's tessellator shares edges across several trapezoids, so
      * p1.y/p2.y are generally not top/bottom). */
     double bx1 = 1e30, by1 = 1e30, bx2 = -1e30, by2 = -1e30;
     for (size_t i = 0; i < n; i++) {
-        xTrapezoid t; mw_memcpy(&t, ((const unsigned char *)mw_forge((( (const unsigned char *__unsafe_indexable)(p)) + (i*sz_xTrapezoid)))), sz_xTrapezoid);
+        xTrapezoid t;
+        decode_trapezoid(p, plen, i * sz_xTrapezoid, &t);
         double top = frac(t.top), bot = frac(t.bottom);
         double xs4[4] = { line_x(&t.left, top), line_x(&t.right, top),
                           line_x(&t.right, bot), line_x(&t.left, bot) };
         for (int k = 0; k < 4; k++) {
-            if (((double *__unsafe_indexable)(xs4))[k] < bx1) bx1 = ((double *__unsafe_indexable)(xs4))[k];
-            if (((double *__unsafe_indexable)(xs4))[k] > bx2) bx2 = ((double *__unsafe_indexable)(xs4))[k];
+            if (xs4[k] < bx1) bx1 = xs4[k];
+            if (xs4[k] > bx2) bx2 = xs4[k];
         }
         if (top < by1) by1 = top;
         if (bot > by2) by2 = bot;
     }
-    cairo_t *__single mc = ((cairo_t *__single)(NULL));
+    cairo_t *_Nullable mc = NULL;
     int mbx = 0, mby = 0;
-    cairo_surface_t *__single mask = ((cairo_surface_t *__single)(poly_mask_new(ds, bx1, by1, bx2, by2, &mbx, &mby, &mc)));
-    if (!mask) return;
+    cairo_surface_t *_Nullable mask = poly_mask_new(ds, bx1, by1, bx2, by2, &mbx, &mby, &mc);
+    if (!mask || !mc) return;
     for (size_t i = 0; i < n; i++) {
-        xTrapezoid t; mw_memcpy(&t, ((const unsigned char *)mw_forge((( (const unsigned char *__unsafe_indexable)(p)) + (i*sz_xTrapezoid)))), sz_xTrapezoid);
+        xTrapezoid t;
+        decode_trapezoid(p, plen, i * sz_xTrapezoid, &t);
         double top = frac(t.top), bot = frac(t.bottom);
         if (bot <= top) continue;
         cairo_move_to(mc, line_x(&t.left, top),  top);
@@ -2180,59 +2222,62 @@ static void req_trapezoids(Display *d, const unsigned char *b, size_t len)
         cairo_line_to(mc, line_x(&t.left, bot),  bot);
         cairo_close_path(mc);
     }
-    xTrapezoid t0 = { 0 };
-    if (n) mw_memcpy(&t0, p, sz_xTrapezoid);
     apply_poly_mask(d, dst, src, r->op, mask, mc, mbx, mby, r->xSrc, r->ySrc,
                     t0.left.p1.x >> 16, t0.left.p1.y >> 16);
     cairo_surface_destroy(mask);
- }}
+ }
 
 /* Decodes packed triangle wire records and composites them. */
 static void req_triangles(Display *d, const unsigned char *b, size_t len)
-{__unsafe { 
-    const xRenderTrianglesReq *__single r = ((const xRenderTrianglesReq *__single)((const void *)b));
-    if (len < sz_xRenderTrianglesReq) return;
+{
+    const xRenderTrianglesReq *__single r = REQ_VIEW(xRenderTrianglesReq, b, len);
+    if (!r) return;
     MwRenderPicture *__single dst = pic(d, r->dst), *src = pic(d, r->src);
     size_t n = (len - sz_xRenderTrianglesReq) / sz_xTriangle;
-    const unsigned char *p = ((const unsigned char *)mw_forge((( (const unsigned char *__unsafe_indexable)(b)) + (sz_xRenderTrianglesReq))));
+    if (n == 0) return;
+    const unsigned char *__single p = req_payload(b, len, sz_xRenderTrianglesReq);
+    if (!p) return;
+    size_t plen = n * sz_xTriangle;
     if (MW_TRACE_RENDER()) {
-        static int shown;
+        static _Thread_local int shown;
         if (shown++ < 4)
             fprintf(stderr, "MW: triangles dst=0x%lx(%p) src=0x%lx(%p) op=%d n=%zu mask=%u\n",
                     (unsigned long)r->dst, (void*)dst, (unsigned long)r->src, (void*)src,
                     r->op, n, (unsigned)r->maskFormat);
     }
     MwSurface *__single ds = ((MwSurface *__single)(pic_surface(d, dst)));
-    if (!ds || n == 0) return;
+    if (!ds) return;
     double bx1 = 1e30, by1 = 1e30, bx2 = -1e30, by2 = -1e30;
     for (size_t i = 0; i < n; i++) {
-        xTriangle t; mw_memcpy(&t, ((const unsigned char *)mw_forge((( (const unsigned char *__unsafe_indexable)(p)) + (i*sz_xTriangle)))), sz_xTriangle);
+        xTriangle t;
+        decode_triangle(p, plen, i * sz_xTriangle, &t);
         xPointFixed q[3] = { t.p1, t.p2, t.p3 };
         for (int k = 0; k < 3; k++) {
-            double x = frac(((xPointFixed *__unsafe_indexable)(q))[k].x), y = frac(((xPointFixed *__unsafe_indexable)(q))[k].y);
+            double x = frac(q[k].x), y = frac(q[k].y);
             if (x < bx1) bx1 = x;
             if (x > bx2) bx2 = x;
             if (y < by1) by1 = y;
             if (y > by2) by2 = y;
         }
     }
-    cairo_t *__single mc = ((cairo_t *__single)(NULL));
+    cairo_t *_Nullable mc = NULL;
     int mbx = 0, mby = 0;
-    cairo_surface_t *__single mask = ((cairo_surface_t *__single)(poly_mask_new(ds, bx1, by1, bx2, by2, &mbx, &mby, &mc)));
-    if (!mask) return;
+    cairo_surface_t *_Nullable mask = poly_mask_new(ds, bx1, by1, bx2, by2, &mbx, &mby, &mc);
+    if (!mask || !mc) return;
     for (size_t i = 0; i < n; i++) {
-        xTriangle t; mw_memcpy(&t, ((const unsigned char *)mw_forge((( (const unsigned char *__unsafe_indexable)(p)) + (i*sz_xTriangle)))), sz_xTriangle);
+        xTriangle t;
+        decode_triangle(p, plen, i * sz_xTriangle, &t);
         cairo_move_to(mc, frac(t.p1.x), frac(t.p1.y));
         cairo_line_to(mc, frac(t.p2.x), frac(t.p2.y));
         cairo_line_to(mc, frac(t.p3.x), frac(t.p3.y));
         cairo_close_path(mc);
     }
-    xTriangle t0 = { 0 };
-    if (n) mw_memcpy(&t0, p, sz_xTriangle);
+    xTriangle t0;
+    decode_triangle(p, plen, 0, &t0);
     apply_poly_mask(d, dst, src, r->op, mask, mc, mbx, mby, r->xSrc, r->ySrc,
                     t0.p1.x >> 16, t0.p1.y >> 16);
     cairo_surface_destroy(mask);
- }}
+ }
 
 /* Computes a bounding box over raw point coordinates. */
 static void points_bbox(const unsigned char *p, size_t n,
@@ -2266,61 +2311,68 @@ static void add_tri_path(cairo_t *mc, xPointFixed p0, xPointFixed p1, xPointFixe
  * window along the list with the winding alternating. */
 /* Decodes packed triangle-fan wire records and composites them. */
 static void req_tri_fan(Display *d, const unsigned char *b, size_t len)
-{__unsafe { 
-    const xRenderTriStripReq *__single r = ((const xRenderTriStripReq *__single)((const void *)b));
-    if (len < sz_xRenderTriStripReq) return;
+{
+    const xRenderTriStripReq *__single r = REQ_VIEW(xRenderTriStripReq, b, len);
+    if (!r) return;
     MwRenderPicture *__single dst = pic(d, r->dst), *src = pic(d, r->src);
     size_t n = (len - sz_xRenderTriStripReq) / 8;   /* xPointFixed */
-    const unsigned char *p = ((const unsigned char *)mw_forge((( (const unsigned char *__unsafe_indexable)(b)) + (sz_xRenderTriStripReq))));
+    if (n < 3) return;
+    const unsigned char *__single p = req_payload(b, len, sz_xRenderTriStripReq);
+    if (!p) return;
     MwSurface *__single ds = ((MwSurface *__single)(pic_surface(d, dst)));
-    if (!ds || n < 3) return;
-    xPointFixed a; mw_memcpy(&a, p, 8);
+    if (!ds) return;
+    size_t plen = n * 8;
+    xPointFixed a;
+    decode_fixed_point(p, plen, 0, &a);
     double bx1, by1, bx2, by2;
     points_bbox(p, n, &bx1, &by1, &bx2, &by2);
-    cairo_t *__single mc = ((cairo_t *__single)(NULL));
+    cairo_t *_Nullable mc = NULL;
     int mbx = 0, mby = 0;
-    cairo_surface_t *__single mask = ((cairo_surface_t *__single)(poly_mask_new(ds, bx1, by1, bx2, by2, &mbx, &mby, &mc)));
-    if (!mask) return;
+    cairo_surface_t *_Nullable mask = poly_mask_new(ds, bx1, by1, bx2, by2, &mbx, &mby, &mc);
+    if (!mask || !mc) return;
     for (size_t i = 1; i + 1 < n; i++) {
         xPointFixed q, c;
-        mw_memcpy(&q, ((const unsigned char *)mw_forge((( (const unsigned char *__unsafe_indexable)(p)) + (i * 8)))), 8);
-        mw_memcpy(&c, ((const unsigned char *)mw_forge((( (const unsigned char *__unsafe_indexable)(p)) + ((i + 1) * 8)))), 8);
+        decode_fixed_point(p, plen, i * 8, &q);
+        decode_fixed_point(p, plen, (i + 1) * 8, &c);
         add_tri_path(mc, a, q, c);
     }
     apply_poly_mask(d, dst, src, r->op, mask, mc, mbx, mby, r->xSrc, r->ySrc,
                     a.x >> 16, a.y >> 16);
     cairo_surface_destroy(mask);
- }}
+ }
 
 /* Decodes packed triangle-strip wire records and composites them. */
 static void req_tri_strip(Display *d, const unsigned char *b, size_t len)
-{__unsafe { 
-    const xRenderTriStripReq *__single r = ((const xRenderTriStripReq *__single)((const void *)b));
-    if (len < sz_xRenderTriStripReq) return;
+{
+    const xRenderTriStripReq *__single r = REQ_VIEW(xRenderTriStripReq, b, len);
+    if (!r) return;
     MwRenderPicture *__single dst = pic(d, r->dst), *src = pic(d, r->src);
     size_t n = (len - sz_xRenderTriStripReq) / 8;
-    const unsigned char *p = ((const unsigned char *)mw_forge((( (const unsigned char *__unsafe_indexable)(b)) + (sz_xRenderTriStripReq))));
+    if (n < 3) return;
+    const unsigned char *__single p = req_payload(b, len, sz_xRenderTriStripReq);
+    if (!p) return;
     MwSurface *__single ds = ((MwSurface *__single)(pic_surface(d, dst)));
-    if (!ds || n < 3) return;
+    if (!ds) return;
+    size_t plen = n * 8;
     double bx1, by1, bx2, by2;
     points_bbox(p, n, &bx1, &by1, &bx2, &by2);
-    cairo_t *__single mc = ((cairo_t *__single)(NULL));
+    cairo_t *_Nullable mc = NULL;
     int mbx = 0, mby = 0;
-    cairo_surface_t *__single mask = ((cairo_surface_t *__single)(poly_mask_new(ds, bx1, by1, bx2, by2, &mbx, &mby, &mc)));
-    if (!mask) return;
+    cairo_surface_t *_Nullable mask = poly_mask_new(ds, bx1, by1, bx2, by2, &mbx, &mby, &mc);
+    if (!mask || !mc) return;
     for (size_t i = 0; i + 2 < n; i++) {
         xPointFixed p0, p1, p2;
-        mw_memcpy(&p0, ((const unsigned char *)mw_forge((( (const unsigned char *__unsafe_indexable)(p)) + (i * 8)))), 8);
-        mw_memcpy(&p1, ((const unsigned char *)mw_forge((( (const unsigned char *__unsafe_indexable)(p)) + ((i + 1) * 8)))), 8);
-        mw_memcpy(&p2, ((const unsigned char *)mw_forge((( (const unsigned char *__unsafe_indexable)(p)) + ((i + 2) * 8)))), 8);
+        decode_fixed_point(p, plen, i * 8, &p0);
+        decode_fixed_point(p, plen, (i + 1) * 8, &p1);
+        decode_fixed_point(p, plen, (i + 2) * 8, &p2);
         add_tri_path(mc, p0, p1, p2);
     }
-    xPointFixed f0 = { 0, 0 };
-    if (n) mw_memcpy(&f0, p, 8);
+    xPointFixed f0;
+    decode_fixed_point(p, plen, 0, &f0);
     apply_poly_mask(d, dst, src, r->op, mask, mc, mbx, mby, r->xSrc, r->ySrc,
                     f0.x >> 16, f0.y >> 16);
     cairo_surface_destroy(mask);
- }}
+ }
 
 /* --------------------------------------------------------------- replies */
 

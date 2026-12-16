@@ -28,7 +28,7 @@
   13 src/xlib/keymap.c
   11 src/xlib/mw_safe.h
   13 src/xlib/region.c
-  30 src/xlib/render.c
+  25 src/xlib/render.c
   30 src/xlib/resource.c
   17 src/xlib/safec.h
    4 src/xlib/selection.c
