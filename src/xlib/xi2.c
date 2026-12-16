@@ -49,103 +49,216 @@
 #define MW_XI_TOUCH_ID       6        /* the touch device, when present */
 
 /* A reply is 32 bytes: type, subtype, sequence, length, then 24 bytes of
- * payload.  Writing at explicit offsets keeps the layout obvious. */
-static void put16(unsigned char *p, int off, unsigned v)
-{__unsafe {  unsigned short x = (unsigned short)v; mw_memcpy(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(p)) + (off)))), &x, 2);  }}
-static void put32(unsigned char *p, int off, unsigned v)
-{__unsafe {  unsigned int x = v; mw_memcpy(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(p)) + (off)))), &x, 4);  }}
+ * payload.  Writing at explicit offsets keeps the layout obvious.  The
+ * caller's reply buffer arrives as an unannotated void *, so this fixed-size
+ * struct view is the audited wire boundary. */
+struct xi_reply { unsigned char b[32]; };
+
+__unsafe static struct xi_reply *xi_reply_view(void *repbuf)
+{
+    return (struct xi_reply *)repbuf;
+}
+
+static void put16(struct xi_reply *r, int off, unsigned v)
+{
+    r->b[off] = (unsigned char)v;
+    r->b[off + 1] = (unsigned char)(v >> 8);
+}
+static void put32(struct xi_reply *r, int off, unsigned v)
+{
+    r->b[off] = (unsigned char)v;
+    r->b[off + 1] = (unsigned char)(v >> 8);
+    r->b[off + 2] = (unsigned char)(v >> 16);
+    r->b[off + 3] = (unsigned char)(v >> 24);
+}
 
 /* A device in the synthetic set.  kind: 1 pointer, 2 keyboard, 3 touch. */
 struct xi_dev {
     int id, use, attach, kind;
-    const char *_Unchecked _Nullable name;
+    const char *name;
 };
 
 /* A growable wire buffer for one XIQueryDevice reply. */
 struct xibuf { unsigned char *_Unchecked _Nullable p; size_t len, cap; bool oom; };
 
-static void xb_reserve(struct xibuf *b, size_t n)
-{__unsafe { 
+/* Appending raw wire bytes needs explicit reallocation and a store through
+ * the legacy _Unchecked payload pointer; keep only that allocation boundary
+ * audited, with every fixed-width encoder below bounds-checked. */
+__unsafe static void xb_append(struct xibuf *b, const unsigned char *__counted_by(n) src, size_t n)
+{
     if (b->oom) return;
-    if (n > SIZE_MAX - b->len || !MW_GROW(b->p, b->cap, b->len + n))
+    if (n > SIZE_MAX - b->len || !MW_GROW(b->p, b->cap, b->len + n)) {
         b->oom = true;
- }}
+        return;
+    }
+    if (n && b->p)
+        mw_memcpy((unsigned char *__unsafe_indexable)b->p + b->len, src, n);
+    b->len += n;
+}
+
+/* String form of the growable-buffer append for null-terminated device names. */
+__unsafe static void xb_append_cstr(struct xibuf *b, const char *s, size_t n)
+{
+    if (b->oom) return;
+    if (n > SIZE_MAX - b->len || !MW_GROW(b->p, b->cap, b->len + n)) {
+        b->oom = true;
+        return;
+    }
+    if (n && b->p)
+        mw_memcpy((unsigned char *__unsafe_indexable)b->p + b->len, s, n);
+    b->len += n;
+}
+
+/* Releases a partially built growable wire payload. */
+__unsafe static void xb_discard(struct xibuf *b)
+{
+    free(b->p);
+    b->p = NULL;
+    b->len = b->cap = 0;
+}
+
+/* Moves a completed wire payload into the display's raw reply slot. */
+__unsafe static void xi2_take_payload(XDisplayImpl *dp, struct xibuf *b)
+{
+    free(dp->xi2_data);
+    dp->xi2_data = b->p;
+    dp->xi2_data_len = b->len;
+    dp->xi2_data_off = 0;
+    b->p = NULL;
+    b->len = b->cap = 0;
+}
+
+/* Replaces the display's pending reply with a copy of the selected-event mask. */
+__unsafe static void xi2_set_payload(XDisplayImpl *dp,
+                                    const unsigned char *__counted_by(n) data,
+                                    size_t n)
+{
+    free(dp->xi2_data);
+    dp->xi2_data = NULL;
+    dp->xi2_data_len = dp->xi2_data_off = 0;
+    if (!n) return;
+    unsigned char *p = malloc(n);
+    if (!p) return;
+    memcpy(p, data, n);
+    dp->xi2_data = p;
+    dp->xi2_data_len = n;
+    dp->xi2_data_off = 0;
+}
+
+/* Frees and forgets the display's pending raw reply payload. */
+__unsafe static void xi2_clear_payload(XDisplayImpl *dp)
+{
+    free(dp->xi2_data);
+    dp->xi2_data = NULL;
+    dp->xi2_data_len = dp->xi2_data_off = 0;
+}
+
+/* Serves the next slice of the raw reply payload and zero-pads the tail. */
+__unsafe static void xi2_payload_copy(XDisplayImpl *dp, char *data,
+                                      size_t size, size_t n)
+{
+    if (n && dp->xi2_data)
+        mw_memcpy(data, ((unsigned char *__unsafe_indexable)dp->xi2_data) + dp->xi2_data_off, n);
+    if (n < size)
+        mw_memset(((char *__unsafe_indexable)data) + n, 0, size - n);
+}
+
+/* Captured request bytes live in XDisplayImpl as an unannotated _Unchecked
+ * pointer with a separate length; read through this bounds-checked accessor. */
+__unsafe static unsigned xi_req_u8(XDisplayImpl *dp, int off)
+{
+    if (!dp->xi2_req || off < 0 || off >= dp->xi2_req_len) return 0;
+    return ((const unsigned char *__unsafe_indexable)dp->xi2_req)[off];
+}
+
+/* Wire request bytes arrive through the unannotated MwExtOps callback
+ * signature; this accessor checks the explicit length before indexing. */
+__unsafe static unsigned xi_wire_u8(const unsigned char *req, size_t len, size_t off)
+{
+    if (!req || off >= len) return 0;
+    return ((const unsigned char *__unsafe_indexable)req)[off];
+}
+
 static void xb_u8(struct xibuf *b, unsigned v)
-{__unsafe {  xb_reserve(b, 1); if (!b->oom && b->p) ((unsigned char *__unsafe_indexable)(b->p))[b->len++] = (unsigned char)v;  }}
+{
+    unsigned char x = (unsigned char)v;
+    xb_append(b, &x, 1);
+}
 static void xb_u16(struct xibuf *b, unsigned v)
-{__unsafe { 
-    xb_reserve(b, 2);
-    if (b->oom || !b->p) return;
-    ((unsigned char *__unsafe_indexable)(b->p))[b->len++] = (unsigned char)v;
-    ((unsigned char *__unsafe_indexable)(b->p))[b->len++] = (unsigned char)(v >> 8);
- }}
+{
+    unsigned char x[2];
+    x[0] = (unsigned char)v;
+    x[1] = (unsigned char)(v >> 8);
+    xb_append(b, x, sizeof x);
+}
 static void xb_u32(struct xibuf *b, unsigned v)
-{__unsafe { 
-    xb_reserve(b, 4);
-    if (b->oom || !b->p) return;
-    for (int i = 0; i < 4; i++) ((unsigned char *__unsafe_indexable)(b->p))[b->len++] = (unsigned char)(v >> (8 * i));
- }}
-static void xb_bytes(struct xibuf *b, const void *d, size_t n)
-{__unsafe {  xb_reserve(b, n); if (b->oom || !b->p) return; mw_memcpy(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(b->p)) + (b->len)))), d, n); b->len += n;  }}
+{
+    unsigned char x[4];
+    x[0] = (unsigned char)v;
+    x[1] = (unsigned char)(v >> 8);
+    x[2] = (unsigned char)(v >> 16);
+    x[3] = (unsigned char)(v >> 24);
+    xb_append(b, x, sizeof x);
+}
 /* FP3232: a 32.32 fixed-point value (integral int32, fractional uint32). */
 static void xb_fp3232(struct xibuf *b, double v)
-{__unsafe { 
+{
     int32_t in = (int32_t)v;
     uint32_t fr = (uint32_t)((v - (double)in) * 4294967296.0);
     xb_u32(b, (unsigned)in);
     xb_u32(b, fr);
- }}
+}
 
 /* One class struct.  `length` fields are in 4-byte units. */
 static void add_valuator(struct xibuf *b, int devid, int number,
                          double min, double max, int mode)
-{__unsafe { 
+{
     xb_u16(b, MW_XI_VALUATOR_CLASS); xb_u16(b, 11);
     xb_u16(b, devid); xb_u16(b, number);
     xb_u32(b, 0);                       /* label atom */
     xb_fp3232(b, min); xb_fp3232(b, max); xb_fp3232(b, 0.0);
     xb_u32(b, 0);                       /* resolution */
     xb_u16(b, mode); xb_u16(b, 0);      /* mode + pad */
- }}
+}
 
 static void add_buttons(struct xibuf *b, int devid, int nbuttons)
-{__unsafe { 
+{
     int maskbytes = ((nbuttons + 7) / 8 + 3) & ~3;
     xb_u16(b, MW_XI_BUTTON_CLASS); xb_u16(b, (unsigned)(8 + maskbytes + 4 * nbuttons) / 4);
     xb_u16(b, devid); xb_u16(b, nbuttons);
     for (int i = 0; i < maskbytes; i++) xb_u8(b, 0);   /* current button state */
     for (int i = 0; i < nbuttons; i++) xb_u32(b, 0);   /* labels */
- }}
+}
 
 static void add_keys(struct xibuf *b, int devid, int first, int last)
-{__unsafe { 
+{
     int n = last - first + 1;
     xb_u16(b, MW_XI_KEY_CLASS); xb_u16(b, (unsigned)(8 + 4 * n) / 4);
     xb_u16(b, devid); xb_u16(b, n);
     for (int k = first; k <= last; k++) xb_u32(b, (unsigned)k);
- }}
+}
 
 static void add_touch(struct xibuf *b, int devid, int ntouch)
-{__unsafe { 
+{
     xb_u16(b, MW_XI_TOUCH_CLASS); xb_u16(b, 2);
     xb_u16(b, devid); xb_u8(b, MW_XI_DIRECT_TOUCH); xb_u8(b, ntouch);
- }}
+}
 
 static void add_device(struct xibuf *b, int id, int use, int attach,
-                       const char *name, int nclasses)
-{__unsafe { 
+                       const char *__null_terminated name, int nclasses)
+{
     int nl = (int)strlen(name);
     xb_u16(b, id); xb_u16(b, use); xb_u16(b, attach);
     xb_u16(b, nclasses); xb_u16(b, nl); xb_u8(b, 1); xb_u8(b, 0);
-    xb_bytes(b, (const void *)mw_cstr(name), (size_t)nl);
+    xb_append_cstr(b, name, (size_t)nl);
     for (int i = nl; (i & 3); i++) xb_u8(b, 0);
- }}
+}
 
 /* The device set reflects the Wayland seat: the pointer/keyboard pair is
  * always there, and a touch device appears only when the seat advertises the
  * touch capability.  Classes give clients the axes/buttons/keys they expect. */
 static void build_device_info(Display *d, int filter, int *count, size_t *len)
-{__unsafe { 
+{
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     int have_touch = (dp->seat_caps & WL_SEAT_CAPABILITY_TOUCH) != 0;
     int sw = MWSCR(d)->width > 0 ? MWSCR(d)->width : 1024;
@@ -153,65 +266,69 @@ static void build_device_info(Display *d, int filter, int *count, size_t *len)
 
     struct xi_dev devs[6];
     int nd = 0;
-    ((struct xi_dev *__unsafe_indexable)(devs))[nd++] = (struct xi_dev){2, MW_XI_MASTER_POINTER, 3, 1, "Virtual core pointer"};
-    ((struct xi_dev *__unsafe_indexable)(devs))[nd++] = (struct xi_dev){3, MW_XI_MASTER_KEYBOARD, 2, 2, "Virtual core keyboard"};
-    ((struct xi_dev *__unsafe_indexable)(devs))[nd++] = (struct xi_dev){4, MW_XI_SLAVE_POINTER, 2, 1, "Virtual core XTEST pointer"};
-    ((struct xi_dev *__unsafe_indexable)(devs))[nd++] = (struct xi_dev){5, MW_XI_SLAVE_KEYBOARD, 3, 2, "Virtual core XTEST keyboard"};
+    devs[nd++] = (struct xi_dev){2, MW_XI_MASTER_POINTER, 3, 1, "Virtual core pointer"};
+    devs[nd++] = (struct xi_dev){3, MW_XI_MASTER_KEYBOARD, 2, 2, "Virtual core keyboard"};
+    devs[nd++] = (struct xi_dev){4, MW_XI_SLAVE_POINTER, 2, 1, "Virtual core XTEST pointer"};
+    devs[nd++] = (struct xi_dev){5, MW_XI_SLAVE_KEYBOARD, 3, 2, "Virtual core XTEST keyboard"};
     if (have_touch)
-        ((struct xi_dev *__unsafe_indexable)(devs))[nd++] = (struct xi_dev){MW_XI_TOUCH_ID, MW_XI_SLAVE_POINTER, 2, 3, "Wayland touch"};
+        devs[nd++] = (struct xi_dev){MW_XI_TOUCH_ID, MW_XI_SLAVE_POINTER, 2, 3, "Wayland touch"};
 
     struct xibuf b = {0};
     int n = 0;
     for (int i = 0; i < nd; i++) {
-        if (filter && ((struct xi_dev *__unsafe_indexable)(devs))[i].id != filter) continue;
-        int nclasses = ((struct xi_dev *__unsafe_indexable)(devs))[i].kind == 1 ? 5 : ((struct xi_dev *__unsafe_indexable)(devs))[i].kind == 2 ? 1 : 3;
-        add_device(&b, ((struct xi_dev *__unsafe_indexable)(devs))[i].id, ((struct xi_dev *__unsafe_indexable)(devs))[i].use, ((struct xi_dev *__unsafe_indexable)(devs))[i].attach, ((struct xi_dev *__unsafe_indexable)(devs))[i].name, nclasses);
-        switch (((struct xi_dev *__unsafe_indexable)(devs))[i].kind) {
+        const struct xi_dev *dev = &devs[i];
+        if (filter && dev->id != filter) continue;
+        int nclasses = dev->kind == 1 ? 5 : dev->kind == 2 ? 1 : 3;
+        add_device(&b, dev->id, dev->use, dev->attach, dev->name, nclasses);
+        switch (dev->kind) {
         case 1:  /* pointer: two absolute axes, two scroll axes, three buttons */
-            add_valuator(&b, ((struct xi_dev *__unsafe_indexable)(devs))[i].id, 0, 0, sw, MW_XI_MODE_ABSOLUTE);
-            add_valuator(&b, ((struct xi_dev *__unsafe_indexable)(devs))[i].id, 1, 0, sh, MW_XI_MODE_ABSOLUTE);
-            add_valuator(&b, ((struct xi_dev *__unsafe_indexable)(devs))[i].id, 2, -1, 1, MW_XI_MODE_RELATIVE);  /* hscroll */
-            add_valuator(&b, ((struct xi_dev *__unsafe_indexable)(devs))[i].id, 3, -1, 1, MW_XI_MODE_RELATIVE);  /* vscroll */
-            add_buttons(&b, ((struct xi_dev *__unsafe_indexable)(devs))[i].id, 3);
+            add_valuator(&b, dev->id, 0, 0, sw, MW_XI_MODE_ABSOLUTE);
+            add_valuator(&b, dev->id, 1, 0, sh, MW_XI_MODE_ABSOLUTE);
+            add_valuator(&b, dev->id, 2, -1, 1, MW_XI_MODE_RELATIVE);  /* hscroll */
+            add_valuator(&b, dev->id, 3, -1, 1, MW_XI_MODE_RELATIVE);  /* vscroll */
+            add_buttons(&b, dev->id, 3);
             break;
         case 2:  /* keyboard */
-            add_keys(&b, ((struct xi_dev *__unsafe_indexable)(devs))[i].id, 8, 255);
+            add_keys(&b, dev->id, 8, 255);
             break;
         default: /* touch: direct mode, normalised x/y */
-            add_touch(&b, ((struct xi_dev *__unsafe_indexable)(devs))[i].id, 10);
-            add_valuator(&b, ((struct xi_dev *__unsafe_indexable)(devs))[i].id, 0, 0, 1, MW_XI_MODE_ABSOLUTE);
-            add_valuator(&b, ((struct xi_dev *__unsafe_indexable)(devs))[i].id, 1, 0, 1, MW_XI_MODE_ABSOLUTE);
+            add_touch(&b, dev->id, 10);
+            add_valuator(&b, dev->id, 0, 0, 1, MW_XI_MODE_ABSOLUTE);
+            add_valuator(&b, dev->id, 1, 0, 1, MW_XI_MODE_ABSOLUTE);
             break;
         }
         n++;
     }
     if (b.oom) {
-        free(b.p);
-        b.p = NULL;
-        b.len = 0;
+        xb_discard(&b);
         n = 0;
     }
     *count = n;
     *len = b.len;
-    free(dp->xi2_data);
-    dp->xi2_data = b.p;
-    dp->xi2_data_len = b.len;
-    dp->xi2_data_off = 0;
- }}
+    xi2_take_payload(dp, &b);
+}
 
-static MwXiSelect *xi_select_find(Display *d, Window win, bool create);
+static MwXiSelect *_Nullable xi_select_find(Display *d, Window win, bool create);
 
 int mw_xi2_reply(Display *d, void *repbuf)
-{__unsafe { 
+{
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
-    unsigned char *__single req = ((unsigned char *__single)(dp->xi2_req));
-    if (!req || dp->xi2_req_len < 4 || ((unsigned char *__unsafe_indexable)(req))[0] != MW_XI_OPCODE) return False;
+    if (!dp->xi2_req || dp->xi2_req_len < 4 ||
+        xi_req_u8(dp, 0) != MW_XI_OPCODE) return False;
     int req_len = dp->xi2_req_len;
-    unsigned char *__single rep = ((unsigned char *__single)(repbuf));
-    mw_memset(rep, 0, 32);
-    unsigned minor = ((unsigned char *__unsafe_indexable)(req))[1];
-    ((unsigned char *__unsafe_indexable)(rep))[0] = 1;              /* X_Reply */
-    ((unsigned char *__unsafe_indexable)(rep))[1] = (unsigned char)minor;
+    struct xi_reply *rep = xi_reply_view(repbuf);
+    memset(rep->b, 0, sizeof rep->b);
+    unsigned minor = xi_req_u8(dp, 1);
+    int filter = req_len >= 8 ? (int)(xi_req_u8(dp, 4) |
+                                      (xi_req_u8(dp, 5) << 8)) : 0;
+    uint32_t sel_win = 0;
+    if (req_len >= 8)
+        sel_win = (uint32_t)xi_req_u8(dp, 4) |
+                  ((uint32_t)xi_req_u8(dp, 5) << 8) |
+                  ((uint32_t)xi_req_u8(dp, 6) << 16) |
+                  ((uint32_t)xi_req_u8(dp, 7) << 24);
+    rep->b[0] = 1;              /* X_Reply */
+    rep->b[1] = (unsigned char)minor;
     dp->xi2_req = NULL;      /* answered */
     if (MW_TRACE())
         fprintf(stderr, "MW: XI2 request minor=%u -> reply\n", minor);
@@ -220,7 +337,7 @@ int mw_xi2_reply(Display *d, void *repbuf)
     case MW_XI_GET_EXT_VERSION:      /* legacy XInput version query */
         put16(rep, 8, 2);            /* major_version */
         put16(rep, 10, 4);           /* minor_version */
-        ((unsigned char *__unsafe_indexable)(rep))[12] = 1;                 /* present */
+        rep->b[12] = 1;                 /* present */
         return True;
     case MW_XI_QUERY_VERSION:
         put16(rep, 8, 2);
@@ -228,7 +345,6 @@ int mw_xi2_reply(Display *d, void *repbuf)
         return True;
     case MW_XI_QUERY_DEVICE: {
         /* xXIQueryDeviceReq: reqType, ReqType, length, then deviceid. */
-        int filter = req_len >= 8 ? ((int)((unsigned char *__unsafe_indexable)(req))[4] | ((int)((unsigned char *__unsafe_indexable)(req))[5] << 8)) : 0;
         int count = 0; size_t len = 0;
         build_device_info(d, filter, &count, &len);
         if (MW_TRACE())
@@ -246,15 +362,12 @@ int mw_xi2_reply(Display *d, void *repbuf)
         put32(rep, 4, 0);                     /* no such property */
         return True;
     case MW_XI_GET_SELECTED_EVENTS: {
-        uint32_t w32 = 0;
-        if (req_len >= 8)
-            mw_memcpy(&w32, ((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(req)) + (4)))), 4);    /* a CARD32 on the wire; Window is 64-bit */
-        Window win = w32;
-        MwXiSelect *__single s = ((MwXiSelect *__single)(xi_select_find(d, win, false)));
+        Window win = sel_win;
+        MwXiSelect *_Nullable s = xi_select_find(d, win, false);
         int any = 0;
-        if (s) for (int i = 0; i < 4; i++) if (((uint32_t *__unsafe_indexable)(s->mask))[i]) any = 1;
-        if (dp->xi2_data) { free(dp->xi2_data); dp->xi2_data = NULL; }
-        if (!any) {
+        if (s) for (int i = 0; i < 4; i++) if (s->mask[i]) any = 1;
+        xi2_clear_payload(dp);
+        if (!any || !s) {
             put16(rep, 8, 0);
             put32(rep, 4, 0);
             return True;
@@ -263,15 +376,11 @@ int mw_xi2_reply(Display *d, void *repbuf)
          * request layer merges XISelectEvents' per-device masks, so a single
          * union is all we can report back. */
         unsigned char buf[20];
-        ((unsigned char *__unsafe_indexable)(buf))[0] = 0; ((unsigned char *__unsafe_indexable)(buf))[1] = 0;              /* deviceid = XIAllDevices */
-        ((unsigned char *__unsafe_indexable)(buf))[2] = 4; ((unsigned char *__unsafe_indexable)(buf))[3] = 0;              /* mask_len, in 4-byte words (16 bytes) */
-        mw_memcpy(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(buf)) + (4)))), s->mask, 16);
-        dp->xi2_data = malloc(sizeof buf);
-        if (dp->xi2_data) {
-            mw_memcpy(dp->xi2_data, buf, sizeof buf);
-            dp->xi2_data_len = sizeof buf;
-            dp->xi2_data_off = 0;
-        }
+        memset(buf, 0, sizeof buf);
+        buf[2] = 4;                           /* mask_len, in 4-byte words (16 bytes) */
+        for (int i = 0; i < 16; i++)
+            buf[4 + i] = (unsigned char)(s->mask[i / 4] >> (8 * (i % 4)));
+        xi2_set_payload(dp, buf, sizeof buf);
         put16(rep, 8, 1);                    /* num_masks */
         put32(rep, 4, (unsigned)(sizeof buf / 4));
         return True;
@@ -279,70 +388,69 @@ int mw_xi2_reply(Display *d, void *repbuf)
     default:
         return True;                          /* empty reply, no data */
     }
- }}
+}
 
 /* Serve the variable-length payload of a synthesised reply.  Returns -1 when
  * the pending data is not ours, so the caller can fall back. */
 int mw_xi2_read(Display *d, char *data, size_t size)
-{__unsafe { 
+{
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (!dp->xi2_data) return -1;
     size_t avail = dp->xi2_data_len - dp->xi2_data_off;
     size_t n = size < avail ? size : avail;
-    if (n) mw_memcpy(data, ((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(dp->xi2_data)) + (dp->xi2_data_off)))), n);
-    if (n < size) mw_memset(((char *)mw_forge((( (char *__unsafe_indexable)(data)) + (n)))), 0, size - n);
+    xi2_payload_copy(dp, data, size, n);
     dp->xi2_data_off += n;
-    if (dp->xi2_data_off >= dp->xi2_data_len) {
-        free(dp->xi2_data);
-        dp->xi2_data = NULL;
-        dp->xi2_data_len = dp->xi2_data_off = 0;
-    }
+    if (dp->xi2_data_off >= dp->xi2_data_len)
+        xi2_clear_payload(dp);
     return (int)size;
- }}
+}
 
 void mw_xi2_forget_request(Display *d)
-{__unsafe { 
+{
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     dp->xi2_req = NULL;
-    if (dp->xi2_data) {
-        free(dp->xi2_data);
-        dp->xi2_data = NULL;
-        dp->xi2_data_len = dp->xi2_data_off = 0;
-    }
- }}
+    xi2_clear_payload(dp);
+}
 
 /* --------------------------------------------------- events / selection */
 
 int mw_xi2_touch_device(Display *d)
-{__unsafe { 
+{
     return (MWD(d)->seat_caps & WL_SEAT_CAPABILITY_TOUCH) ? MW_XI_TOUCH_ID : 0;
- }}
+}
 
 void mw_xi2_window_gone(Display *d, Window w)
-{__unsafe { 
+{
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
-    MwXiSelect **__single pp = ((MwXiSelect **__single)(&dp->xi_selects));
-    while (*pp) {
-        if ((*pp)->win == w) {
-            MwXiSelect *__single dead = ((MwXiSelect *__single)(*pp));
-            *pp = dead->next;
-            free(dead);
+    MwXiSelect *__single prev = NULL;
+    MwXiSelect *__single s = ((MwXiSelect *__single)(dp->xi_selects));
+    while (s) {
+        MwXiSelect *__single next = ((MwXiSelect *__single)(s->next));
+        if (s->win == w) {
+            if (prev) prev->next = next;
+            else dp->xi_selects = next;
+            free(s);
             return;
         }
-        pp = &(*pp)->next;
+        prev = s;
+        s = next;
     }
- }}
+}
 
 void mw_xi2_fini(Display *d)
-{__unsafe { 
+{
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     MwXiSelect *__single s = ((MwXiSelect *__single)(dp->xi_selects));
-    while (s) { MwXiSelect *__single n = ((MwXiSelect *__single)(s->next)); free(s); s = n; }
+    while (s) {
+        MwXiSelect *__single n = ((MwXiSelect *__single)(s->next));
+        free(s);
+        s = n;
+    }
     dp->xi_selects = NULL;
- }}
+}
 
-static MwXiSelect *xi_select_find(Display *d, Window win, bool create)
-{__unsafe { 
+static MwXiSelect *_Nullable xi_select_find(Display *d, Window win, bool create)
+{
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     for (MwXiSelect *__single s = ((MwXiSelect *__single)(dp->xi_selects)); s; s = s->next)
         if (s->win == win) return s;
@@ -353,67 +461,69 @@ static MwXiSelect *xi_select_find(Display *d, Window win, bool create)
     s->next = dp->xi_selects;
     dp->xi_selects = s;
     return s;
- }}
+}
 
 /* XISelectEvents (minor 46): store the union of the requested event masks.  We
  * do not distinguish devices; touch is what matters here. */
 void mw_xi2_request(Display *d, const unsigned char *req, size_t len)
-{__unsafe { 
-    if (len < 4 || ((const unsigned char *__unsafe_indexable)(req))[0] != MW_XI_OPCODE) return;
-    if (((const unsigned char *__unsafe_indexable)(req))[1] != 46 /* X_XISelectEvents */) return;
+{
+    if (len < 4 || xi_wire_u8(req, len, 0) != MW_XI_OPCODE) return;
+    if (xi_wire_u8(req, len, 1) != 46 /* X_XISelectEvents */) return;
     if (len < 12) return;
 
-    uint32_t w32;
-    unsigned short num;
-    mw_memcpy(&w32, ((const unsigned char *)mw_forge((( (const unsigned char *__unsafe_indexable)(req)) + (4)))), 4);            /* a CARD32 on the wire; Window is 64-bit */
-    mw_memcpy(&num, ((const unsigned char *)mw_forge((( (const unsigned char *__unsafe_indexable)(req)) + (8)))), 2);
+    uint32_t w32 = 0;
+    for (size_t i = 0; i < 4; i++)
+        w32 |= (uint32_t)xi_wire_u8(req, len, 4 + i) << (8 * i);
+    unsigned short num = (unsigned short)(xi_wire_u8(req, len, 8) |
+        (xi_wire_u8(req, len, 9) << 8));
     Window win = w32;
 
-    MwXiSelect *__single s = ((MwXiSelect *__single)(xi_select_find(d, win, true)));
+    MwXiSelect *_Nullable s = xi_select_find(d, win, true);
     if (!s) return;
-    mw_memset(s->mask, 0, sizeof s->mask);
+    memset(s->mask, 0, sizeof s->mask);
 
     size_t off = 12;
     for (unsigned i = 0; i < num && off + 4 <= len; i++) {
-        unsigned short mwords;
-        mw_memcpy(&mwords, ((const unsigned char *)mw_forge((( (const unsigned char *__unsafe_indexable)(((const unsigned char *)mw_forge((( (const unsigned char *__unsafe_indexable)(req)) + (off)))))) + (2)))), 2);
+        unsigned short mwords = (unsigned short)(xi_wire_u8(req, len, off + 2) |
+            (xi_wire_u8(req, len, off + 3) << 8));
         off += 4;
         size_t bytes = (size_t)mwords * 4;
         if (off + bytes > len) break;
         for (size_t b = 0; b < bytes; b++) {
+            unsigned char byte = (unsigned char)xi_wire_u8(req, len, off + b);
             for (int k = 0; k < 8; k++) {
-                if (!(((const unsigned char *__unsafe_indexable)(req))[off + b] & (1 << k))) continue;
+                if (!(byte & (1 << k))) continue;
                 unsigned ev = (unsigned)b * 8 + (unsigned)k;
-                if (ev < 128) ((uint32_t *__unsafe_indexable)(s->mask))[ev / 32] |= 1u << (ev % 32);
+                if (ev < 128) s->mask[ev / 32] |= 1u << (ev % 32);
             }
         }
         off += bytes;
     }
     if (MW_TRACE())
         fprintf(stderr, "MW: XISelectEvents win=0x%lx masks=%u now=%08x\n",
-                (unsigned long)win, num, ((uint32_t *__unsafe_indexable)(s->mask))[0]);
- }}
+                (unsigned long)win, num, s->mask[0]);
+}
 
-static bool xi_mask_has(const MwXiSelect *s, int evtype)
-{__unsafe { 
+static bool xi_mask_has(const MwXiSelect *_Nullable s, int evtype)
+{
     if (!s || evtype < 0 || evtype >= 128) return false;
-    return (((const uint32_t *__unsafe_indexable)(s->mask))[evtype / 32] >> (evtype % 32)) & 1u;
- }}
+    return ((s->mask[evtype / 32] >> (evtype % 32)) & 1u) != 0;
+}
 
 bool mw_xi2_selected(Display *d, Window win, int evtype)
-{__unsafe { 
+{
     return xi_mask_has(xi_select_find(d, win, false), evtype);
- }}
+}
 
 /* The window that selected `evtype`, searching from `win` up through its
  * ancestors (XI2 events propagate up the hierarchy). */
 static Window xi_event_target(Display *d, Window win, int evtype)
-{__unsafe { 
+{
     for (MwWindow *__single w = ((MwWindow *__single)(mw_window(d, win))); w; w = w->parent)
         if (xi_mask_has(xi_select_find(d, w->id, false), evtype))
             return w->id;
     return None;
- }}
+}
 
 /* A touch event is an XIDeviceEvent delivered as a GenericEvent cookie.  The
  * masks/values are packed with the struct so XFreeEventData's single free
@@ -426,10 +536,12 @@ struct mw_xi_dev_event {
 };
 
 /* A generic XI2 device event (motion, button, key, touch).  Coordinates are
- * window-relative. */
+ * window-relative.  XEvent is an untagged ABI union and XI2 events are
+ * delivered as GenericEvent cookies, so event construction and union packing
+ * stay in this audited event boundary. */
 void mw_xi2_event(Display *d, Window win, int evtype, int detail,
                   int deviceid, int sourceid, double x, double y, Time time)
-{__unsafe { 
+{__unsafe {
     Window target = xi_event_target(d, win, evtype);
     if (target == None) return;
 
@@ -456,15 +568,15 @@ void mw_xi2_event(Display *d, Window win, int evtype, int detail,
     ev->buttons.mask = NULL;
     ev->valuators.mask_len = 1;
     ev->valuators.mask = e->valuator_mask;
-    ((unsigned char *__unsafe_indexable)(e->valuator_mask))[0] = 0x3;            /* valuators 0 (x) and 1 (y) */
+    ((unsigned char *__unsafe_indexable)(e->valuator_mask))[0] = 0x3;
     ev->valuators.values = e->valuator_values;
     ((double *__unsafe_indexable)(e->valuator_values))[0] = x;
     ((double *__unsafe_indexable)(e->valuator_values))[1] = y;
-    mw_memset(&ev->mods, 0, sizeof ev->mods);
-    mw_memset(&ev->group, 0, sizeof ev->group);
+    memset(&ev->mods, 0, sizeof ev->mods);
+    memset(&ev->group, 0, sizeof ev->group);
 
     XEvent xev;
-    mw_memset(&xev, 0, sizeof xev);
+    memset(&xev, 0, sizeof xev);
     XGenericEventCookie *__single c = ((XGenericEventCookie *__single)(&xev.xcookie));
     c->type = GenericEvent;
     c->extension = MW_XI_OPCODE;
@@ -475,20 +587,21 @@ void mw_xi2_event(Display *d, Window win, int evtype, int detail,
     if (MW_TRACE())
         fprintf(stderr, "MW: XI event evtype=%d detail=%d win=0x%lx (%.0f,%.0f)\n",
                 evtype, detail, (unsigned long)target, x, y);
- }}
+}}
 
 void mw_xi2_touch(Display *d, Window win, int evtype, int touchid, int deviceid,
                   int sourceid, double x, double y, Time time)
-{__unsafe { 
+{
     mw_xi2_event(d, win, evtype, touchid, deviceid, sourceid, x, y, time);
- }}
+}
 
 /* XI_Enter/Leave/FocusIn/FocusOut use xXIEnterEvent (an XIEnterEvent cookie),
- * not the device-event layout. */
+ * not the device-event layout.  Like mw_xi2_event this crosses the untagged
+ * XEvent union and raw cookie allocation boundary. */
 void mw_xi2_crossing(Display *d, Window win, int evtype, int mode, int detail,
                      int deviceid, int sourceid, int focus, double x, double y,
                      Time time)
-{__unsafe { 
+{__unsafe {
     Window target = xi_event_target(d, win, evtype);
     if (target == None) return;
 
@@ -515,11 +628,11 @@ void mw_xi2_crossing(Display *d, Window win, int evtype, int mode, int detail,
     ev->same_screen = True;
     ev->buttons.mask_len = 0;
     ev->buttons.mask = NULL;
-    mw_memset(&ev->mods, 0, sizeof ev->mods);
-    mw_memset(&ev->group, 0, sizeof ev->group);
+    memset(&ev->mods, 0, sizeof ev->mods);
+    memset(&ev->group, 0, sizeof ev->group);
 
     XEvent xev;
-    mw_memset(&xev, 0, sizeof xev);
+    memset(&xev, 0, sizeof xev);
     XGenericEventCookie *__single c = ((XGenericEventCookie *__single)(&xev.xcookie));
     c->type = GenericEvent;
     c->extension = MW_XI_OPCODE;
@@ -530,4 +643,4 @@ void mw_xi2_crossing(Display *d, Window win, int evtype, int mode, int detail,
     if (MW_TRACE())
         fprintf(stderr, "MW: XI crossing evtype=%d mode=%d detail=%d win=0x%lx\n",
                 evtype, mode, detail, (unsigned long)target);
- }}
+}}
