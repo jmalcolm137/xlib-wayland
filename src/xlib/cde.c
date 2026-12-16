@@ -15,6 +15,7 @@
 #include <sys/file.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include <stdatomic.h>
 
 #ifndef MW_ENABLE_CDE
 #define MW_ENABLE_CDE 1
@@ -182,8 +183,9 @@ const char *__null_terminated _Nullable mw_cde_motif_helper(void)
  }
 
 #if MW_ENABLE_CDE
-static void spawn_motif_helper(const char *helper, const char *profile,
-                               const char *target)
+static void spawn_motif_helper(const char *__null_terminated helper,
+                               const char *__null_terminated profile,
+                               const char *__null_terminated target _Noescape)
 {__unsafe { 
     char *argv[] = { (char *)mw_cstr(helper), "decor", "-a", (char *)mw_cstr(profile),
                      "-t", (char *)mw_cstr(target), NULL };
@@ -198,12 +200,13 @@ static void spawn_motif_helper(const char *helper, const char *profile,
  }}
 #endif
 
-void mw_cde_apply_motif_profiles(unsigned long win_id, const char *title,
-                                 const char *app_id, uint32_t mask,
-                                 bool *sent, uint32_t *prev_mask)
-{__unsafe { 
+void mw_cde_apply_motif_profiles(unsigned long win_id,
+                                 const char *__null_terminated _Nullable title,
+                                 const char *__null_terminated _Nullable app_id,
+                                 uint32_t mask, bool *sent, uint32_t *prev_mask)
+{
 #if MW_ENABLE_CDE
-    const char *__single helper = mw_cstr(mw_cde_motif_helper());
+    const char *__null_terminated _Nullable helper = mw_cde_motif_helper();
     if (!helper) return;
     if (*sent && mask == *prev_mask) return;
     if (!*sent && mask == 0) {
@@ -216,9 +219,9 @@ void mw_cde_apply_motif_profiles(unsigned long win_id, const char *title,
                 win_id, mask, title ? title : "(none)");
 
     char target[512];
-    if (title && ((const char *__unsafe_indexable)(title))[0])
+    if (title && title[0])
         snprintf(target, sizeof target, "/%s", title);
-    else if (app_id && ((const char *__unsafe_indexable)(app_id))[0])
+    else if (app_id && app_id[0])
         snprintf(target, sizeof target, "%%%s", app_id);
     else
         return;
@@ -235,7 +238,7 @@ void mw_cde_apply_motif_profiles(unsigned long win_id, const char *title,
         spawn_motif_helper(helper, "default", target);
     for (int i = 0; i < 5; i++) {
         if (mask & (1u << i))
-            spawn_motif_helper(helper, ((const char *const *__unsafe_indexable)(prof_names))[i], target);
+            spawn_motif_helper(helper, prof_names[i], target);
     }
     *sent = true;
     *prev_mask = mask;
@@ -243,19 +246,19 @@ void mw_cde_apply_motif_profiles(unsigned long win_id, const char *title,
     (void)win_id; (void)title; (void)app_id; (void)mask;
     (void)sent; (void)prev_mask;
 #endif
- }}
-
+ }
 #if MW_ENABLE_CDE
-static int g_no_wm_info;
+static _Atomic int g_no_wm_info;
 static pthread_once_t g_wm_info_once = PTHREAD_ONCE_INIT;
 
 static void check_no_wm_info(void)
-{__unsafe { 
+{
     /* Read once without calling unsetenv() (which races with concurrent
      * mw_getenv() calls in multi-threaded processes). */
-    const char *__single e = mw_cstr(mw_getenv("CDE_NO_WM_INFO"));
-    g_no_wm_info = (e && *e) ? 1 : 0;
- }}
+    const char *__null_terminated _Nullable e = mw_secure_getenv("CDE_NO_WM_INFO");
+    atomic_store_explicit(&g_no_wm_info, (e && e[0]) ? 1 : 0,
+                          memory_order_relaxed);
+ }
 #endif
 
 void mw_init_wm_window(Display *d)
@@ -315,7 +318,7 @@ void mw_init_wm_window(Display *d)
     }
 
     pthread_once(&g_wm_info_once, check_no_wm_info);
-    if (g_no_wm_info) return;
+    if (atomic_load_explicit(&g_no_wm_info, memory_order_relaxed)) return;
 
     Atom mwm_info = mw_intern_atom(d, "_MOTIF_WM_INFO", false);
     uint32_t info[2];

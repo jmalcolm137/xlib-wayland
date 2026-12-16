@@ -35,8 +35,9 @@ const char *__null_terminated _Nullable mw_cde_motif_helper(void);
 
 /* Relay Motif decoration/function profile mask to the CDE WM helper (no-op
  * when CDE integration is disabled or CDE_MOTIF_HELPER is unset). */
-void mw_cde_apply_motif_profiles(unsigned long win_id, const char *_Nullable title,
-                                 const char *_Nullable app_id, uint32_t mask,
-                                 bool *sent, uint32_t *prev_mask);
+void mw_cde_apply_motif_profiles(unsigned long win_id,
+                                 const char *__null_terminated _Nullable title,
+                                 const char *__null_terminated _Nullable app_id,
+                                 uint32_t mask, bool *sent, uint32_t *prev_mask);
 
 #endif /* MW_CDE_H */

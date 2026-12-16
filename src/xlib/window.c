@@ -1363,9 +1363,11 @@ int XChangeWindowAttributes(Display *d, Window w, unsigned long mask,
 
 /* XQueryTree allocates a caller-owned Window array returned through a raw
  * double pointer; keep that Xlib ownership boundary audited. */
-Status XQueryTree(Display *d, Window w, Window *root_return, Window *parent_return,
-                  Window **children_return, unsigned int *nchildren_return)
-{__unsafe { 
+Status XQueryTree(Display *d, Window w, Window *_Nullable root_return,
+                  Window *_Nullable parent_return,
+                  Window *_Nullable *children_return,
+                  unsigned int *_Nullable nchildren_return)
+{
     MwWindow *__single win = ((MwWindow *__single)(mw_window(d, w)));
     if (!win) {
         mw_bad_resource(d, BadWindow, X_QueryTree, w);
@@ -1375,15 +1377,21 @@ Status XQueryTree(Display *d, Window w, Window *root_return, Window *parent_retu
     if (parent_return) *parent_return = win->parent ? win->parent->id : None;
     int n = 0;
     for (MwWindow *__single c = ((MwWindow *__single)(win->children)); c; c = c->next_sib) n++;
-    Window *__single arr = ((Window *__single)(n ? malloc(sizeof(Window) * n) : NULL));
-    if (n && !arr) return 0;
+    if (n == 0) {
+        if (children_return) *children_return = NULL;
+        if (nchildren_return) *nchildren_return = 0;
+        return 1;
+    }
+    Window *__bidi_indexable arr = malloc(sizeof(Window) * (size_t)n);
+    if (!arr) return 0;
     int i = 0;
-    for (MwWindow *__single c = ((MwWindow *__single)(win->children)); c; c = c->next_sib) ((Window *__unsafe_indexable)(arr))[i++] = c->id;
-    if (children_return) *children_return = arr; else free(arr);
-    if (nchildren_return) *nchildren_return = n;
+    for (MwWindow *__single c = ((MwWindow *__single)(win->children)); c; c = c->next_sib)
+        arr[i++] = c->id;
+    if (children_return) *children_return = arr;
+    else free(arr);
+    if (nchildren_return) *nchildren_return = (unsigned int)n;
     return 1;
- }}
-
+ }
 Bool XTranslateCoordinates(Display *d, Window src, Window dest,
                            int src_x, int src_y, int *dest_x, int *dest_y,
                            Window *child_return)

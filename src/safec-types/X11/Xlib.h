@@ -64,6 +64,10 @@ int XQueryTextExtents16(Display *d, XID font_ID,
 XIM _Nullable XIMOfIC(XIC ic);
 char **_Nullable XListFonts(Display *dpy, _Xconst char *pattern,
                             int maxnames, int *_Nullable count_return);
+Status XQueryTree(Display *dpy, Window w, Window *_Nullable root_return,
+                  Window *_Nullable parent_return,
+                  Window *_Nullable *children_return,
+                  unsigned int *_Nullable nchildren_return);
 char *_Nullable XGetAtomName(Display *dpy, Atom atom);
 Atom *_Nullable XListProperties(Display *dpy, Window w,
                                 int *_Nullable num_prop_return);

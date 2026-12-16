@@ -10,7 +10,7 @@
    1 src/xlib/aliases.c
   17 src/xlib/atom.c
   14 src/xlib/broker.c
-   7 src/xlib/cde.c
+   5 src/xlib/cde.c
    2 src/xlib/color.c
    8 src/xlib/compat.c
    1 src/xlib/context.c
@@ -36,7 +36,7 @@
    2 src/xlib/smprops.c
    3 src/xlib/utf8.h
    2 src/xlib/util.c
-  10 src/xlib/window.c
+   9 src/xlib/window.c
    6 src/xlib/xcursor_io.h
    2 src/xlib/xdamage.c
    4 src/xlib/xdnd.c
