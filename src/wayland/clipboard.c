@@ -52,23 +52,6 @@ static MwWindow *_Nullable drag_window_for_surface(Display *d, struct wl_surface
     return NULL;
  }
 
-/* Wayland callbacks deliver void * user data; these restore the concrete
- * types this shim registered for them. */
-__unsafe static Display *clip_display(void *data)
-{
-    return (Display *)data;
-}
-
-__unsafe static MwWlOffer *clip_offer_data(void *data)
-{
-    return (MwWlOffer *)data;
-}
-
-__unsafe static MwPrimOffer *clip_prim_offer_data(void *data)
-{
-    return (MwPrimOffer *)data;
-}
-
 /* The UTF-8 helpers return a freshly allocated, NUL-terminated C string;
  * handing that allocated buffer to a C-string return type crosses the
  * string-boundary annotation explicitly. */
@@ -381,7 +364,7 @@ static void prim_offer_mime(void *data, struct zwp_primary_selection_offer_v1 *o
                             const char *__null_terminated mime)
 {
     (void)offer;
-    MwPrimOffer *__single o = clip_prim_offer_data(data);
+    MwPrimOffer *__single o = MW_FORGE_PTR(MwPrimOffer *, data);
     prim_add(o, mime);
     int r = mime_rank(mime);
     if (r >= 0 && r < (o->mime ? mime_rank(o->mime) : 1000)) {
@@ -400,7 +383,7 @@ static void pd_data_offer(void *data, struct zwp_primary_selection_device_v1 *dd
                           struct zwp_primary_selection_offer_v1 *id)
 {
     (void)dd;
-    Display *__single d = clip_display(data);
+    Display *__single d = MW_FORGE_PTR(Display *, data);
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     MwPrimOffer *__single o = ((MwPrimOffer *__single)(calloc(1, sizeof *o)));
     if (!o) return;
@@ -416,7 +399,7 @@ static void pd_selection(void *data, struct zwp_primary_selection_device_v1 *dd,
                          struct zwp_primary_selection_offer_v1 *id)
 {
     (void)dd;
-    Display *__single d = clip_display(data);
+    Display *__single d = MW_FORGE_PTR(Display *, data);
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (id && dp->primary_pending && dp->primary_pending->offer == id) {
         prim_offer_free(dp->primary_offer);
@@ -483,7 +466,7 @@ static void offer_add_mime(MwWlOffer *o, const char *__null_terminated mime)
 static void offer_mime(void *data, struct wl_data_offer *offer,
                        const char *__null_terminated mime)
 {
-    MwWlOffer *__single o = clip_offer_data(data);
+    MwWlOffer *__single o = MW_FORGE_PTR(MwWlOffer *, data);
     (void)offer;
     size_t pfx = strlen(MOTIF_DRAG_MIME_PREFIX);
     if (strncmp(mime, MOTIF_DRAG_MIME_PREFIX, pfx) == 0) {
@@ -517,7 +500,7 @@ static void dnd_offer_action(void *data, struct wl_data_offer *offer,
     (void)offer;
     /* The action the compositor selected; finish() is only valid once there
      * is one. */
-    MwWlOffer *__single o = clip_offer_data(data);
+    MwWlOffer *__single o = MW_FORGE_PTR(MwWlOffer *, data);
     if (o) o->action = action;
  }
 
@@ -686,13 +669,13 @@ static void source_target(void *data, struct wl_data_source *src,
 static void source_send(void *data, struct wl_data_source *src,
                         const char *__null_terminated mime, int32_t fd)
 {
-    Display *__single d = clip_display(data);
+    Display *__single d = MW_FORGE_PTR(Display *, data);
     source_handle_send(d, source_by_wl(d, src), mime, fd);
  }
 
 static void source_cancelled(void *data, struct wl_data_source *src)
 {
-    Display *__single d = clip_display(data);
+    Display *__single d = MW_FORGE_PTR(Display *, data);
     source_handle_cancel(d, source_by_wl(d, src));
  }
 
@@ -700,7 +683,7 @@ static void source_drop(void *data, struct wl_data_source *src)
 {  (void)data; (void)src;  }
 static void source_finished(void *data, struct wl_data_source *src)
 {
-    Display *__single d = clip_display(data);
+    Display *__single d = MW_FORGE_PTR(Display *, data);
     MwWlSource *__single s = source_by_wl(d, src);
     if (s && s->selection == mw_xdnd_selection(d)) {
         mw_xdnd_source_done(d);
@@ -724,13 +707,13 @@ static const struct wl_data_source_listener source_listener = {
 static void prim_source_send(void *data, struct zwp_primary_selection_source_v1 *src,
                              const char *__null_terminated mime, int32_t fd)
 {
-    Display *__single d = clip_display(data);
+    Display *__single d = MW_FORGE_PTR(Display *, data);
     source_handle_send(d, source_by_prim(d, src), mime, fd);
  }
 
 static void prim_source_cancelled(void *data, struct zwp_primary_selection_source_v1 *src)
 {
-    Display *__single d = clip_display(data);
+    Display *__single d = MW_FORGE_PTR(Display *, data);
     source_handle_cancel(d, source_by_prim(d, src));
  }
 
@@ -823,7 +806,7 @@ static void sync_x_owner_primary(Display *d)
 
 static void dd_data_offer(void *data, struct wl_data_device *dd, struct wl_data_offer *id)
 { 
-    Display *__single d = clip_display(data);
+    Display *__single d = MW_FORGE_PTR(Display *, data);
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     (void)dd;
     MwWlOffer *__single o = ((MwWlOffer *__single)(calloc(1, sizeof *o)));
@@ -839,7 +822,7 @@ static void dd_data_offer(void *data, struct wl_data_device *dd, struct wl_data_
 
 static void dd_selection(void *data, struct wl_data_device *dd, struct wl_data_offer *id)
 { 
-    Display *__single d = clip_display(data);
+    Display *__single d = MW_FORGE_PTR(Display *, data);
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     (void)dd;
 
@@ -863,7 +846,7 @@ static void dd_enter(void *data, struct wl_data_device *dd, uint32_t serial,
                      struct wl_surface *s, wl_fixed_t x, wl_fixed_t y,
                      struct wl_data_offer *offer)
 { 
-    Display *__single d = clip_display(data);
+    Display *__single d = MW_FORGE_PTR(Display *, data);
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     (void)dd;
 
@@ -925,7 +908,7 @@ static void dd_enter(void *data, struct wl_data_device *dd, uint32_t serial,
 static void dd_leave(void *data, struct wl_data_device *dd)
 { 
     (void)dd;
-    Display *__single d = clip_display(data);
+    Display *__single d = MW_FORGE_PTR(Display *, data);
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (!dp->drag_active) return;
     dp->drag_active = false;
@@ -946,7 +929,7 @@ static void dd_motion(void *data, struct wl_data_device *dd, uint32_t time,
                       wl_fixed_t x, wl_fixed_t y)
 { 
     (void)dd; (void)time;
-    Display *__single d = clip_display(data);
+    Display *__single d = MW_FORGE_PTR(Display *, data);
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (!dp->drag_active) return;
     dp->drag_x = wl_fixed_to_double(x);
@@ -961,7 +944,7 @@ static void dd_motion(void *data, struct wl_data_device *dd, uint32_t time,
 static void dd_drop(void *data, struct wl_data_device *dd)
 { 
     (void)dd;
-    Display *__single d = clip_display(data);
+    Display *__single d = MW_FORGE_PTR(Display *, data);
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
 
     /* A Motif-to-Motif drag carries no data over Wayland: the transfer is the

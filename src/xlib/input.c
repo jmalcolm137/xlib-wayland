@@ -15,13 +15,6 @@
 
 /* ------------------------------------------------------------- utilities */
 
-/* Wayland callbacks deliver a type-erased void * user-data pointer for the
- * display; restore the concrete type at this audited callback boundary. */
-__unsafe static Display *input_display(void *data)
-{
-    return (Display *)data;
-}
-
 /* Wayland protocol listener registration takes type-erased callback data. */
 #define INPUT_ADD_LISTENER(fn, ...) do { __unsafe { (void)fn(__VA_ARGS__); } } while (0)
 
@@ -352,7 +345,7 @@ static void ptr_enter(void *data, struct wl_pointer *p, uint32_t serial,
                       struct wl_surface *surface, wl_fixed_t sx, wl_fixed_t sy)
 {
     (void)p;
-    Display *__single d = input_display(data);
+    Display *__single d = MW_FORGE_PTR(Display *, data);
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     dp->ptr_enter_serial = serial;
     MwWindow *__single top = ((MwWindow *__single)(mw_input_window_for_surface(d, surface)));
@@ -389,7 +382,7 @@ static void ptr_leave(void *data, struct wl_pointer *p, uint32_t serial,
                       struct wl_surface *surface)
 {
     (void)p; (void)serial;
-    Display *__single d = input_display(data);
+    Display *__single d = MW_FORGE_PTR(Display *, data);
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (dp->open_menu) {
         dp->ptr_defer_active = true;
@@ -517,7 +510,7 @@ static void ptr_motion(void *data, struct wl_pointer *p, uint32_t time,
                        wl_fixed_t sx, wl_fixed_t sy)
 {
     (void)p; (void)time;
-    Display *__single d = input_display(data);
+    Display *__single d = MW_FORGE_PTR(Display *, data);
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     dp->ptr_surf_x = wl_fixed_to_int(sx);
     dp->ptr_surf_y = wl_fixed_to_int(sy);
@@ -584,7 +577,7 @@ static void ptr_button(void *data, struct wl_pointer *p, uint32_t serial,
                        uint32_t time, uint32_t button, uint32_t state)
 {
     (void)p; (void)time;
-    Display *__single d = input_display(data);
+    Display *__single d = MW_FORGE_PTR(Display *, data);
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     unsigned int xbutton = mw_wl_button_to_x(button);
     if (xbutton == 0) return;
@@ -724,7 +717,7 @@ static void ptr_axis(void *data, struct wl_pointer *p, uint32_t time,
 {
     (void)p; (void)time;
     if (axis > 1) return;
-    Display *__single d = input_display(data);
+    Display *__single d = MW_FORGE_PTR(Display *, data);
     MWD(d)->scroll_cont[axis] += wl_fixed_to_double(value) / 10.0;
  }
 
@@ -735,7 +728,7 @@ static void ptr_axis_discrete(void *data, struct wl_pointer *p, uint32_t axis, i
 {
     (void)p;
     if (axis > 1) return;
-    Display *__single d = input_display(data);
+    Display *__single d = MW_FORGE_PTR(Display *, data);
     MWD(d)->scroll_step[axis] += v;
     MWD(d)->scroll_have_step[axis] = true;
  }
@@ -744,7 +737,7 @@ static void ptr_axis_value120(void *data, struct wl_pointer *p, uint32_t axis, i
 {
     (void)p;
     if (axis > 1) return;
-    Display *__single d = input_display(data);
+    Display *__single d = MW_FORGE_PTR(Display *, data);
     MWD(d)->scroll_step[axis] += (double)v / 120.0;
     MWD(d)->scroll_have_step[axis] = true;
  }
@@ -752,7 +745,7 @@ static void ptr_axis_value120(void *data, struct wl_pointer *p, uint32_t axis, i
 static void ptr_frame(void *data, struct wl_pointer *p)
 {
     (void)p;
-    Display *__single d = input_display(data);
+    Display *__single d = MW_FORGE_PTR(Display *, data);
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     for (int a = 0; a < 2; a++) {
         double delta;
@@ -808,7 +801,7 @@ static void touch_down(void *data, struct wl_touch *t, uint32_t serial,
                        wl_fixed_t x, wl_fixed_t y)
 {
     (void)t; (void)serial;
-    Display *__single d = input_display(data);
+    Display *__single d = MW_FORGE_PTR(Display *, data);
     MWD(d)->touch_surface = surface;
     MWD(d)->touch_lx = x;
     MWD(d)->touch_ly = y;
@@ -819,7 +812,7 @@ static void touch_up(void *data, struct wl_touch *t, uint32_t serial,
                      uint32_t time, int32_t id)
 {
     (void)t; (void)serial;
-    Display *__single d = input_display(data);
+    Display *__single d = MW_FORGE_PTR(Display *, data);
     touch_send(d, MWD(d)->touch_surface, MW_XI_TOUCHEND, id,
                MWD(d)->touch_lx, MWD(d)->touch_ly, time);
  }
@@ -828,7 +821,7 @@ static void touch_motion(void *data, struct wl_touch *t, uint32_t time,
                          int32_t id, wl_fixed_t x, wl_fixed_t y)
 {
     (void)t;
-    Display *__single d = input_display(data);
+    Display *__single d = MW_FORGE_PTR(Display *, data);
     MWD(d)->touch_lx = x;
     MWD(d)->touch_ly = y;
     touch_send(d, MWD(d)->touch_surface, MW_XI_TOUCHUPDATE, id, x, y, time);
@@ -869,7 +862,7 @@ static void clear_all_observers(Display *d)
 
 static void seat_caps(void *data, struct wl_seat *seat, uint32_t caps)
 {
-    Display *__single d = input_display(data);
+    Display *__single d = MW_FORGE_PTR(Display *, data);
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     dp->seat_caps = caps;
     if ((caps & WL_SEAT_CAPABILITY_KEYBOARD) && !dp->wl_keyboard) {
@@ -1145,7 +1138,7 @@ static void obs_position(void *data,
                          int32_t relative_x, int32_t relative_y)
 {
     (void)observer; (void)instance;
-    Display *__single d = input_display(data);
+    Display *__single d = MW_FORGE_PTR(Display *, data);
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     MwWindow *__single top = ((MwWindow *__single)(mw_input_window_for_surface(d, surface)));
     if (!top || !top->tl) return;

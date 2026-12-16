@@ -121,9 +121,6 @@ struct _XIC {
 /* Wayland protocol listener registration takes type-erased callback data. */
 #define XIM_ADD_LISTENER(fn, ...) do { __unsafe { (void)fn(__VA_ARGS__); } } while (0)
 
-/* XIM attribute lists pack typed pointers into legacy long values. */
-#define XIM_FORGE(type, v) \
-    ({ type __r; __unsafe { __r = __unsafe_forge_single(type, (void *)(uintptr_t)(v)); } __r; })
 /* Display's active text-input IC is stored as a type-erased void * slot. */
 __unsafe static struct _XIC *xim_display_ic(Display *d)
 {
@@ -197,19 +194,19 @@ static MwToplevel *_Nullable window_toplevel(MwWindow *_Nullable w)
 static void ic_apply_preedit(struct _XIC *ic, const char *__null_terminated key, long value)
 {
     if (KEYEQ(key, XNPreeditStartCallback))
-        ic->preedit_start = XIM_FORGE(XIMCallback *, value);
+        ic->preedit_start = MW_FORGE_PTR(XIMCallback *, value);
     else if (KEYEQ(key, XNPreeditDoneCallback))
-        ic->preedit_done = XIM_FORGE(XIMCallback *, value);
+        ic->preedit_done = MW_FORGE_PTR(XIMCallback *, value);
     else if (KEYEQ(key, XNPreeditDrawCallback))
-        ic->preedit_draw = XIM_FORGE(XIMCallback *, value);
+        ic->preedit_draw = MW_FORGE_PTR(XIMCallback *, value);
     else if (KEYEQ(key, XNPreeditCaretCallback))
-        ic->preedit_caret = XIM_FORGE(XIMCallback *, value);
+        ic->preedit_caret = MW_FORGE_PTR(XIMCallback *, value);
     else if (KEYEQ(key, XNStringConversionCallback))
-        ic->string_conversion = XIM_FORGE(XIMCallback *, value);
+        ic->string_conversion = MW_FORGE_PTR(XIMCallback *, value);
     else if (KEYEQ(key, XNSpotLocation)) {
-        if (value) { const XPoint *p = XIM_FORGE(const XPoint *, value); if (p) ic->spot = *p; ic->have_spot = true; }
+        if (value) { const XPoint *p = MW_FORGE_PTR(const XPoint *, value); if (p) ic->spot = *p; ic->have_spot = true; }
     } else if (KEYEQ(key, XNFontSet))
-        ic->preedit_font = XIM_FORGE(XFontSet, value);
+        ic->preedit_font = MW_FORGE_PTR(XFontSet, value);
     else if (KEYEQ(key, XNForeground)) {
         ic->preedit_fg = (unsigned long)value; ic->have_preedit_fg = true;
     } else if (KEYEQ(key, XNBackground)) {
@@ -217,7 +214,7 @@ static void ic_apply_preedit(struct _XIC *ic, const char *__null_terminated key,
     } else if (KEYEQ(key, XNLineSpace))
         ic->line_space = (int)value;
     else if (KEYEQ(key, XNArea)) {
-        if (value) { const XRectangle *r = XIM_FORGE(const XRectangle *, value); if (r) ic->preedit_area = *r; ic->have_preedit_area = true; }
+        if (value) { const XRectangle *r = MW_FORGE_PTR(const XRectangle *, value); if (r) ic->preedit_area = *r; ic->have_preedit_area = true; }
     } else if (KEYEQ(key, XNPreeditState))
         ic->preedit_state = (XIMPreeditState)value;
  }
@@ -225,19 +222,19 @@ static void ic_apply_preedit(struct _XIC *ic, const char *__null_terminated key,
 static void ic_apply_status(struct _XIC *ic, const char *__null_terminated key, long value)
 {
     if (KEYEQ(key, XNStatusStartCallback))
-        ic->status_start = XIM_FORGE(XIMCallback *, value);
+        ic->status_start = MW_FORGE_PTR(XIMCallback *, value);
     else if (KEYEQ(key, XNStatusDoneCallback))
-        ic->status_done = XIM_FORGE(XIMCallback *, value);
+        ic->status_done = MW_FORGE_PTR(XIMCallback *, value);
     else if (KEYEQ(key, XNStatusDrawCallback))
-        ic->status_draw = XIM_FORGE(XIMCallback *, value);
+        ic->status_draw = MW_FORGE_PTR(XIMCallback *, value);
     else if (KEYEQ(key, XNForeground)) {
         ic->status_fg = (unsigned long)value; ic->have_status_fg = true;
     } else if (KEYEQ(key, XNBackground)) {
         ic->status_bg = (unsigned long)value; ic->have_status_bg = true;
     } else if (KEYEQ(key, XNFontSet))
-        ic->status_font = XIM_FORGE(XFontSet, value);
+        ic->status_font = MW_FORGE_PTR(XFontSet, value);
     else if (KEYEQ(key, XNArea)) {
-        if (value) { const XRectangle *r = XIM_FORGE(const XRectangle *, value); if (r) ic->status_area = *r; ic->have_status_area = true; }
+        if (value) { const XRectangle *r = MW_FORGE_PTR(const XRectangle *, value); if (r) ic->status_area = *r; ic->have_status_area = true; }
     }
  }
 
@@ -264,11 +261,11 @@ static void ic_apply(struct _XIC *ic, const char *__null_terminated key, long va
         if (value && ic->im && ic->im->display)
             ic->tl = window_toplevel(mw_window(ic->im->display, ic->focus));
     } else if (KEYEQ(key, XNPreeditAttributes)) {
-        if (value) ic_apply_list(ic, XIM_FORGE(const MwArg *, value), 1);
+        if (value) ic_apply_list(ic, MW_FORGE_PTR(const MwArg *, value), 1);
     } else if (KEYEQ(key, XNStatusAttributes)) {
-        if (value) ic_apply_list(ic, XIM_FORGE(const MwArg *, value), 2);
+        if (value) ic_apply_list(ic, MW_FORGE_PTR(const MwArg *, value), 2);
     } else if (KEYEQ(key, XNVaNestedList)) {
-        if (value) ic_apply_list(ic, XIM_FORGE(const MwArg *, value), 0);
+        if (value) ic_apply_list(ic, MW_FORGE_PTR(const MwArg *, value), 0);
     } else if (KEYEQ(key, XNResetState)) {
         ic->reset_state = (XIMResetState)value;
     }
@@ -292,7 +289,7 @@ static bool ic_key_known(const char *__null_terminated key)
 
 static void ic_apply_list(struct _XIC *ic, const MwArg *list, int context)
 {
-    for (const MwArg *it = list; it && it->name; it = XIM_FORGE(const MwArg *, (uintptr_t)it + sizeof *it))
+    for (const MwArg *it = list; it && it->name; it = MW_FORGE_PTR(const MwArg *, (uintptr_t)it + sizeof *it))
         ic_apply(ic, it->name, it->value, context);
  }
 
@@ -302,8 +299,8 @@ static void ic_apply_list(struct _XIC *ic, const MwArg *list, int context)
  * legacy raw pointers. */
 static void ic_fill_preedit(struct _XIC *ic, const MwArg *list)
 {
-    for (const MwArg *it = list; it && it->name; it = XIM_FORGE(const MwArg *, (uintptr_t)it + sizeof *it)) {
-        char *__single out = XIM_FORGE(char *, it->value);
+    for (const MwArg *it = list; it && it->name; it = MW_FORGE_PTR(const MwArg *, (uintptr_t)it + sizeof *it)) {
+        char *__single out = MW_FORGE_PTR(char *, it->value);
         if (!out) continue;
         if (KEYEQ(it->name, XNPreeditState)) {
             XIMPreeditState v = ic->preedit_active ? XIMPreeditEnable
@@ -337,8 +334,8 @@ static void ic_fill_preedit(struct _XIC *ic, const MwArg *list)
  * legacy raw pointers. */
 static void ic_fill_status(struct _XIC *ic, const MwArg *list)
 {
-    for (const MwArg *it = list; it && it->name; it = XIM_FORGE(const MwArg *, (uintptr_t)it + sizeof *it)) {
-        char *__single out = XIM_FORGE(char *, it->value);
+    for (const MwArg *it = list; it && it->name; it = MW_FORGE_PTR(const MwArg *, (uintptr_t)it + sizeof *it)) {
+        char *__single out = MW_FORGE_PTR(char *, it->value);
         if (!out) continue;
         if (KEYEQ(it->name, XNArea)) {
             XRectangle *__single r = ((XRectangle *__single)(malloc(sizeof *r)));
@@ -364,14 +361,14 @@ static void ic_fill_status(struct _XIC *ic, const MwArg *list)
 static void call_preedit_start(struct _XIC *ic)
 {
     if (ic->preedit_start && ic->preedit_start->callback)
-        xim_cb_call(ic->preedit_start->callback, XIM_FORGE(XIM, ic),
+        xim_cb_call(ic->preedit_start->callback, MW_FORGE_PTR(XIM, ic),
                     ic->preedit_start->client_data, NULL);
  }
 
 static void call_preedit_done(struct _XIC *ic)
 {
     if (ic->preedit_done && ic->preedit_done->callback)
-        xim_cb_call(ic->preedit_done->callback, XIM_FORGE(XIM, ic),
+        xim_cb_call(ic->preedit_done->callback, MW_FORGE_PTR(XIM, ic),
                     ic->preedit_done->client_data, NULL);
  }
 
@@ -414,7 +411,7 @@ static void call_preedit_caret(struct _XIC *ic, int pos)
     c.position = pos;
     c.direction = XIMAbsolutePosition;
     c.style = XIMIsPrimary;
-    xim_cb_call(ic->preedit_caret->callback, XIM_FORGE(XIM, ic),
+    xim_cb_call(ic->preedit_caret->callback, MW_FORGE_PTR(XIM, ic),
                 ic->preedit_caret->client_data, &c);
  }
 
@@ -565,7 +562,7 @@ static void ti_disable(Display *d)
 static void ti_enter(void *data, struct zwp_text_input_v3 *ti, struct wl_surface *s)
 {
     (void)ti; (void)s;
-    Display *__single d = XIM_FORGE(Display *, data);
+    Display *__single d = MW_FORGE_PTR(Display *, data);
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     dp->text_input_entered = true;
     if (MW_TRACE()) fprintf(stderr, "MW: XIM ti_enter\n");
@@ -581,7 +578,7 @@ static void ti_enter(void *data, struct zwp_text_input_v3 *ti, struct wl_surface
 static void ti_leave(void *data, struct zwp_text_input_v3 *ti, struct wl_surface *s)
 {
     (void)ti; (void)s;
-    Display *__single d = XIM_FORGE(Display *, data);
+    Display *__single d = MW_FORGE_PTR(Display *, data);
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     dp->text_input_entered = false;
     struct _XIC *__single ic = xim_display_ic(d);
@@ -597,7 +594,7 @@ static void ti_preedit_string(void *data, struct zwp_text_input_v3 *ti,
                               int32_t cursor_end)
 {
     (void)ti;
-    Display *__single d = XIM_FORGE(Display *, data);
+    Display *__single d = MW_FORGE_PTR(Display *, data);
     struct _XIC *__single ic = xim_display_ic(d);
     if (!ic) return;
     free(ic->pend.preedit);
@@ -611,7 +608,7 @@ static void ti_commit_string(void *data, struct zwp_text_input_v3 *ti,
                              const char *text)
 {
     (void)ti;
-    Display *__single d = XIM_FORGE(Display *, data);
+    Display *__single d = MW_FORGE_PTR(Display *, data);
     struct _XIC *__single ic = xim_display_ic(d);
     if (!ic) return;
     free(ic->pend.commit);
@@ -623,7 +620,7 @@ static void ti_delete_surrounding_text(void *data, struct zwp_text_input_v3 *ti,
 {
 #define MW_XIM_DELETE_MAX 4096u
     (void)ti;
-    Display *__single d = XIM_FORGE(Display *, data);
+    Display *__single d = MW_FORGE_PTR(Display *, data);
     struct _XIC *__single ic = xim_display_ic(d);
     if (!ic) return;
     if (before_length > MW_XIM_DELETE_MAX) before_length = MW_XIM_DELETE_MAX;
@@ -688,7 +685,7 @@ static void send_keys(Display *d, KeySym ks, uint32_t count)
 static void ti_done(void *data, struct zwp_text_input_v3 *ti, uint32_t serial)
 {
     (void)ti; (void)serial;
-    Display *__single d = XIM_FORGE(Display *, data);
+    Display *__single d = MW_FORGE_PTR(Display *, data);
     struct _XIC *__single ic = xim_display_ic(d);
     if (!ic) return;
     if (ic->pend.before || ic->pend.after || ic->pend.commit)

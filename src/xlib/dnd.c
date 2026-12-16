@@ -122,12 +122,6 @@ __unsafe static uint32_t dnd_prop_u32(const unsigned char *data)
     return v;
 }
 
-/* Wayland callback data is Display * in this bridge. */
-__unsafe static Display *dnd_display(void *data)
-{
-    return (Display *)data;
-}
-
 /* Extract the 16-bit little-endian target index from raw property bytes. */
 __unsafe static unsigned dnd_target_index(const unsigned char *data)
 {
@@ -736,18 +730,18 @@ static void dnd_src_send(void *data, struct wl_data_source *src,
                          const char *__null_terminated mime, int32_t fd)
 {
     (void)src;
-    Display *__single d = dnd_display(data);
+    Display *__single d = MW_FORGE_PTR(Display *, data);
     if (!mw_dnd_source_send(d, mime, fd)) close(fd);
  }
 
 static void dnd_src_cancelled(void *data, struct wl_data_source *src)
-{  (void)src; TR("source cancelled\n"); mw_dnd_source_done(dnd_display(data));  }
+{  (void)src; TR("source cancelled\n"); mw_dnd_source_done(MW_FORGE_PTR(Display *, data));  }
 
 static void dnd_src_drop(void *data, struct wl_data_source *src)
 {  (void)data; (void)src;  }
 
 static void dnd_src_finished(void *data, struct wl_data_source *src)
-{  (void)src; TR("source finished\n"); mw_dnd_source_done(dnd_display(data));  }
+{  (void)src; TR("source finished\n"); mw_dnd_source_done(MW_FORGE_PTR(Display *, data));  }
 
 static void dnd_src_action(void *data, struct wl_data_source *src, uint32_t a)
 {  (void)data; (void)src; (void)a;  }

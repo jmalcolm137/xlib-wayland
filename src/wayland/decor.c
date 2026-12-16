@@ -164,17 +164,11 @@ void mw_apply_motif_functions(Display *d, MwWindow *win)
                                 &tl->motif_profiles_mask);
 }
 
-/* Wayland listener callbacks pass the user data as void *. */
-static MwToplevel *tl_from_data(void *data)
-{__unsafe {
-    return (MwToplevel *)data;
-}}
-
 static void deco_configure(void *data, struct zxdg_toplevel_decoration_v1 *d,
                            uint32_t mode)
 {
     (void)d;
-    MwToplevel *tl = tl_from_data(data);
+    MwToplevel *tl = MW_FORGE_PTR(MwToplevel *, data);
     if (!tl->win) return;
     if (MW_TRACE())
         fprintf(stderr, "MW: deco configure 0x%lx mode=%u (undecorated=%d)\n",

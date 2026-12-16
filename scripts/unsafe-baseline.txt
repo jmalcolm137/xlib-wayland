@@ -1,8 +1,7 @@
   14 src/raster/raster_cairo.c
-   9 src/wayland/clipboard.c
-   1 src/wayland/decor.c
-  16 src/wayland/surface.c
-   4 src/wayland/wl.c
+   6 src/wayland/clipboard.c
+  14 src/wayland/surface.c
+   3 src/wayland/wl.c
    3 src/xcursor/xcursor.c
    3 src/xext/xext.c
    4 src/xfixes/xfixes.c
@@ -16,16 +15,16 @@
    1 src/xlib/context.c
    2 src/xlib/cursor.c
    4 src/xlib/display.c
-  11 src/xlib/dnd.c
+  10 src/xlib/dnd.c
    1 src/xlib/drawing.c
   13 src/xlib/event.c
    1 src/xlib/extension.c
    5 src/xlib/fdio.c
    5 src/xlib/font.c
    8 src/xlib/image.c
-   8 src/xlib/input.c
-   3 src/xlib/internal.h
-   4 src/xlib/keyboard.c
+   7 src/xlib/input.c
+   4 src/xlib/internal.h
+   3 src/xlib/keyboard.c
   10 src/xlib/keymap.c
   11 src/xlib/mw_safe.h
    7 src/xlib/region.c
@@ -44,7 +43,7 @@
    3 src/xlib/xfixes.c
    1 src/xlib/xftbridge.c
    8 src/xlib/xi2.c
-  20 src/xlib/xim.c
+  19 src/xlib/xim.c
    3 src/xlib/xkb.c
    7 src/xlib/xlibint.c
    6 src/xlib/xmb.c

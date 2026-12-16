@@ -26,18 +26,6 @@ static uint32_t proxy_version(void *p) {__unsafe {
     return p ? wl_proxy_get_version((struct wl_proxy *)p) : 0;
  }}
 
-/* Wayland callbacks deliver type-erased void * user data for a toplevel. */
-__unsafe static MwToplevel *tl_from_data(void *data)
-{
-    return (MwToplevel *)data;
-}
-
-/* Wayland buffer release callbacks deliver type-erased MwBuf * user data. */
-__unsafe static MwBuf *buf_from_data(void *data)
-{
-    return (MwBuf *)data;
-}
-
 /* Wayland protocol listener registration takes type-erased callback data. */
 #define SURF_ADD_LISTENER(fn, ...) do { __unsafe { (void)fn(__VA_ARGS__); } } while (0)
 
@@ -61,7 +49,7 @@ static const struct xdg_toplevel_listener toplevel_listener = {
 
 static void xs_configure(void *data, struct xdg_surface *xs, uint32_t serial)
 {
-    MwToplevel *__single tl = tl_from_data(data);
+    MwToplevel *__single tl = MW_FORGE_PTR(MwToplevel *, data);
     MwWindow *__single win = ((MwWindow *__single)(tl->win));
     if (!win) return;
     if (tl->is_popup)
@@ -101,7 +89,7 @@ static const struct xdg_surface_listener xdg_surface_listener = {
 static void buf_release(void *data, struct wl_buffer *b)
 {
     (void)b;
-    MwBuf *__single buf = buf_from_data(data);
+    MwBuf *__single buf = MW_FORGE_PTR(MwBuf *, data);
     buf->busy = false;
     if (MW_TRACE()) fprintf(stderr, "MW: buffer release idx=%d\n", buf->idx);
     MwToplevel *__single tl = ((MwToplevel *__single)(buf->tl));
@@ -124,7 +112,7 @@ static void mw_toplevel_request_frame(MwToplevel *tl);
 static void frame_done(void *data, struct wl_callback *cb, uint32_t t)
 {
     (void)t;
-    MwToplevel *__single tl = tl_from_data(data);
+    MwToplevel *__single tl = MW_FORGE_PTR(MwToplevel *, data);
     wl_callback_destroy(cb);
     tl->frame_cb = NULL;
     MwWindow *__single win = ((MwWindow *__single)(tl->win));
@@ -268,7 +256,7 @@ static void popup_configure(void *data, struct xdg_popup *p, int32_t x, int32_t 
                             int32_t w, int32_t h)
 {
     (void)p;
-    MwToplevel *__single tl = tl_from_data(data);
+    MwToplevel *__single tl = MW_FORGE_PTR(MwToplevel *, data);
     if (MW_TRACE())
         fprintf(stderr, "MW: popup configure placed x=%d y=%d %dx%d\n", x, y, w, h);
     if (w > 0) tl->req_w = w > 32767 ? 32767 : w;
@@ -279,7 +267,7 @@ static void popup_configure(void *data, struct xdg_popup *p, int32_t x, int32_t 
 static void popup_done(void *data, struct xdg_popup *p)
 {
     (void)p;
-    MwToplevel *__single tl = tl_from_data(data);
+    MwToplevel *__single tl = MW_FORGE_PTR(MwToplevel *, data);
     MwWindow *__single win = ((MwWindow *__single)(tl->win));
     if (!win) return;
     if (MW_TRACE())
@@ -1322,7 +1310,7 @@ static void tl_configure(void *data, struct xdg_toplevel *t, int32_t w, int32_t 
 static void tl_close(void *data, struct xdg_toplevel *t)
 {
     (void)t;
-    MwToplevel *__single tl = tl_from_data(data);
+    MwToplevel *__single tl = MW_FORGE_PTR(MwToplevel *, data);
     MwWindow *__single win = ((MwWindow *__single)(tl->win));
     Display *__single d = win ? win->d : NULL;
     if (tl && win && d && mw_motif_no_close(d, win->id))

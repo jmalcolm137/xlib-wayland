@@ -1094,6 +1094,13 @@ void  mw_init_atoms(Display *d);
        __unsafe { __mw_lookup_r = (type *__single)mw_lookup((d), (id), (kind)); } \
        __mw_lookup_r; })
 
+/* Restore a typed pointer from type-erased Wayland/callback data or a legacy
+ * long-valued attribute slot. */
+#define MW_FORGE_PTR(type, v) \
+    ({ type __r; \
+       __unsafe { __r = __unsafe_forge_single(type, (void *)(uintptr_t)(v)); } \
+       __r; })
+
 /* XFontSet is ABI-identical to the internal MwXFont pointer in this shim. */
 #define MW_FONTSET_XFONT(fs) \
     ({ MwXFont *__single _Nullable __mw_fs_font = NULL; \

@@ -12,12 +12,6 @@
 
 /* ---------------------------------------------------------- keyboard */
 
-/* Wayland callback user data is void *; this shim stores the Display * there. */
-__unsafe static Display *kbd_display(void *data)
-{
-    return (Display *)data;
-}
-
 /* XEvent is an untagged union: constructing the typed event member and
  * enqueueing the union is the audited ABI-assembly boundary. */
 __unsafe static void kbd_post_focus(Display *d, int type, Window win)
@@ -51,7 +45,7 @@ static void kbd_keymap(void *data, struct wl_keyboard *kbd, uint32_t format,
                        int32_t fd, uint32_t size)
 {
     (void)kbd;
-    Display *__single d = kbd_display(data);
+    Display *__single d = MW_FORGE_PTR(Display *, data);
     mw_keymap_init_fd(d, fd, size, format);
     close(fd);
  }
@@ -60,7 +54,7 @@ static void kbd_enter(void *data, struct wl_keyboard *kbd, uint32_t serial,
                       struct wl_surface *surface, struct wl_array *keys)
 {
     (void)kbd; (void)serial; (void)keys;
-    Display *__single d = kbd_display(data);
+    Display *__single d = MW_FORGE_PTR(Display *, data);
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     MwWindow *__single w = ((MwWindow *__single)(mw_input_window_for_surface(d, surface)));
     if (MW_TRACE())
@@ -98,7 +92,7 @@ static void kbd_leave(void *data, struct wl_keyboard *kbd, uint32_t serial,
                       struct wl_surface *surface)
 {
     (void)kbd; (void)serial;
-    Display *__single d = kbd_display(data);
+    Display *__single d = MW_FORGE_PTR(Display *, data);
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     MwWindow *__single w = ((MwWindow *__single)(mw_input_window_for_surface(d, surface)));
     if (dp->repeat.key) {
@@ -347,7 +341,7 @@ static void kbd_key(void *data, struct wl_keyboard *kbd, uint32_t serial,
                     uint32_t time, uint32_t key, uint32_t state)
 { 
     (void)kbd; (void)serial; (void)time;
-    Display *__single d = kbd_display(data);
+    Display *__single d = MW_FORGE_PTR(Display *, data);
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     KeyCode kc = (KeyCode)(key + 8);
     /* Protocol v10 adds a "repeated" state so a compositor may drive repeat
@@ -391,7 +385,7 @@ static void kbd_modifiers(void *data, struct wl_keyboard *kbd, uint32_t serial,
                           uint32_t dep, uint32_t lat, uint32_t lock, uint32_t group)
 { 
     (void)kbd; (void)serial;
-    Display *__single d = kbd_display(data);
+    Display *__single d = MW_FORGE_PTR(Display *, data);
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (dp->xkb_state)
         xkb_state_update_mask(dp->xkb_state, dep, lat, lock, 0, 0, group);
@@ -400,7 +394,7 @@ static void kbd_modifiers(void *data, struct wl_keyboard *kbd, uint32_t serial,
 static void kbd_repeat(void *data, struct wl_keyboard *kbd, int32_t rate, int32_t delay)
 { 
     (void)kbd;
-    Display *__single d = kbd_display(data);
+    Display *__single d = MW_FORGE_PTR(Display *, data);
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     int r  = rate  > 0 ? rate  : 0;
     int dl = delay > 0 ? delay : 0;
