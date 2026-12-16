@@ -9,7 +9,7 @@
    8 src/xft/xft.c
    1 src/xlib/aliases.c
   25 src/xlib/atom.c
-  16 src/xlib/broker.c
+  14 src/xlib/broker.c
   11 src/xlib/cde.c
    2 src/xlib/color.c
    8 src/xlib/compat.c
@@ -28,7 +28,7 @@
   13 src/xlib/keymap.c
   11 src/xlib/mw_safe.h
   13 src/xlib/region.c
-  52 src/xlib/render.c
+  49 src/xlib/render.c
   31 src/xlib/resource.c
   17 src/xlib/safec.h
    4 src/xlib/selection.c
@@ -46,7 +46,7 @@
   42 src/xlib/xim.c
    4 src/xlib/xkb.c
    7 src/xlib/xlibint.c
-  13 src/xlib/xmb.c
+   9 src/xlib/xmb.c
    4 src/xlib/xresources.c
    9 src/xlib/xsettings.c
    3 src/xlib/xshape.c

@@ -54,6 +54,34 @@ __unsafe static const unsigned char *req_payload(const unsigned char *b,
         ((const unsigned char *__unsafe_indexable)b) + off);
 }
 
+/* Packed little-endian wire byte accessor for Render request arrays. */
+__unsafe static unsigned req_byte_at(const unsigned char *b, size_t len, size_t off)
+{
+    if (!b || off >= len) return 0;
+    return ((const unsigned char *__unsafe_indexable)b)[off];
+}
+static int req_i16_at(const unsigned char *b, size_t len, size_t off)
+{
+    if (!b || off + 2 > len) return 0;
+    return (short)(req_byte_at(b, len, off) | (req_byte_at(b, len, off + 1) << 8));
+}
+static unsigned req_u32_at(const unsigned char *b, size_t len, size_t off)
+{
+    if (!b || off + 4 > len) return 0;
+    return (unsigned)req_byte_at(b, len, off) |
+           ((unsigned)req_byte_at(b, len, off + 1) << 8) |
+           ((unsigned)req_byte_at(b, len, off + 2) << 16) |
+           ((unsigned)req_byte_at(b, len, off + 3) << 24);
+}
+static int req_mem_eq(const unsigned char *b, size_t len, size_t off,
+                      const char *__counted_by(n) s, size_t n)
+{
+    if (!b || off + n > len) return 0;
+    for (size_t i = 0; i < n; i++)
+        if (req_byte_at(b, len, off + i) != (unsigned char)s[i]) return 0;
+    return 1;
+}
+
 /* Formats with no alpha channel: the destination alpha is implicitly 1.0. */
 static int fmt_is_opaque(int fmt)
 { 
@@ -1018,14 +1046,16 @@ static void a1_normalize(MwSurface *s, int x, int y, int w, int h)
  }}
 
 /* Rasterizes Render composite requests across Cairo/manual pixel paths. */
-static void do_composite_inner(Display *d, MwRenderPicture *dst, MwRenderPicture *src,
-                               MwRenderPicture *mask, int op,
+static void do_composite_inner(Display *d, MwRenderPicture *dst,
+                               MwRenderPicture *_Nullable src,
+                               MwRenderPicture *_Nullable mask, int op,
                                int xs, int ys, int xm, int ym,
                                int xd, int yd, int w, int h);
 
 /* Dispatch entry for Render composite operations. */
-static void do_composite(Display *d, MwRenderPicture *dst, MwRenderPicture *src,
-                         MwRenderPicture *mask, int op,
+static void do_composite(Display *d, MwRenderPicture *dst,
+                         MwRenderPicture *_Nullable src,
+                         MwRenderPicture *_Nullable mask, int op,
                          int xs, int ys, int xm, int ym,
                          int xd, int yd, int w, int h)
 {__unsafe { 
@@ -1396,39 +1426,38 @@ static void req_free_picture(Display *d, const unsigned char *b, size_t len)
 
 /* Decodes packed clip-rectangle wire arrays into the picture pixman region. */
 static void req_clip_rectangles(Display *d, const unsigned char *b, size_t len)
-{__unsafe { 
-    const xRenderSetPictureClipRectanglesReq *__single r = ((const xRenderSetPictureClipRectanglesReq *__single)((const void *)b));
-    if (len < sz_xRenderSetPictureClipRectanglesReq) return;
+{
+    const xRenderSetPictureClipRectanglesReq *__single r = REQ_VIEW(xRenderSetPictureClipRectanglesReq, b, len);
+    if (!r) return;
     MwRenderPicture *__single p = ((MwRenderPicture *__single)(pic(d, r->picture)));
     if (!p) return;
     size_t n = (len - sz_xRenderSetPictureClipRectanglesReq) / 8;
+    size_t base = sz_xRenderSetPictureClipRectanglesReq;
     if (MW_TRACE_RENDER()) {
-        const short *rp0 = (const short *)(((const unsigned char *)mw_forge((( (const unsigned char *__unsafe_indexable)(b)) + (sz_xRenderSetPictureClipRectanglesReq)))));
         fprintf(stderr, "MW: SetPictureClipRectangles pic=0x%lx origin=%d,%d n=%zu hdr=%zu",
                 (unsigned long)r->picture, r->xOrigin, r->yOrigin, n,
                 (size_t)sz_xRenderSetPictureClipRectanglesReq);
-        if (n) fprintf(stderr, " first=%d,%d %ux%u", ((const short *__unsafe_indexable)(rp0))[0], ((const short *__unsafe_indexable)(rp0))[1],
-                       (unsigned short)((const short *__unsafe_indexable)(rp0))[2], (unsigned short)((const short *__unsafe_indexable)(rp0))[3]);
-        fprintf(stderr, " bytes:");
-        for (size_t i = 0; i < len && i < 28; i++) fprintf(stderr, " %02x", ((const unsigned char *__unsafe_indexable)(b))[i]);
+        if (n) fprintf(stderr, " first=%d,%d %ux%u",
+                       req_i16_at(b, len, base), req_i16_at(b, len, base + 2),
+                       (unsigned short)req_i16_at(b, len, base + 4),
+                       (unsigned short)req_i16_at(b, len, base + 6));
         fprintf(stderr, "\n");
     }
     if (p->has_clip) { pixman_region32_fini(&p->clip); p->has_clip = 0; }
-    p->has_clip_mask = 0;               /* the rectangles replace a mask */
+    p->has_clip_mask = 0;
     p->clip_mask = None;
-    /* An empty list is still a clip: it allows nothing. */
     pixman_region32_init(&p->clip);
     p->has_clip = 1;
     if (n == 0) return;
-    const short *rp = (const short *)(((const unsigned char *)mw_forge((( (const unsigned char *__unsafe_indexable)(b)) + (sz_xRenderSetPictureClipRectanglesReq)))));
     for (size_t i = 0; i < n; i++) {
-        int x = ((const short *__unsafe_indexable)(rp))[i*4+0] + r->xOrigin;
-        int y = ((const short *__unsafe_indexable)(rp))[i*4+1] + r->yOrigin;
-        int w = (unsigned short)((const short *__unsafe_indexable)(rp))[i*4+2];
-        int h = (unsigned short)((const short *__unsafe_indexable)(rp))[i*4+3];
+        size_t off = base + i * 8;
+        int x = req_i16_at(b, len, off) + r->xOrigin;
+        int y = req_i16_at(b, len, off + 2) + r->yOrigin;
+        int w = (unsigned short)req_i16_at(b, len, off + 4);
+        int h = (unsigned short)req_i16_at(b, len, off + 6);
         pixman_region32_union_rect(&p->clip, &p->clip, x, y, (unsigned)w, (unsigned)h);
     }
- }}
+ }
 
 static void req_composite(Display *d, const unsigned char *b, size_t len)
 {
@@ -1441,23 +1470,25 @@ static void req_composite(Display *d, const unsigned char *b, size_t len)
 
 /* Decodes packed fill-rectangle wire arrays for composite dispatch. */
 static void req_fill_rectangles(Display *d, const unsigned char *b, size_t len)
-{__unsafe { 
-    const xRenderFillRectanglesReq *__single r = ((const xRenderFillRectanglesReq *__single)((const void *)b));
-    if (len < sz_xRenderFillRectanglesReq) return;
+{
+    const xRenderFillRectanglesReq *__single r = REQ_VIEW(xRenderFillRectanglesReq, b, len);
+    if (!r) return;
     MwRenderPicture *__single dst = pic(d, r->dst);
     if (!dst) return;
     size_t n = (len - sz_xRenderFillRectanglesReq) / 8;
-    const short *rp = (const short *)(((const unsigned char *)mw_forge((( (const unsigned char *__unsafe_indexable)(b)) + (sz_xRenderFillRectanglesReq)))));
+    size_t base = sz_xRenderFillRectanglesReq;
     MwRenderPicture solid;
-    mw_memset(&solid, 0, sizeof solid);
+    memset(&solid, 0, sizeof solid);
     solid.kind = PK_SOLID;
     solid.color = r->color;
     for (size_t i = 0; i < n; i++) {
+        size_t off = base + i * 8;
         do_composite(d, dst, &solid, NULL, r->op,
-                     0, 0, 0, 0, ((const short *__unsafe_indexable)(rp))[i*4+0], ((const short *__unsafe_indexable)(rp))[i*4+1],
-                     (unsigned short)((const short *__unsafe_indexable)(rp))[i*4+2], (unsigned short)((const short *__unsafe_indexable)(rp))[i*4+3]);
+                     0, 0, 0, 0, req_i16_at(b, len, off), req_i16_at(b, len, off + 2),
+                     (unsigned short)req_i16_at(b, len, off + 4),
+                     (unsigned short)req_i16_at(b, len, off + 6));
     }
- }}
+ }
 
 static void req_create_solid(Display *d, const unsigned char *b, size_t len)
 {
@@ -1518,20 +1549,19 @@ static void req_set_transform(Display *d, const unsigned char *b, size_t len)
 
 /* Compares the packed filter-name wire string against known filters. */
 static void req_set_filter(Display *d, const unsigned char *b, size_t len)
-{__unsafe { 
-    const xRenderSetPictureFilterReq *__single r = ((const xRenderSetPictureFilterReq *__single)((const void *)b));
-    if (len < sz_xRenderSetPictureFilterReq) return;
+{
+    const xRenderSetPictureFilterReq *__single r = REQ_VIEW(xRenderSetPictureFilterReq, b, len);
+    if (!r) return;
     MwRenderPicture *__single p = ((MwRenderPicture *__single)(pic(d, r->picture)));
     if (!p) return;
-    const char *name = (const char *)(((const unsigned char *)mw_forge((( (const unsigned char *__unsafe_indexable)(b)) + (sz_xRenderSetPictureFilterReq)))));
+    size_t base = sz_xRenderSetPictureFilterReq;
     size_t nb = r->nbytes;
-    if (nb > len - sz_xRenderSetPictureFilterReq) return;   /* truncated */
-#define FILTER_IS(s) (nb == sizeof(s) - 1 && !mw_memcmp(name, s, nb))
-    if      (FILTER_IS("nearest"))  p->filter = 0;
-    else if (FILTER_IS("bilinear") || FILTER_IS("convolution")) p->filter = 1;
+    if (nb > len - base) return;
+    if (nb == 7 && req_mem_eq(b, len, base, "nearest", 7)) p->filter = 0;
+    else if ((nb == 8 && req_mem_eq(b, len, base, "bilinear", 8)) ||
+             (nb == 11 && req_mem_eq(b, len, base, "convolution", 11))) p->filter = 1;
     else p->filter = -1;
-#undef FILTER_IS
- }}
+ }
 
 static void req_create_glyphset(Display *d, const unsigned char *b, size_t len)
 {
@@ -1567,16 +1597,16 @@ static void req_free_glyphset(Display *d, const unsigned char *b, size_t len)
 /* Decodes the packed glyph-id wire array and removes glyphs from the raw
  * glyph-set table. */
 static void req_free_glyphs(Display *d, const unsigned char *b, size_t len)
-{__unsafe { 
-    if (len < sz_xRenderFreeGlyphsReq) return;
-    const xRenderFreeGlyphsReq *__single r = ((const xRenderFreeGlyphsReq *__single)((const void *)b));
+{
+    const xRenderFreeGlyphsReq *__single r = REQ_VIEW(xRenderFreeGlyphsReq, b, len);
+    if (!r) return;
     MwGlyphSet *__single gs = ((MwGlyphSet *__single)(glyphset(d, r->glyphset)));
     if (!gs) return;
     size_t n = (len - sz_xRenderFreeGlyphsReq) / 4;
-    const CARD32 *ids = (const CARD32 *)(((const unsigned char *)mw_forge((( (const unsigned char *__unsafe_indexable)(b)) + (sz_xRenderFreeGlyphsReq)))));
+    size_t base = sz_xRenderFreeGlyphsReq;
     for (size_t i = 0; i < n; i++)
-        glyph_remove(gs, ((const CARD32 *__unsafe_indexable)(ids))[i]);
- }}
+        glyph_remove(gs, req_u32_at(b, len, base + i * 4));
+ }
 
 /* AddGlyphs carries all glyph ids, then all xGlyphInfos, then all the
  * images (each a whole number of 4-byte units), as libXrender sends them. */

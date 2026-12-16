@@ -64,14 +64,37 @@ static uint64_t now_ms(void)
  }}
 
 /* Hex-encodes a legacy C string into a caller buffer through raw char pointers. */
-static void hexenc_str(const char *s, char *out, size_t outsz)
-{__unsafe { 
+/* Restores the NUL-terminated contract for XGetAtomName's allocated copy. */
+__unsafe static char *__null_terminated _Nullable mwb_atom_name(Display *d, Atom a)
+{
+    char *n = XGetAtomName(d, a);
+    return n ? __unsafe_forge_null_terminated(char *, n) : NULL;
+}
+
+/* Returns a prefix-set entry from the raw char** array. */
+__unsafe static const char *__null_terminated _Nullable mwb_set_at(MwBroker *b, int i)
+{
+    if (!b->sets || i < 0 || i >= b->nsets) return NULL;
+    char *p = ((char **__unsafe_indexable)b->sets)[i];
+    return p ? __unsafe_forge_null_terminated(const char *, p) : NULL;
+}
+
+static void hexenc_str(const char *__null_terminated _Nullable s,
+                       char *__counted_by(outsz) out, size_t outsz)
+{
     if (!out || outsz == 0) return;
-    if (!s) { ((char *__unsafe_indexable)(out))[0] = 0; return; }
+    if (!s) { out[0] = 0; return; }
+    static const char hx[] = "0123456789abcdef";
+    const char *__bidi_indexable si = __null_terminated_to_indexable(s);
     size_t n = strlen(s);
     if (n > (outsz - 1) / 2) n = (outsz - 1) / 2;
-    mw_hex_encode((const unsigned char *)mw_cstr(s), n, out);
- }}
+    for (size_t i = 0; i < n; i++) {
+        unsigned char c = (unsigned char)si[i];
+        out[i * 2] = hx[c >> 4];
+        out[i * 2 + 1] = hx[c & 0xf];
+    }
+    out[n * 2] = 0;
+ }
 
 /* ---------------------------------------------------------- shared registry */
 
@@ -82,7 +105,7 @@ static void hexenc_str(const char *s, char *out, size_t outsz)
 
 /* Rewrites the shared selection-registry file under flock using raw file
  * buffers/string scans. */
-static void reg_set(MwBroker *b, const char *name, int pid)
+static void reg_set(MwBroker *b, const char *__null_terminated name, int pid)
 {__unsafe { 
     if (!name || !*name || strpbrk(name, "\t\r\n")) return;
     int fd = open(b->reg_path, O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0600);
@@ -170,18 +193,20 @@ static int reg_get(MwBroker *b, const char *name)
 
 /* Compares selection names against the raw char** prefix set. */
 static bool atom_is_shared(MwBroker *b, Display *d, Atom selection)
-{__unsafe { 
+{
     if (!b->enabled) return false;
-    const char *__single name = mw_cstr(XGetAtomName(d, selection));
+    char *__null_terminated _Nullable name = mwb_atom_name(d, selection);
     if (!name) return false;
     bool share = false;
     for (int i = 0; i < b->nsets && !share; i++) {
-        size_t l = strlen(((char * *__unsafe_indexable)(b->sets))[i]);
-        if (l && strncmp(name, ((char * *__unsafe_indexable)(b->sets))[i], l) == 0) share = true;
+        const char *s = mwb_set_at(b, i);
+        if (!s) continue;
+        size_t l = strlen(s);
+        if (l && strncmp(name, s, l) == 0) share = true;
     }
-    XFree((char *)name);
+    free(name);
     return share;
- }}
+ }
 
 /* ----------------------------------------------------------- lifecycle */
 
@@ -293,19 +318,16 @@ static void poke(MwBroker *b)
 
 /* Updates the shared registry through raw atom-name/file operations. */
 void mw_broker_owner_changed(Display *d, Atom selection, Window owner)
-{__unsafe { 
+{
     MwBroker *__single b = ((MwBroker *__single)(MWD(d)->broker));
     if (!b || !atom_is_shared(b, d, selection)) return;
-    /* The DnD bridge owns a remote initiator's icc handle locally as a proxy so
-     * the drop site's converts reach it; that must not overwrite the real
-     * owner's registry entry. */
     if (mw_dnd_owns_window(d, owner)) return;
-    const char *__single name = mw_cstr(XGetAtomName(d, selection));
+    char *__null_terminated _Nullable name = mwb_atom_name(d, selection);
     if (!name) return;
     TR("owner %s -> %s\n", name, owner != None ? "us" : "none");
     reg_set(b, name, owner != None ? b->mypid : 0);
-    XFree((char *)name);
- }}
+    free(name);
+ }
 
 /* ----------------------------------------------------------- requestor */
 
@@ -580,10 +602,10 @@ static void serve_read(Display *d);
 /* Accept a connection and start servicing a CONVERT. */
 /* Accepts a peer socket connection for a selection conversion. */
 static void serve_accept(Display *d)
-{__unsafe { 
+{
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     MwBroker *__single b = ((MwBroker *__single)(dp->broker));
-    if (b->serve.active || b->accept_fd >= 0) return;   /* one at a time */
+    if (!b || b->serve.active || b->accept_fd >= 0) return;
     int fd = accept4(b->listen_fd, NULL, NULL, SOCK_CLOEXEC | SOCK_NONBLOCK);
     if (fd < 0) return;
     if (!mw_peer_is_self(fd)) { close(fd); return; }
@@ -592,7 +614,7 @@ static void serve_accept(Display *d)
     b->accept_deadline_ms = now_ms() + 3000;
     b->accept_len = 0;
     serve_read(d);
- }}
+ }
 
 /* Read a request off an accepted connection.  The request may not have arrived
  * yet (the peer connects and then writes): keep the fd and finish on a later

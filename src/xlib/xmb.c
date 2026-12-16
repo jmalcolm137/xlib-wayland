@@ -592,16 +592,16 @@ static int text_property_to_list(Display *d, const XTextProperty *tp,
 
 int XmbTextListToTextProperty(Display *d, char **list, int count,
                               XICCEncodingStyle style, XTextProperty *tp)
-{__unsafe {  return text_list_to_property(d, list, count, style, tp, locale_is_utf8());  }}
+{  return text_list_to_property(d, list, count, style, tp, locale_is_utf8());  }
 
 int Xutf8TextListToTextProperty(Display *d, char **list, int count,
                                 XICCEncodingStyle style, XTextProperty *tp)
-{__unsafe {  return text_list_to_property(d, list, count, style, tp, true);  }}
+{  return text_list_to_property(d, list, count, style, tp, true);  }
 
 int XmbTextPropertyToTextList(Display *d, const XTextProperty *tp, char ***list,
                               int *count)
-{__unsafe {  return text_property_to_list(d, tp, list, count, locale_is_utf8());  }}
+{  return text_property_to_list(d, tp, list, count, locale_is_utf8());  }
 
 int Xutf8TextPropertyToTextList(Display *d, const XTextProperty *tp, char ***list,
                                 int *count)
-{__unsafe {  return text_property_to_list(d, tp, list, count, true);  }}
+{  return text_property_to_list(d, tp, list, count, true);  }
