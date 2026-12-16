@@ -1987,10 +1987,10 @@ static void req_composite_glyphs(Display *d, const unsigned char *b, size_t len,
  * small trapezoid batches.  The context is translated, so paths are built in
  * destination coordinates.  NULL when the box is empty. */
 /* Rasterizes raw polygon points into a coverage mask surface. */
-static cairo_surface_t *poly_mask_new(MwSurface *ds, double x1, double y1,
-                                      double x2, double y2, int *bx, int *by,
-                                      cairo_t **out)
-{__unsafe { 
+static cairo_surface_t *_Nullable poly_mask_new(MwSurface *ds, double x1, double y1,
+                                               double x2, double y2,
+                                               int *bx, int *by, cairo_t **out)
+{
     int mw = mw_surface_width(ds), mh = mw_surface_height(ds);
     int l = (int)floor(x1), t = (int)floor(y1);
     int r = (int)ceil(x2), b = (int)ceil(y2);
@@ -2015,17 +2015,17 @@ static cairo_surface_t *poly_mask_new(MwSurface *ds, double x1, double y1,
     *bx = l; *by = t;
     *out = c;
     return mask;
- }}
+ }
 
 /* x of a Render line (an infinite line through p1 and p2) at height y. */
 /* Computes an x coordinate along a raw polygon edge. */
 static double line_x(const xLineFixed *ln, double y)
-{__unsafe { 
+{
     double x1 = frac(ln->p1.x), y1 = frac(ln->p1.y);
     double x2 = frac(ln->p2.x), y2 = frac(ln->p2.y);
     if (y2 == y1) return x1;
     return x1 + (y - y1) * (x2 - x1) / (y2 - y1);
- }}
+ }
 
 /* Composite `src` through a polygon coverage mask.  As in the X server, only
  * the polygons' bounding box is touched (with PictOpSrc, the rest of the
@@ -2036,15 +2036,16 @@ static void apply_poly_mask(Display *d, MwRenderPicture *dst, MwRenderPicture *s
                             int op, cairo_surface_t *mask, cairo_t *mc,
                             int mbx, int mby,
                             int xs, int ys, int xfirst, int yfirst)
-{__unsafe { 
+{
     double ex1, ey1, ex2, ey2;
     cairo_fill_extents(mc, &ex1, &ey1, &ex2, &ey2);
     cairo_fill(mc);
     cairo_destroy(mc);
     cairo_surface_flush(mask);
     MwSurface *__single ds = ((MwSurface *__single)(pic_surface(d, dst)));
-    cairo_surface_t *__single dcs = ((cairo_surface_t *__single)(ds ? mw_surface_native(ds) : NULL));
-    if (!dcs || !mask) return;
+    if (!ds) return;
+    cairo_surface_t *_Nullable dcs = surface_native(ds);
+    if (!dcs) return;
     int mw = mw_surface_width(ds), mh = mw_surface_height(ds);
     int x0 = (int)floor(ex1), y0 = (int)floor(ey1);
     int x1 = (int)ceil(ex2),  y1 = (int)ceil(ey2);
@@ -2087,23 +2088,25 @@ static void apply_poly_mask(Display *d, MwRenderPicture *dst, MwRenderPicture *s
     cairo_mask_surface(tc, mask, mbx - x0, mby - y0);
     cairo_destroy(tc);
     cairo_surface_flush(tmp);
-    uint32_t *__single tp = ((uint32_t *__single)((uint32_t *)cairo_image_surface_get_data(tmp)));
+    uint32_t *__single tp = image_px(tmp);
     int tst = cairo_image_surface_get_stride(tmp) / 4;
     /* The destination picture's clip mask scales the masked source. */
-    cairo_surface_t *__single ctmp = ((cairo_surface_t *__single)(clip_mask_image(d, dst, x0, y0, w, h)));
+    cairo_surface_t *_Nullable ctmp = clip_mask_image(d, dst, x0, y0, w, h);
     if (ctmp) {
-        const uint32_t *__single cpp = ((const uint32_t *__single)((const uint32_t *)cairo_image_surface_get_data(ctmp)));
+        const uint32_t *__single cpp = image_px(ctmp);
         int cst = cairo_image_surface_get_stride(ctmp) / 4;
         for (int y = 0; y < h; y++)
             for (int x = 0; x < w; x++) {
-                unsigned ca = (((const uint32_t *__unsafe_indexable)(cpp))[(size_t)y * cst + x] >> 24) & 0xff;
+                size_t cidx = (size_t)y * (size_t)cst + (size_t)x;
+                unsigned ca = (*cpx_at(cpp, cidx) >> 24) & 0xff;
                 if (ca == 255) continue;
-                uint32_t v = ((uint32_t *__unsafe_indexable)(tp))[(size_t)y * tst + x];
+                size_t tidx = (size_t)y * (size_t)tst + (size_t)x;
+                uint32_t v = *px_at(tp, tidx);
                 uint32_t a = (((v >> 24) & 0xff) * ca) / 255;
                 uint32_t r = (((v >> 16) & 0xff) * ca) / 255;
                 uint32_t g = (((v >>  8) & 0xff) * ca) / 255;
                 uint32_t bb = (((v      ) & 0xff) * ca) / 255;
-                ((uint32_t *__unsafe_indexable)(tp))[(size_t)y * tst + x] = (a << 24) | (r << 16) | (g << 8) | bb;
+                *px_at(tp, tidx) = (a << 24) | (r << 16) | (g << 8) | bb;
             }
         cairo_surface_destroy(ctmp);
         cairo_surface_mark_dirty(tmp);
@@ -2126,7 +2129,7 @@ static void apply_poly_mask(Display *d, MwRenderPicture *dst, MwRenderPicture *s
     mw_surface_mark_dirty(ds);
     MwWindow *__single win = ((MwWindow *__single)(pic_window(d, dst)));
     if (win) mw_window_damage_rect(win, x0, y0, w, h);
- }}
+ }
 
 /* Decodes packed trapezoid wire records and composites them. */
 static void req_trapezoids(Display *d, const unsigned char *b, size_t len)
@@ -2234,27 +2237,28 @@ static void req_triangles(Display *d, const unsigned char *b, size_t len)
 /* Computes a bounding box over raw point coordinates. */
 static void points_bbox(const unsigned char *p, size_t n,
                         double *bx1, double *by1, double *bx2, double *by2)
-{__unsafe { 
+{
     double x1 = 1e30, y1 = 1e30, x2 = -1e30, y2 = -1e30;
+    size_t len = n * 8;
     for (size_t i = 0; i < n; i++) {
-        xPointFixed q; mw_memcpy(&q, ((const unsigned char *)mw_forge((( (const unsigned char *__unsafe_indexable)(p)) + (i * 8)))), 8);
-        double x = frac(q.x), y = frac(q.y);
+        INT32 qx = (INT32)req_u32_at(p, len, i * 8);
+        INT32 qy = (INT32)req_u32_at(p, len, i * 8 + 4);
+        double x = frac(qx), y = frac(qy);
         if (x < x1) x1 = x;
         if (x > x2) x2 = x;
         if (y < y1) y1 = y;
         if (y > y2) y2 = y;
     }
     *bx1 = x1; *by1 = y1; *bx2 = x2; *by2 = y2;
- }}
-
+ }
 /* Adds a raw triangle coordinate set to the Cairo path. */
 static void add_tri_path(cairo_t *mc, xPointFixed p0, xPointFixed p1, xPointFixed p2)
-{__unsafe { 
+{
     cairo_move_to(mc, frac(p0.x), frac(p0.y));
     cairo_line_to(mc, frac(p1.x), frac(p1.y));
     cairo_line_to(mc, frac(p2.x), frac(p2.y));
     cairo_close_path(mc);
- }}
+ }
 
 /* TriStrip and TriFan share the Triangles header but take a bare point list and
  * join consecutive points into triangles, as the Render extension (and GL)
