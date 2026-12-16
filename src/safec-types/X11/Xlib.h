@@ -154,9 +154,9 @@ Status XGetGeometry(Display *dpy, Drawable d, Window *root_return,
                     unsigned int *width_return, unsigned int *height_return,
                     unsigned int *border_width_return,
                     unsigned int *depth_return);
-XImage *XGetImage(Display *dpy, Drawable d, int x, int y,
-                  unsigned int width, unsigned int height,
-                  unsigned long plane_mask, int format);
+XImage *_Nullable XGetImage(Display *dpy, Drawable d, int x, int y,
+                            unsigned int width, unsigned int height,
+                            unsigned long plane_mask, int format);
 int XQueryPointer(Display *dpy, Window w, Window *_Nullable root_return,
                   Window *_Nullable child_return, int *_Nullable root_x_return,
                   int *_Nullable root_y_return, int *_Nullable win_x_return,
@@ -199,7 +199,7 @@ Bool XQueryExtension(Display *dpy, const char *__null_terminated name,
                      int *major_opcode_return,
                      int *first_event_return,
                      int *first_error_return);
-XImage *_Nullable XCreateImage(Display *dpy, Visual *visual,
+XImage *_Nullable XCreateImage(Display *_Nullable dpy, Visual *_Nullable visual,
                                unsigned int depth, int format, int offset,
                                char *_Nullable data, unsigned int width,
                                unsigned int height, int bitmap_pad,

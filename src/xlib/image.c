@@ -102,13 +102,14 @@ static int img_destroy(XImage *img)
  }
 
 /* Copies sub-image pixels through raw XImage pixel accessors. */
-static XImage *img_sub_image(XImage *img, int x, int y, unsigned int w,
-                             unsigned int h);
+static XImage *_Nullable img_sub_image(XImage *img, int x, int y,
+                                       unsigned int w, unsigned int h);
 /* Legacy create_image callback forwarding raw display/image arguments. */
-static XImage *img_create_image(struct _XDisplay *d, Visual *v, unsigned int depth,
-                                int format, int offset, char *data,
-                                unsigned int width, unsigned int height,
-                                int bitmap_pad, int bytes_per_line);
+static XImage *_Nullable img_create_image(struct _XDisplay *d, Visual *v,
+                                          unsigned int depth, int format,
+                                          int offset, char *data,
+                                          unsigned int width, unsigned int height,
+                                          int bitmap_pad, int bytes_per_line);
 
 static void set_funcs(XImage *img)
 {
@@ -174,8 +175,9 @@ XImage *XCreateImage(Display *d, Visual *visual, unsigned int depth, int format,
 
 /* An image with its own zeroed pixels (XGetImage, XSubImage, MIT-SHM). */
 /* Allocates caller-zeroed raw XImage pixel memory. */
-XImage *_Nullable mw_create_image_alloc(Display *d, Visual *visual, unsigned int depth,
-                              int format, unsigned int width,
+XImage *_Nullable mw_create_image_alloc(Display *_Nullable d, Visual *_Nullable visual,
+                                        unsigned int depth, int format,
+                                        unsigned int width,
                               unsigned int height, int bitmap_pad)
 {
     XImage *__single img = ((XImage *__single)(XCreateImage(d, visual, depth, format, 0, NULL, width,
@@ -187,24 +189,25 @@ XImage *_Nullable mw_create_image_alloc(Display *d, Visual *visual, unsigned int
     return img;
  }
 
-static XImage *img_create_image(struct _XDisplay *d, Visual *v, unsigned int depth,
-                                int format, int offset, char *data,
-                                unsigned int width, unsigned int height,
-                                int bitmap_pad, int bytes_per_line)
-{__unsafe { 
+static XImage *_Nullable img_create_image(struct _XDisplay *d, Visual *v,
+                                          unsigned int depth, int format,
+                                          int offset, char *data,
+                                          unsigned int width, unsigned int height,
+                                          int bitmap_pad, int bytes_per_line)
+{
     return XCreateImage((Display *)d, v, depth, format, offset, data,
                         width, height, bitmap_pad, bytes_per_line);
- }}
+ }
 
-static XImage *img_sub_image(XImage *img, int x, int y, unsigned int w,
-                             unsigned int h)
-{__unsafe { 
+static XImage *_Nullable img_sub_image(XImage *img, int x, int y, unsigned int w,
+                                       unsigned int h)
+{
     /* As in libX11, the result owns a copy of the pixels (callers hand it to
      * XDestroyImage), and the part of the rectangle outside the source is
      * left zero. */
     if (!img) return NULL;
-    XImage *__single sub = ((XImage *__single)(mw_create_image_alloc(NULL, NULL, img->depth, img->format,
-                                        w, h, img->bitmap_pad)));
+    XImage *_Nullable sub = mw_create_image_alloc(NULL, NULL, img->depth, img->format,
+                                        w, h, img->bitmap_pad);
     if (!sub || !sub->data) { if (sub) img_destroy(sub); return NULL; }
     sub->red_mask = img->red_mask;
     sub->green_mask = img->green_mask;
@@ -217,32 +220,32 @@ static XImage *img_sub_image(XImage *img, int x, int y, unsigned int w,
         for (int c = 0; c < cw; c++)
             img_put_pixel(sub, c, r, img_get_pixel(img, x + c, y + r));
     return sub;
- }}
+ }
 
 /* ---------------------------------------------------------- get/put image */
 
 /* Copies raster surface pixels into a raw temporary/XImage buffer. */
-XImage *XGetImage(Display *d, Drawable dr, int x, int y,
-                  unsigned int width, unsigned int height,
-                  unsigned long plane_mask, int format)
-{__unsafe { 
+XImage *_Nullable XGetImage(Display *d, Drawable dr, int x, int y,
+                            unsigned int width, unsigned int height,
+                            unsigned long plane_mask, int format)
+{
     if (width == 0 || height == 0 || width > 32767 || height > 32767)
         return NULL;
     mw_render_drain(d);
     int dw, dh, depth;
-    MwSurface *__single s = ((MwSurface *__single)(mw_drawable_surface(d, dr, &dw, &dh, &depth)));
+    MwSurface *_Nullable s = mw_drawable_surface(d, dr, &dw, &dh, &depth);
     if (!s) return NULL;
     Visual *__single vis = ((Visual *__single)(depth >= 32 ? &MWD(d)->visual32 : &MWD(d)->visual));
-    XImage *__single img = ((XImage *__single)(mw_create_image_alloc(d, vis, (unsigned int)depth,
+    XImage *_Nullable img = mw_create_image_alloc(d, vis, (unsigned int)depth,
                                         format == XYPixmap ? ZPixmap : format,
-                                        width, height, 32)));
+                                        width, height, 32);
     if (!img) return NULL;
-    uint32_t *__single tmp = ((uint32_t *__single)(calloc((size_t)width * height, 4)));
+    uint32_t *__bidi_indexable tmp = calloc((size_t)width * height, sizeof *tmp);
     if (!tmp) { XDestroyImage(img); return NULL; }
     mw_surface_get(s, x, y, (int)width, (int)height, tmp, (int)width);
     for (unsigned int j = 0; j < height; j++)
         for (unsigned int i = 0; i < width; i++) {
-            uint32_t px = ((uint32_t *__unsafe_indexable)(tmp))[(size_t)j * width + i];
+            uint32_t px = tmp[(size_t)j * (size_t)width + (size_t)i];
             unsigned long out;
             if (depth == 8)       out = (px >> 24) & 0xff;
             else if (depth >= 32) out = px;
@@ -252,7 +255,7 @@ XImage *XGetImage(Display *d, Drawable dr, int x, int y,
         }
     free(tmp);
     return img;
- }}
+ }
 
 /* XGetSubImage is XGetImage blitted into a caller-supplied XImage at
  * (dest_x,dest_y): any part that falls outside the destination is clipped, and
