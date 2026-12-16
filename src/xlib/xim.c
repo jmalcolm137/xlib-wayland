@@ -129,31 +129,10 @@ __unsafe static Display *xim_display(void *data)
 #define XIM_ADD_LISTENER(fn, ...) do { __unsafe { (void)fn(__VA_ARGS__); } } while (0)
 
 /* XIM attribute lists pack typed pointers into legacy long values. */
-/* Legacy attribute pointer packed into long. */
-__unsafe static XIMCallback *xim_cb_ptr(long v) { return __unsafe_forge_single(XIMCallback *, (void *)(uintptr_t)v); }
-/* Legacy attribute pointer packed into long. */
-__unsafe static XFontSet xim_fontset(long v) { return __unsafe_forge_single(XFontSet, (void *)(uintptr_t)v); }
-/* Legacy attribute pointer packed into long. */
-__unsafe static const XPoint *xim_point_ptr(long v) { return __unsafe_forge_single(const XPoint *, (void *)(uintptr_t)v); }
-/* Legacy attribute pointer packed into long. */
-__unsafe static const XRectangle *xim_rect_ptr(long v) { return __unsafe_forge_single(const XRectangle *, (void *)(uintptr_t)v); }
-/* Legacy attribute pointer packed into long. */
-__unsafe static const MwArg *xim_arg_list(long v) { return __unsafe_forge_single(const MwArg *, (void *)(uintptr_t)v); }
-/* Advances a sentinel-terminated legacy MwArg array. */
-__unsafe static const MwArg *xim_arg_next(const MwArg *a)
-{
-    return __unsafe_forge_single(const MwArg *, ((const MwArg *__unsafe_indexable)a) + 1);
-}
-/* Stores a typed getter result through the legacy raw output pointer. */
-__unsafe static void xim_out_value(void *__single out, const void *__single src, size_t n)
-{
-    memcpy(out, src, n);
-}
+#define XIM_FORGE(type, v) \
+    ({ type __r; __unsafe { __r = __unsafe_forge_single(type, (void *)(uintptr_t)(v)); } __r; })
 /* Legacy attribute pointer packed into long. */
 __unsafe static void *xim_value_ptr(long v) { return __unsafe_forge_single(void *, (void *)(uintptr_t)v); }
-/* XIM callbacks pass an XIC-shaped pointer as the public XIM handle. */
-__unsafe static XIM xim_ic_as_im(struct _XIC *ic) { return __unsafe_forge_single(XIM, (void *)ic); }
-
 /* Display's active text-input IC is stored as a type-erased void * slot. */
 __unsafe static struct _XIC *xim_display_ic(Display *d)
 {
@@ -168,6 +147,16 @@ __unsafe static void xim_set_display_ic(Display *d, struct _XIC *_Nullable ic)
     dp->text_input_ic = ic;
 }
 
+/* Advances a sentinel-terminated legacy MwArg array. */
+__unsafe static const MwArg *xim_arg_next(const MwArg *a)
+{
+    return __unsafe_forge_single(const MwArg *, ((const MwArg *__unsafe_indexable)a) + 1);
+}
+/* Stores a typed getter result through the legacy raw output pointer. */
+__unsafe static void xim_out_value(void *__single out, const void *__single src, size_t n)
+{
+    memcpy(out, src, n);
+}
 /* Frees the caller-owned committed-string FIFO entries and array. */
 __unsafe static void xim_commit_free_all(struct _XIC *ic)
 {
@@ -222,19 +211,19 @@ static MwToplevel *_Nullable window_toplevel(MwWindow *_Nullable w)
 static void ic_apply_preedit(struct _XIC *ic, const char *__null_terminated key, long value)
 {
     if (KEYEQ(key, XNPreeditStartCallback))
-        ic->preedit_start = xim_cb_ptr(value);
+        ic->preedit_start = XIM_FORGE(XIMCallback *, value);
     else if (KEYEQ(key, XNPreeditDoneCallback))
-        ic->preedit_done = xim_cb_ptr(value);
+        ic->preedit_done = XIM_FORGE(XIMCallback *, value);
     else if (KEYEQ(key, XNPreeditDrawCallback))
-        ic->preedit_draw = xim_cb_ptr(value);
+        ic->preedit_draw = XIM_FORGE(XIMCallback *, value);
     else if (KEYEQ(key, XNPreeditCaretCallback))
-        ic->preedit_caret = xim_cb_ptr(value);
+        ic->preedit_caret = XIM_FORGE(XIMCallback *, value);
     else if (KEYEQ(key, XNStringConversionCallback))
-        ic->string_conversion = xim_cb_ptr(value);
+        ic->string_conversion = XIM_FORGE(XIMCallback *, value);
     else if (KEYEQ(key, XNSpotLocation)) {
-        if (value) { const XPoint *p = xim_point_ptr(value); if (p) ic->spot = *p; ic->have_spot = true; }
+        if (value) { const XPoint *p = XIM_FORGE(const XPoint *, value); if (p) ic->spot = *p; ic->have_spot = true; }
     } else if (KEYEQ(key, XNFontSet))
-        ic->preedit_font = xim_fontset(value);
+        ic->preedit_font = XIM_FORGE(XFontSet, value);
     else if (KEYEQ(key, XNForeground)) {
         ic->preedit_fg = (unsigned long)value; ic->have_preedit_fg = true;
     } else if (KEYEQ(key, XNBackground)) {
@@ -242,7 +231,7 @@ static void ic_apply_preedit(struct _XIC *ic, const char *__null_terminated key,
     } else if (KEYEQ(key, XNLineSpace))
         ic->line_space = (int)value;
     else if (KEYEQ(key, XNArea)) {
-        if (value) { const XRectangle *r = xim_rect_ptr(value); if (r) ic->preedit_area = *r; ic->have_preedit_area = true; }
+        if (value) { const XRectangle *r = XIM_FORGE(const XRectangle *, value); if (r) ic->preedit_area = *r; ic->have_preedit_area = true; }
     } else if (KEYEQ(key, XNPreeditState))
         ic->preedit_state = (XIMPreeditState)value;
  }
@@ -250,19 +239,19 @@ static void ic_apply_preedit(struct _XIC *ic, const char *__null_terminated key,
 static void ic_apply_status(struct _XIC *ic, const char *__null_terminated key, long value)
 {
     if (KEYEQ(key, XNStatusStartCallback))
-        ic->status_start = xim_cb_ptr(value);
+        ic->status_start = XIM_FORGE(XIMCallback *, value);
     else if (KEYEQ(key, XNStatusDoneCallback))
-        ic->status_done = xim_cb_ptr(value);
+        ic->status_done = XIM_FORGE(XIMCallback *, value);
     else if (KEYEQ(key, XNStatusDrawCallback))
-        ic->status_draw = xim_cb_ptr(value);
+        ic->status_draw = XIM_FORGE(XIMCallback *, value);
     else if (KEYEQ(key, XNForeground)) {
         ic->status_fg = (unsigned long)value; ic->have_status_fg = true;
     } else if (KEYEQ(key, XNBackground)) {
         ic->status_bg = (unsigned long)value; ic->have_status_bg = true;
     } else if (KEYEQ(key, XNFontSet))
-        ic->status_font = xim_fontset(value);
+        ic->status_font = XIM_FORGE(XFontSet, value);
     else if (KEYEQ(key, XNArea)) {
-        if (value) { const XRectangle *r = xim_rect_ptr(value); if (r) ic->status_area = *r; ic->have_status_area = true; }
+        if (value) { const XRectangle *r = XIM_FORGE(const XRectangle *, value); if (r) ic->status_area = *r; ic->have_status_area = true; }
     }
  }
 
@@ -289,11 +278,11 @@ static void ic_apply(struct _XIC *ic, const char *__null_terminated key, long va
         if (value && ic->im && ic->im->display)
             ic->tl = window_toplevel(mw_window(ic->im->display, ic->focus));
     } else if (KEYEQ(key, XNPreeditAttributes)) {
-        if (value) ic_apply_list(ic, xim_arg_list(value), 1);
+        if (value) ic_apply_list(ic, XIM_FORGE(const MwArg *, value), 1);
     } else if (KEYEQ(key, XNStatusAttributes)) {
-        if (value) ic_apply_list(ic, xim_arg_list(value), 2);
+        if (value) ic_apply_list(ic, XIM_FORGE(const MwArg *, value), 2);
     } else if (KEYEQ(key, XNVaNestedList)) {
-        if (value) ic_apply_list(ic, xim_arg_list(value), 0);
+        if (value) ic_apply_list(ic, XIM_FORGE(const MwArg *, value), 0);
     } else if (KEYEQ(key, XNResetState)) {
         ic->reset_state = (XIMResetState)value;
     }
@@ -389,14 +378,14 @@ static void ic_fill_status(struct _XIC *ic, const MwArg *list)
 static void call_preedit_start(struct _XIC *ic)
 {
     if (ic->preedit_start && ic->preedit_start->callback)
-        xim_cb_call(ic->preedit_start->callback, xim_ic_as_im(ic),
+        xim_cb_call(ic->preedit_start->callback, XIM_FORGE(XIM, ic),
                     ic->preedit_start->client_data, NULL);
  }
 
 static void call_preedit_done(struct _XIC *ic)
 {
     if (ic->preedit_done && ic->preedit_done->callback)
-        xim_cb_call(ic->preedit_done->callback, xim_ic_as_im(ic),
+        xim_cb_call(ic->preedit_done->callback, XIM_FORGE(XIM, ic),
                     ic->preedit_done->client_data, NULL);
  }
 
@@ -439,7 +428,7 @@ static void call_preedit_caret(struct _XIC *ic, int pos)
     c.position = pos;
     c.direction = XIMAbsolutePosition;
     c.style = XIMIsPrimary;
-    xim_cb_call(ic->preedit_caret->callback, xim_ic_as_im(ic),
+    xim_cb_call(ic->preedit_caret->callback, XIM_FORGE(XIM, ic),
                 ic->preedit_caret->client_data, &c);
  }
 
@@ -1469,11 +1458,13 @@ Bool XUnregisterIMInstantiateCallback(Display *d, XrmDatabase db, char *res,
 /* Paints the over-the-spot preedit overlay through raw font/canvas byte
  * buffers and legacy XFontSet handles. */
 void mw_xim_overlay(Display *d, MwToplevel *tl)
-{__unsafe { 
+{
+
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     struct _XIC *__single ic = xim_display_ic(d);
     if (!ic || !tl || tl->is_popup) return;
-    if (!ic->preedit_active || !ic->preedit || !((char *__unsafe_indexable)(ic->preedit))[0]) return;
+    const char *__null_terminated _Nullable pre = ic->preedit;
+    if (!ic->preedit_active || !pre || !pre[0]) return;
     if (!ic_has_spot(ic)) return;
     if (ic->tl && ic->tl != tl) return;
     if (!ic->have_spot) return;
@@ -1483,8 +1474,8 @@ void mw_xim_overlay(Display *d, MwToplevel *tl)
 
     MwFont *__single f = ((MwFont *__single)(NULL));
     if (ic->preedit_font) {
-        MwXFont *__single xf = ((MwXFont *__single)((MwXFont *)ic->preedit_font));
-        f = xf->rfont;
+        MwXFont *__single _Nullable xf = MW_FONTSET_XFONT(ic->preedit_font);
+        if (xf) f = xf->rfont;
     }
     if (!f) {
         MwXFont *__single df = ((MwXFont *__single)(mw_default_font(d)));
@@ -1494,7 +1485,7 @@ void mw_xim_overlay(Display *d, MwToplevel *tl)
 
     int asc = mw_font_ascent(f);
     int desc = mw_font_descent(f);
-    int tw = mw_font_text_width_utf8(f, __null_terminated_to_indexable(ic->preedit), ic->preedit_len);
+    int tw = mw_font_text_width_utf8(f, __null_terminated_to_indexable(pre), ic->preedit_len);
     int th = asc + desc;
     if (tw < 1) tw = 1;
 
@@ -1503,6 +1494,7 @@ void mw_xim_overlay(Display *d, MwToplevel *tl)
     uint32_t bg = ic->have_preedit_bg ? (0xff000000u | (ic->preedit_bg & 0xffffffu))
                                       : 0xfffff0c0u;
 
+    if (!tl->frame) return;
     MwCanvas *__single c = ((MwCanvas *__single)(mw_canvas_begin(tl->frame, NULL, 0, 0, 0)));
     if (!c) return;
     mw_set_operator(c, GXcopy);
@@ -1513,6 +1505,6 @@ void mw_xim_overlay(Display *d, MwToplevel *tl)
     mw_set_source_argb(c, fg);
     mw_rect(c, x, y + desc - 1, tw + 2, 1);
     mw_fill_path(c);
-    mw_show_utf8(c, f, __null_terminated_to_indexable(ic->preedit), ic->preedit_len, x + 1, y);
+    mw_show_utf8(c, f, __null_terminated_to_indexable(pre), ic->preedit_len, x + 1, y);
     mw_canvas_end(c);
- }}
+ }

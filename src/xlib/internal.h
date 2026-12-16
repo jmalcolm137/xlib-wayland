@@ -1094,6 +1094,12 @@ void  mw_init_atoms(Display *d);
        __unsafe { __mw_lookup_r = (type *__single)mw_lookup((d), (id), (kind)); } \
        __mw_lookup_r; })
 
+/* XFontSet is ABI-identical to the internal MwXFont pointer in this shim. */
+#define MW_FONTSET_XFONT(fs) \
+    ({ MwXFont *__single _Nullable __mw_fs_font = NULL; \
+       __unsafe { if (fs) __mw_fs_font = __unsafe_forge_single(MwXFont *, (void *)(fs)); } \
+       __mw_fs_font; })
+
 /* Typed view of a live display object-table slot at scan index i. */
 #define MW_TABLE_TYPED(type, d, i, kindp, idp) \
     ({ type *__single _Nullable __mw_table_r = NULL; \

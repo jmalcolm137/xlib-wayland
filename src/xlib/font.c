@@ -16,11 +16,6 @@ static struct _XGC *font_gc_for_id(Display *d, XID id)
     return MW_LOOKUP_TYPED(struct _XGC, d, id, MW_OBJ_GC);
 }
 
-/* XFontSet is the same opaque handle as our MwXFont in this shim. */
-__unsafe static MwXFont *fontset_as_xfont(XFontSet fs)
-{
-    return (MwXFont *)fs;
-}
 
 /* Font loading creates the XFontStruct emulation and registers the font in
  * the display's type-erased object table; keep those raw ABI allocations here. */
@@ -644,14 +639,14 @@ XFontSet XCreateFontSet(Display *d, _Xconst char *base_font_name_list,
  * the middle of a draw) refers to it any more. */
 void XFreeFontSet(Display *d, XFontSet fs)
 {
-    MwXFont *__single xf = fontset_as_xfont(fs);
+    MwXFont *__single xf = MW_FONTSET_XFONT(fs);
     if (xf) release_font_id(d, xf->id);
  }
 
 int XFontsOfFontSet(XFontSet fs, XFontStruct **_Nullable *font_struct_list,
                     char **_Nullable *font_name_list)
 {
-    MwXFont *__single xf = fontset_as_xfont(fs);
+    MwXFont *__single xf = MW_FONTSET_XFONT(fs);
     if (!xf) {
         if (font_struct_list) *font_struct_list = NULL;
         if (font_name_list) *font_name_list = NULL;
@@ -664,12 +659,12 @@ int XFontsOfFontSet(XFontSet fs, XFontStruct **_Nullable *font_struct_list,
 
 char *_Nullable XBaseFontNameListOfFontSet(XFontSet fs)
 {
-    MwXFont *__single xf = fontset_as_xfont(fs);
+    MwXFont *__single xf = MW_FONTSET_XFONT(fs);
     return xf ? xf->fs_base_name : NULL;
  }
 
 XFontSetExtents *_Nullable XExtentsOfFontSet(XFontSet fs)
 {
-    MwXFont *__single xf = fontset_as_xfont(fs);
+    MwXFont *__single xf = MW_FONTSET_XFONT(fs);
     return xf ? &xf->fs_extents : NULL;
  }
