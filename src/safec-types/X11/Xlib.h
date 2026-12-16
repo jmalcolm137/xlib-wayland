@@ -22,7 +22,10 @@ int XGetWindowProperty(Display *dpy, Window w, Atom property,
                        int *actual_format_return,
                        unsigned long *nitems_return,
                        unsigned long *bytes_after_return,
-                       unsigned char **_Nullable prop_return);
+                       unsigned char *_Nullable *prop_return);
+int XSetSelectionOwner(Display *dpy, Atom selection, Window owner, Time time);
+int XConvertSelection(Display *dpy, Atom selection, Atom target, Atom property,
+                      Window requestor, Time time);
 
 int XSetClipRectangles(Display *dpy, GC gc, int clip_x_origin,
                        int clip_y_origin,

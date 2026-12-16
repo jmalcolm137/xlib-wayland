@@ -941,9 +941,9 @@ typedef struct MwXdnd {
     int      root_x, root_y;
     Atom     action;
     /* Advertised targets, and the dropped bytes stashed for XdndSelection. */
-    char    **_Unchecked _Nullable mimes;
+    char *__null_terminated *__counted_by(nmimes) _Nullable mimes;
     int       nmimes;
-    unsigned char *_Unchecked _Nullable drop_data;
+    unsigned char *_Nullable drop_data;
     size_t    drop_len;
     bool      drop_ready;
 
