@@ -39,6 +39,8 @@ int XFontsOfFontSet(XFontSet fs, XFontStruct **_Nullable *font_struct_list,
                     char **_Nullable *font_name_list);
 char *_Nullable XBaseFontNameListOfFontSet(XFontSet fs);
 XFontSetExtents *_Nullable XExtentsOfFontSet(XFontSet fs);
+KeySym *_Nullable XGetKeyboardMapping(Display *dpy, KeyCode first_keycode,
+                                      int count, int *_Nullable nkeys);
 int XConvertSelection(Display *dpy, Atom selection, Atom target, Atom property,
                       Window requestor, Time time);
 
