@@ -30,6 +30,21 @@ XIM _Nullable XOpenIM(Display *dpy, struct _XrmHashBucketRec *db,
 void XDestroyIC(XIC ic);
 Display *_Nullable XDisplayOfIM(XIM im);
 char *_Nullable XLocaleOfIM(XIM im);
+int XTextExtents(XFontStruct *fs, _Xconst char *__counted_by_or_null(nchars) s,
+                 int nchars, int *dir, int *font_ascent, int *font_descent,
+                 XCharStruct *overall);
+int XTextExtents16(XFontStruct *fs,
+                   _Xconst XChar2b *__counted_by_or_null(nchars) s,
+                   int nchars, int *dir, int *font_ascent, int *font_descent,
+                   XCharStruct *overall);
+int XQueryTextExtents(Display *d, XID font_ID,
+                      _Xconst char *__counted_by_or_null(nchars) string,
+                      int nchars, int *dir, int *font_ascent,
+                      int *font_descent, XCharStruct *overall);
+int XQueryTextExtents16(Display *d, XID font_ID,
+                        _Xconst XChar2b *__counted_by_or_null(nchars) string,
+                        int nchars, int *dir, int *font_ascent,
+                        int *font_descent, XCharStruct *overall);
 XIM _Nullable XIMOfIC(XIC ic);
 char *_Nullable XGetAtomName(Display *dpy, Atom atom);
 Atom *_Nullable XListProperties(Display *dpy, Window w,

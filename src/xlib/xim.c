@@ -798,7 +798,6 @@ char *XLocaleOfIM(XIM im)
     const char *__single loc = mw_cstr(setlocale(LC_CTYPE, NULL));
     return (char *)(loc ? loc : "C");
  }}
-
 /* Pack XIMStyles and its array into a single allocation so the caller's
  * single XFree() frees everything without leaking. */
 /* Packs XIMStyles and its inline style array into one caller-freed block. */
@@ -1205,7 +1204,6 @@ Bool XFilterEvent(XEvent *event, Window w)
     return match.func ? match.func(event->xany.display, match.window, event,
                                    match.data) : False;
  }}
-
 /* ------------------------------------------------------ string lookup / reset */
 
 /* XLookupString yields Latin-1 for keysyms 0xA0-0xFF (é, ü, £ ...); the
@@ -1216,7 +1214,6 @@ static bool locale_is_utf8(void)
     const char *__single cs = mw_cstr(nl_langinfo(CODESET));
     return cs && (strcasecmp(cs, "UTF-8") == 0 || strcasecmp(cs, "utf8") == 0);
  }}
-
 /* Legacy key-event bytes and commit FIFO conversion; indexes raw commit and
  * retry buffers and reads XKeyEvent fields directly. */
 static int im_lookup(struct _XIC *ic, XKeyEvent *event, char *_Nullable buffer,
@@ -1322,12 +1319,12 @@ int Xutf8LookupString(XIC ic, XKeyEvent *event, char *_Nullable buffer, int nbyt
  }
 
 /* Decodes one UTF-8 code point with raw input pointer arithmetic. */
-static int utf8_decode(const unsigned char *s, int len, uint32_t *cp)
-{__unsafe { 
+static int utf8_decode(const unsigned char *__sized_by(len) s, int len, uint32_t *cp)
+{
     const unsigned char *__single p = ((const unsigned char *__single)(s));
-    *cp = mw_utf8_next(&p, ((const unsigned char *)mw_forge((( (const unsigned char *__unsafe_indexable)(s)) + (len)))));
+    *cp = mw_utf8_next(&p, s + len);
     return (int)(p - s);
- }}
+ }
 
 /* Legacy wide-character lookup converts commits through raw UTF-8 buffers
  * and raw pointer offsets. */
@@ -1394,14 +1391,14 @@ int XwcLookupString(XIC ic, XKeyEvent *event, wchar_t *buffer, int nchars,
 /* Resets the IC and allocates the caller-owned preedit string copy through
  * the legacy raw string contract. */
 char *XmbResetIC(XIC xic)
-{__unsafe { 
+{
     struct _XIC *__single ic = ((struct _XIC *__single)(xic));
     if (!ic) return mw_strdup("");
-    char *__single out = mw_cstr(NULL);
-    if (ic->preedit_active && ic->preedit && ((char *__unsafe_indexable)(ic->preedit))[0])
+    char *__single out = NULL;
+    if (ic->preedit_active && ic->preedit && ic->preedit[0])
         out = mw_strdup(ic->preedit);
     ic_clear_preedit(ic);
-    if (ic->im) {
+    if (ic->im && ic->im->display) {
         Display *__single d = ((Display *__single)(ic->im->display));
         XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
         if (dp->text_input_ic == ic && dp->text_input) {
@@ -1410,7 +1407,7 @@ char *XmbResetIC(XIC xic)
         }
     }
     return out ? out : mw_strdup("");
- }}
+ }
 
 char *Xutf8ResetIC(XIC ic) { return XmbResetIC(ic); }
 
@@ -1430,7 +1427,6 @@ wchar_t *XwcResetIC(XIC ic)
     free(mb);
     return w;
  }}
-
 Bool XRegisterIMInstantiateCallback(Display *d, XrmDatabase db, char *res,
                                     char *cls, XIDProc callback, XPointer client)
 {

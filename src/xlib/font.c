@@ -314,10 +314,11 @@ static XCharStruct *char_info(XFontStruct *fs, unsigned int c)
  }}
 
 /* Computes aggregate extents over a character run using per_char cells. */
-static void run_extents(XFontStruct *fs, const unsigned int *cs, int n,
-                        XCharStruct *overall)
+static void run_extents(XFontStruct *fs, const unsigned int *_Nullable cs,
+                        int n, XCharStruct *overall)
 {__unsafe { 
     mw_memset(overall, 0, sizeof *overall);
+    if (!cs || n <= 0) { overall->width = 0; return; }
     int x = 0;
     for (int i = 0; i < n; i++) {
         XCharStruct *pc = char_info(fs, ((const unsigned int *__unsafe_indexable)(cs))[i]);
@@ -332,8 +333,9 @@ static void run_extents(XFontStruct *fs, const unsigned int *cs, int n,
     overall->width = (short)x;
  }}
 
-static int text_extents(XFontStruct *fs, const unsigned int *cs, int n, int *dir,
-                        int *font_ascent, int *font_descent, XCharStruct *overall)
+static int text_extents(XFontStruct *fs, const unsigned int *_Nullable cs, int n,
+                        int *dir, int *font_ascent, int *font_descent,
+                        XCharStruct *overall)
 {
     if (dir) *dir = FontLeftToRight;
     if (font_ascent) *font_ascent = fs ? fs->ascent : 0;
@@ -347,33 +349,44 @@ static int text_extents(XFontStruct *fs, const unsigned int *cs, int n, int *dir
 
 /* Text extent entry point converts the source run and walks legacy per_char
  * metrics; the temporary codepoint array is a raw allocation boundary. */
-int XTextExtents(XFontStruct *fs, _Xconst char *s, int n, int *dir,
-                 int *font_ascent, int *font_descent, XCharStruct *overall)
-{__unsafe { 
+int XTextExtents(XFontStruct *fs, _Xconst char *__counted_by_or_null(n) s,
+                 int n, int *dir, int *font_ascent, int *font_descent,
+                 XCharStruct *overall)
+{
     if (n <= 0 || !s) return text_extents(fs, NULL, 0, dir, font_ascent, font_descent, overall);
-    unsigned int stackbuf[256], *cs = n <= 256 ? stackbuf : malloc(sizeof *cs * (size_t)n);
-    if (!cs) return 0;
-    for (int i = 0; i < n; i++) ((unsigned int *__unsafe_indexable)(cs))[i] = (unsigned char)((const char *__unsafe_indexable)(s))[i];
+    unsigned int stackbuf[256];
+    unsigned int *__bidi_indexable cs = stackbuf;
+    if (n > 256) {
+        cs = malloc(sizeof *cs * (size_t)n);
+        if (!cs) return 0;
+    }
+    for (int i = 0; i < n; i++) cs[i] = (unsigned char)s[i];
     int r = text_extents(fs, cs, n, dir, font_ascent, font_descent, overall);
     if (cs != stackbuf) free(cs);
     return r;
- }}
+ }
 
 /* The core fonts here cover one byte of characters: a 16-bit character
  * with a non-zero first byte measures as the font's default (max) cell. */
 /* 16-bit text extent conversion walks XChar2b input and per_char metrics. */
-int XTextExtents16(XFontStruct *fs, _Xconst XChar2b *s, int n, int *dir,
-                   int *font_ascent, int *font_descent, XCharStruct *overall)
-{__unsafe { 
+int XTextExtents16(XFontStruct *fs,
+                   _Xconst XChar2b *__counted_by_or_null(n) s,
+                   int n, int *dir, int *font_ascent, int *font_descent,
+                   XCharStruct *overall)
+{
     if (n <= 0 || !s) return text_extents(fs, NULL, 0, dir, font_ascent, font_descent, overall);
-    unsigned int stackbuf[256], *cs = n <= 256 ? stackbuf : malloc(sizeof *cs * (size_t)n);
-    if (!cs) return 0;
+    unsigned int stackbuf[256];
+    unsigned int *__bidi_indexable cs = stackbuf;
+    if (n > 256) {
+        cs = malloc(sizeof *cs * (size_t)n);
+        if (!cs) return 0;
+    }
     for (int i = 0; i < n; i++)
-        ((unsigned int *__unsafe_indexable)(cs))[i] = ((const XChar2b *__unsafe_indexable)(s))[i].byte1 ? 0x10000u : ((const XChar2b *__unsafe_indexable)(s))[i].byte2;
+        cs[i] = s[i].byte1 ? 0x10000u : s[i].byte2;
     int r = text_extents(fs, cs, n, dir, font_ascent, font_descent, overall);
     if (cs != stackbuf) free(cs);
     return r;
- }}
+ }
 
 /* --------------------------------------------------------------- drawing */
 
@@ -553,7 +566,6 @@ int XDrawText(Display *d, Drawable dr, GC gc, int x, int y,
     }
     return 1;
  }}
-
 static XFontStruct *_Nullable font_struct_for_id(Display *d, XID font_ID)
 {
     MwXFont *__single xf = ((MwXFont *__single)(mw_font(d, font_ID)));
@@ -564,16 +576,19 @@ static XFontStruct *_Nullable font_struct_for_id(Display *d, XID font_ID)
     return xf ? xf->fs : NULL;
  }
 
-int XQueryTextExtents(Display *d, XID font_ID, _Xconst char *string, int nchars,
-                      int *direction_return, int *font_ascent_return,
-                      int *font_descent_return, XCharStruct *overall_return)
+int XQueryTextExtents(Display *d, XID font_ID,
+                      _Xconst char *__counted_by_or_null(nchars) string,
+                      int nchars, int *direction_return,
+                      int *font_ascent_return, int *font_descent_return,
+                      XCharStruct *overall_return)
 {
     return XTextExtents(font_struct_for_id(d, font_ID), string, nchars,
                         direction_return, font_ascent_return,
                         font_descent_return, overall_return);
  }
 
-int XQueryTextExtents16(Display *d, XID font_ID, _Xconst XChar2b *string,
+int XQueryTextExtents16(Display *d, XID font_ID,
+                        _Xconst XChar2b *__counted_by_or_null(nchars) string,
                         int nchars, int *direction_return,
                         int *font_ascent_return, int *font_descent_return,
                         XCharStruct *overall_return)

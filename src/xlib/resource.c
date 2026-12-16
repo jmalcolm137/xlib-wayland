@@ -61,17 +61,17 @@ static XrmQuark quark_ANY = NULLQUARK;
 
 /* Hashes a legacy C string by byte scan over its plain pointer. */
 static unsigned long
-hash_string(const char *s)
-{__unsafe { 
+hash_string(const char *__null_terminated s)
+{
     /* FNV-1a */
+    const char *__bidi_indexable si = __null_terminated_to_indexable(s);
     unsigned long h = 1469598103934665603UL;
-    while (*s) {
-        h ^= (unsigned char)*({ const char *__mw_old = (s); (s) = ((const char *)mw_forge((( (const char *__unsafe_indexable)(s)) + (1)))); __mw_old; });
+    for (size_t i = 0; si[i]; i++) {
+        h ^= (unsigned char)si[i];
         h *= 1099511628211UL;
     }
     return h;
- }}
-
+ }
 /* Grows the process-global raw char** quark-name table with realloc. */
 static Bool
 grow_quarks(int need)
@@ -1476,7 +1476,6 @@ XrmPutFileDatabase(XrmDatabase db, const char *fileName)
                          (XPointer)f);
     fclose(f);
  }}
-
 /* ========================================================= display hooks */
 
 /* Access the Xlib display's private resource-database slot through the legacy
