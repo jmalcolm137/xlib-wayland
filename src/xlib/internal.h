@@ -1147,7 +1147,7 @@ bool      mw_window_is_viewable(MwWindow *win);
 void      mw_window_move_resize(MwWindow *win, int x, int y, int w, int h);
 void      mw_window_wm_resize(MwWindow *win, int w, int h);
 void      mw_window_ensure_surface(MwWindow *win);
-MwWindow *mw_any_mapped_toplevel(Display *d, MwWindow *avoid);
+MwWindow *_Nullable mw_any_mapped_toplevel(Display *d, MwWindow *avoid);
 void      mw_window_damage(MwWindow *win);
 void      mw_window_damage_rect(MwWindow *win, int x, int y, int w, int h);
 void      mw_window_expose(MwWindow *win, int x, int y, int w, int h);
@@ -1193,7 +1193,7 @@ void       mw_session_handle_ready(Display *d);
 
 /* Absolute (root) origin of a window's content. */
 void mw_window_origin(MwWindow *win, int *x, int *y);
-MwWindow *mw_child_at(MwWindow *parent, int x, int y);
+MwWindow *_Nullable mw_child_at(MwWindow *parent, int x, int y);
 MwWindow *mw_deepest_at(MwWindow *toplevel, int x, int y, int *cx, int *cy);
 
 /* toplevel helpers (wayland/surface.c) */
@@ -1229,7 +1229,7 @@ void        mw_load_resources(Display *d);
 /* --------------------------------------------------------------- drawables */
 
 /* Resolve a drawable XID to its backing MwSurface + geometry. */
-MwSurface *mw_drawable_surface(Display *d, Drawable dr, int *w, int *h, int *depth);
+MwSurface *_Nullable mw_drawable_surface(Display *d, Drawable dr, int *w, int *h, int *depth);
 
 /* --------------------------------------------------------------------- GCs */
 
