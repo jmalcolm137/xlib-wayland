@@ -22,7 +22,8 @@ static const XRenderColor red   = { 0xffff, 0, 0, 0xffff };
 typedef struct { Pixmap pm; Picture pic; } Target;
 
 static Target target(int w, int h)
-{__unsafe { 
+{
+
     Target t;
     t.pm = XCreatePixmap(d, root, w, h, 24);
     t.pic = XRenderCreatePicture(d, t.pm,
@@ -30,37 +31,41 @@ static Target target(int w, int h)
                                  0, NULL);
     XRenderFillRectangle(d, PictOpSrc, t.pic, &white, 0, 0, w, h);
     return t;
- }}
+ }
 
 static void target_free(Target t)
-{__unsafe { 
+{
+
     XRenderFreePicture(d, t.pic);
     XFreePixmap(d, t.pm);
- }}
+ }
 
 static unsigned long px(Target t, int x, int y)
-{__unsafe { 
+{
+
     XImage *__single im = ((XImage *__single)(XGetImage(d, t.pm, x, y, 1, 1, AllPlanes, ZPixmap)));
     if (!im) return 0xdeadbeef;
     unsigned long v = XGetPixel(im, 0, 0) & 0xffffff;
     XDestroyImage(im);
     return v;
- }}
+ }
 
 static int near(unsigned long a, unsigned long b, int tol)
-{__unsafe { 
+{
+
     for (int s = 0; s < 24; s += 8) {
         int ca = (int)((a >> s) & 0xff), cb = (int)((b >> s) & 0xff);
         if (ca - cb > tol || cb - ca > tol) return 0;
     }
     return 1;
- }}
+ }
 
 /* Two glyphs in one AddGlyphs request.  libXrender sends all ids, then all
  * glyph infos, then all images -- they used to be parsed as interleaved
  * records, so only a single-glyph upload worked. */
 static void batched_glyphs(void)
-{__unsafe { 
+{
+
     Target t = target(40, 10);
     GlyphSet gs = XRenderCreateGlyphSet(d,
                       XRenderFindStandardFormat(d, PictStandardA8));
@@ -71,7 +76,7 @@ static void batched_glyphs(void)
     };
     /* A8 rows are padded to 4 bytes. */
     char img[2 * 16];
-    mw_memset(img, 0xff, sizeof img);
+    memset(img, 0xff, sizeof img);
     XRenderAddGlyphs(d, gs, ids, info, 2, img, sizeof img);
     Picture src = XRenderCreateSolidFill(d, &red);
     XRenderCompositeString8(d, PictOpOver, src, t.pic, NULL, gs, 0, 0,
@@ -94,12 +99,13 @@ static void batched_glyphs(void)
     XRenderFreePicture(d, src);
     target_free(t2);
     target_free(t);
- }}
+ }
 
 /* A1 glyph rows are padded to 32 bits (the bitmap scanline pad), not to a
  * byte; ARGB32 glyphs are four bytes per pixel. */
 static void glyph_formats(void)
-{__unsafe { 
+{
+
     Picture src = XRenderCreateSolidFill(d, &red);
 
     Target t = target(40, 10);
@@ -135,12 +141,13 @@ static void glyph_formats(void)
     target_free(t);
 
     XRenderFreePicture(d, src);
- }}
+ }
 
 /* Solid and gradient pictures as masks (they used to be ignored, so the
  * composite came out unmasked). */
 static void picture_masks(void)
-{__unsafe { 
+{
+
     Picture src = XRenderCreateSolidFill(d, &red);
 
     Target t = target(20, 4);
@@ -164,12 +171,13 @@ static void picture_masks(void)
     target_free(t);
 
     XRenderFreePicture(d, src);
- }}
+ }
 
 /* CPClipMask is a Pixmap (a depth-1 bitmap) whose origin is the clip
  * origin; SetPictureClipRectangles replaces it. */
 static void clip_mask_pixmap(void)
-{__unsafe { 
+{
+
     Target t = target(40, 10);
     Pixmap bm = XCreatePixmap(d, root, 40, 10, 1);
     GC gc = XCreateGC(d, bm, 0, NULL);
@@ -200,12 +208,13 @@ static void clip_mask_pixmap(void)
     XRenderFreePicture(d, src);
     XFreePixmap(d, bm);
     target_free(t);
- }}
+ }
 
 /* Trapezoids: a source pixel is taken at src + (dst - first vertex), so a
  * trapezoid at x=50 with xSrc=0 starts at source x=0. */
 static void trapezoid_source_origin(void)
-{__unsafe { 
+{
+
     Target t = target(80, 10);
     Target srcp = target(20, 10);
     XRenderColor blue = { 0, 0, 0xffff, 0xffff }, green = { 0, 0xffff, 0, 0xffff };
@@ -227,14 +236,15 @@ static void trapezoid_source_origin(void)
     CHECK(px(t, 40, 5) == 0xffffff);
     target_free(srcp);
     target_free(t);
- }}
+ }
 
 /* A trapezoid's edges are lines through p1 and p2, evaluated at top and
  * bottom -- p1/p2 are generally not at top/bottom.  Right edge: through
  * (20,0) and (40,20), so x = 25.5 at y = 5.5 (the old code took p1.x/p2.x
  * as the corners and put it at 22). */
 static void trapezoid_edges(void)
-{__unsafe { 
+{
+
     Target t = target(60, 20);
     Picture src = XRenderCreateSolidFill(d, &red);
     XTrapezoid tr;
@@ -252,12 +262,13 @@ static void trapezoid_edges(void)
     CHECK(px(t, 2, 4) == 0xffffff);          /* above top */
     XRenderFreePicture(d, src);
     target_free(t);
- }}
+ }
 
 /* Glyph runs: the source is sampled at xSrc + (x - first element's
  * position), and a CPClipMask clips the glyphs. */
 static void glyph_source_and_clip(void)
-{__unsafe { 
+{
+
     Target t = target(40, 10);
     Target srcp = target(20, 10);
     XRenderColor blue = { 0, 0, 0xffff, 0xffff }, green = { 0, 0xffff, 0, 0xffff };
@@ -267,7 +278,7 @@ static void glyph_source_and_clip(void)
     Glyph id = 'g';
     XGlyphInfo info = { 4, 4, 0, 0, 5, 0 };
     char img[16];
-    mw_memset(img, 0xff, sizeof img);
+    memset(img, 0xff, sizeof img);
     XRenderAddGlyphs(d, gs, &id, &info, 1, img, sizeof img);
     /* first element at (20,2); xSrc 12 -> source x 12 (green) at x 20 */
     XRenderCompositeString8(d, PictOpOver, srcp.pic, t.pic, NULL, gs,
@@ -318,18 +329,19 @@ static void glyph_source_and_clip(void)
     XRenderFreeGlyphSet(d, gs);
     target_free(srcp);
     target_free(t);
- }}
+ }
 
 /* With a mask format, a glyph run is added into one mask and composited
  * once, so overlapping glyphs add their coverage; without one, each glyph
  * is composited in turn (the X server's two behaviours). */
 static void glyph_mask_accumulates(void)
-{__unsafe { 
+{
+
     GlyphSet gs = XRenderCreateGlyphSet(d, XRenderFindStandardFormat(d, PictStandardA8));
     Glyph id = 'h';
     XGlyphInfo info = { 4, 4, 0, 0, 2, 0 };        /* 4x4, advance 2: overlap */
     char img[16];
-    mw_memset(img, 0x80, sizeof img);                   /* half coverage */
+    memset(img, 0x80, sizeof img);                   /* half coverage */
     XRenderAddGlyphs(d, gs, &id, &info, 1, img, sizeof img);
     Picture src = XRenderCreateSolidFill(d, &red);
 
@@ -349,10 +361,11 @@ static void glyph_mask_accumulates(void)
 
     XRenderFreePicture(d, src);
     XRenderFreeGlyphSet(d, gs);
- }}
+ }
 
 int main(void)
-{__unsafe { 
+{
+
     d = XOpenDisplay(NULL);
     if (!d)
         return mw_no_display();
@@ -371,4 +384,4 @@ int main(void)
     glyph_mask_accumulates();
     XCloseDisplay(d);
     return mw_test_done();
- }}
+ }

@@ -14,4 +14,34 @@ void XRenderChangePicture(Display *dpy, Picture picture,
                           _Xconst XRenderPictureAttributes *attributes);
 Picture XRenderCreateSolidFill(Display *dpy,
                                const XRenderColor *color);
+GlyphSet XRenderCreateGlyphSet(Display *dpy,
+                               _Xconst XRenderPictFormat *format);
+GlyphSet XRenderReferenceGlyphSet(Display *dpy, GlyphSet existing);
+void XRenderFreeGlyphSet(Display *dpy, GlyphSet glyphset);
+void XRenderAddGlyphs(Display *dpy, GlyphSet glyphset,
+                      _Xconst Glyph *__counted_by_or_null(nglyphs) gids,
+                      _Xconst XGlyphInfo *__counted_by_or_null(nglyphs) glyphs,
+                      int nglyphs,
+                      _Xconst char *__counted_by_or_null(nbyte_images) images,
+                      int nbyte_images);
+void XRenderCompositeString8(Display *dpy, int op, Picture src, Picture dst,
+                             _Xconst XRenderPictFormat *_Nullable maskFormat,
+                             GlyphSet glyphset, int xSrc, int ySrc, int xDst,
+                             int yDst,
+                             _Xconst char *__counted_by_or_null(nchar) string,
+                             int nchar);
+void XRenderCompositeTrapezoids(Display *dpy, int op, Picture src, Picture dst,
+                                _Xconst XRenderPictFormat *_Nullable maskFormat,
+                                int xSrc, int ySrc,
+                                _Xconst XTrapezoid *__counted_by_or_null(ntrap) traps,
+                                int ntrap);
+Picture XRenderCreateLinearGradient(Display *dpy,
+                                    const XLinearGradient *gradient,
+                                    const XFixed *__counted_by_or_null(nstops) stops,
+                                    const XRenderColor *__counted_by_or_null(nstops) colors,
+                                    int nstops);
+void XRenderSetPictureClipRectangles(Display *dpy, Picture picture, int xOrigin,
+                                     int yOrigin,
+                                     _Xconst XRectangle *__counted_by_or_null(n) rects,
+                                     int n);
 #endif

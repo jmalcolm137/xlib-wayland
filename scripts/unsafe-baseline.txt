@@ -72,7 +72,6 @@
   37 tests/test_internal.c
    1 tests/test_popup.c
    1 tests/test_props.c
-  13 tests/test_render.c
    6 tests/test_render_extra.c
    2 tests/test_repeat.c
   17 tests/test_security.c
