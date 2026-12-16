@@ -320,9 +320,20 @@ static void copy_clip(MwCanvas *c, cairo_t *to)
  * megabytes) for a one-pixel line. */
 #define ROP_BAND_ROWS 64
 
+typedef struct { uint32_t *_Nullable px; int stride; uint32_t src; } RopSolid;
+typedef struct {
+    uint32_t *_Nullable px; int stride;
+    MwSurface *_Nullable pat; int x_origin, y_origin, fill_style;
+    uint32_t fg, bg;
+} RopPattern;
+typedef struct RopBandCtx {
+    RopSolid *_Nullable solid;
+    RopPattern *_Nullable pattern;
+} RopBandCtx;
+
 /* Called for each band with its A8 coverage: rows [y0,y1), columns [x0,x1)
  * in physical pixels; the mask's row 0 is y0. */
-typedef void (*rop_band_fn)(MwCanvas *c, void *ctx, const unsigned char *md,
+typedef void (*rop_band_fn)(MwCanvas *c, RopBandCtx *ctx, const unsigned char *md,
                             int ms, int x0, int y0, int x1, int y1);
 
 /* Rasterise the current path (filled or stroked) with the canvas's clip and
@@ -330,7 +341,7 @@ typedef void (*rop_band_fn)(MwCanvas *c, void *ctx, const unsigned char *md,
  * Consumes the path. */
 /* Rasterises path coverage bands using raw Cairo path/dash arrays and the
  * caller band callback. */
-static void path_coverage_bands(MwCanvas *c, bool stroke, rop_band_fn fn, void *ctx)
+static void path_coverage_bands(MwCanvas *c, bool stroke, rop_band_fn fn, RopBandCtx *ctx)
 {__unsafe { 
     double x1, y1, x2, y2;
     int px0, py0, px1, py1;
@@ -406,25 +417,25 @@ static uint32_t *_Nullable rop_target(MwCanvas *c, int *stride)
     return image_px(cs);
  }
 
-typedef struct { uint32_t *_Unchecked _Nullable px; int stride; uint32_t src; } RopSolid;
-
 /* Applies the raster op over a raw mask/pixel stride band. */
-static void rop_solid_band(MwCanvas *c, void *ctx, const unsigned char *md,
+static void rop_solid_band(MwCanvas *c, RopBandCtx *ctx, const unsigned char *md,
                            int ms, int x0, int y0, int x1, int y1)
-{__unsafe { 
-    RopSolid *__single r = ((RopSolid *__single)(ctx));
+{
+    RopSolid *_Nullable r = ctx->solid;
+    if (!r || !r->px) return;
+    uint32_t *__single px = ((uint32_t *__single)(r->px));
     for (int y = y0; y < y1; y++)
         for (int x = x0; x < x1; x++) {
-            if (((const unsigned char *__unsafe_indexable)(md))[(size_t)(y - y0) * ms + (x - x0)] < 0x80) continue;
-            uint32_t *p = ((uint32_t *)mw_forge(&((uint32_t *__unsafe_indexable)(r->px))[(size_t)y * r->stride + x]));
+            if (byte_at(md, (size_t)(y - y0) * ms + (x - x0)) < 0x80) continue;
+            uint32_t *p = px_at(px, (size_t)y * r->stride + x);
             *p = rop_apply_px(c, r->src, *p);
         }
- }}
+ }
 
 /* Apply the GC's raster op with a solid source over the covered pixels. */
 /* Applies a solid raster-op source over raw target pixel storage. */
 static void rop_solid(MwCanvas *c, bool stroke)
-{__unsafe { 
+{
     RopSolid r;
     r.px = rop_target(c, &r.stride);
     if (!r.px) { cairo_new_path(c->cr); return; }
@@ -432,9 +443,14 @@ static void rop_solid(MwCanvas *c, bool stroke)
     cairo_pattern_get_rgba(cairo_get_source(c->cr), &cr, &cg, &cb, &ca);
     r.src = ((uint32_t)lround(cr * 255) << 16) |
             ((uint32_t)lround(cg * 255) << 8) | (uint32_t)lround(cb * 255);
-    path_coverage_bands(c, stroke, rop_solid_band, &r);
-    cairo_surface_mark_dirty(c->surface->cs);
- }}
+    RopBandCtx ctx;
+    ctx.solid = &r;
+    ctx.pattern = NULL;
+    path_coverage_bands(c, stroke, rop_solid_band, &ctx);
+    MwSurface *__single surf = ((MwSurface *__single)(c->surface));
+    cairo_surface_t *_Nullable cs = surface_cs(surf);
+    if (cs) cairo_surface_mark_dirty(cs);
+ }
 
 void mw_set_plane_mask(MwCanvas *c, unsigned long plane_mask)
 {
@@ -668,38 +684,38 @@ void mw_stroke_path(MwCanvas *c)
     cairo_stroke(c->cr);
  }
 
-typedef struct {
-    uint32_t *_Unchecked _Nullable px; int stride;
-    MwSurface *_Unchecked _Nullable pat; int x_origin, y_origin, fill_style;
-    uint32_t fg, bg;
-} RopPattern;
-
 /* Applies tiled/stippled raster ops over raw mask, tile and target pixel
  * buffers. */
-static void rop_pattern_band(MwCanvas *c, void *ctx, const unsigned char *md,
+static void rop_pattern_band(MwCanvas *c, RopBandCtx *ctx, const unsigned char *md,
                              int ms, int x0, int y0, int x1, int y1)
-{__unsafe { 
-    RopPattern *__single r = ((RopPattern *__single)(ctx));
-    MwSurface *__single pat = r->pat;
-    int pw = pat->w, ph = pat->h, psc = pat->scale, sc = c->surface->scale;
-    const uint32_t *__single sp = ((const uint32_t *__single)((const uint32_t *)cairo_image_surface_get_data(pat->cs)));
-    int ss = cairo_image_surface_get_stride(pat->cs) / 4;
+{
+    RopPattern *_Nullable r = ctx->pattern;
+    if (!r || !r->pat || !r->px) return;
+    MwSurface *__single pat = ((MwSurface *__single)(r->pat));
+    cairo_surface_t *_Nullable pcs = surface_cs(pat);
+    if (!pcs) return;
+    MwSurface *__single csurf = ((MwSurface *__single)(c->surface));
+    if (!csurf) return;
+    uint32_t *__single px = ((uint32_t *__single)(r->px));
+    int pw = pat->w, ph = pat->h, psc = pat->scale, sc = csurf->scale;
+    uint32_t *__single sp = image_px(pcs);
+    int ss = cairo_image_surface_get_stride(pcs) / 4;
     for (int y = y0; y < y1; y++) {
         int py = ((y / sc - r->y_origin) % ph + ph) % ph;
         for (int x = x0; x < x1; x++) {
-            if (((const unsigned char *__unsafe_indexable)(md))[(size_t)(y - y0) * ms + (x - x0)] < 0x80) continue;
+            if (byte_at(md, (size_t)(y - y0) * ms + (x - x0)) < 0x80) continue;
             int qx = ((x / sc - r->x_origin) % pw + pw) % pw;
-            uint32_t v = ((const uint32_t *__unsafe_indexable)(sp))[(size_t)(py * psc) * ss + (size_t)(qx * psc)];
+            uint32_t v = *px_at(sp, (size_t)(py * psc) * ss + (size_t)(qx * psc));
             uint32_t src;
             if (r->fill_style == FillTiled) src = v;
             else if (v & 1u)                src = r->fg;
             else if (r->fill_style == FillOpaqueStippled) src = r->bg;
             else continue;
-            uint32_t *p = ((uint32_t *)mw_forge(&((uint32_t *__unsafe_indexable)(r->px))[(size_t)y * r->stride + x]));
+            uint32_t *p = px_at(px, (size_t)y * r->stride + x);
             *p = rop_apply_px(c, src & 0xffffff, *p);
         }
     }
- }}
+ }
 
 /* Fill the current path with a stipple or tile.  A stipple is a depth-1
  * pixmap whose logical value is bit 0 of each pixel (as for clip masks):
@@ -711,36 +727,47 @@ static void rop_pattern_band(MwCanvas *c, void *ctx, const unsigned char *md,
  * the raster op path. */
 void mw_fill_pattern(MwCanvas *c, MwSurface *pat, int x_origin, int y_origin,
                      int fill_style, uint32_t fg, uint32_t bg)
-{__unsafe { 
+{
     if (!c || !pat) return;
     int pw = pat->w, ph = pat->h, psc = pat->scale;
+    cairo_surface_t *_Nullable pcs = surface_cs(pat);
+    if (!pcs) return;
     if (canvas_uses_rop(c) && pw > 0 && ph > 0) {
         /* A raster op applies to stippled and tiled fills too (Motif draws
          * stippled GXxor highlights): per covered pixel, the pattern gives
          * the source -- the tile's pixel, or fg/bg by the stipple bit, with
          * a FillStippled hole leaving the pixel alone. */
-        RopPattern r = { NULL, 0, pat, x_origin, y_origin, fill_style, fg, bg };
+        RopPattern r;
+        memset(&r, 0, sizeof r);
+        r.pat = pat;
+        r.x_origin = x_origin; r.y_origin = y_origin;
+        r.fill_style = fill_style; r.fg = fg; r.bg = bg;
         r.px = rop_target(c, &r.stride);
         if (!r.px) { cairo_new_path(c->cr); return; }
-        cairo_surface_flush(pat->cs);
-        path_coverage_bands(c, false, rop_pattern_band, &r);
-        cairo_surface_mark_dirty(c->surface->cs);
+        cairo_surface_flush(pcs);
+        RopBandCtx ctx;
+        ctx.pattern = &r;
+        ctx.solid = NULL;
+        path_coverage_bands(c, false, rop_pattern_band, &ctx);
+        MwSurface *__single surf = ((MwSurface *__single)(c->surface));
+        cairo_surface_t *_Nullable dcs = surface_cs(surf);
+        if (dcs) cairo_surface_mark_dirty(dcs);
         return;
     }
     cairo_surface_t *__single tmp = ((cairo_surface_t *__single)(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, pw, ph)));
-    uint32_t *__single td = ((uint32_t *__single)((uint32_t *)cairo_image_surface_get_data(tmp)));
+    uint32_t *_Nullable td = image_px(tmp);
     if (cairo_surface_status(tmp) != CAIRO_STATUS_SUCCESS || !td) {
         cairo_surface_destroy(tmp);
         cairo_new_path(c->cr);
         return;
     }
     int ts = cairo_image_surface_get_stride(tmp) / 4;
-    cairo_surface_flush(pat->cs);
-    const uint32_t *__single sp = ((const uint32_t *__single)((const uint32_t *)cairo_image_surface_get_data(pat->cs)));
-    int ss = cairo_image_surface_get_stride(pat->cs) / 4;
+    cairo_surface_flush(pcs);
+    uint32_t *__single sp = image_px(pcs);
+    int ss = cairo_image_surface_get_stride(pcs) / 4;
     for (int y = 0; y < ph; y++)
         for (int x = 0; x < pw; x++) {
-            uint32_t v = ((const uint32_t *__unsafe_indexable)(sp))[(size_t)(y * psc) * ss + (size_t)(x * psc)];
+            uint32_t v = *px_at(sp, (size_t)(y * psc) * ss + (size_t)(x * psc));
             uint32_t out;
             if (fill_style == FillTiled)
                 out = 0xff000000u | (v & 0xffffff);
@@ -749,7 +776,7 @@ void mw_fill_pattern(MwCanvas *c, MwSurface *pat, int x_origin, int y_origin,
             else
                 out = fill_style == FillOpaqueStippled
                       ? 0xff000000u | (bg & 0xffffff) : 0;
-            ((uint32_t *__unsafe_indexable)(td))[(size_t)y * ts + x] = out;
+            *px_at(td, (size_t)y * ts + x) = out;
         }
     cairo_surface_mark_dirty(tmp);
     cairo_pattern_t *__single p = ((cairo_pattern_t *__single)(cairo_pattern_create_for_surface(tmp)));
@@ -766,7 +793,7 @@ void mw_fill_pattern(MwCanvas *c, MwSurface *pat, int x_origin, int y_origin,
     cairo_restore(c->cr);
     cairo_pattern_destroy(p);
     cairo_surface_destroy(tmp);
- }}
+ }
 
 /* ------------------------------------------------------------- paths */
 
