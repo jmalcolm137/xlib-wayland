@@ -46,12 +46,7 @@
     __unsafe { if ((len) >= sizeof(type)) __r = (const type *)(const void *)(b); } \
     __r; })
 
-/* Raw Render pixel/object array accessors used by checked paths after their
- * own bounds checks, plus the forged-pointer cast helper. */
-#define RENDER_AT(type, base, i) \
-    ({ type *__single __r; \
-       __unsafe { __r = __unsafe_forge_single(type *, &((type *__unsafe_indexable)(base))[(i)]); } \
-       __r; })
+/* Forged-pointer cast helper for checked Render paths. */
 #define RENDER_FORGE(type, p) \
     ({ type *__single __r; \
        __unsafe { __r = __unsafe_forge_single(type *, (void *)(uintptr_t)(p)); } \
@@ -69,7 +64,7 @@ __unsafe static const unsigned char *req_payload(const unsigned char *b,
 static unsigned req_byte_at(const unsigned char *b, size_t len, size_t off)
 {
     if (!b || off >= len) return 0;
-    return *RENDER_AT(const unsigned char, b, off);
+    return *MW_AT(const unsigned char, b, off);
 }
 static int req_i16_at(const unsigned char *b, size_t len, size_t off)
 {
@@ -255,7 +250,7 @@ void mw_xfixes_set_picture_clip(Display *d, unsigned long picture, int x_origin,
     pixman_region32_init(&p->clip);
     p->has_clip = 1;
     for (int i = 0; i < n; i++) {
-        const XRectangle *r = RENDER_AT(const XRectangle, rects, i);
+        const XRectangle *r = MW_AT(const XRectangle, rects, i);
         pixman_region32_union_rect(&p->clip, &p->clip, r->x + x_origin,
                                    r->y + y_origin, r->width, r->height);
     }
@@ -273,7 +268,7 @@ int mw_xfixes_picture_clip(Display *d, unsigned long picture, Region out)
     int n = 0;
     pixman_box32_t *__single b = ((pixman_box32_t *__single)(pixman_region32_rectangles(&p->clip, &n)));
     for (int i = 0; i < n; i++) {
-        const pixman_box32_t *box = RENDER_AT(const pixman_box32_t, b, i);
+        const pixman_box32_t *box = MW_AT(const pixman_box32_t, b, i);
         XRectangle r = { (short)box->x1, (short)box->y1,
                          (unsigned short)(box->x2 - box->x1),
                          (unsigned short)(box->y2 - box->y1) };
@@ -333,7 +328,7 @@ static void force_opaque(MwSurface *_Nullable s, int x, int y, int w, int h)
     int sc = mw_surface_scale(s);
     for (int j = 0; j < h * sc; j++) {
         for (int i = 0; i < w * sc; i++) {
-            uint32_t *p = RENDER_AT(uint32_t, px, (size_t)(y * sc + j) * stride + (size_t)x * sc + (size_t)i);
+            uint32_t *p = MW_AT(uint32_t, px, (size_t)(y * sc + j) * stride + (size_t)x * sc + (size_t)i);
             *p |= 0xff000000u;
         }
     }
@@ -348,7 +343,7 @@ static inline void put_logical(uint32_t *dp, int dstride, int sc, int x, int y,
 {
     for (int j = 0; j < sc; j++)
         for (int i = 0; i < sc; i++)
-            *RENDER_AT(uint32_t, dp, (size_t)(y * sc + j) * dstride + (size_t)(x * sc + i)) = v;
+            *MW_AT(uint32_t, dp, (size_t)(y * sc + j) * dstride + (size_t)(x * sc + i)) = v;
  }
 
 /* ------------------------------------------------------------- operators */
@@ -458,7 +453,7 @@ static void set_source(Display *d, cairo_t *cr, MwRenderPicture *src,
         if (!pat) { cairo_set_source_rgba(cr, 0, 0, 0, 0); return; }
         MwStop *__single stops = ((MwStop *__single)(src->stops));
         for (int i = 0; i < src->nstops && stops; i++) {
-            const MwStop *st = RENDER_AT(MwStop, stops, i);
+            const MwStop *st = MW_AT(MwStop, stops, i);
             double off = frac(st->pos);
             if (off < 0) off = 0;
             if (off > 1) off = 1;
@@ -530,7 +525,7 @@ static void apply_dst_clip(cairo_t *cr, MwRenderPicture *dst)
     int n = 0;
     pixman_box32_t *__single boxes = ((pixman_box32_t *__single)(pixman_region32_rectangles(&dst->clip, &n)));
     for (int i = 0; i < n; i++) {
-        const pixman_box32_t *b = RENDER_AT(const pixman_box32_t, boxes, i);
+        const pixman_box32_t *b = MW_AT(const pixman_box32_t, boxes, i);
         cairo_rectangle(cr, (double)b->x1, (double)b->y1,
                         (double)(b->x2 - b->x1), (double)(b->y2 - b->y1));
     }
@@ -641,7 +636,7 @@ static void apply_disjoint(Display *d, MwRenderPicture *dst, int op,
     int nboxes = 0;
     pixman_box32_t *__single boxes = ((pixman_box32_t *__single)(pixman_region32_rectangles(&clip, &nboxes)));
     for (int b = 0; b < nboxes; b++) {
-        const pixman_box32_t *box = RENDER_AT(const pixman_box32_t, boxes, b);
+        const pixman_box32_t *box = MW_AT(const pixman_box32_t, boxes, b);
         int x0 = box->x1 < xd ? xd : box->x1;
         int y0 = box->y1 < yd ? yd : box->y1;
         int x1 = box->x2 > xd + w ? xd + w : box->x2;
@@ -654,8 +649,8 @@ static void apply_disjoint(Display *d, MwRenderPicture *dst, int op,
             for (int xx = x0; xx < x1; xx++) {
                 int i = xx - xd, j = yy - yd;
                 if (i < 0 || j < 0 || i >= w || j >= h) continue;
-                uint32_t sv = *RENDER_AT(const uint32_t, sp, (size_t)j * sstride + i);
-                uint32_t dv = *RENDER_AT(uint32_t, dp, (size_t)(yy * dsc) * dstride + (size_t)(xx * dsc));
+                uint32_t sv = *MW_AT(const uint32_t, sp, (size_t)j * sstride + i);
+                uint32_t dv = *MW_AT(uint32_t, dp, (size_t)(yy * dsc) * dstride + (size_t)(xx * dsc));
                 uint32_t dcanon = fmt_dst_rgb(dv, dst->format);
                 double sa = ((sv >> 24) & 0xff) / 255.0;
                 double sr = ((sv >> 16) & 0xff) / 255.0;
@@ -703,12 +698,12 @@ static void fmt_to_argb(uint32_t *px, size_t n, int fmt)
 {
     if (fmt == FMT_XRGB32) {
         for (size_t i = 0; i < n; i++) {
-            uint32_t *p = RENDER_AT(uint32_t, px, i);
+            uint32_t *p = MW_AT(uint32_t, px, i);
             *p = 0xff000000u | (*p & 0x00ffffffu);
         }
     } else if (fmt == FMT_XBGR32) {
         for (size_t i = 0; i < n; i++) {
-            uint32_t *p = RENDER_AT(uint32_t, px, i);
+            uint32_t *p = MW_AT(uint32_t, px, i);
             uint32_t v = *p;
             *p = 0xff000000u | ((v & 0xff) << 16) | (v & 0xff00) | ((v >> 16) & 0xff);
         }
@@ -827,7 +822,7 @@ static cairo_surface_t *_Nullable clip_mask_image(Display *d, MwRenderPicture *d
     uint32_t *__single op = image_px(out);
     int ost = cairo_image_surface_get_stride(out) / 4;
     for (size_t i = 0; i < (size_t)ost * (size_t)h; i++)
-        *RENDER_AT(uint32_t, op, i) = 0;
+        *MW_AT(uint32_t, op, i) = 0;
     if (ms) {
         cairo_surface_t *_Nullable cs = surface_native(ms);
         if (cs) {
@@ -842,11 +837,11 @@ static cairo_surface_t *_Nullable clip_mask_image(Display *d, MwRenderPicture *d
                 for (int i = 0; i < w; i++) {
                     int mx = xd + i - dst->cm_x;
                     if (mx < 0 || mx >= mw) continue;
-                    uint32_t v = *RENDER_AT(const uint32_t, mp, (size_t)(my * sc) * mst + (size_t)(mx * sc));
+                    uint32_t v = *MW_AT(const uint32_t, mp, (size_t)(my * sc) * mst + (size_t)(mx * sc));
                     /* Depth 1: bit 0 is the value (Render keeps A1 pixels in
                      * that form too, see a1_normalize). */
                     uint32_t a = bit ? ((v & 1u) ? 0xff : 0) : (v >> 24);
-                    *RENDER_AT(uint32_t, op, (size_t)j * ost + i) = a * 0x01010101u;
+                    *MW_AT(uint32_t, op, (size_t)j * ost + i) = a * 0x01010101u;
                 }
             }
         }
@@ -920,7 +915,7 @@ static void composite_manual(Display *d, MwRenderPicture *dst, MwRenderPicture *
     int nboxes = 0;
     pixman_box32_t *__single boxes = ((pixman_box32_t *__single)(pixman_region32_rectangles(&clip, &nboxes)));
     for (int b = 0; b < nboxes; b++) {
-        const pixman_box32_t *box = RENDER_AT(const pixman_box32_t, boxes, b);
+        const pixman_box32_t *box = MW_AT(const pixman_box32_t, boxes, b);
         int x0 = box->x1 < xd ? xd : box->x1;
         int y0 = box->y1 < yd ? yd : box->y1;
         int x1 = box->x2 > xd + w ? xd + w : box->x2;
@@ -933,10 +928,10 @@ static void composite_manual(Display *d, MwRenderPicture *dst, MwRenderPicture *
             for (int xx = x0; xx < x1; xx++) {
                 int i = xx - xd, j = yy - yd;
                 if (i < 0 || j < 0 || i >= w || j >= h) continue;
-                uint32_t sv = *RENDER_AT(const uint32_t, sp, (size_t)j * sstride + i);
-                uint32_t dv = *RENDER_AT(uint32_t, dp, (size_t)(yy * dsc) * dstride + (size_t)(xx * dsc));
-                uint32_t mv = mp_px ? *RENDER_AT(const uint32_t, mp_px, (size_t)j * mstride + i) : 0;
-                uint32_t cv = cp_px ? *RENDER_AT(const uint32_t, cp_px, (size_t)j * cstride + i) : 0;
+                uint32_t sv = *MW_AT(const uint32_t, sp, (size_t)j * sstride + i);
+                uint32_t dv = *MW_AT(uint32_t, dp, (size_t)(yy * dsc) * dstride + (size_t)(xx * dsc));
+                uint32_t mv = mp_px ? *MW_AT(const uint32_t, mp_px, (size_t)j * mstride + i) : 0;
+                uint32_t cv = cp_px ? *MW_AT(const uint32_t, cp_px, (size_t)j * cstride + i) : 0;
                 put_logical(dp, dstride, dsc, xx, yy,
                     manual_op(op, component, dsta_opaque, dst->format,
                               sv, dv, mv, mp_px != NULL, cv, cp_px != NULL));
@@ -1042,11 +1037,11 @@ static void composite_manual_xform(Display *d, MwRenderPicture *dst,
             if (dst->has_clip &&
                 !pixman_region32_contains_point(&dst->clip, xd + i, yd + j, NULL))
                 continue;
-            uint32_t sv = *RENDER_AT(const uint32_t, sp, (size_t)j * sstride + i);
-            uint32_t dv = *RENDER_AT(uint32_t, pp, (size_t)j * pstride + i);
-            uint32_t mv = mp_px ? *RENDER_AT(const uint32_t, mp_px, (size_t)j * mstride + i) : 0;
-            uint32_t cv = cp_px ? *RENDER_AT(const uint32_t, cp_px, (size_t)j * cstride + i) : 0;
-            *RENDER_AT(uint32_t, pp, (size_t)j * pstride + i) =
+            uint32_t sv = *MW_AT(const uint32_t, sp, (size_t)j * sstride + i);
+            uint32_t dv = *MW_AT(uint32_t, pp, (size_t)j * pstride + i);
+            uint32_t mv = mp_px ? *MW_AT(const uint32_t, mp_px, (size_t)j * mstride + i) : 0;
+            uint32_t cv = cp_px ? *MW_AT(const uint32_t, cp_px, (size_t)j * cstride + i) : 0;
+            *MW_AT(uint32_t, pp, (size_t)j * pstride + i) =
                 manual_op(op, component, dsta_opaque, dst->format,
                           sv, dv, mv, mp_px != NULL, cv, cp_px != NULL);
         }
@@ -1063,7 +1058,7 @@ static void composite_manual_xform(Display *d, MwRenderPicture *dst,
         int nb = 0;
         pixman_box32_t *__single bx = ((pixman_box32_t *__single)(pixman_region32_rectangles(&dst->clip, &nb)));
         for (int b = 0; b < nb; b++) {
-            const pixman_box32_t *box = RENDER_AT(const pixman_box32_t, bx, b);
+            const pixman_box32_t *box = MW_AT(const pixman_box32_t, bx, b);
             cairo_rectangle(wc, box->x1, box->y1,
                             box->x2 - box->x1, box->y2 - box->y1);
         }
@@ -1107,7 +1102,7 @@ static void a1_normalize(MwSurface *_Nullable s, int x, int y, int w, int h)
     if (!px || stride <= 0) return;
     for (int j = y * sc; j < (y + h) * sc; j++)
         for (int i = x * sc; i < (x + w) * sc; i++) {
-            uint32_t *p = RENDER_AT(uint32_t, px, (size_t)j * stride + (size_t)i);
+            uint32_t *p = MW_AT(uint32_t, px, (size_t)j * stride + (size_t)i);
             *p = (*p >> 24) >= 0x80 ? 0xffffffffu : 0;
         }
     cairo_surface_mark_dirty(cs);
@@ -1258,7 +1253,7 @@ static void parse_stops(MwRenderPicture *p, const unsigned char *base,
     /* libXrender sends all n stop positions (CARD32 each) followed by all n
      * xRenderColors (8 bytes each), not interleaved. */
     for (size_t i = 0; i < n; i++) {
-        MwStop *st = RENDER_AT(MwStop, p->stops, (int)i);
+        MwStop *st = MW_AT(MwStop, p->stops, (int)i);
         st->pos = (INT32)req_u32_at(base, avail, i * 4);
         size_t co = n * 4 + i * 8;
         st->color.red = (unsigned short)req_i16_at(base, avail, co);
@@ -1335,11 +1330,11 @@ static bool glyph_rehash(MwGlyphSet *gs, int ncap)
     if (!old) return true;
     int mask = ncap - 1;
     for (int i = 0; i < oldcap; i++) {
-        const MwGlyph *src = RENDER_AT(MwGlyph, old, i);
+        const MwGlyph *src = MW_AT(MwGlyph, old, i);
         if (!src->used) continue;
         int j = (int)((src->gid * 2654435761u) & (unsigned)mask);
-        while (RENDER_AT(MwGlyph, nt, j)->used) j = (j + 1) & mask;
-        glyph_assign(RENDER_AT(MwGlyph, nt, j), src);
+        while (MW_AT(MwGlyph, nt, j)->used) j = (j + 1) & mask;
+        glyph_assign(MW_AT(MwGlyph, nt, j), src);
     }
     free(old);
     return true;
@@ -1361,7 +1356,7 @@ static MwGlyph *_Nullable glyph_slot(MwGlyphSet *gs, CARD32 gid, int create)
     int mask = gs->cap - 1;
     int i = (int)((gid * 2654435761u) & (unsigned)mask);
     for (;;) {
-        MwGlyph *g = RENDER_AT(MwGlyph, tab, i);
+        MwGlyph *g = MW_AT(MwGlyph, tab, i);
         if (!g->used) {
             if (!create) return NULL;
             glyph_clear(g);
@@ -1382,24 +1377,24 @@ static void glyph_remove(MwGlyphSet *gs, CARD32 gid)
     if (!tab) return;
     int mask = gs->cap - 1;
     int j = (int)((gid * 2654435761u) & (unsigned)mask);
-    while (RENDER_AT(MwGlyph, tab, j)->used && RENDER_AT(MwGlyph, tab, j)->gid != gid)
+    while (MW_AT(MwGlyph, tab, j)->used && MW_AT(MwGlyph, tab, j)->gid != gid)
         j = (j + 1) & mask;
-    if (!RENDER_AT(MwGlyph, tab, j)->used) return;
-    MwSurface *_Nullable surf = RENDER_AT(MwGlyph, tab, j)->surface;
+    if (!MW_AT(MwGlyph, tab, j)->used) return;
+    MwSurface *_Nullable surf = MW_AT(MwGlyph, tab, j)->surface;
     if (surf) mw_surface_destroy(surf);
     gs->used--;
     /* O(1) amortized backward-shift deletion. */
     int hole = j;
     int cur = (hole + 1) & mask;
-    while (RENDER_AT(MwGlyph, tab, cur)->used) {
-        int home = (int)((RENDER_AT(MwGlyph, tab, cur)->gid * 2654435761u) & (unsigned)mask);
+    while (MW_AT(MwGlyph, tab, cur)->used) {
+        int home = (int)((MW_AT(MwGlyph, tab, cur)->gid * 2654435761u) & (unsigned)mask);
         if (((hole - home) & mask) < ((cur - home) & mask)) {
-            glyph_assign(RENDER_AT(MwGlyph, tab, hole), RENDER_AT(MwGlyph, tab, cur));
+            glyph_assign(MW_AT(MwGlyph, tab, hole), MW_AT(MwGlyph, tab, cur));
             hole = cur;
         }
         cur = (cur + 1) & mask;
     }
-    glyph_clear(RENDER_AT(MwGlyph, tab, hole));
+    glyph_clear(MW_AT(MwGlyph, tab, hole));
  }
 
 /* Bytes per row of a glyph image, as the server lays it out: A1 rows are
@@ -1438,7 +1433,7 @@ static MwSurface *_Nullable glyph_surface(const unsigned char *data, size_t avai
             } else {
                 v = req_u32_at(data, avail, rowoff + (size_t)x * 4);
             }
-            *RENDER_AT(uint32_t, px, (size_t)y * ds + x) = v;
+            *MW_AT(uint32_t, px, (size_t)y * ds + x) = v;
         }
     }
     mw_surface_mark_dirty(s);
@@ -1456,8 +1451,8 @@ static void release_glyphset(Display *d, XID id)
     MwGlyph *_Nullable tab = gs->tab;
     if (tab)
         for (int i = 0; i < gs->cap; i++) {
-            MwSurface *_Nullable surf = RENDER_AT(MwGlyph, tab, i)->surface;
-            if (RENDER_AT(MwGlyph, tab, i)->used && surf)
+            MwSurface *_Nullable surf = MW_AT(MwGlyph, tab, i)->surface;
+            if (MW_AT(MwGlyph, tab, i)->used && surf)
                 mw_surface_destroy(surf);
         }
     free(gs->tab);
@@ -1773,10 +1768,10 @@ static void composite_coverage(Display *d, MwRenderPicture *dst,
         for (int j = 0; j < h; j++)
             for (int i = 0; i < w; i++) {
                 size_t idx = (size_t)j * (size_t)cst + (size_t)i;
-                uint32_t c = *RENDER_AT(uint32_t, cp, idx) >> 24;
-                uint32_t g = *RENDER_AT(const uint32_t, gp, (size_t)j * (size_t)gst + (size_t)i);
+                uint32_t c = *MW_AT(uint32_t, cp, idx) >> 24;
+                uint32_t g = *MW_AT(const uint32_t, gp, (size_t)j * (size_t)gst + (size_t)i);
                 uint32_t a = (((g >> 24) & 0xff) * c) / 255;
-                *RENDER_AT(uint32_t, cp, idx) = a << 24;
+                *MW_AT(uint32_t, cp, idx) = a << 24;
             }
         cairo_surface_mark_dirty(cm);
         cairo_mask_surface(cr, cm, bx, by);
@@ -2081,15 +2076,15 @@ static void apply_poly_mask(Display *d, MwRenderPicture *dst, MwRenderPicture *s
         for (int y = 0; y < h; y++)
             for (int x = 0; x < w; x++) {
                 size_t cidx = (size_t)y * (size_t)cst + (size_t)x;
-                unsigned ca = (*RENDER_AT(const uint32_t, cpp, cidx) >> 24) & 0xff;
+                unsigned ca = (*MW_AT(const uint32_t, cpp, cidx) >> 24) & 0xff;
                 if (ca == 255) continue;
                 size_t tidx = (size_t)y * (size_t)tst + (size_t)x;
-                uint32_t v = *RENDER_AT(uint32_t, tp, tidx);
+                uint32_t v = *MW_AT(uint32_t, tp, tidx);
                 uint32_t a = (((v >> 24) & 0xff) * ca) / 255;
                 uint32_t r = (((v >> 16) & 0xff) * ca) / 255;
                 uint32_t g = (((v >>  8) & 0xff) * ca) / 255;
                 uint32_t bb = (((v      ) & 0xff) * ca) / 255;
-                *RENDER_AT(uint32_t, tp, tidx) = (a << 24) | (r << 16) | (g << 8) | bb;
+                *MW_AT(uint32_t, tp, tidx) = (a << 24) | (r << 16) | (g << 8) | bb;
             }
         cairo_surface_destroy(ctmp);
         cairo_surface_mark_dirty(tmp);

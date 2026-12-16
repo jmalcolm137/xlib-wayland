@@ -173,16 +173,18 @@ void mw_xdamage_notify(Display *d, Drawable drawable, int x, int y, int w, int h
 }
 
 void mw_xdamage_add(Display *d, Drawable drawable, unsigned long region)
-{__unsafe {
+{
     Region src = mw_xfixes_region(d, region);
     if (!src) return;
-    XRectangle *__single rects = ((XRectangle *__single)(NULL));
+    XRectangle *__single _Nullable rects = NULL;
     int n = mw_region_rectangles(src, &rects);
-    for (MwDamage *dm = MWD(d)->damages; dm; dm = dm->next)
-        if (dm->drawable == drawable)
-            for (int i = 0; i < n; i++) damage_add(d, dm, ((XRectangle *__unsafe_indexable)(rects))[i]);
-    free(((XRectangle *)rects));
-}}
+    if (rects && n > 0)
+        for (MwDamage *dm = MWD(d)->damages; dm; dm = dm->next)
+            if (dm->drawable == drawable)
+                for (int i = 0; i < n; i++)
+                    damage_add(d, dm, *MW_AT(const XRectangle, rects, i));
+    free(rects);
+ }
 
 /* XDamageSubtract: repair None takes all the damage, otherwise the part in
  * `repair`; `parts` (if given) receives what was taken.  Damage that is left

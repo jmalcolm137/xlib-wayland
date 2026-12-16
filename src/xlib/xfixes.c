@@ -263,14 +263,11 @@ void mw_xfixes_set_window_shape(Display *d, Window win, int kind, int x_off,
         int n = mw_region_rectangles(region, &rects);
         pixman_region32_init(&w->shape);
         w->has_shape = true;
-        /* The region rectangle mirror is a raw malloc array with count n. */
-        __unsafe {
-            XRectangle *__unsafe_indexable rp =
-                (XRectangle *__unsafe_indexable)rects;
-            for (int i = 0; rects && i < n; i++)
-                pixman_region32_union_rect(&w->shape, &w->shape,
-                                           rp[i].x + x_off, rp[i].y + y_off,
-                                           rp[i].width, rp[i].height);
+        for (int i = 0; rects && i < n; i++) {
+            const XRectangle *__single r = MW_AT(const XRectangle, rects, i);
+            pixman_region32_union_rect(&w->shape, &w->shape,
+                                       r->x + x_off, r->y + y_off,
+                                       r->width, r->height);
         }
         free(rects);
     }
@@ -282,14 +279,10 @@ void mw_xfixes_set_window_shape(Display *d, Window win, int kind, int x_off,
 Pixmap mw_xfixes_gc_clip(GC gc, Region out)
 {
     if (gc->clip_mask != None) return gc->clip_mask;
-    if (gc->has_clip_rects) {
-        /* GC clip_rects is an internal unchecked rectangle array. */
-        __unsafe {
-            for (int i = 0; i < gc->nclip; i++)
-                XUnionRectWithRegion(
-                    ((XRectangle *)mw_forge(&((XRectangle *__unsafe_indexable)(gc->clip_rects))[i])),
-                    out, out);
-        }
+    if (gc->has_clip_rects && gc->clip_rects) {
+        for (int i = 0; i < gc->nclip; i++)
+            XUnionRectWithRegion(MW_AT(XRectangle, gc->clip_rects, i),
+                                 out, out);
     }
     return None;
  }

@@ -948,7 +948,8 @@ void mw_toplevel_close(MwToplevel *tl)
 /* Recursively composites raw window-tree/surface pixels, shapes and damage. */
 static void composite_rec(MwCanvas *c, MwToplevel *tl, MwWindow *win,
                           int ox, int oy, pixman_region32_t *dmg)
-{__unsafe { 
+{
+
     if (!win || !win->mapped) return;
     if (dmg) {
         pixman_box32_t box = { ox, oy, ox + win->w, oy + win->h };
@@ -969,13 +970,16 @@ static void composite_rec(MwCanvas *c, MwToplevel *tl, MwWindow *win,
             return;
         }
         XRectangle stack_r[16];
-        XRectangle *__single r = ((XRectangle *__single)(n <= 16 ? stack_r : malloc((size_t)n * sizeof *r)));
+        XRectangle *__single r = stack_r;
+        if (n > 16) r = malloc((size_t)n * sizeof *r);
         if (r) {
             for (int i = 0; i < n; i++) {
-                ((XRectangle *__unsafe_indexable)(r))[i].x = (short)((pixman_box32_t *__unsafe_indexable)(b))[i].x1;
-                ((XRectangle *__unsafe_indexable)(r))[i].y = (short)((pixman_box32_t *__unsafe_indexable)(b))[i].y1;
-                ((XRectangle *__unsafe_indexable)(r))[i].width  = (unsigned short)(((pixman_box32_t *__unsafe_indexable)(b))[i].x2 - ((pixman_box32_t *__unsafe_indexable)(b))[i].x1);
-                ((XRectangle *__unsafe_indexable)(r))[i].height = (unsigned short)(((pixman_box32_t *__unsafe_indexable)(b))[i].y2 - ((pixman_box32_t *__unsafe_indexable)(b))[i].y1);
+                const pixman_box32_t *__single bx = MW_AT(const pixman_box32_t, b, i);
+                XRectangle *__single ri = MW_AT(XRectangle, r, i);
+                ri->x = (short)bx->x1;
+                ri->y = (short)bx->y1;
+                ri->width  = (unsigned short)(bx->x2 - bx->x1);
+                ri->height = (unsigned short)(bx->y2 - bx->y1);
             }
             mw_canvas_clip_rects_intersect(c, r, n, ox, oy);
             if (r != stack_r) free(r);
@@ -1036,7 +1040,7 @@ static void composite_rec(MwCanvas *c, MwToplevel *tl, MwWindow *win,
     }
 
     mw_canvas_restore(c);
- }}
+ }
 
 /* Composites one toplevel frame over raw raster canvas/surface pixels. */
 static void toplevel_render_one(MwToplevel *tl)

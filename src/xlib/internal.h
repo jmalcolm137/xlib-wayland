@@ -1094,6 +1094,12 @@ void  mw_init_atoms(Display *d);
        __unsafe { __mw_lookup_r = (type *__single)mw_lookup((d), (id), (kind)); } \
        __mw_lookup_r; })
 
+/* Indexed view of raw array storage after explicit bounds checks. */
+#define MW_AT(type, base, i) \
+    ({ type *__single __r; \
+       __unsafe { __r = __unsafe_forge_single(type *, &((type *__unsafe_indexable)(base))[(i)]); } \
+       __r; })
+
 /* Restore a typed pointer from type-erased Wayland/callback data or a legacy
  * long-valued attribute slot. */
 #define MW_FORGE_PTR(type, v) \
