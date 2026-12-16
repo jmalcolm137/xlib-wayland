@@ -4,6 +4,24 @@
 #pragma clang safe_c types
 Status XGetWMSizeHints(Display *dpy, Window w, XSizeHints *hints_return,
                        long *_Nullable supplied_return, Atom property);
+Status XGetTextProperty(Display *dpy, Window window,
+                        XTextProperty *text_prop_return, Atom property);
+void XSetTextProperty(Display *dpy, Window w, XTextProperty *text_prop,
+                      Atom property);
+Status XGetWMName(Display *dpy, Window w, XTextProperty *text_prop_return);
+Status XGetWMIconName(Display *dpy, Window w, XTextProperty *text_prop_return);
+Status XGetWMClientMachine(Display *dpy, Window w, XTextProperty *text_prop_return);
+void XSetWMClientMachine(Display *dpy, Window w, XTextProperty *text_prop);
+XClassHint *_Nullable XAllocClassHint(void);
+XSizeHints *_Nullable XAllocSizeHints(void);
+XWMHints *_Nullable XAllocWMHints(void);
+Status XGetNormalHints(Display *dpy, Window w, XSizeHints *hints_return);
+Status XGetWMNormalHints(Display *dpy, Window w, XSizeHints *hints_return,
+                         long *_Nullable supplied_return);
+Status XGetClassHint(Display *dpy, Window w, XClassHint *class_hints_return);
+int XSetClassHint(Display *dpy, Window w, XClassHint *class_hints);
+int XSetWMHints(Display *dpy, Window w, XWMHints *wm_hints);
+XWMHints *_Nullable XGetWMHints(Display *dpy, Window w);
 void XSetWMSizeHints(Display *dpy, Window w, XSizeHints *hints, Atom property);
 Region XCreateRegion(void);
 int XDestroyRegion(Region r);

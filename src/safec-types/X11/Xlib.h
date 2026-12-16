@@ -24,6 +24,20 @@ int XGetWindowProperty(Display *dpy, Window w, Atom property,
                        unsigned long *bytes_after_return,
                        unsigned char *_Nullable *prop_return);
 int XSetSelectionOwner(Display *dpy, Atom selection, Window owner, Time time);
+char *_Nullable XGetAtomName(Display *dpy, Atom atom);
+Atom *_Nullable XListProperties(Display *dpy, Window w,
+                                int *_Nullable num_prop_return);
+Status XGetIconName(Display *dpy, Window w, char *_Nullable *icon_name_return);
+int XDeleteProperty(Display *dpy, Window w, Atom property);
+Status XSetWMProtocols(Display *dpy, Window w, Atom *protocols, int count);
+Status XGetWMProtocols(Display *dpy, Window w, Atom *_Nullable *protocols_return,
+                       int *count_return);
+int XSetTransientForHint(Display *dpy, Window w, Window prop_window);
+Status XGetTransientForHint(Display *dpy, Window w, Window *prop_window_return);
+Status XSetWMColormapWindows(Display *dpy, Window w, Window *colormap_windows,
+                             int count);
+Status XGetWMColormapWindows(Display *dpy, Window w,
+                             Window *_Nullable *windows_return, int *count_return);
 Window XGetSelectionOwner(Display *dpy, Atom selection);
 char *_Nullable XDisplayName(_Xconst char *__null_terminated _Nullable string);
 char *_Nullable XResourceManagerString(Display *dpy);

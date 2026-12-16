@@ -8,7 +8,7 @@
    4 src/xfixes/xfixes.c
    8 src/xft/xft.c
    1 src/xlib/aliases.c
-  59 src/xlib/atom.c
+  25 src/xlib/atom.c
   27 src/xlib/broker.c
   11 src/xlib/cde.c
    2 src/xlib/color.c

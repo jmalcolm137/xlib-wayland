@@ -1082,7 +1082,8 @@ void mw_wl_disconnect(XDisplayImpl *dp);
 
 /* ------------------------------------------------------------------- atoms */
 
-Atom  mw_intern_atom(Display *d, const char *name, bool only_if_exists);
+Atom  mw_intern_atom(Display *d, const char *__null_terminated _Nullable name,
+                     bool only_if_exists);
 char *__null_terminated _Nullable mw_atom_name(Display *d, Atom a);
 void  mw_init_atoms(Display *d);
 
@@ -1264,7 +1265,7 @@ void mw_send_client_message(Display *d, MwWindow *win, Atom type,
  * and render_internal.h (all included below). */
 
 /* properties (atom.c) */
-MwProp   *mw_get_prop(Display *d, MwWindow *win, Atom a);
+MwProp   *_Nullable mw_get_prop(Display *d, MwWindow *win, Atom a);
 /* Fetch a window property via XGetWindowProperty, validating req_type (unless
  * AnyPropertyType) and expected_fmt (unless 0).  Returns heap buffer (free
  * with XFree) or NULL on absence/mismatch. */

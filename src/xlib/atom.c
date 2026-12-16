@@ -30,12 +30,57 @@ static const char *predef[] = {
     "FAMILY_NAME", "FULL_NAME", "CAP_HEIGHT", "WM_CLASS", "WM_TRANSIENT_FOR"
 };
 
+/* The display's atom-name table is a raw _Unchecked char** allocation whose
+ * entries are always NUL-terminated strdup'd/predefined strings; access it
+ * through these small audited helpers. */
+__unsafe static char *__null_terminated _Nullable atom_name_at(XDisplayImpl *dp, int i)
+{
+    if (!dp->atom_names || i < 0 || i >= dp->atoms_cap) return NULL;
+    char *p = ((char **__unsafe_indexable)dp->atom_names)[i];
+    return p ? __unsafe_forge_null_terminated(char *, p) : NULL;
+}
+
+__unsafe static void atom_name_set(XDisplayImpl *dp, int i,
+                                  const char *__null_terminated _Nullable v)
+{
+    if (!dp->atom_names || i < 0 || i >= dp->atoms_cap) return;
+    ((char **__unsafe_indexable)dp->atom_names)[i] =
+        v ? __unsafe_forge_single(char *, v) : NULL;
+}
+
+/* Restores the NUL-terminated contract for strdup'd atom names. */
+__unsafe static char *__null_terminated _Nullable atom_strdup(const char *s)
+{
+    if (!s) return NULL;
+    return __unsafe_forge_null_terminated(char *, strdup(s));
+}
+
+/* Format-32 Xlib property data is a legacy long array carried behind the
+ * ABI's unsigned char* data pointer; recover the typed view here. */
+__unsafe static const long *__counted_by(n) prop_long_view(const unsigned char *data,
+                                                           unsigned long n)
+{
+    (void)n;
+    return (const long *)data;
+}
+
+/* Mutable view of a format-32 property buffer for APIs that return the
+ * caller-owned long array as Atom or Window array storage. */
+__unsafe static long *__counted_by(n) prop_long_mut(unsigned char *data,
+                                                     unsigned long n)
+{
+    (void)n;
+    return (long *)data;
+}
+
 /* Custom atoms must be stable across processes: the shim gives every client its
  * own private server, so an atom id that a client receives (e.g. from a
  * workspace list) then passes to another process (dtwm, say) has to mean the
  * same name there.  A per-process sequential table makes "Three" 0x47 here and
  * "Custom Data" there.  Share a name<->id table in the runtime directory so
  * every client agrees. */
+/* Resolves the shared atom-file path from the environment; env string copies
+ * and the legacy pointer checks stay at this audited config boundary. */
 static bool atom_file_path(char *path, size_t sz)
 {__unsafe { 
     const char *__single p = mw_cstr(mw_secure_getenv("XLIB_WAYLAND_ATOMS"));
@@ -53,6 +98,8 @@ static bool atom_file_path(char *path, size_t sz)
 /* XA_LAST_PREDEFINED is an Atom (unsigned); the ids here are signed. */
 #define MW_ATOM_LAST_PREDEF ((int)XA_LAST_PREDEFINED)
 
+/* Grows the display's raw _Unchecked char** atom-name array with explicit
+ * reallocation and NULL slot initialisation. */
 static bool atom_table_ensure(Display *d, int id)
 {__unsafe { 
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
@@ -69,6 +116,8 @@ static bool atom_table_ensure(Display *d, int id)
     return true;
  }}
 
+/* Loads the shared atom table file; line parsing, strchr/strcspn scans and
+ * raw name-slot writes stay together in this audited file-format boundary. */
 static void atom_file_load(Display *d)
 {__unsafe { 
     char path[1024];
@@ -96,7 +145,8 @@ static void atom_file_load(Display *d)
  }}
 
 /* Return the shared id for a name, or 0 if it has none.  */
-static int atom_file_lookup(const char *name)
+/* Scans the shared atom table file for a name; audited line-format parser. */
+static int atom_file_lookup(const char *__null_terminated name)
 {__unsafe { 
     char path[1024];
     if (!atom_file_path(path, sizeof path)) return 0;
@@ -123,7 +173,9 @@ static int atom_file_lookup(const char *name)
 
 /* Allocate the shared id for a name (adding it if new).  Returns 0 on failure
  * (e.g. no runtime dir), in which case the caller falls back to a local id. */
-static int atom_file_add(const char *name)
+/* Reads/updates the shared atom table file under an advisory lock; audited
+ * file I/O and line-format boundary. */
+static int atom_file_add(const char *__null_terminated name)
 {__unsafe { 
     if (!name || !*name || strlen(name) > 900 || strpbrk(name, "\r\n")) return 0;
     char path[1024];
@@ -156,6 +208,8 @@ static int atom_file_add(const char *name)
     return found;
  }}
 
+/* Initialises the raw atom-name table and seeds predefined names; audited
+ * array allocation and predefined-string duplication boundary. */
 void mw_init_atoms(Display *d)
 {__unsafe { 
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
@@ -173,18 +227,20 @@ void mw_init_atoms(Display *d)
  }}
 
 /* Local-only lookup: never hits the shared atom file on disk. */
-static Atom atom_find_local(Display *d, const char *name)
-{__unsafe { 
+static Atom atom_find_local(Display *d, const char *__null_terminated _Nullable name)
+{
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (!name || !dp->atom_names) return None;
-    for (int i = 1; i < dp->natoms; i++)
-        if (((char * *__unsafe_indexable)(dp->atom_names))[i] && strcmp(((char * *__unsafe_indexable)(dp->atom_names))[i], name) == 0)
-            return (Atom)i;
+    for (int i = 1; i < dp->natoms; i++) {
+        const char *__null_terminated _Nullable n = atom_name_at(dp, i);
+        if (n && strcmp(n, name) == 0) return (Atom)i;
+    }
     return None;
- }}
+ }
 
-Atom mw_intern_atom(Display *d, const char *name, bool only_if_exists)
-{__unsafe { 
+Atom mw_intern_atom(Display *d, const char *__null_terminated _Nullable name,
+                     bool only_if_exists)
+{
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (!name) return None;
     Atom local = atom_find_local(d, name);
@@ -197,28 +253,23 @@ Atom mw_intern_atom(Display *d, const char *name, bool only_if_exists)
         if (gid) {
             atom_table_ensure(d, gid);
             if (dp->atom_names && gid < dp->atoms_cap) {
-                if (!((char * *__unsafe_indexable)(dp->atom_names))[gid]) ((char * *__unsafe_indexable)(dp->atom_names))[gid] = mw_strdup(name);
+                if (!atom_name_at(dp, gid))
+                    atom_name_set(dp, gid, atom_strdup(name));
                 if (gid >= dp->natoms) dp->natoms = gid + 1;
                 return (Atom)gid;
             }
         }
     }
     if (only_if_exists) return None;
-    if (dp->natoms >= dp->atoms_cap) {
-        int ncap = dp->atoms_cap ? dp->atoms_cap * 2 : 256;
-        char **__single na = ((char **__single)(realloc(dp->atom_names, (size_t)ncap * sizeof(char *))));
-        if (!na) return None;
-        dp->atom_names = na;
-        for (int i = dp->natoms; i < ncap; i++) ((char * *__unsafe_indexable)(dp->atom_names))[i] = NULL;
-        dp->atoms_cap = ncap;
-    }
+    if (!atom_table_ensure(d, dp->natoms)) return None;
     int id = dp->natoms++;
-    ((char * *__unsafe_indexable)(dp->atom_names))[id] = mw_strdup(name);
+    atom_name_set(dp, id, atom_strdup(name));
     return (Atom)id;
- }}
+ }
 
 /* Resolve an id added by another process after this one loaded the table. */
-static char *atom_file_lookup_id(int id)
+/* Resolves an atom id through the shared file; audited line-format parser. */
+static char *__null_terminated _Nullable atom_file_lookup_id(int id)
 {__unsafe { 
     char path[1024];
     if (!atom_file_path(path, sizeof path)) return NULL;
@@ -227,7 +278,7 @@ static char *atom_file_lookup_id(int id)
     FILE *__single f = ((FILE *__single)(fdopen(fd, "r")));
     if (!f) { flock(fd, LOCK_UN); close(fd); return NULL; }
     char line[1024];
-    char *__single result = mw_cstr(NULL);
+    char *__null_terminated _Nullable result = NULL;
     while (fgets(line, sizeof line, f)) {
         char *__single sp = mw_cstr(strchr(line, ' '));
         if (!sp) continue;
@@ -235,7 +286,7 @@ static char *atom_file_lookup_id(int id)
         if (mw_parse_int(line) == id) {
             char *nm = ((char *)mw_forge((( (char *__unsafe_indexable)(sp)) + (1))));
             ((char *__unsafe_indexable)(nm))[strcspn(nm, "\r\n")] = 0;
-            result = mw_strdup(nm);
+            result = atom_strdup(nm);
             break;
         }
     }
@@ -244,26 +295,33 @@ static char *atom_file_lookup_id(int id)
  }}
 
 char *__null_terminated _Nullable mw_atom_name(Display *d, Atom a)
-{__unsafe { 
+{
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if ((int)a <= 0) return NULL;
-    if ((int)a < dp->natoms && ((char * *__unsafe_indexable)(dp->atom_names))[a]) return ((char * *__unsafe_indexable)(dp->atom_names))[a];
+    if ((int)a < dp->natoms) {
+        char *__null_terminated _Nullable n = atom_name_at(dp, (int)a);
+        if (n) return n;
+    }
     if ((int)a > MW_ATOM_LAST_PREDEF) {
-        char *__single nm = mw_cstr(atom_file_lookup_id((int)a));
+        char *__null_terminated _Nullable nm = atom_file_lookup_id((int)a);
         if (nm) {
             atom_table_ensure(d, (int)a);
-            if (!((char * *__unsafe_indexable)(dp->atom_names))[a]) ((char * *__unsafe_indexable)(dp->atom_names))[a] = nm;
+            char *__null_terminated _Nullable cur = atom_name_at(dp, (int)a);
+            if (!cur) { atom_name_set(dp, (int)a, nm); cur = nm; }
             else free(nm);
             if ((int)a >= dp->natoms) dp->natoms = (int)a + 1;
-            return ((char * *__unsafe_indexable)(dp->atom_names))[a];
+            return cur;
         }
     }
     return NULL;
- }}
+ }
 
-Atom XInternAtom(Display *d, _Xconst char *name, Bool only_if_exists)
-{__unsafe {  return mw_intern_atom(d, name, only_if_exists);  }}
+Atom XInternAtom(Display *d, _Xconst char *__null_terminated name, Bool only_if_exists)
+{
+    return mw_intern_atom(d, name, only_if_exists);
+ }
 
+/* Interns a caller-supplied raw char** list into a raw Atom array. */
 Status XInternAtoms(Display *d, char **names, int count, Bool only_if_exists,
                     Atom *atoms_return)
 {__unsafe { 
@@ -273,12 +331,15 @@ Status XInternAtoms(Display *d, char **names, int count, Bool only_if_exists,
     return 1;
  }}
 
-char *XGetAtomName(Display *d, Atom a)
-{__unsafe { 
+/* Returns a caller-owned copy of the atom name; string lifetime/copying
+ * stays at this audited Xlib allocation boundary. */
+char *_Nullable XGetAtomName(Display *d, Atom a)
+{__unsafe {
     char *__single n = mw_cstr(mw_atom_name(d, a));
     return n ? mw_strdup(n) : NULL;
  }}
 
+/* Builds a caller-owned raw char** name list from an Atom array. */
 Status XGetAtomNames(Display *d, Atom *atoms, int count, char **names_return)
 {__unsafe { 
     for (int i = 0; i < count; i++) {
@@ -295,36 +356,38 @@ Status XGetAtomNames(Display *d, Atom *atoms, int count, char **names_return)
 
 /* ------------------------------------------------------------- properties */
 
-MwProp *mw_get_prop(Display *d, MwWindow *win, Atom a)
-{__unsafe { 
+MwProp *_Nullable mw_get_prop(Display *d, MwWindow *win, Atom a)
+{
     (void)d;
     for (MwProp *__single p = ((MwProp *__single)(win->props)); p; p = p->next)
         if (p->atom == a) return p;
     return NULL;
- }}
+ }
 
 unsigned char *_Nullable mw_prop_get(Display *d, Window w, Atom prop,
                                      Atom req_type, int expected_fmt,
                                      unsigned long *_Nullable nitems_out)
-{__unsafe { 
+{
     if (nitems_out) *nitems_out = 0;
     Atom actual_type = None;
     int actual_fmt = 0;
     unsigned long nitems = 0, bytes_after = 0;
-    unsigned char *__single data = ((unsigned char *__single)(NULL));
+    unsigned char *__single _Nullable data = NULL;
     if (XGetWindowProperty(d, w, prop, 0, 0x7fffffffL, False, req_type,
                            &actual_type, &actual_fmt, &nitems, &bytes_after,
                            &data) != Success || !data)
         return NULL;
     if ((req_type != AnyPropertyType && actual_type != req_type) ||
         (expected_fmt != 0 && actual_fmt != expected_fmt)) {
-        XFree(data);
+        free(data);
         return NULL;
     }
     if (nitems_out) *nitems_out = nitems;
     return data;
- }}
+ }
 
+/* Stores a copy of raw property bytes with an extra NUL terminator for
+ * legacy internal string readers; audited byte-buffer ownership boundary. */
 int mw_set_prop(Display *d, MwWindow *win, Atom a, Atom type, int format,
                 const unsigned char *data, unsigned long nitems)
 {__unsafe { 
@@ -359,22 +422,26 @@ int mw_set_prop(Display *d, MwWindow *win, Atom a, Atom type, int format,
  }}
 
 int mw_del_prop(Display *d, MwWindow *win, Atom a)
-{__unsafe { 
-    MwProp **__single pp = ((MwProp **__single)(&win->props));
-    while (*pp) {
-        if ((*pp)->atom == a) {
-            MwProp *__single dead = ((MwProp *__single)(*pp));
-            *pp = dead->next;
-            free(dead->data);
-            free(dead);
-            (void)d;
+{
+    (void)d;
+    MwProp *__single prev = NULL;
+    MwProp *__single p = ((MwProp *__single)(win->props));
+    while (p) {
+        MwProp *__single next = ((MwProp *__single)(p->next));
+        if (p->atom == a) {
+            if (prev) prev->next = next;
+            else win->props = next;
+            free(p->data);
+            free(p);
             return 1;
         }
-        pp = &(*pp)->next;
+        prev = p;
+        p = next;
     }
     return 0;
- }}
+ }
 
+/* Assembles XPropertyEvent inside the untagged XEvent union. */
 static void prop_notify(Display *d, MwWindow *win, Atom a, int state)
 {__unsafe { 
     if (win->event_mask & PropertyChangeMask) {
@@ -386,6 +453,8 @@ static void prop_notify(Display *d, MwWindow *win, Atom a, int state)
     }
  }}
 
+/* Legacy property codec: packs format-32 long arrays to wire words, merges
+ * prepend/append buffers and forwards raw property bytes; audited boundary. */
 int XChangeProperty(Display *d, Window w, Atom property, Atom type, int format,
                     int mode, _Xconst unsigned char *data, int nelements)
 {__unsafe { 
@@ -495,11 +564,13 @@ int XChangeProperty(Display *d, Window w, Atom property, Atom type, int format,
     return 1;
  }}
 
+/* Legacy property response codec: walks offsets/counts, widens format-32
+ * words into caller-owned long arrays and returns raw property bytes. */
 int XGetWindowProperty(Display *d, Window w, Atom property, long long_offset,
                        long long_length, Bool delete, Atom req_type,
                        Atom *actual_type_return, int *actual_format_return,
                        unsigned long *nitems_return, unsigned long *bytes_after_return,
-                       unsigned char **prop_return)
+                       unsigned char *_Nullable *prop_return)
 {__unsafe { 
     MwWindow *__single win = ((MwWindow *__single)(mw_window(d, w)));
     if (!win) {
@@ -618,7 +689,7 @@ done:
  }}
 
 int XDeleteProperty(Display *d, Window w, Atom property)
-{__unsafe { 
+{
     MwWindow *__single win = ((MwWindow *__single)(mw_window(d, w)));
     if (!win) {
         mw_bad_resource(d, BadWindow, X_DeleteProperty, w);
@@ -627,30 +698,38 @@ int XDeleteProperty(Display *d, Window w, Atom property)
     if (mw_del_prop(d, win, property))
         prop_notify(d, win, property, PropertyDelete);
     return 1;
- }}
+ }
 
-Atom *XListProperties(Display *d, Window w, int *num_prop_return)
-{__unsafe { 
+Atom *_Nullable XListProperties(Display *d, Window w, int *_Nullable num_prop_return)
+{
     MwWindow *__single win = ((MwWindow *__single)(mw_window(d, w)));
     if (!win) { if (num_prop_return) *num_prop_return = 0; return NULL; }
     int n = 0;
     for (MwProp *__single p = ((MwProp *__single)(win->props)); p; p = p->next) n++;
-    Atom *__single arr = ((Atom *__single)(n ? malloc(sizeof(Atom) * n) : NULL));
-    if (n && !arr) {
-        mw_bad_alloc(d, X_ListProperties);
+    Atom *__bidi_indexable arr = NULL;
+    if (n) {
+        arr = calloc((size_t)n, sizeof(Atom));
+        if (!arr) {
+            mw_bad_alloc(d, X_ListProperties);
+            if (num_prop_return) *num_prop_return = 0;
+            return NULL;
+        }
+    }
+    if (!arr) {
         if (num_prop_return) *num_prop_return = 0;
         return NULL;
     }
     int i = 0;
-    for (MwProp *__single p = ((MwProp *__single)(win->props)); p; p = p->next) ((Atom *__unsafe_indexable)(arr))[i++] = p->atom;
+    for (MwProp *__single p = ((MwProp *__single)(win->props)); p; p = p->next)
+        arr[i++] = p->atom;
     if (num_prop_return) *num_prop_return = n;
     return arr;
- }}
+ }
 
 /* -------------------------------------------------------- text properties */
 
 int XGetTextProperty(Display *d, Window w, XTextProperty *tp, Atom property)
-{__unsafe { 
+{
     /* The reference implementation always leaves *tp in a safe state, even on
      * failure: callers that only test `rc >= Success` (Success is 0, so a
      * "not found" 0 passes) then hand *tp to XmbTextPropertyToTextList.  CDE's
@@ -662,64 +741,70 @@ int XGetTextProperty(Display *d, Window w, XTextProperty *tp, Atom property)
         tp->format = 0;
         tp->nitems = 0;
     }
-    Atom at; int af; unsigned long ni, ba; unsigned char *__single data = ((unsigned char *__single)(NULL));
+    Atom at = None; int af = 0; unsigned long ni = 0, ba = 0;
+    unsigned char *__single _Nullable data = NULL;
     if (XGetWindowProperty(d, w, property, 0, 0x7fffffff, False,
                            AnyPropertyType, &at, &af, &ni, &ba, &data) != Success)
         return 0;
     if (!data) return 0;
-    tp->value = data;
-    tp->encoding = at;
-    tp->format = af;
-    tp->nitems = ni;
+    if (tp) {
+        tp->value = data;
+        tp->encoding = at;
+        tp->format = af;
+        tp->nitems = ni;
+    }
     return 1;
- }}
+ }
 
 void XSetTextProperty(Display *d, Window w, XTextProperty *tp, Atom property)
-{__unsafe { 
+{
     XChangeProperty(d, w, property, tp->encoding, tp->format,
-                           PropModeReplace, tp->value, (int)tp->nitems);
- }}
+                    PropModeReplace, tp->value, (int)tp->nitems);
+ }
 
 Status XGetWMName(Display *d, Window w, XTextProperty *name)
-{__unsafe {  return XGetTextProperty(d, w, name, XA_WM_NAME);  }}
+{  return XGetTextProperty(d, w, name, XA_WM_NAME);  }
 
 Status XGetWMIconName(Display *d, Window w, XTextProperty *name)
-{__unsafe {  return XGetTextProperty(d, w, name, XA_WM_ICON_NAME);  }}
+{  return XGetTextProperty(d, w, name, XA_WM_ICON_NAME);  }
 
 Status XGetWMClientMachine(Display *d, Window w, XTextProperty *name)
-{__unsafe {  return XGetTextProperty(d, w, name, XA_WM_CLIENT_MACHINE);  }}
+{  return XGetTextProperty(d, w, name, XA_WM_CLIENT_MACHINE);  }
 
 /* ------------------------------------------------------------ WM hints */
 
-static void set_string_prop(Display *d, Window w, Atom a, const char *s)
-{__unsafe { 
+static void set_string_prop(Display *d, Window w, Atom a,
+                            const char *__null_terminated _Nullable s)
+{
     if (s) XChangeProperty(d, w, a, XA_STRING, 8, PropModeReplace,
-                           (const unsigned char *)mw_cstr(s), (int)strlen(s));
- }}
+                           (const unsigned char *)__null_terminated_to_indexable(s),
+                           (int)strlen(s));
+ }
 
 void XSetWMName(Display *d, Window w, XTextProperty *tp)
-{__unsafe {  XSetTextProperty(d, w, tp, XA_WM_NAME);  }}
+{  XSetTextProperty(d, w, tp, XA_WM_NAME);  }
 
 void XSetWMIconName(Display *d, Window w, XTextProperty *tp)
-{__unsafe {  XSetTextProperty(d, w, tp, XA_WM_ICON_NAME);  }}
+{  XSetTextProperty(d, w, tp, XA_WM_ICON_NAME);  }
 
 void XSetWMClientMachine(Display *d, Window w, XTextProperty *tp)
-{__unsafe {  XSetTextProperty(d, w, tp, XA_WM_CLIENT_MACHINE);  }}
+{  XSetTextProperty(d, w, tp, XA_WM_CLIENT_MACHINE);  }
 
-int XSetIconName(Display *d, Window w, _Xconst char *icon_name)
-{__unsafe {  set_string_prop(d, w, XA_WM_ICON_NAME, icon_name); return 1;  }}
+int XSetIconName(Display *d, Window w, _Xconst char *__null_terminated icon_name)
+{  set_string_prop(d, w, XA_WM_ICON_NAME, icon_name); return 1;  }
 
-Status XGetIconName(Display *d, Window w, char **icon_name)
-{__unsafe { 
-    unsigned char *__single data = ((unsigned char *__single)(mw_prop_get(d, w, XA_WM_ICON_NAME, XA_STRING, 8, NULL)));
+Status XGetIconName(Display *d, Window w, char *_Nullable *icon_name)
+{
+    unsigned char *_Nullable data = mw_prop_get(d, w, XA_WM_ICON_NAME, XA_STRING, 8, NULL);
     if (data) {
-        *icon_name = (char *)data;
+        if (icon_name) *icon_name = (char *)data;
         return 1;
     }
-    *icon_name = NULL;
+    if (icon_name) *icon_name = NULL;
     return 0;
- }}
+ }
 
+/* Assembles the NUL-separated WM_COMMAND byte buffer from a raw char** argv. */
 int XSetCommand(Display *d, Window w, char **argv, int argc)
 {__unsafe { 
     /* WM_COMMAND is the strings themselves, each NUL-terminated. */
@@ -740,6 +825,7 @@ int XSetCommand(Display *d, Window w, char **argv, int argc)
     return 1;
  }}
 
+/* Splits the WM_COMMAND property bytes into a caller-owned raw char** argv. */
 Status XGetCommand(Display *d, Window w, char ***argv, int *argc)
 {__unsafe { 
     unsigned long ni = 0;
@@ -763,6 +849,7 @@ Status XGetCommand(Display *d, Window w, char ***argv, int *argc)
     return 1;
  }}
 
+/* Builds the WM_CLASS res_name/res_class NUL-separated byte buffer. */
 int XSetClassHint(Display *d, Window w, XClassHint *ch)
 {__unsafe { 
     const char *__single res = mw_cstr(ch->res_name ? ch->res_name : "");
@@ -778,6 +865,7 @@ int XSetClassHint(Display *d, Window w, XClassHint *ch)
     return 1;
  }}
 
+/* Parses the WM_CLASS property into caller-owned class hint strings. */
 Status XGetClassHint(Display *d, Window w, XClassHint *ch)
 {__unsafe { 
     unsigned long ni = 0;
@@ -799,21 +887,24 @@ Status XGetClassHint(Display *d, Window w, XClassHint *ch)
     return 1;
  }}
 
-XClassHint *XAllocClassHint(void) {__unsafe {  return calloc(1, sizeof(XClassHint));  }}
+XClassHint *_Nullable XAllocClassHint(void)
+{  return calloc(1, sizeof(XClassHint));  }
 
-void XSetWMProperties(Display *d, Window w, XTextProperty *window_name,
-                      XTextProperty *icon_name, char **argv, int argc,
-                      XSizeHints *normal_hints, XWMHints *wm_hints,
-                      XClassHint *class_hints)
-{__unsafe { 
+void XSetWMProperties(Display *d, Window w, XTextProperty *_Nullable window_name,
+                      XTextProperty *_Nullable icon_name, char **argv, int argc,
+                      XSizeHints *_Nullable normal_hints, XWMHints *_Nullable wm_hints,
+                      XClassHint *_Nullable class_hints)
+{
     if (window_name) XSetWMName(d, w, window_name);
     if (icon_name) XSetWMIconName(d, w, icon_name);
     if (argv) XSetCommand(d, w, argv, argc);
     if (normal_hints) XSetWMNormalHints(d, w, normal_hints);
     if (wm_hints) XSetWMHints(d, w, wm_hints);
     if (class_hints) XSetClassHint(d, w, class_hints);
- }}
+ }
 
+/* Legacy ICCCM convenience setter passing string wrappers through legacy
+ * XTextProperty and raw argv/character-pointer interfaces. */
 int XSetStandardProperties(Display *d, Window w, _Xconst char *window_name,
                             _Xconst char *icon_name, Pixmap icon_pixmap,
                             char **argv, int argc, XSizeHints *hints)
@@ -833,188 +924,205 @@ int XSetStandardProperties(Display *d, Window w, _Xconst char *window_name,
 /* ICCCM WM_NORMAL_HINTS is 18 longs, in this order (libX11's xPropSizeHints).
  * The struct cannot be handed to XChangeProperty directly: property data is a
  * long array, and XSizeHints also holds ints. */
-static void size_hints_to_longs(const XSizeHints *h, long *p)
-{__unsafe { 
-    ((long *__unsafe_indexable)(p))[0]  = h->flags;
-    ((long *__unsafe_indexable)(p))[1]  = h->x;            ((long *__unsafe_indexable)(p))[2]  = h->y;
-    ((long *__unsafe_indexable)(p))[3]  = h->width;        ((long *__unsafe_indexable)(p))[4]  = h->height;
-    ((long *__unsafe_indexable)(p))[5]  = h->min_width;    ((long *__unsafe_indexable)(p))[6]  = h->min_height;
-    ((long *__unsafe_indexable)(p))[7]  = h->max_width;    ((long *__unsafe_indexable)(p))[8]  = h->max_height;
-    ((long *__unsafe_indexable)(p))[9]  = h->width_inc;    ((long *__unsafe_indexable)(p))[10] = h->height_inc;
-    ((long *__unsafe_indexable)(p))[11] = h->min_aspect.x; ((long *__unsafe_indexable)(p))[12] = h->min_aspect.y;
-    ((long *__unsafe_indexable)(p))[13] = h->max_aspect.x; ((long *__unsafe_indexable)(p))[14] = h->max_aspect.y;
-    ((long *__unsafe_indexable)(p))[15] = h->base_width;   ((long *__unsafe_indexable)(p))[16] = h->base_height;
-    ((long *__unsafe_indexable)(p))[17] = h->win_gravity;
- }}
+static void size_hints_to_longs(const XSizeHints *h, long *__counted_by(18) p)
+{
+    p[0]  = h->flags;
+    p[1]  = h->x;            p[2]  = h->y;
+    p[3]  = h->width;        p[4]  = h->height;
+    p[5]  = h->min_width;    p[6]  = h->min_height;
+    p[7]  = h->max_width;    p[8]  = h->max_height;
+    p[9]  = h->width_inc;    p[10] = h->height_inc;
+    p[11] = h->min_aspect.x; p[12] = h->min_aspect.y;
+    p[13] = h->max_aspect.x; p[14] = h->max_aspect.y;
+    p[15] = h->base_width;   p[16] = h->base_height;
+    p[17] = h->win_gravity;
+ }
 
-static void longs_to_size_hints(const long *p, unsigned long n, XSizeHints *h)
-{__unsafe { 
-    mw_memset(h, 0, sizeof *h);
-    if (n > 0)  h->flags = ((const long *__unsafe_indexable)(p))[0];
-    if (n > 1)  h->x = (int)((const long *__unsafe_indexable)(p))[1];
-    if (n > 2)  h->y = (int)((const long *__unsafe_indexable)(p))[2];
-    if (n > 3)  h->width = (int)((const long *__unsafe_indexable)(p))[3];
-    if (n > 4)  h->height = (int)((const long *__unsafe_indexable)(p))[4];
-    if (n > 5)  h->min_width = (int)((const long *__unsafe_indexable)(p))[5];
-    if (n > 6)  h->min_height = (int)((const long *__unsafe_indexable)(p))[6];
-    if (n > 7)  h->max_width = (int)((const long *__unsafe_indexable)(p))[7];
-    if (n > 8)  h->max_height = (int)((const long *__unsafe_indexable)(p))[8];
-    if (n > 9)  h->width_inc = (int)((const long *__unsafe_indexable)(p))[9];
-    if (n > 10) h->height_inc = (int)((const long *__unsafe_indexable)(p))[10];
-    if (n > 11) h->min_aspect.x = (int)((const long *__unsafe_indexable)(p))[11];
-    if (n > 12) h->min_aspect.y = (int)((const long *__unsafe_indexable)(p))[12];
-    if (n > 13) h->max_aspect.x = (int)((const long *__unsafe_indexable)(p))[13];
-    if (n > 14) h->max_aspect.y = (int)((const long *__unsafe_indexable)(p))[14];
-    if (n > 15) h->base_width = (int)((const long *__unsafe_indexable)(p))[15];
-    if (n > 16) h->base_height = (int)((const long *__unsafe_indexable)(p))[16];
-    if (n > 17) h->win_gravity = (int)((const long *__unsafe_indexable)(p))[17];
- }}
+static void longs_to_size_hints(const long *__counted_by(n) p, unsigned long n, XSizeHints *h)
+{
+    memset(h, 0, sizeof *h);
+    if (n > 0)  h->flags = (int)p[0];
+    if (n > 1)  h->x = (int)p[1];
+    if (n > 2)  h->y = (int)p[2];
+    if (n > 3)  h->width = (int)p[3];
+    if (n > 4)  h->height = (int)p[4];
+    if (n > 5)  h->min_width = (int)p[5];
+    if (n > 6)  h->min_height = (int)p[6];
+    if (n > 7)  h->max_width = (int)p[7];
+    if (n > 8)  h->max_height = (int)p[8];
+    if (n > 9)  h->width_inc = (int)p[9];
+    if (n > 10) h->height_inc = (int)p[10];
+    if (n > 11) h->min_aspect.x = (int)p[11];
+    if (n > 12) h->min_aspect.y = (int)p[12];
+    if (n > 13) h->max_aspect.x = (int)p[13];
+    if (n > 14) h->max_aspect.y = (int)p[14];
+    if (n > 15) h->base_width = (int)p[15];
+    if (n > 16) h->base_height = (int)p[16];
+    if (n > 17) h->win_gravity = (int)p[17];
+ }
 
 void XSetWMNormalHints(Display *d, Window w, XSizeHints *hints)
-{__unsafe { 
+{
     long prop[18];
     size_hints_to_longs(hints, prop);
     XChangeProperty(d, w, XA_WM_NORMAL_HINTS, XA_WM_SIZE_HINTS, 32,
-                    PropModeReplace, (unsigned char *)prop, 18);
- }}
+                    PropModeReplace, (const unsigned char *)prop, 18);
+ }
 
 Status XGetWMNormalHints(Display *d, Window w, XSizeHints *hints,
-                         long *supplied)
-{__unsafe { 
+                         long *_Nullable supplied)
+{
     unsigned long ni = 0;
     if (supplied) *supplied = 0;
-    unsigned char *__single data = ((unsigned char *__single)(mw_prop_get(d, w, XA_WM_NORMAL_HINTS,
-                                      XA_WM_SIZE_HINTS, 32, &ni)));
+    unsigned char *_Nullable data = mw_prop_get(d, w, XA_WM_NORMAL_HINTS,
+                                                XA_WM_SIZE_HINTS, 32, &ni);
     if (!data) return 0;
-    if (!hints) { XFree(data); return 0; }
-    longs_to_size_hints((const long *)data, ni, hints);
+    if (!hints) { free(data); return 0; }
+    const long *p = prop_long_view(data, ni);
+    longs_to_size_hints(p, ni, hints);
     if (supplied) *supplied = hints->flags;
-    XFree(data);
+    free(data);
     return 1;
- }}
+ }
 
 Status XGetNormalHints(Display *d, Window w, XSizeHints *hints)
-{__unsafe {  long s; return XGetWMNormalHints(d, w, hints, &s);  }}
+{  long s; return XGetWMNormalHints(d, w, hints, &s);  }
 
-XSizeHints *XAllocSizeHints(void) {__unsafe {  return calloc(1, sizeof(XSizeHints));  }}
+XSizeHints *_Nullable XAllocSizeHints(void)
+{  return calloc(1, sizeof(XSizeHints));  }
 
 int XSetWMHints(Display *d, Window w, XWMHints *hints)
-{__unsafe { 
+{
     /* WM_HINTS is 9 longs (libX11's xPropWMHints); only some fields are set,
      * matching the flags. */
     long prop[9] = {0};
-    ((long *__unsafe_indexable)(prop))[0] = hints->flags;
-    ((long *__unsafe_indexable)(prop))[1] = hints->input;
-    ((long *__unsafe_indexable)(prop))[2] = hints->initial_state;
-    ((long *__unsafe_indexable)(prop))[3] = (long)hints->icon_pixmap;
-    ((long *__unsafe_indexable)(prop))[4] = (long)hints->icon_window;
-    ((long *__unsafe_indexable)(prop))[5] = hints->icon_x;
-    ((long *__unsafe_indexable)(prop))[6] = hints->icon_y;
-    ((long *__unsafe_indexable)(prop))[7] = (long)hints->icon_mask;
-    ((long *__unsafe_indexable)(prop))[8] = (long)hints->window_group;
+    prop[0] = hints->flags;
+    prop[1] = hints->input;
+    prop[2] = hints->initial_state;
+    prop[3] = (long)hints->icon_pixmap;
+    prop[4] = (long)hints->icon_window;
+    prop[5] = hints->icon_x;
+    prop[6] = hints->icon_y;
+    prop[7] = (long)hints->icon_mask;
+    prop[8] = (long)hints->window_group;
     XChangeProperty(d, w, XA_WM_HINTS, XA_WM_HINTS, 32, PropModeReplace,
-                    (unsigned char *)prop, 9);
+                    (const unsigned char *)prop, 9);
     return 1;
- }}
+ }
 
-XWMHints *XGetWMHints(Display *d, Window w)
-{__unsafe { 
+XWMHints *_Nullable XGetWMHints(Display *d, Window w)
+{
     unsigned long ni = 0;
-    unsigned char *__single data = ((unsigned char *__single)(mw_prop_get(d, w, XA_WM_HINTS, XA_WM_HINTS, 32, &ni)));
+    unsigned char *_Nullable data = mw_prop_get(d, w, XA_WM_HINTS, XA_WM_HINTS, 32, &ni);
     if (!data) return NULL;
-    const long *__single p = ((const long *__single)((const long *)data));
+    const long *p = prop_long_view(data, ni);
     XWMHints *__single h = ((XWMHints *__single)(calloc(1, sizeof(XWMHints))));
     if (!h) { free(data); return NULL; }
-    if (ni > 0) h->flags = ((const long *__unsafe_indexable)(p))[0];
-    if (ni > 1) h->input = (Bool)((const long *__unsafe_indexable)(p))[1];
-    if (ni > 2) h->initial_state = (int)((const long *__unsafe_indexable)(p))[2];
-    if (ni > 3) h->icon_pixmap = (Pixmap)((const long *__unsafe_indexable)(p))[3];
-    if (ni > 4) h->icon_window = (Window)((const long *__unsafe_indexable)(p))[4];
-    if (ni > 5) h->icon_x = (int)((const long *__unsafe_indexable)(p))[5];
-    if (ni > 6) h->icon_y = (int)((const long *__unsafe_indexable)(p))[6];
-    if (ni > 7) h->icon_mask = (Pixmap)((const long *__unsafe_indexable)(p))[7];
-    if (ni > 8) h->window_group = (XID)((const long *__unsafe_indexable)(p))[8];
+    if (ni > 0) h->flags = p[0];
+    if (ni > 1) h->input = (Bool)p[1];
+    if (ni > 2) h->initial_state = (int)p[2];
+    if (ni > 3) h->icon_pixmap = (Pixmap)p[3];
+    if (ni > 4) h->icon_window = (Window)p[4];
+    if (ni > 5) h->icon_x = (int)p[5];
+    if (ni > 6) h->icon_y = (int)p[6];
+    if (ni > 7) h->icon_mask = (Pixmap)p[7];
+    if (ni > 8) h->window_group = (XID)p[8];
     free(data);
     return h;
- }}
+ }
 
-XWMHints *XAllocWMHints(void) {__unsafe {  return calloc(1, sizeof(XWMHints));  }}
+XWMHints *_Nullable XAllocWMHints(void)
+{  return calloc(1, sizeof(XWMHints));  }
 
 Status XSetWMProtocols(Display *d, Window w, Atom *protocols, int count)
-{__unsafe { 
+{
     return XChangeProperty(d, w, mw_intern_atom(d, "WM_PROTOCOLS", False),
                            XA_ATOM, 32, PropModeReplace,
-                           (unsigned char *)protocols, count);
- }}
+                           (const unsigned char *)protocols, count);
+ }
 
-Status XGetWMProtocols(Display *d, Window w, Atom **protocols, int *count)
-{__unsafe { 
+Status XGetWMProtocols(Display *d, Window w, Atom *_Nullable *protocols, int *count)
+{
     unsigned long ni = 0;
-    unsigned char *__single data = ((unsigned char *__single)(mw_prop_get(d, w, mw_intern_atom(d, "WM_PROTOCOLS", True),
-                                      XA_ATOM, 32, &ni)));
+    unsigned char *_Nullable data = mw_prop_get(d, w, mw_intern_atom(d, "WM_PROTOCOLS", True),
+                                                XA_ATOM, 32, &ni);
     if (!data) {
-        *protocols = NULL; *count = 0; return 0;
+        if (protocols) *protocols = NULL;
+        if (count) *count = 0;
+        return 0;
     }
-    *protocols = (Atom *)data; *count = (int)ni;
+    if (protocols) *protocols = (Atom *)prop_long_mut(data, ni);
+    if (count) *count = (int)ni;
     return 1;
- }}
+ }
 
 int XSetTransientForHint(Display *d, Window w, Window prop_window)
-{__unsafe { 
+{
     XChangeProperty(d, w, XA_WM_TRANSIENT_FOR, XA_WINDOW, 32, PropModeReplace,
-                    (unsigned char *)&prop_window, 1);
+                    (const unsigned char *)&prop_window, 1);
     return 1;
- }}
+ }
 
-Status XGetTransientForHint(Display *d, Window w, Window *prop_window)
-{__unsafe { 
+Status XGetTransientForHint(Display *d, Window w, Window *_Nullable prop_window)
+{
     unsigned long ni = 0;
-    unsigned char *__single data = ((unsigned char *__single)(mw_prop_get(d, w, XA_WM_TRANSIENT_FOR, XA_WINDOW,
-                                      32, &ni)));
+    unsigned char *_Nullable data = mw_prop_get(d, w, XA_WM_TRANSIENT_FOR, XA_WINDOW,
+                                                32, &ni);
     if (!data) return 0;
-    if (ni < 1 || !prop_window) { XFree(data); return 0; }
-    *prop_window = *(Window *)data;
-    XFree(data);
+    if (ni < 1 || !prop_window) { free(data); return 0; }
+    const long *p = prop_long_view(data, ni);
+    *prop_window = (Window)p[0];
+    free(data);
     return 1;
- }}
+ }
 
 Status XSetWMColormapWindows(Display *d, Window w, Window *cw, int n)
-{__unsafe { 
+{
     return XChangeProperty(d, w, mw_intern_atom(d, "WM_COLORMAP_WINDOWS", False),
-                           XA_WINDOW, 32, PropModeReplace, (unsigned char *)cw, n);
- }}
+                           XA_WINDOW, 32, PropModeReplace,
+                           (const unsigned char *)cw, n);
+ }
 
-Status XGetWMColormapWindows(Display *d, Window w, Window **cw, int *n)
-{__unsafe { 
+Status XGetWMColormapWindows(Display *d, Window w,
+                             Window *_Nullable *cw, int *n)
+{
     unsigned long ni = 0;
-    unsigned char *__single data = ((unsigned char *__single)(mw_prop_get(d, w, mw_intern_atom(d, "WM_COLORMAP_WINDOWS", True),
-                                      XA_WINDOW, 32, &ni)));
+    unsigned char *_Nullable data = mw_prop_get(d, w, mw_intern_atom(d, "WM_COLORMAP_WINDOWS", True),
+                                                XA_WINDOW, 32, &ni);
     if (!data) {
-        *cw = NULL; *n = 0; return 0;
+        if (cw) *cw = NULL;
+        if (n) *n = 0;
+        return 0;
     }
-    *cw = (Window *)data; *n = (int)ni; return 1;
- }}
+    if (cw) *cw = (Window *)prop_long_mut(data, ni);
+    if (n) *n = (int)ni;
+    return 1;
+ }
 
 void XSetWMSizeHints(Display *d, Window w, XSizeHints *h, Atom a)
-{__unsafe { 
+{
     long prop[18];
     size_hints_to_longs(h, prop);
     XChangeProperty(d, w, a, XA_WM_SIZE_HINTS, 32, PropModeReplace,
-                    (unsigned char *)prop, 18);
- }}
+                    (const unsigned char *)prop, 18);
+ }
 
-Status XGetWMSizeHints(Display *d, Window w, XSizeHints *h, long *s, Atom a)
-{__unsafe { 
+Status XGetWMSizeHints(Display *d, Window w, XSizeHints *h,
+                       long *_Nullable s, Atom a)
+{
     unsigned long ni = 0;
-    unsigned char *__single data = ((unsigned char *__single)(mw_prop_get(d, w, a, XA_WM_SIZE_HINTS, 32, &ni)));
+    unsigned char *_Nullable data = mw_prop_get(d, w, a, XA_WM_SIZE_HINTS, 32, &ni);
     if (!data) return 0;
-    if (!h) { XFree(data); return 0; }
-    longs_to_size_hints((const long *)data, ni, h);
+    if (!h) { free(data); return 0; }
+    const long *p = prop_long_view(data, ni);
+    longs_to_size_hints(p, ni, h);
     if (s) *s = h->flags;
-    XFree(data);
+    free(data);
     return 1;
- }}
+ }
 
+/* Rotates property atoms across a raw caller Atom array and temporary
+ * MwProp pointer array. */
 int XRotateWindowProperties(Display *d, Window w, Atom *properties,
                             int num_prop, int npositions)
 {__unsafe { 
