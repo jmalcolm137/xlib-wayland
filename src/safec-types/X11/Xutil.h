@@ -23,8 +23,8 @@ int XSetClassHint(Display *dpy, Window w, XClassHint *class_hints);
 int XSetWMHints(Display *dpy, Window w, XWMHints *wm_hints);
 XWMHints *_Nullable XGetWMHints(Display *dpy, Window w);
 void XSetWMSizeHints(Display *dpy, Window w, XSizeHints *hints, Atom property);
-Region XCreateRegion(void);
-int XDestroyRegion(Region r);
+Region _Nullable XCreateRegion(void);
+int XDestroyRegion(Region _Nullable r);
 Bool XEmptyRegion(Region r);
 int XClipBox(Region r, XRectangle *rect_return);
 int XRectInRegion(Region r, int x, int y, unsigned int width,

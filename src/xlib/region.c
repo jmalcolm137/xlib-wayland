@@ -58,6 +58,7 @@ struct _XRegion {
  * Move a freshly computed pixman region into r->pix.  The source is left
  * owning nothing, so the caller must not fini it afterwards.
  */
+/* Transfers a freshly computed pixman region struct into the Region object. */
 static void mw_store(Region r, pixman_region32_t *res)
 {__unsafe { 
     pixman_region32_fini(&r->pix);
@@ -68,6 +69,7 @@ static void mw_store(Region r, pixman_region32_t *res)
  * Clip every rectangle of r to the signed 16-bit coordinate range and
  * rebuild the (normalised) pixman region if anything was out of range.
  */
+/* Clips/rebuilds raw pixman rectangle boxes to signed 16-bit bounds. */
 static void mw_clamp16(Region r)
 {__unsafe { 
     int n = 0;
@@ -131,6 +133,7 @@ static void mw_clamp16(Region r)
  }}
 
 /* Refresh the Xlib-visible rectangle cache from the pixman region. */
+/* Mirrors raw pixman boxes into the Xlib-visible raw rectangle array. */
 static void mw_sync_rects(Region r)
 {__unsafe { 
     int n = 0;
@@ -172,16 +175,16 @@ static void mw_sync_rects(Region r)
 
 /* Install a computed region, clip it and refresh the cache. */
 static int mw_commit(Region r, pixman_region32_t *res)
-{__unsafe { 
+{
     mw_store(r, res);
     mw_clamp16(r);
     mw_sync_rects(r);
     return 1;
- }}
+ }
 
 /* Build the region contents from an arbitrary (possibly unsorted) box list. */
 static int mw_set_boxes(Region r, const pixman_box32_t *boxes, size_t count)
-{__unsafe { 
+{
     pixman_region32_t res;
 
     pixman_region32_init(&res);
@@ -192,12 +195,12 @@ static int mw_set_boxes(Region r, const pixman_box32_t *boxes, size_t count)
         }
     }
     return mw_commit(r, &res);
- }}
+ }
 
 /* --------------------------------------------------------------- creation */
 
-Region XCreateRegion(void)
-{__unsafe { 
+Region _Nullable XCreateRegion(void)
+{
     Region r = malloc(sizeof *r);
 
     if (!r)
@@ -210,51 +213,51 @@ Region XCreateRegion(void)
     }
     r->size = 1;
     r->numRects = 0;
-    mw_memset(&r->extents, 0, sizeof r->extents);
+    memset(&r->extents, 0, sizeof r->extents);
     pixman_region32_init(&r->pix);
     return r;
- }}
+ }
 
-int XDestroyRegion(Region r)
-{__unsafe { 
+int XDestroyRegion(Region _Nullable r)
+{
     if (!r)
         return 1;
     pixman_region32_fini(&r->pix);
     free(r->rects);
     free(r);
     return 1;
- }}
+ }
 
 /* ------------------------------------------------------------ predicates */
 
 Bool XEmptyRegion(Region r)
-{__unsafe { 
+{
     return pixman_region32_not_empty(&r->pix) ? False : True;
- }}
+ }
 
 Bool XEqualRegion(Region r1, Region r2)
-{__unsafe { 
+{
     return pixman_region32_equal(&r1->pix, &r2->pix) ? True : False;
- }}
+ }
 
 Bool XPointInRegion(Region r, int x, int y)
-{__unsafe { 
+{
     if (r->numRects == 0)
         return False;
     return pixman_region32_contains_point(&r->pix, x, y, (pixman_box32_t *)NULL)
                ? True
                : False;
- }}
+ }
 
 /* Clip an integer to the signed 16-bit coordinate range Xlib uses. */
 static int mw_clamp16_i32(long long v)
-{__unsafe { 
+{
     if (v < MW_INT16_MIN)
         return MW_INT16_MIN;
     if (v > MW_INT16_MAX)
         return MW_INT16_MAX;
     return (int)v;
- }}
+ }
 
 /*
  * Xlib's own XRectInRegion sweep.  pixman's contains_rectangle() is close
@@ -262,6 +265,7 @@ static int mw_clamp16_i32(long long v)
  * differently from Xlib for zero-area query rectangles, so we reproduce
  * the classic algorithm against the (identically y-x-banded) pixman boxes.
  */
+/* Classic Xlib interval sweep over raw pixman box arrays. */
 int XRectInRegion(Region region, int rx, int ry, unsigned int rwidth,
                   unsigned int rheight)
 {__unsafe { 
@@ -333,7 +337,7 @@ int XRectInRegion(Region region, int rx, int ry, unsigned int rwidth,
 /* --------------------------------------------------------------- set math */
 
 int XIntersectRegion(Region sra, Region srb, Region dr)
-{__unsafe { 
+{
     pixman_region32_t res;
 
     pixman_region32_init(&res);
@@ -342,10 +346,10 @@ int XIntersectRegion(Region sra, Region srb, Region dr)
         return 0;
     }
     return mw_commit(dr, &res);
- }}
+ }
 
 int XUnionRegion(Region sra, Region srb, Region dr)
-{__unsafe { 
+{
     pixman_region32_t res;
 
     pixman_region32_init(&res);
@@ -354,11 +358,11 @@ int XUnionRegion(Region sra, Region srb, Region dr)
         return 0;
     }
     return mw_commit(dr, &res);
- }}
+ }
 
 int XUnionRectWithRegion(XRectangle *rectangle, Region src_region,
                          Region dest_region_return)
-{__unsafe { 
+{
     pixman_region32_t res;
 
     if (!rectangle->width || !rectangle->height) {
@@ -375,10 +379,10 @@ int XUnionRectWithRegion(XRectangle *rectangle, Region src_region,
         return 0;
     }
     return mw_commit(dest_region_return, &res);
- }}
+ }
 
 int XSubtractRegion(Region sra, Region srb, Region dr)
-{__unsafe { 
+{
     pixman_region32_t res;
 
     pixman_region32_init(&res);
@@ -387,10 +391,10 @@ int XSubtractRegion(Region sra, Region srb, Region dr)
         return 0;
     }
     return mw_commit(dr, &res);
- }}
+ }
 
 int XXorRegion(Region sra, Region srb, Region dr)
-{__unsafe { 
+{
     pixman_region32_t ta;
     pixman_region32_t tb;
     pixman_region32_t res;
@@ -411,17 +415,17 @@ int XXorRegion(Region sra, Region srb, Region dr)
         return 0;
     }
     return mw_commit(dr, &res);
- }}
+ }
 
 /* ------------------------------------------------------- affine / shrink */
 
 int XOffsetRegion(Region r, int dx, int dy)
-{__unsafe { 
+{
     pixman_region32_translate(&r->pix, dx, dy);
     mw_clamp16(r);
     mw_sync_rects(r);
     return 1;
- }}
+ }
 
 /*
  * Xlib's morphological shrink/expand helper.  `r' is replaced by the set of
@@ -429,7 +433,7 @@ int XOffsetRegion(Region r, int dx, int dy)
  * which at least one of them is in r (grow == TRUE).
  */
 static void mw_copy_region(Region dst, Region src)
-{__unsafe { 
+{
     pixman_region32_t res;
 
     pixman_region32_init(&res);
@@ -437,11 +441,11 @@ static void mw_copy_region(Region dst, Region src)
         (void)mw_commit(dst, &res);
     else
         pixman_region32_fini(&res);
- }}
+ }
 
 static void mw_compress(Region r, Region s, Region t, unsigned int dx,
                         int xdir, int grow)
-{__unsafe { 
+{
     unsigned int shift = 1;
 
     mw_copy_region(s, r);
@@ -470,10 +474,10 @@ static void mw_compress(Region r, Region s, Region t, unsigned int dx,
             XIntersectRegion(s, t, s);
         shift <<= 1;
     }
- }}
+ }
 
 int XShrinkRegion(Region r, int dx, int dy)
-{__unsafe { 
+{
     Region s;
     Region t;
     int grow;
@@ -505,11 +509,11 @@ int XShrinkRegion(Region r, int dx, int dy)
     XDestroyRegion(s);
     XDestroyRegion(t);
     return 1;
- }}
+ }
 
 int XClipBox(Region r, XRectangle *rect_return)
-{__unsafe { 
-    pixman_box32_t *__single ext = ((pixman_box32_t *__single)(pixman_region32_extents(&r->pix)));
+{
+    const pixman_box32_t *ext = pixman_region32_extents(&r->pix);
 
     if (MW_TRACE_REGION()) {
         int n = 0;
@@ -522,7 +526,7 @@ int XClipBox(Region r, XRectangle *rect_return)
     rect_return->width = (unsigned short)(ext->x2 - ext->x1);
     rect_return->height = (unsigned short)(ext->y2 - ext->y1);
     return 1;
- }}
+ }
 
 /* ---------------------------------------------------- polygon scan fill */
 
@@ -652,6 +656,7 @@ typedef struct MwScanLineBlock {
         }                                                                    \
     }
 
+/* Frees raw scanline-list edge blocks. */
 static void mw_free_sll(MwScanLineBlock *b)
 {__unsafe { 
     while (b) {
@@ -661,6 +666,7 @@ static void mw_free_sll(MwScanLineBlock *b)
     }
  }}
 
+/* Inserts a raw edge into scanline-list block arrays. */
 static int mw_insert_edge(MwEdgeTable *et, MwEdge *ete, int scanline,
                           MwScanLineBlock **sll_block, int *i_sll_block)
 {__unsafe { 
@@ -708,6 +714,7 @@ static int mw_insert_edge(MwEdgeTable *et, MwEdge *ete, int scanline,
     return 1;
  }}
 
+/* Builds raw edge-table arrays from polygon point/vertex buffers. */
 static int mw_create_et(int count, XPoint *pts, MwEdgeTable *et, MwEdge *aet,
                         MwEdge *etes, MwScanLineBlock *sll_block)
 {__unsafe { 
@@ -765,6 +772,7 @@ static int mw_create_et(int count, XPoint *pts, MwEdgeTable *et, MwEdge *aet,
     return 1;
  }}
 
+/* Loads active edges from raw edge arrays. */
 static void mw_load_aet(MwEdge *aet, MwEdge *etes)
 {__unsafe { 
     MwEdge *__single prev = ((MwEdge *__single)(aet));
@@ -787,6 +795,7 @@ static void mw_load_aet(MwEdge *aet, MwEdge *etes)
     }
  }}
 
+/* Computes winding counts across raw active-edge arrays. */
 static void mw_compute_waet(MwEdge *aet)
 {__unsafe { 
     MwEdge *__single pwete;
@@ -812,6 +821,7 @@ static void mw_compute_waet(MwEdge *aet)
     pwete->nextWETE = (MwEdge *)NULL;
  }}
 
+/* Sorts raw active-edge arrays in place. */
 static int mw_insertion_sort(MwEdge *aet)
 {__unsafe { 
     MwEdge *__single pchase;
@@ -853,6 +863,7 @@ typedef struct {
     size_t cap;
 } MwPtBuf;
 
+/* Appends to the raw scanline point buffer. */
 static int mw_ptbuf_push(MwPtBuf *b, int x, int y)
 {__unsafe { 
     if (b->n == b->cap) {
@@ -870,6 +881,7 @@ static int mw_ptbuf_push(MwPtBuf *b, int x, int y)
     return 1;
  }}
 
+/* Scan-converts a raw polygon point array into a pixman region. */
 Region XPolygonRegion(XPoint *points, int n, int fill_rule)
 {__unsafe { 
     Region region;
@@ -1052,6 +1064,7 @@ Region XPolygonRegion(XPoint *points, int n, int fill_rule)
 /* The region's rectangles as XRectangles (for XSetRegion).  Returns the
  * count, with *out malloc'd (NULL when empty), or -1 on allocation failure. */
 __attribute__((visibility("default")))
+/* Allocates/copies raw rectangles from pixman box arrays. */
 int mw_region_rectangles(Region r, XRectangle *_Nullable *out)
 {__unsafe { 
     *out = NULL;
