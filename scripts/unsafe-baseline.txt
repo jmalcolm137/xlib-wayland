@@ -77,7 +77,7 @@
   17 tests/test_security.c
    1 tests/test_session.c
    2 tests/test_wheel.c
-   8 tests/test_xcursor_xft.c
+   4 tests/test_xcursor_xft.c
    2 tests/test_xembed.c
    1 tests/test_xext.c
    5 tests/test_xext_compat.c
@@ -89,7 +89,7 @@
    4 tests/test_xim.c
    1 tests/test_xinerama.c
    1 tests/test_xrandr.c
-   8 tests/test_xutil.c
+   6 tests/test_xutil.c
    2 tests/xdnd_source_x.c
    2 tests/xdnd_target_x.c
    2 tools/hc.h

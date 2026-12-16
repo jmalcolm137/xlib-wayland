@@ -20,7 +20,8 @@
 /* TrueColor: a pixel is its colour, XQueryColor reads it back, and storing
  * into the (read-only) default colormap changes nothing. */
 static void check_colours(Display *d)
-{__unsafe { 
+{
+
     Colormap cm = XDefaultColormap(d, XDefaultScreen(d));
     XColor c = { .red = 0x1200, .green = 0x3400, .blue = 0x5600 };
     CHECK(XAllocColor(d, cm, &c));
@@ -43,7 +44,7 @@ static void check_colours(Display *d)
     CHECK(XParseColor(d, cm, "rgb:ff/80/00", &exact));
     CHECK((exact.red >> 8) == 0xff && (exact.green >> 8) == 0x80);
     CHECK(!XParseColor(d, cm, "not-a-colour-name", &exact));
- }}
+ }
 
 /* XWriteBitmapFile and XReadBitmapFile round-trip a pattern, and
  * XReadBitmapFileData reads the same bits without a display. */
@@ -223,7 +224,8 @@ static void check_filters(Display *d, Window w)
 /* The repeat rate is the compositor's (wl_keyboard.repeat_info), and setting
  * it changes this client's repeat. */
 static void check_repeat_rate(Display *d)
-{__unsafe { 
+{
+
     unsigned int delay = 0, interval = 0;
     CHECK(XkbGetAutoRepeatRate(d, XkbUseCoreKbd, &delay, &interval));
     CHECK(delay > 0 && interval > 0);
@@ -237,7 +239,7 @@ static void check_repeat_rate(Display *d)
     CHECK(XkbGetAutoRepeatRate(d, XkbUseCoreKbd, &delay, &interval));
     CHECK(delay == 300 && interval == 40);
     CHECK(!XkbSetAutoRepeatRate(d, XkbUseCoreKbd, 300, 0));
- }}
+ }
 
 int main(void)
 {__unsafe { 

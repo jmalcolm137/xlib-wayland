@@ -17,34 +17,37 @@
 
 #include "harness.h"
 
-static XcursorImage *make_image(int dim, XcursorPixel fill, int delay)
-{__unsafe { 
+static XcursorImage *_Nullable make_image(int dim, XcursorPixel fill, int delay)
+{
+
     XcursorImage *__single im = ((XcursorImage *__single)(XcursorImageCreate(dim, dim)));
-    if (!im) return NULL;
-    for (int i = 0; i < dim * dim; i++) ((XcursorPixel *__unsafe_indexable)(im->pixels))[i] = fill;
+    if (!im || !im->pixels) return NULL;
+    for (int i = 0; i < dim * dim; i++) im->pixels[i] = fill;
     im->xhot = (XcursorDim)dim / 2;
     im->yhot = 1;
     im->delay = (XcursorUInt)delay;
     return im;
- }}
+ }
 
 static void write_file(const char *path, const unsigned char *buf, size_t n)
-{__unsafe { 
+{
+
     FILE *__single f = ((FILE *__single)(fopen(path, "wb")));
     if (!f) return;
     fwrite(buf, 1, n, f);
     fclose(f);
- }}
+ }
 
-static unsigned char *read_file(const char *path, size_t *n)
-{__unsafe { 
+static unsigned char *__counted_by_or_null(*n) _Nullable read_file(const char *path, size_t *n)
+{
     FILE *__single f = ((FILE *__single)(fopen(path, "rb")));
     if (!f) return NULL;
-    unsigned char *__single buf = ((unsigned char *__single)(malloc(1 << 16)));
-    *n = buf ? mw_fread(buf, 1, 1 << 16, f) : 0;
+    unsigned char *__bidi_indexable buf = malloc(1 << 16);
+    if (!buf) { fclose(f); return NULL; }
+    *n = fread(buf, 1, 1 << 16, f);
     fclose(f);
     return buf;
- }}
+ }
 
 static void put32(unsigned char *p, unsigned v)
 {__unsafe { 
@@ -243,7 +246,8 @@ static void xlfd_checks(void)
  }}
 
 static int ink_pixels(Display *d, Drawable dr, int w, int h)
-{__unsafe { 
+{
+
     XImage *__single img = ((XImage *__single)(XGetImage(d, dr, 0, 0, (unsigned)w, (unsigned)h, AllPlanes,
                             ZPixmap)));
     if (!img) return -1;
@@ -253,7 +257,7 @@ static int ink_pixels(Display *d, Drawable dr, int w, int h)
             if ((XGetPixel(img, x, y) & 0xffffff) != 0xffffff) ink++;
     XDestroyImage(img);
     return ink;
- }}
+ }
 
 int main(void)
 {__unsafe { 
