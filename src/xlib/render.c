@@ -220,19 +220,13 @@ __unsafe static uint32_t *image_px(cairo_surface_t *cs)
 {
     return (uint32_t *)cairo_image_surface_get_data(cs);
 }
-/* mw_register takes a type-erased void *; isolate the pointer-carrying
- * Render picture at this registration boundary. */
-__unsafe static void render_register_picture(Display *d, XID id, MwRenderPicture *p)
-{
-    mw_register(d, id, MW_OBJ_PICTURE, p);
-}
-
-
 int mw_render_opcode(void) {  return 138;  }
 
 /* Type-erased object-table lookup cast boundary. */
 static MwRenderPicture *pic(Display *d, XID id)
-{__unsafe {  return mw_lookup(d, id, MW_OBJ_PICTURE);  }}
+{
+    return MW_LOOKUP_TYPED(MwRenderPicture, d, id, MW_OBJ_PICTURE);
+ }
 
 /* For the Xft Render-level entry points (xft.c): the drawable behind a Picture
  * and, for a solid fill, its colour.  Return non-zero on success. */
@@ -304,7 +298,9 @@ int mw_xfixes_picture_clip(Display *d, unsigned long picture, Region out)
 
 /* Type-erased object-table lookup cast boundary. */
 static MwGlyphSet *glyphset(Display *d, XID id)
-{__unsafe {  return mw_lookup(d, id, MW_OBJ_GLYPHSET);  }}
+{
+    return MW_LOOKUP_TYPED(MwGlyphSet, d, id, MW_OBJ_GLYPHSET);
+ }
 
 /* --------------------------------------------------------------- geometry */
 
@@ -541,12 +537,6 @@ static void apply_dst_transform(cairo_t *cr, MwRenderPicture *dst)
     xf_matrix(&m, &dst->xf);
     cairo_transform(cr, &m);
  }
-
-/* mw_register takes a type-erased void *; isolate the typed glyph-set pointer. */
-__unsafe static void render_register_glyphset(Display *d, XID id, MwGlyphSet *gs)
-{
-    mw_register(d, id, MW_OBJ_GLYPHSET, gs);
-}
 
 static void apply_dst_clip(cairo_t *cr, MwRenderPicture *dst)
 { 
@@ -1262,7 +1252,7 @@ static MwRenderPicture *_Nullable new_picture(Display *d, XID id, int format, in
     p->repeat = RepeatNone;
     p->filter = -1;
     p->subwindow_mode = ClipByChildren;
-    render_register_picture(d, id, p);
+    mw_register(d, id, MW_OBJ_PICTURE, p);
     if (MW_TRACE_RENDER())
         fprintf(stderr, "MW: RenderCreatePicture id=0x%lx fmt=%d kind=%d\n",
                 (unsigned long)id, format, kind);
@@ -1681,7 +1671,7 @@ static void req_create_glyphset(Display *d, const unsigned char *b, size_t len)
     gs->id = r->gsid;
     gs->format = (int)r->format;
     gs->refs = 1;
-    render_register_glyphset(d, gs->id, gs);
+    mw_register(d, gs->id, MW_OBJ_GLYPHSET, gs);
  }
 
 /* Another ID for the same glyph set: the glyphs are shared. */
@@ -1693,7 +1683,7 @@ static void req_reference_glyphset(Display *d, const unsigned char *b, size_t le
     MwGlyphSet *__single gs = ((MwGlyphSet *__single)(glyphset(d, r->existing)));
     if (!gs || gs->refs >= INT_MAX) return;
     gs->refs++;
-    render_register_glyphset(d, r->gsid, gs);
+    mw_register(d, r->gsid, MW_OBJ_GLYPHSET, gs);
  }
 
 static void req_free_glyphset(Display *d, const unsigned char *b, size_t len)

@@ -11,9 +11,9 @@
 static bool fill_font_struct(Display *d, MwXFont *xf, XFontStruct *fs);
 
 /* Object-table GC lookup is type-erased through void *. */
-__unsafe static struct _XGC *font_gc_for_id(Display *d, XID id)
+static struct _XGC *font_gc_for_id(Display *d, XID id)
 {
-    return (struct _XGC *)mw_lookup(d, id, MW_OBJ_GC);
+    return MW_LOOKUP_TYPED(struct _XGC, d, id, MW_OBJ_GC);
 }
 
 /* XFontSet is the same opaque handle as our MwXFont in this shim. */

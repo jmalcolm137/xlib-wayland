@@ -1087,6 +1087,13 @@ Atom  mw_intern_atom(Display *d, const char *__null_terminated _Nullable name,
 char *__null_terminated _Nullable mw_atom_name(Display *d, Atom a);
 void  mw_init_atoms(Display *d);
 
+/* Type-erased object-table lookup with explicit result type.  The cast
+ * boundary is confined to this macro and each caller supplies its own tag. */
+#define MW_LOOKUP_TYPED(type, d, id, kind) \
+    ({ type *__single __mw_lookup_r; \
+       __unsafe { __mw_lookup_r = (type *__single)mw_lookup((d), (id), (kind)); } \
+       __mw_lookup_r; })
+
 /* -------------------------------------------------------------- object table */
 
 const void *_Nullable mw_lookup(Display *d, XID id, MwObjKind kind);   /* kind MW_OBJ_FREE = any */
@@ -1095,7 +1102,7 @@ void  mw_unregister(Display *d, XID id);
 XID   mw_alloc_id(Display *d);
 MwWindow   *mw_window(Display *d, Window w);
 MwPixmap   *mw_pixmap(Display *d, Pixmap p);
-MwXFont    *mw_font(Display *d, Font f);
+MwXFont    *_Nullable mw_font(Display *d, Font f);
 void        mw_font_unref(Display *d, MwXFont *xf);
 void        mw_gc_set_xfont(Display *d, GC gc, MwXFont *_Nullable xf);
 MwXFont    *_Nullable mw_default_font(Display *d);

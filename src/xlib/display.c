@@ -160,15 +160,15 @@ int mw_display_scale(Display *d)
  }
 
 /* Typed casts over the type-erased object lookup stay at this registry edge. */
-MwWindow   *mw_window(Display *d, Window w)       {__unsafe {  return mw_lookup(d, w, MW_OBJ_WINDOW);  }}
-MwPixmap   *mw_pixmap(Display *d, Pixmap p)       {__unsafe {  return mw_lookup(d, p, MW_OBJ_PIXMAP);  }}
-MwXFont    *mw_font(Display *d, Font f)
-{__unsafe { 
-    MwXFont *__single xf = ((MwXFont *__single)(mw_lookup(d, f, MW_OBJ_FONT)));
+MwWindow   *mw_window(Display *d, Window w)       { return MW_LOOKUP_TYPED(MwWindow, d, w, MW_OBJ_WINDOW); }
+MwPixmap   *mw_pixmap(Display *d, Pixmap p)       { return MW_LOOKUP_TYPED(MwPixmap, d, p, MW_OBJ_PIXMAP); }
+MwXFont    *_Nullable mw_font(Display *d, Font f)
+{
+    MwXFont *__single xf = MW_LOOKUP_TYPED(MwXFont, d, f, MW_OBJ_FONT);
     return xf && !xf->released ? xf : NULL;        /* a released ID is gone */
- }}
-MwColormap *mw_colormap(Display *d, Colormap c)   {__unsafe {  return mw_lookup(d, c, MW_OBJ_COLORMAP);  }}
-MwCursor   *mw_cursor(Display *d, Cursor c)       {__unsafe {  return mw_lookup(d, c, MW_OBJ_CURSOR);  }}
+ }
+MwColormap *mw_colormap(Display *d, Colormap c)   { return MW_LOOKUP_TYPED(MwColormap, d, c, MW_OBJ_COLORMAP); }
+MwCursor   *mw_cursor(Display *d, Cursor c)       { return MW_LOOKUP_TYPED(MwCursor, d, c, MW_OBJ_CURSOR); }
 
 /* ------------------------------------------------------------- lifecycle */
 
