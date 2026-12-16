@@ -698,7 +698,7 @@ typedef struct _XDisplay {
     struct _XDisplay          *_Unchecked _Nullable open_next;
 
     /* atoms */
-    char                      **_Unchecked _Nullable atom_names;
+    char *__null_terminated _Nullable *__counted_by_or_null(atoms_cap) _Nullable atom_names;
     int                         natoms;       /* high-water mark */
     int                         atoms_cap;
     char                       *_Unchecked _Nullable atom_buf;     /* names of interned atoms */

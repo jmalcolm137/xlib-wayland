@@ -7,7 +7,7 @@
    4 src/xfixes/xfixes.c
    8 src/xft/xft.c
    1 src/xlib/aliases.c
-  16 src/xlib/atom.c
+  14 src/xlib/atom.c
   14 src/xlib/broker.c
    4 src/xlib/cde.c
    1 src/xlib/color.c
@@ -69,7 +69,7 @@
    3 tests/test_draw.c
    4 tests/test_ext.c
    2 tests/test_global_pointer.c
-  37 tests/test_internal.c
+  34 tests/test_internal.c
    1 tests/test_popup.c
    1 tests/test_props.c
    6 tests/test_render_extra.c

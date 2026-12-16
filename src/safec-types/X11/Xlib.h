@@ -142,6 +142,12 @@ int XSetDashes(Display *dpy, GC gc, int dash_offset,
 int XDrawPoints(Display *dpy, Drawable d, GC gc,
                 XPoint *__counted_by_or_null(n) points, int n, int mode);
 int XSelectInput(Display *dpy, Window w, long event_mask);
+int XUnmapWindow(Display *dpy, Window w);
+Bool XTranslateCoordinates(Display *dpy, Window src_w, Window dest_w,
+                           int src_x, int src_y, int *dest_x_return,
+                           int *dest_y_return, Window *child_return);
+int XChangeWindowAttributes(Display *dpy, Window w, unsigned long valuemask,
+                            XSetWindowAttributes *attributes);
 int XMapWindow(Display *dpy, Window w);
 Bool XCheckTypedWindowEvent(Display *dpy, Window w, int type,
                             XEvent *event_return);

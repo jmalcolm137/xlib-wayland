@@ -187,7 +187,8 @@ static void check_configure_notify(Display *d, Window root)
  }}
 
 static void check_window_tree(Display *d, Window root)
-{__unsafe { 
+{
+
     /* Destroying the root is a no-op in X. */
     XDestroyWindow(d, root);
     CHECK(mw_window(d, root) != NULL);
@@ -234,7 +235,7 @@ static void check_window_tree(Display *d, Window root)
     CHECK(mw->popup_parent == NULL);
     XDestroyWindow(d, menu);
     drain(d);
- }}
+ }
 
 /* XSetInputFocus reports the change with FocusOut / FocusIn. */
 static void check_focus_events(Display *d, Window root)
@@ -394,7 +395,8 @@ static void check_keymap(Display *d, Window w)
  }}
 
 static void check_input_matching(Display *d, Window w)
-{__unsafe { 
+{
+
     /* Passive grab modifiers: exact key modifiers, locks ignored. */
     CHECK(mw_grab_mods_match(ControlMask, ControlMask));
     CHECK(!mw_grab_mods_match(ControlMask, 0));
@@ -438,12 +440,13 @@ static void check_input_matching(Display *d, Window w)
     n = 0;
     for (MwBtnGrab *__single g = ((MwBtnGrab *__single)(dp->btn_grabs)); g; g = g->next) n++;
     CHECK(n == before);
- }}
+ }
 
 /* Event propagation: the first ancestor that selected the event, unless a
  * window on the way blocks it with do_not_propagate_mask. */
 static void check_propagation(Display *d, Window root)
-{__unsafe { 
+{
+
     Window top = XCreateSimpleWindow(d, root, 0, 0, 100, 100, 0, 0, 0);
     Window mid = XCreateSimpleWindow(d, top, 10, 10, 80, 80, 0, 0, 0);
     Window leaf = XCreateSimpleWindow(d, mid, 5, 5, 20, 20, 0, 0, 0);
@@ -467,7 +470,7 @@ static void check_propagation(Display *d, Window root)
     CHECK(mw_propagate(l, KeyPressMask, 0, &sub) == t);
     XDestroyWindow(d, top);
     drain(d);
- }}
+ }
 
 typedef struct { int type; Window w; int detail; Window sub; } Cross;
 

@@ -33,19 +33,17 @@ static const char *predef[] = {
 /* The display's atom-name table is a raw _Unchecked char** allocation whose
  * entries are always NUL-terminated strdup'd/predefined strings; access it
  * through these small audited helpers. */
-__unsafe static char *__null_terminated _Nullable atom_name_at(XDisplayImpl *dp, int i)
+static char *__null_terminated _Nullable atom_name_at(XDisplayImpl *dp, int i)
 {
     if (!dp->atom_names || i < 0 || i >= dp->atoms_cap) return NULL;
-    char *p = ((char **__unsafe_indexable)dp->atom_names)[i];
-    return p ? __unsafe_forge_null_terminated(char *, p) : NULL;
+    return dp->atom_names[i];
 }
 
-__unsafe static void atom_name_set(XDisplayImpl *dp, int i,
-                                  const char *__null_terminated _Nullable v)
+static void atom_name_set(XDisplayImpl *dp, int i,
+                          char *__null_terminated _Nullable v)
 {
     if (!dp->atom_names || i < 0 || i >= dp->atoms_cap) return;
-    ((char **__unsafe_indexable)dp->atom_names)[i] =
-        v ? __unsafe_forge_single(char *, v) : NULL;
+    dp->atom_names[i] = v;
 }
 
 /* Format-32 Xlib property data is a legacy long array carried behind the
@@ -103,9 +101,9 @@ static bool atom_table_ensure(Display *d, int id)
     if (cap > MW_ATOM_ID_MAX) cap = MW_ATOM_ID_MAX;
     char **__single nb = ((char **__single)(realloc(dp->atom_names, (size_t)cap * sizeof(char *))));
     if (!nb) return false;
-    dp->atom_names = nb;
-    for (int i = dp->atoms_cap; i < cap; i++) ((char * *__unsafe_indexable)(dp->atom_names))[i] = NULL;
-    dp->atoms_cap = cap;
+    int oldcap = dp->atoms_cap;
+    _Set(dp->atom_names, dp->atoms_cap, nb, cap);
+    for (int i = oldcap; i < cap; i++) ((char * *__unsafe_indexable)(dp->atom_names))[i] = NULL;
     return true;
  }}
 /* Loads the shared atom table file; line parsing, strchr/strcspn scans and
@@ -205,14 +203,16 @@ static int atom_file_add(const char *__null_terminated name)
 void mw_init_atoms(Display *d)
 {
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
-    dp->atoms_cap = 512;
-    char **__single names = ((char **__single)(calloc((size_t)dp->atoms_cap, sizeof(char *))));
-    dp->atom_names = names;
+    char *__null_terminated _Nullable *__single names =
+        ((char *__null_terminated _Nullable *__single)(calloc(512, sizeof(char *))));
     if (!names) {
-        dp->atoms_cap = 0;
+        dp->atoms_cap = dp->atoms_cap;
+        dp->atom_names = dp->atom_names;
         dp->natoms = 0;
         return;
     }
+    dp->atoms_cap = 512;
+    dp->atom_names = names;
     for (int i = 1; i <= MW_ATOM_LAST_PREDEF; i++) {
         const char *s = predef[i] ? predef[i] : "";
         atom_name_set(dp, i, mw_strdup_term(s));
