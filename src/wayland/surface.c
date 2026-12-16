@@ -329,10 +329,11 @@ static bool mw_anchorable(MwWindow *w)
  *
  * Popups are skipped and the search continues, see mw_anchorable(). */
 /* Resolves popup anchors through raw focus/pointer/window-tree fields. */
-MwWindow *mw_popup_anchor(MwWindow *win)
-{__unsafe { 
+MwWindow *_Nullable mw_popup_anchor(MwWindow *win)
+{
     if (!win || !win->override_redirect) return NULL;
-    Display *__single d = win->d;
+    Display *__single _Nullable d = win->d;
+    if (!d) return NULL;
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
 
     /* A menu mapped while another menu is already open is that menu's
@@ -341,13 +342,13 @@ MwWindow *mw_popup_anchor(MwWindow *win)
      * not nest: moving the pointer into the submenu leaves the parent menu's
      * popup subtree, and the compositor dismisses the parent out from under
      * the selection. */
-    MwWindow *__single open = ((MwWindow *__single)(dp->open_menu));
+    MwWindow *__single _Nullable open = dp->open_menu;
     if (open && open != win && open->mapped && open->tl &&
         open->tl->is_popup && open->tl->xdg_surface &&
         !open->tl->popup_dismissed)
         return open;
 
-    MwWindow *__single cand = ((MwWindow *__single)(dp->ptr_toplevel));
+    MwWindow *__single _Nullable cand = dp->ptr_toplevel;
 
     if (!mw_anchorable(cand)) cand = dp->kbd_focus;
     while (cand && !mw_anchorable(cand)) cand = cand->parent;
@@ -359,7 +360,7 @@ MwWindow *mw_popup_anchor(MwWindow *win)
     }
     if (!mw_anchorable(cand)) return NULL;
     return cand;
- }}
+ }
 
 /* Creates xdg-shell/Wayland objects and titlebar/CSD resources for a toplevel. */
 void mw_toplevel_create(MwWindow *win)
@@ -860,28 +861,28 @@ void mw_toplevel_damage(MwToplevel *tl)
 
 /* Accumulates pixman damage in raw per-buffer damage arrays. */
 void mw_toplevel_damage_rect(MwToplevel *tl, int x, int y, int w, int h)
-{__unsafe { 
+{
+
     if (!tl || w <= 0 || h <= 0) return;
     if (!tl->damage_full) {
         pixman_region32_union_rect(&tl->damage, &tl->damage, x, y,
                                    (unsigned)w, (unsigned)h);
-        pixman_region32_union_rect(((pixman_region32_t *)mw_forge(&((pixman_region32_t *__unsafe_indexable)(tl->buf_damage))[0])), ((pixman_region32_t *)mw_forge(&((pixman_region32_t *__unsafe_indexable)(tl->buf_damage))[0])), x, y,
-                                   (unsigned)w, (unsigned)h);
-        pixman_region32_union_rect(((pixman_region32_t *)mw_forge(&((pixman_region32_t *__unsafe_indexable)(tl->buf_damage))[1])), ((pixman_region32_t *)mw_forge(&((pixman_region32_t *__unsafe_indexable)(tl->buf_damage))[1])), x, y,
-                                   (unsigned)w, (unsigned)h);
+        for (int bi = 0; bi < 2; bi++)
+            pixman_region32_union_rect(&tl->buf_damage[bi], &tl->buf_damage[bi],
+                                       x, y, (unsigned)w, (unsigned)h);
         if (pixman_region32_n_rects(&tl->damage) > 16) {
             pixman_box32_t *__single e = ((pixman_box32_t *__single)(pixman_region32_extents(&tl->damage)));
             pixman_region32_reset(&tl->damage, e);
         }
         for (int i = 0; i < 2; i++) {
-            if (pixman_region32_n_rects(((pixman_region32_t *)mw_forge(&((pixman_region32_t *__unsafe_indexable)(tl->buf_damage))[i]))) > 16) {
-                pixman_box32_t *e = pixman_region32_extents(((pixman_region32_t *)mw_forge(&((pixman_region32_t *__unsafe_indexable)(tl->buf_damage))[i])));
-                pixman_region32_reset(((pixman_region32_t *)mw_forge(&((pixman_region32_t *__unsafe_indexable)(tl->buf_damage))[i])), e);
+            if (pixman_region32_n_rects(&tl->buf_damage[i]) > 16) {
+                pixman_box32_t *e = pixman_region32_extents(&tl->buf_damage[i]);
+                pixman_region32_reset(&tl->buf_damage[i], e);
             }
         }
     }
     toplevel_mark_dirty_list(tl);
- }}
+ }
 
 /* Creates a positioner and sends/repositions the xdg popup. */
 void mw_toplevel_reposition(MwToplevel *tl)
@@ -924,31 +925,35 @@ int mw_toplevel_content_offset(MwToplevel *tl)
     return (tl && tl->csd && !tl->is_popup) ? tl->tb_h : 0;
  }
 
-/* Reads raw format-32 WM_PROTOCOLS property bytes before closing. */
+/* Checks WM_PROTOCOLS before closing a toplevel. */
 void mw_toplevel_close(MwToplevel *tl)
-{__unsafe { 
+{
     if (!tl) return;
-    Display *__single d = tl->win->d;
+    MwWindow *__single _Nullable win = tl->win;
+    if (!win) return;
+    Display *__single _Nullable d = win->d;
     if (!d) return;
     Atom wmproto = mw_intern_atom(d, "WM_PROTOCOLS", True);
     Atom delwin = mw_intern_atom(d, "WM_DELETE_WINDOW", True);
-    MwProp *__single p = ((MwProp *__single)(mw_get_prop(d, tl->win, wmproto)));
+    MwProp *__single _Nullable p = mw_get_prop(d, win, wmproto);
     bool supports = false;
     if (p && p->format == 32 && p->data) {
         /* mw_get_prop keeps format-32 values packed as 32-bit words, while
          * Atom is a 64-bit unsigned long, so read each item out explicitly. */
-        for (unsigned long i = 0; i < p->nitems; i++) {
-            uint32_t v;
-            mw_memcpy(&v, ((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(p->data)) + (i * 4)))), 4);
+        for (unsigned long i = 0; i < p->nitems && (i + 1) * 4 <= p->nbytes; i++) {
+            uint32_t v = (uint32_t)p->data[i * 4] |
+                         ((uint32_t)p->data[i * 4 + 1] << 8) |
+                         ((uint32_t)p->data[i * 4 + 2] << 16) |
+                         ((uint32_t)p->data[i * 4 + 3] << 24);
             if ((Atom)v == delwin) supports = true;
         }
     }
     if (supports)
-        mw_send_client_message(d, tl->win, wmproto, (long)delwin,
+        mw_send_client_message(d, win, wmproto, (long)delwin,
                                (long)mw_now(), 0, 0, 0);
     else
-        mw_unmap_window(d, tl->win);
- }}
+        mw_unmap_window(d, win);
+ }
 
 /* ------------------------------------------------------------- compositor */
 

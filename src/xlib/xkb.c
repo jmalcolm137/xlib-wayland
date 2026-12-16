@@ -220,10 +220,7 @@ static bool fn(elem **arr, unsigned int *cap, unsigned int want) \
     if (want > (limit)) return false; \
     elem *p = calloc(want ? want : 1, sizeof **arr); \
     if (!p) return false; \
-    __unsafe { \
-        for (unsigned int i = 0; i < *cap; i++) \
-            ((elem *__unsafe_indexable)p)[i] = ((elem *__unsafe_indexable)(*arr))[i]; \
-    } \
+    if (*cap) memcpy(p, *arr, (size_t)*cap * sizeof *p); \
     free(*arr); \
     *arr = p; \
     *cap = want; \

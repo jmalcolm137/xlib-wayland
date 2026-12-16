@@ -174,9 +174,9 @@ XExtCodes *_Nullable XInitExtension(Display *d, _Xconst char *__null_terminated 
  * owned by the caller and freed by XFreeExtensionList; building that raw
  * pointer list stays in an audited block. */
 char **_Nullable XListExtensions(Display *d, int *nextensions)
-{__unsafe {
+{
     (void)d;
-    char **e = calloc(MW_EXT_COUNT + 1, sizeof(char *));
+    char *_Nullable *__bidi_indexable e = calloc(MW_EXT_COUNT + 1, sizeof(char *));
     if (!e) { if (nextensions) *nextensions = 0; return NULL; }
     int n = 0;
     for (size_t i = 0; i < MW_EXT_COUNT; i++) {
@@ -188,7 +188,7 @@ char **_Nullable XListExtensions(Display *d, int *nextensions)
     e[n] = NULL;
     if (nextensions) *nextensions = n;
     return e;
- }}
+ }
 
 /* Frees the NULL-terminated char ** list built by XListExtensions. */
 int XFreeExtensionList(char **__null_terminated _Nullable list)

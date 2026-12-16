@@ -33,6 +33,12 @@ pixman_bool_t pixman_region32_intersect(pixman_region32_t *new_reg,
 pixman_bool_t pixman_region32_subtract(pixman_region32_t *reg_d,
                                        const pixman_region32_t *reg_m,
                                        const pixman_region32_t *reg_s);
+int pixman_region32_n_rects(const pixman_region32_t *region);
+void pixman_region32_reset(pixman_region32_t *region,
+                           const pixman_box32_t *box);
+pixman_region_overlap_t pixman_region32_contains_rectangle(
+    const pixman_region32_t *region, const pixman_box32_t *box);
+void pixman_region32_clear(pixman_region32_t *region);
 pixman_box32_t *pixman_region32_extents(const pixman_region32_t *region);
 pixman_box32_t *pixman_region32_rectangles(const pixman_region32_t *region,
                                            int *n_rects);

@@ -1232,7 +1232,7 @@ void        mw_toplevel_create(MwWindow *win);
  * Wayland-side size/decoration state. */
 void        mw_apply_motif_functions(Display *d, MwWindow *win);
 bool        mw_motif_no_move(Display *d, Window id);
-MwWindow   *mw_popup_anchor(MwWindow *win);
+MwWindow   *_Nullable mw_popup_anchor(MwWindow *win);
 void        mw_toplevel_destroy(MwToplevel *tl);
 void        mw_toplevel_map(MwToplevel *tl);
 void        mw_toplevel_unmap(MwToplevel *tl);

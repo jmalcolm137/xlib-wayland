@@ -152,15 +152,11 @@ static void send_position(Display *d, MwXdnd *x)
              (long)mw_now(), (long)x->action);
  }
 
-/* MwWlOffer is shared with the still-unconverted clipboard bridge, so its MIME
- * pointer array stays an unchecked field there; validate indices here. */
-__unsafe static const char *__null_terminated _Nullable
+static const char *__null_terminated _Nullable
 xdnd_offer_mime(const MwWlOffer *o, int i)
 {
     if (!o || !o->mimes || i < 0 || i >= o->nmimes) return NULL;
-    char *p = ((char * *__unsafe_indexable)(o->mimes))[i];
-    if (!p) return NULL;
-    return __unsafe_forge_null_terminated(const char *, p);
+    return o->mimes[i];
 }
 
 /* Advertise every offered MIME as an XDND target, plus the text aliases. */
