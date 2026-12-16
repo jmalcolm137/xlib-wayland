@@ -150,6 +150,16 @@ __unsafe static const XPoint *xim_point_ptr(long v) { return __unsafe_forge_sing
 __unsafe static const XRectangle *xim_rect_ptr(long v) { return __unsafe_forge_single(const XRectangle *, (void *)(uintptr_t)v); }
 /* Legacy attribute pointer packed into long. */
 __unsafe static const MwArg *xim_arg_list(long v) { return __unsafe_forge_single(const MwArg *, (void *)(uintptr_t)v); }
+/* Advances a sentinel-terminated legacy MwArg array. */
+__unsafe static const MwArg *xim_arg_next(const MwArg *a)
+{
+    return __unsafe_forge_single(const MwArg *, ((const MwArg *__unsafe_indexable)a) + 1);
+}
+/* Stores a typed getter result through the legacy raw output pointer. */
+__unsafe static void xim_out_value(void *__single out, const void *__single src, size_t n)
+{
+    memcpy(out, src, n);
+}
 /* Legacy attribute pointer packed into long. */
 __unsafe static void *xim_value_ptr(long v) { return __unsafe_forge_single(void *, (void *)(uintptr_t)v); }
 /* XIM callbacks pass an XIC-shaped pointer as the public XIM handle. */
@@ -317,62 +327,71 @@ static bool ic_key_known(const char *__null_terminated key)
  }
 
 static void ic_apply_list(struct _XIC *ic, const MwArg *list, int context)
-{__unsafe { 
-    for (; list && list->name; ({ const MwArg * __mw_old = (list); (list) = ((const MwArg *)mw_forge((( (const MwArg *__unsafe_indexable)(list)) + (1)))); __mw_old; }))
-        ic_apply(ic, list->name, list->value, context);
- }}
+{
+    for (const MwArg *it = list; it && it->name; it = xim_arg_next(it))
+        ic_apply(ic, it->name, it->value, context);
+ }
 
 /* ------------------------------------------------- XGetICValues nested fills */
 
 /* Walks a legacy nested attribute list to fill preedit output values through
  * legacy raw pointers. */
 static void ic_fill_preedit(struct _XIC *ic, const MwArg *list)
-{__unsafe { 
-    for (; list && list->name; ({ const MwArg * __mw_old = (list); (list) = ((const MwArg *)mw_forge((( (const MwArg *__unsafe_indexable)(list)) + (1)))); __mw_old; })) {
-        void *__single out = __unsafe_forge_single(void *, (void *)(uintptr_t)list->value);
+{
+    for (const MwArg *it = list; it && it->name; it = xim_arg_next(it)) {
+        void *__single out = xim_value_ptr(it->value);
         if (!out) continue;
-        if (KEYEQ(list->name, XNPreeditState))
-            *(XIMPreeditState *)out = ic->preedit_active ? XIMPreeditEnable
-                                                         : XIMPreeditDisable;
-        else if (KEYEQ(list->name, XNSpotLocation)) {
+        if (KEYEQ(it->name, XNPreeditState)) {
+            XIMPreeditState v = ic->preedit_active ? XIMPreeditEnable
+                                                    : XIMPreeditDisable;
+            xim_out_value(out, &v, sizeof v);
+        } else if (KEYEQ(it->name, XNSpotLocation)) {
             XPoint *__single p = ((XPoint *__single)(malloc(sizeof *p)));
             if (p) *p = ic->spot;
-            *(XPoint **)out = p;
-        } else if (KEYEQ(list->name, XNForeground))
-            *(unsigned long *)out = ic->have_preedit_fg ? ic->preedit_fg : 0;
-        else if (KEYEQ(list->name, XNBackground))
-            *(unsigned long *)out = ic->have_preedit_bg ? ic->preedit_bg : 0;
-        else if (KEYEQ(list->name, XNFontSet))
-            *(XFontSet *)out = ic->preedit_font;
-        else if (KEYEQ(list->name, XNLineSpace))
-            *(int *)out = ic->line_space;
-        else if (KEYEQ(list->name, XNArea)) {
+            xim_out_value(out, &p, sizeof p);
+        } else if (KEYEQ(it->name, XNForeground)) {
+            unsigned long v = ic->have_preedit_fg ? ic->preedit_fg : 0;
+            xim_out_value(out, &v, sizeof v);
+        } else if (KEYEQ(it->name, XNBackground)) {
+            unsigned long v = ic->have_preedit_bg ? ic->preedit_bg : 0;
+            xim_out_value(out, &v, sizeof v);
+        } else if (KEYEQ(it->name, XNFontSet)) {
+            XFontSet v = ic->preedit_font;
+            xim_out_value(out, &v, sizeof v);
+        } else if (KEYEQ(it->name, XNLineSpace)) {
+            int v = ic->line_space;
+            xim_out_value(out, &v, sizeof v);
+        } else if (KEYEQ(it->name, XNArea)) {
             XRectangle *__single r = ((XRectangle *__single)(malloc(sizeof *r)));
             if (r) *r = ic->preedit_area;
-            *(XRectangle **)out = r;
+            xim_out_value(out, &r, sizeof r);
         }
     }
- }}
+ }
 
 /* Walks a legacy nested attribute list to fill status output values through
  * legacy raw pointers. */
 static void ic_fill_status(struct _XIC *ic, const MwArg *list)
-{__unsafe { 
-    for (; list && list->name; ({ const MwArg * __mw_old = (list); (list) = ((const MwArg *)mw_forge((( (const MwArg *__unsafe_indexable)(list)) + (1)))); __mw_old; })) {
-        void *__single out = __unsafe_forge_single(void *, (void *)(uintptr_t)list->value);
+{
+    for (const MwArg *it = list; it && it->name; it = xim_arg_next(it)) {
+        void *__single out = xim_value_ptr(it->value);
         if (!out) continue;
-        if (KEYEQ(list->name, XNArea)) {
+        if (KEYEQ(it->name, XNArea)) {
             XRectangle *__single r = ((XRectangle *__single)(malloc(sizeof *r)));
             if (r) *r = ic->status_area;
-            *(XRectangle **)out = r;
-        } else if (KEYEQ(list->name, XNForeground))
-            *(unsigned long *)out = ic->have_status_fg ? ic->status_fg : 0;
-        else if (KEYEQ(list->name, XNBackground))
-            *(unsigned long *)out = ic->have_status_bg ? ic->status_bg : 0;
-        else if (KEYEQ(list->name, XNFontSet))
-            *(XFontSet *)out = ic->status_font;
+            xim_out_value(out, &r, sizeof r);
+        } else if (KEYEQ(it->name, XNForeground)) {
+            unsigned long v = ic->have_status_fg ? ic->status_fg : 0;
+            xim_out_value(out, &v, sizeof v);
+        } else if (KEYEQ(it->name, XNBackground)) {
+            unsigned long v = ic->have_status_bg ? ic->status_bg : 0;
+            xim_out_value(out, &v, sizeof v);
+        } else if (KEYEQ(it->name, XNFontSet)) {
+            XFontSet v = ic->status_font;
+            xim_out_value(out, &v, sizeof v);
+        }
     }
- }}
+ }
 
 /* --------------------------------------------------- preedit callback invokes */
 

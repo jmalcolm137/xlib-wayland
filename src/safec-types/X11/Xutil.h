@@ -2,6 +2,7 @@
 #include_next <X11/Xutil.h>
 #ifdef __SAFE_C__
 #pragma clang safe_c types
+void XwcFreeStringList(wchar_t **__null_terminated _Nullable list);
 Status XGetWMSizeHints(Display *dpy, Window w, XSizeHints *hints_return,
                        long *_Nullable supplied_return, Atom property);
 XImage *_Nullable XGetSubImage(Display *dpy, Drawable d, int x, int y,

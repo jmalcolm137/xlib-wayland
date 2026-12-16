@@ -387,12 +387,13 @@ int XwcTextPropertyToTextList(Display *d, const XTextProperty *tp,
     return Success;
  }}
 
-void XwcFreeStringList(wchar_t **list)
-{__unsafe { 
+void XwcFreeStringList(wchar_t **__null_terminated _Nullable list)
+{
     if (!list) return;
-    for (wchar_t **__single p = ((wchar_t **__single)(list)); *p; ({ wchar_t ** __mw_old = (p); (p) = ((wchar_t **)mw_forge((( (wchar_t * *__unsafe_indexable)(p)) + (1)))); __mw_old; })) free(*p);
+    for (wchar_t **__bidi_indexable p = __null_terminated_to_indexable(list); *p; p++)
+        free(*p);
     free(list);
- }}
+ }
 
 void XmbDrawText(Display *d, Drawable dr, GC gc, int x, int y,
                  XmbTextItem *__counted_by_or_null(nitems) items, int nitems)
