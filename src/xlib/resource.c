@@ -836,12 +836,13 @@ parse_one_line(XrmDatabase db, char *line)
     free(quarks);
  }}
 
-static char *read_in_file(const char *filename);
+static char *__null_terminated _Nullable read_in_file(const char *filename);
 
 /* `#include "file"`: a relative name is taken from the including file's
  * directory (the current directory for a string database), as in libX11. */
 static void parse_database_in(XrmDatabase db, const char *data, Bool doall,
-                              const char *dir, int depth, int *includes);
+                              const char *__null_terminated _Nullable dir,
+                              int depth, int *includes);
 
 /* Depth alone does not bound the work: a file that includes itself twice
  * doubles at every level.  Cap the total number of includes per parse. */
@@ -850,7 +851,8 @@ static void parse_database_in(XrmDatabase db, const char *data, Bool doall,
 
 /* Resolves #include path strings and reads included files through raw
  * character pointer slices. */
-static void include_file(XrmDatabase db, const char *line, const char *dir,
+static void include_file(XrmDatabase db, const char *line,
+                         const char *__null_terminated _Nullable dir,
                          int depth, int *includes)
 {__unsafe { 
     const char *__single q = mw_cstr(strchr(line, '"'));
@@ -894,7 +896,8 @@ parse_database(XrmDatabase db, const char *data, Bool doall)
  * logical-line parsing. */
 static void
 parse_database_in(XrmDatabase db, const char *data, Bool doall,
-                  const char *dir, int depth, int *includes)
+                  const char *__null_terminated _Nullable dir,
+                  int depth, int *includes)
 {__unsafe { 
     const char *__single p = mw_cstr(data);
     int local_includes = 0;
@@ -959,7 +962,7 @@ XrmGetStringDatabase(const char *__null_terminated data)
 
 /* Opens a bounded regular file and fills a malloc NUL-terminated byte buffer
  * with raw read() offsets; audited file I/O boundary. */
-static char *
+static char *__null_terminated _Nullable
 read_in_file(const char *filename)
 {__unsafe { 
     struct stat st;
@@ -999,28 +1002,28 @@ read_in_file(const char *filename)
 
 /* Loads a resource file and splits its directory via raw string pointers. */
 XrmDatabase
-XrmGetFileDatabase(const char *filename)
-{__unsafe { 
+XrmGetFileDatabase(_Xconst char *__null_terminated _Nullable filename)
+{
     XrmDatabase db;
-    char *__single str = mw_cstr(read_in_file(filename));
-
-    if (!str)
-        return NULL;
+    if (!filename) return NULL;
+    char *__null_terminated _Nullable str = read_in_file(filename);
+    if (!str) return NULL;
     db = new_database();
     if (!db) {
         free(str);
         return NULL;
     }
     {
-        char *__single dir = mw_cstr(mw_strdup(filename));
-        char *__single slash = mw_cstr(dir ? strrchr(dir, '/') : NULL);
-        if (slash) *slash = 0;
+        char *__null_terminated _Nullable dir = strdup(filename);
+        if (!dir) { free(str); free(db); return NULL; }
+        char *__null_terminated _Nullable slash = strrchr(dir, '/');
+        if (slash) slash[0] = 0;
         parse_database_in(db, str, True, slash ? dir : NULL, 0, NULL);
         free(dir);
     }
     free(str);
     return db;
- }}
+ }
 
 void
 XrmPutLineResource(XrmDatabase _Nullable *pdb, const char *__null_terminated line)
@@ -1098,12 +1101,13 @@ XrmMergeDatabases(XrmDatabase source, XrmDatabase *_Nullable target)
 
 /* Loads/merges a resource file with raw directory-string handling. */
 Status
-XrmCombineFileDatabase(const char *filename, XrmDatabase *target, Bool override)
-{__unsafe { 
-    char *__single str;
+XrmCombineFileDatabase(_Xconst char *__null_terminated _Nullable filename,
+                       XrmDatabase *target, Bool override)
+{
+    char *__null_terminated _Nullable str;
     XrmDatabase db;
 
-    if (!target)
+    if (!target || !filename)
         return 0;
     str = read_in_file(filename);
     if (!str)
@@ -1113,7 +1117,7 @@ XrmCombineFileDatabase(const char *filename, XrmDatabase *target, Bool override)
         db = *target;
         if (!db) {
             db = new_database();
-            *target = db;
+            if (db) *target = db;
         }
     } else {
         db = new_database();
@@ -1123,9 +1127,10 @@ XrmCombineFileDatabase(const char *filename, XrmDatabase *target, Bool override)
         return 0;
     }
     {
-        char *__single dir = mw_cstr(mw_strdup(filename));
-        char *__single slash = mw_cstr(dir ? strrchr(dir, '/') : NULL);
-        if (slash) *slash = 0;
+        char *__null_terminated _Nullable dir = strdup(filename);
+        if (!dir) { free(str); free(db); return 0; }
+        char *__null_terminated _Nullable slash = strrchr(dir, '/');
+        if (slash) slash[0] = 0;
         parse_database_in(db, str, True, slash ? dir : NULL, 0, NULL);
         free(dir);
     }
@@ -1134,7 +1139,7 @@ XrmCombineFileDatabase(const char *filename, XrmDatabase *target, Bool override)
     if (!override)
         XrmCombineDatabase(db, target, False);
     return 1;
- }}
+ }
 
 /* ================================================================ lookups */
 

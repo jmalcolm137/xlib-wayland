@@ -590,7 +590,7 @@ static int take_first(Display *d, Window w, long mask, int type, XEvent *out)
 /* XInput2 cookies expose their payload through the GenericEvent union arm;
  * checking and claiming that arm is kept at this audited union boundary. */
 Bool XGetEventData(Display *d, XGenericEventCookie *cookie)
-{__unsafe { 
+{
     if (!cookie || cookie->type != GenericEvent || !cookie->data) return False;
     /* Claimed: the client frees it with XFreeEventData.  Only the most
      * recently taken event's data can be claimed, as in libX11. */
@@ -598,17 +598,17 @@ Bool XGetEventData(Display *d, XGenericEventCookie *cookie)
     if (dp->cookie_unclaimed != cookie->data) return False;
     dp->cookie_unclaimed = NULL;
     return True;
- }}
+ }
 
 void XFreeEventData(Display *d, XGenericEventCookie *cookie)
-{__unsafe { 
+{
     (void)d;
     /* Only a cookie carries data; for any other event that word is some
      * other field. */
     if (!cookie || cookie->type != GenericEvent) return;
     free(cookie->data);
     cookie->data = NULL;
- }}
+ }
 
 int XWindowEvent(Display *d, Window w, long mask, XEvent *event)
 {
