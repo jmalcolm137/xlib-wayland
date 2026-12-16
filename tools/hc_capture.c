@@ -153,8 +153,9 @@ static int buffer_to_rgba(struct mw_buffer *buf, uint8_t **out, int *out_w,
  * "largest / last-mapped" toplevel: greatest buffer area, breaking ties (and
  * falling back) by most recent map.
  */
-static struct mw_surface *pick_screenshot_surface(struct mw_compositor *comp)
-{__unsafe { 
+static struct mw_surface *_Nullable pick_screenshot_surface(struct mw_compositor *comp)
+{
+
 	struct mw_surface *__single s, *best = NULL;
 	int64_t best_area = -1;
 	uint64_t best_seq = 0;
@@ -187,11 +188,11 @@ static struct mw_surface *pick_screenshot_surface(struct mw_compositor *comp)
 			return best;
 	}
 	return best;
- }}
+ }
 
 /* A mapped surface's pixels as RGBA, cropped to its viewport source, in
  * buffer pixels.  0 on success. */
-static int surface_to_rgba(struct mw_surface *s, uint8_t **out, int *ow,
+static int surface_to_rgba(struct mw_surface *s, uint8_t *_Nullable *out, int *ow,
 			   int *oh)
 {__unsafe { 
 	struct mw_buffer *__single buf = ((struct mw_buffer *__single)(s && s->buffer ?
@@ -232,9 +233,10 @@ static int surface_to_rgba(struct mw_surface *s, uint8_t **out, int *ow,
 	return 0;
  }}
 
-static struct mw_surface *surface_of_xdg(struct mw_compositor *comp,
+static struct mw_surface *_Nullable surface_of_xdg(struct mw_compositor *comp,
 					 const struct mw_xdg_surface *xdg)
-{__unsafe { 
+{
+
 	struct mw_surface *__single s;
 	if (!xdg)
 		return NULL;
@@ -242,7 +244,7 @@ static struct mw_surface *surface_of_xdg(struct mw_compositor *comp,
 		if (s->xdg_surface == xdg)
 			return s;
 	return NULL;
- }}
+ }
 
 /* Where popup p sits in base's surface-local coordinates, following the
  * parent chain (a submenu's parent is a menu).  Returns its depth (1 for a
@@ -330,7 +332,8 @@ static void composite_popups(struct mw_compositor *comp,
  }}
 
 void save_screenshot_path(struct mw_compositor *comp, const char *path _Noescape)
-{__unsafe { 
+{
+
 	struct mw_surface *__single s = ((struct mw_surface *__single)(pick_screenshot_surface(comp)));
 	uint8_t *__single rgba = ((uint8_t *__single)(NULL));
 	int w = 0, h = 0;
@@ -365,16 +368,16 @@ void save_screenshot_path(struct mw_compositor *comp, const char *path _Noescape
 		rgba = malloc(n * 4u);
 		if (rgba) {
 			for (i = 0; i < n; i++) {
-				((uint8_t *__unsafe_indexable)(rgba))[i * 4u + 0] = 0;
-				((uint8_t *__unsafe_indexable)(rgba))[i * 4u + 1] = 0;
-				((uint8_t *__unsafe_indexable)(rgba))[i * 4u + 2] = 0;
-				((uint8_t *__unsafe_indexable)(rgba))[i * 4u + 3] = 255;
+				*HC_AT(uint8_t, rgba, i * 4u + 0) = 0;
+				*HC_AT(uint8_t, rgba, i * 4u + 1) = 0;
+				*HC_AT(uint8_t, rgba, i * 4u + 2) = 0;
+				*HC_AT(uint8_t, rgba, i * 4u + 3) = 255;
 			}
 			write_png(path, rgba, w, h);
 		}
 	}
 	free(rgba);
- }}
+ }
 
 static void save_screenshot(struct mw_compositor *comp)
 {
@@ -383,11 +386,12 @@ static void save_screenshot(struct mw_compositor *comp)
  }
 
 void capture_and_exit(struct mw_compositor *comp)
-{__unsafe { 
+{
+
 	if (comp->captured)
 		return;
 	comp->captured = 1;
 	save_screenshot(comp);
-	wl_display_terminate(comp->display);
- }}
+	HC_WL_VOID(wl_display_terminate(comp->display));
+ }
 

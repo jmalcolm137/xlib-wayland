@@ -204,11 +204,12 @@ static void send_input_position(struct hc_input_observer *observer)
 /* The Wayland list iterator macro performs unchecked container-of arithmetic
  * over the compositor's intrusive observer list. */
 void notify_input_observers(struct mw_compositor *comp)
-{__unsafe {
+{
+
 	struct hc_input_observer *__single observer;
 	MW_WL_LIST_FOR_EACH(observer, &comp->input_observers, link)
 		send_input_position(observer);
- }}
+ }
 
 static void input_observer_destroy(struct wl_client *client,
 				   struct wl_resource *resource)
@@ -396,21 +397,24 @@ struct hc_text_input {
 
 /* A surface of the text-input's own client to deliver enter to. */
 /* Wayland list iteration here uses unchecked container-of pointer arithmetic. */
-static struct mw_surface *ti_target_surface(struct hc_text_input *ti)
-{__unsafe {
-	struct wl_client *__single client = ((struct wl_client *__single)(HC_WL_EXPR(struct wl_client *, wl_resource_get_client(ti->resource))));
-	struct mw_surface *__single s;
+static struct mw_surface *_Nullable ti_target_surface(struct hc_text_input *ti)
+{
 
-	if (ti->comp->input_surface &&
-	    HC_WL_EXPR(struct wl_client *, wl_resource_get_client(ti->comp->input_surface->resource)) == client)
-		return ti->comp->input_surface;
-	MW_WL_LIST_FOR_EACH(s, &ti->comp->surfaces, link) {
+	struct wl_client *__single client = ((struct wl_client *__single)(HC_WL_EXPR(struct wl_client *, wl_resource_get_client(ti->resource))));
+	struct mw_compositor *__single _Nullable comp = ti->comp;
+	struct mw_surface *__single s;
+	if (!comp) return NULL;
+
+	if (comp->input_surface &&
+	    HC_WL_EXPR(struct wl_client *, wl_resource_get_client(comp->input_surface->resource)) == client)
+		return comp->input_surface;
+	MW_WL_LIST_FOR_EACH(s, &comp->surfaces, link) {
 		if (s->is_toplevel &&
 		    HC_WL_EXPR(struct wl_client *, wl_resource_get_client(s->resource)) == client)
 			return s;
 	}
 	return NULL;
- }}
+ }
 
 static int ti_commit_timer_cb(void *data)
 {

@@ -3,9 +3,9 @@
 #include "hc.h"
 
 /* wl_array_add returns type-erased storage for one MIME pointer slot. */
-__unsafe static char **hc_mime_slot(struct wl_array *array)
+static char **_Nullable hc_mime_slot(struct wl_array *array)
 {
-    return (char **)wl_array_add(array, sizeof(char *));
+    return HC_FORGE_PTR(char **, wl_array_add(array, sizeof(char *)));
 }
 
 /* ------------------------------------------------------------------ */
@@ -53,7 +53,8 @@ static void broadcast_selection(struct mw_compositor *comp);
 /* Iterates the intrusive offers list and MIME array with Wayland's unchecked
  * container-of macros while detaching offers during source destruction. */
 static void data_source_destroyed(struct wl_resource *resource)
-{__unsafe { 
+{
+
 	struct hc_data_source *__single src = HC_DATA(struct hc_data_source, resource);
 	struct hc_data_offer *__single offer = ((struct hc_data_offer *__single)(NULL)), *tmp = NULL;
 	char **__single mime;
@@ -82,7 +83,7 @@ static void data_source_destroyed(struct wl_resource *resource)
 		free(*mime);
 	wl_array_release(&src->mimes);
 	free(src);
- }}
+ }
 
 static void data_source_offer(struct wl_client *client,
 			      struct wl_resource *resource, const char *mime)
@@ -293,8 +294,9 @@ primary_offer_implementation = {
 
 /* Sends the MIME pointer array through Wayland's unchecked array macro. */
 static void send_offer_to(struct wl_resource *device, int primary,
-			  struct hc_data_source *src)
-{__unsafe { 
+			  struct hc_data_source *_Nullable src)
+{
+
 	struct wl_client *__single client = ((struct wl_client *__single)(HC_WL_EXPR(struct wl_client *, wl_resource_get_client(device))));
 	uint32_t version = HC_WL_EXPR(uint32_t, wl_resource_get_version(device));
 	struct wl_resource *__single offer_res;
@@ -340,33 +342,37 @@ static void send_offer_to(struct wl_resource *device, int primary,
 			wl_data_offer_send_offer(offer_res, *mime);
 		wl_data_device_send_selection(device, offer_res);
 	}
- }}
+ }
 
 /* Walks the compositor's intrusive data/primary device lists with Wayland's
  * unchecked list iteration macro. */
 static void broadcast_selection(struct mw_compositor *comp)
-{__unsafe { 
+{
+
 	struct hc_data_device *__single dev;
 
 	MW_WL_LIST_FOR_EACH(dev, &comp->data_devices, link)
-		send_offer_to(dev->resource, 0, comp->data_selection);
+		if (dev->resource)
+			send_offer_to(dev->resource, 0, comp->data_selection);
 	MW_WL_LIST_FOR_EACH(dev, &comp->primary_devices, link)
-		send_offer_to(dev->resource, 1, comp->primary_selection);
- }}
+		if (dev->resource)
+			send_offer_to(dev->resource, 1, comp->primary_selection);
+ }
 
 /* --- minimal drag-and-drop --- */
 
 /* List lookup over Wayland's intrusive device list uses the unchecked
  * container-of iterator. */
-static struct wl_resource *data_device_for_client(struct mw_compositor *comp,
-						  struct wl_client *client)
-{__unsafe { 
+static struct wl_resource *_Nullable data_device_for_client(struct mw_compositor *comp,
+							     struct wl_client *client)
+{
+
 	struct hc_data_device *__single dev;
 	MW_WL_LIST_FOR_EACH(dev, &comp->data_devices, link)
 		if (HC_WL_EXPR(struct wl_client *, wl_resource_get_client(dev->resource)) == client)
 			return dev->resource;
 	return NULL;
- }}
+ }
 
 void drag_leave(struct mw_compositor *comp)
 { 
@@ -383,7 +389,8 @@ void drag_leave(struct mw_compositor *comp)
  * iterator while distributing offers to devices. */
 void drag_enter(struct mw_compositor *comp, struct mw_surface *surface,
 		       int x, int y)
-{__unsafe { 
+{
+
 	if (!comp->drag_source || !surface)
 		return;
 	if (hc_trace)
@@ -423,7 +430,7 @@ void drag_enter(struct mw_compositor *comp, struct mw_surface *surface,
 	comp->drag_device = dev;
 	comp->drag_offer = offer_res;
 	comp->drag_surface = surface;
- }}
+ }
 
 void drag_motion(struct mw_compositor *comp, int x, int y)
 { 

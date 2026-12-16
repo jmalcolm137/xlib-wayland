@@ -145,8 +145,8 @@ void pointer_leave(struct mw_device *dev, struct mw_surface *surface);
  * surface that has since been unmapped (a closed dialog, say) would route
  * every later event into a dead window. */
 /* Scans the intrusive surface list with the audited list macro. */
-struct mw_surface *fallback_toplevel(struct mw_compositor *comp,
-					    struct mw_surface *avoid)
+struct mw_surface *_Nullable fallback_toplevel(struct mw_compositor *comp,
+						struct mw_surface *_Nullable avoid)
 {
 
 	struct mw_surface *__single s, *best = NULL;

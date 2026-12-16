@@ -26,7 +26,7 @@
    5 src/xlib/internal.h
    3 src/xlib/keyboard.c
   10 src/xlib/keymap.c
-  12 src/xlib/mw_safe.h
+  13 src/xlib/mw_safe.h
    7 src/xlib/region.c
    8 src/xlib/render.c
   21 src/xlib/resource.c
@@ -94,9 +94,7 @@
    2 tests/xdnd_source_x.c
    2 tests/xdnd_target_x.c
    2 tools/hc.h
-   8 tools/hc_capture.c
-   6 tools/hc_data_device.c
-   2 tools/hc_extras.c
-   7 tools/hc_script.c
+   4 tools/hc_capture.c
+   3 tools/hc_script.c
    2 tools/headless-compositor.c
    1 tools/mw-session.c

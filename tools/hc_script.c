@@ -524,13 +524,14 @@ void execute_action(struct mw_compositor *comp, struct mw_action *a)
 
 /* Walks the compositor surfaces list through Wayland's unchecked list macro. */
 static int popup_mapped(struct mw_compositor *comp)
-{__unsafe { 
+{
+
 	struct mw_surface *__single s;
 	MW_WL_LIST_FOR_EACH(s, &comp->surfaces, link)
 		if (s->is_popup && s->mapped)
 			return 1;
 	return 0;
- }}
+ }
 
 static int wait_met(struct mw_compositor *comp, const struct mw_action *a)
 {
@@ -614,7 +615,8 @@ int script_timer_func(void *data)
 
 /* Starts the timer from the raw action array's first step delay. */
 static void start_script(struct mw_compositor *comp)
-{__unsafe { 
+{
+
 	int delay;
 
 	if (comp->script_started || comp->action_count == 0)
@@ -626,11 +628,11 @@ static void start_script(struct mw_compositor *comp)
 	comp->snap_configured = comp->snap_commits = 0;
 	if (hc_trace)
 		fprintf(stderr, "HC: script start\n");
-	delay = ((struct mw_action *__unsafe_indexable)(comp->actions))[0].delay_ms;
+	delay = HC_AT(struct mw_action, comp->actions, 0)->delay_ms;
 	if (delay <= 0)
 		delay = SCRIPT_STEP_MS;
 	wl_event_source_timer_update(comp->script_timer, delay);
- }}
+ }
 
 /* Is there anything an input action could be delivered to?  Delivering motion or
  * a button to no surface is a silent no-op, so a script that starts before the
@@ -641,10 +643,11 @@ static void start_script(struct mw_compositor *comp)
 /* Queries fallback_toplevel with a NULL exclusion marker and depending on
  * the legacy raw surface list state. */
 static int script_has_target(struct mw_compositor *comp)
-{__unsafe { 
+{
+
 	return comp->popup_surface != NULL ||
 	       fallback_toplevel(comp, NULL) != NULL;
- }}
+ }
 
 int script_gate_func(void *data)
 {
@@ -667,6 +670,6 @@ int script_gate_func(void *data)
 void script_gate_kick(struct mw_compositor *comp)
 {
 	if (!comp->script_started && comp->script_gate)
-		__unsafe { (void)script_gate_func(comp); }
+		HC_WL_VOID(script_gate_func(comp));
  }
 

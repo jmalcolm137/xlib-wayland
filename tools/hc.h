@@ -151,6 +151,8 @@ struct mw_xdg_toplevel;
     HC_WL_EXPR(type *_Nullable, (type *)wl_resource_get_user_data(resource))
 #define HC_FORGE_PTR(type, v) \
     HC_WL_EXPR(type, __unsafe_forge_single(type, (void *)(uintptr_t)(v)))
+#define HC_AT(type, base, i) \
+    HC_FORGE_PTR(type *, &((type *__unsafe_indexable)(base))[(i)])
 
 
 /* ------------------------------------------------------------------ */
@@ -411,7 +413,7 @@ uint32_t now_ms(void);
 struct mw_device *_Nullable device_for_client(struct wl_list *list, struct wl_client *client);
 struct mw_device *_Nullable first_device(struct wl_list *list);
 struct mw_surface *_Nullable fallback_toplevel(struct mw_compositor *comp,
-                                     struct mw_surface *exclude);
+                                     struct mw_surface *_Nullable exclude);
 void pointer_leave(struct mw_device *dev, struct mw_surface *surface);
 
 /* PNG capture (hc_capture.c) */

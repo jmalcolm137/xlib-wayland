@@ -111,10 +111,14 @@ __unsafe _No_bounds_checks static inline int mw_memcmp_impl(const void *a, const
          tmp = MW_WL_CONTAINER_OF((pos)->member.next, tmp, member); \
          &(pos)->member != (head); \
          pos = tmp, tmp = MW_WL_CONTAINER_OF((pos)->member.next, tmp, member))
+#define MW_WL_ARRAY_PTR(type, p) \
+    ({ type *__single __mw_r = NULL; \
+       __unsafe { __mw_r = (type *__single)__unsafe_forge_single(void *, (p)); } \
+       __mw_r; })
 #define MW_WL_ARRAY_FOR_EACH(pos, array) \
-    for (pos = (__typeof__(*(pos)) *)__unsafe_forge_single(void *, (array)->data); \
+    for (pos = MW_WL_ARRAY_PTR(__typeof__(*(pos)), (array)->data); \
          (uintptr_t)(void *)pos < (uintptr_t)(void *)((array)->data) + (array)->size; \
-         pos = (__typeof__(*(pos)) *)__unsafe_forge_single(void *, \
+         pos = MW_WL_ARRAY_PTR(__typeof__(*(pos)), \
              (void *)((uintptr_t)(void *)pos + sizeof(*(pos)))))
 
 typedef size_t (*MwFreadFn)(void *, size_t, size_t, FILE *);
