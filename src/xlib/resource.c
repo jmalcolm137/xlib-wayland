@@ -59,6 +59,7 @@ static XrmQuark   next_unique = -1;
 static XrmQuark quark_String = NULLQUARK;
 static XrmQuark quark_ANY = NULLQUARK;
 
+/* Hashes a legacy C string by byte scan over its plain pointer. */
 static unsigned long
 hash_string(const char *s)
 {__unsafe { 
@@ -71,6 +72,7 @@ hash_string(const char *s)
     return h;
  }}
 
+/* Grows the process-global raw char** quark-name table with realloc. */
 static Bool
 grow_quarks(int need)
 {__unsafe { 
@@ -87,8 +89,10 @@ grow_quarks(int need)
     return True;
  }}
 
+/* Interns into the locked global quark table; raw bucket/node/name-pointer
+ * mutation stays together at this allocation boundary. */
 static XrmQuark
-intern(const char *s)
+intern(const char *__null_terminated s)
 {__unsafe { 
     unsigned long h;
     QuarkNode *__single n;
@@ -142,40 +146,40 @@ static pthread_once_t xrm_once = PTHREAD_ONCE_INIT;
 
 static void
 xrm_init_body(void)
-{__unsafe { 
+{
     quark_String = intern("String");
     quark_ANY = intern("?");
- }}
+ }
 
 static void
 xrm_init_once(void)
-{__unsafe { 
+{
     pthread_once(&xrm_once, xrm_init_body);
- }}
+ }
 
 void
 XrmInitialize(void)
-{__unsafe { 
+{
     xrm_init_once();
- }}
+ }
 
 XrmQuark
-XrmStringToQuark(const char *name)
-{__unsafe { 
+XrmStringToQuark(_Xconst char *__null_terminated name)
+{
     return intern(name);
- }}
+ }
 
 XrmQuark
-XrmPermStringToQuark(const char *name)
-{__unsafe { 
+XrmPermStringToQuark(_Xconst char *__null_terminated name)
+{
     /* We always copy; the permanence contract only guarantees the caller's
      * string outlives the quark, which copying trivially satisfies. */
     return intern(name);
- }}
+ }
 
 XrmQuark
 XrmUniqueQuark(void)
-{__unsafe { 
+{
     pthread_mutex_lock(&quark_lock);
     XrmQuark q = next_unique;
     next_unique--;
@@ -183,11 +187,13 @@ XrmUniqueQuark(void)
         next_unique = -1;
     pthread_mutex_unlock(&quark_lock);
     return q;
- }}
+ }
 
+/* Looks up a quark string in the process-global table; the raw table read
+ * and legacy nonnull return contract stay at this audited boundary. */
 XrmString
 XrmQuarkToString(XrmQuark quark)
-{__unsafe { 
+{__unsafe {
     pthread_mutex_lock(&quark_lock);
     XrmString res;
     if (quark <= 0 || (int)quark > quark_count) res = NULL;
@@ -196,6 +202,7 @@ XrmQuarkToString(XrmQuark quark)
     return res;
  }}
 
+/* Scans a NULLQUARK-terminated raw XrmQuarkList. */
 static int
 quark_list_len(XrmQuarkList q)
 {__unsafe { 
@@ -208,8 +215,11 @@ quark_list_len(XrmQuarkList q)
 
 /* =========================================== string -> quark list parsing */
 
+/* Destructively tokenizes a legacy C string with pointer walks into the raw
+ * caller quark array. */
 void
-XrmStringToQuarkList(const char *name, XrmQuarkList quarks)
+XrmStringToQuarkList(_Xconst char *__null_terminated _Nullable name,
+                     XrmQuarkList quarks)
 {__unsafe { 
     const char *__single start;
     const char *__single p;
@@ -250,9 +260,11 @@ XrmStringToQuarkList(const char *name, XrmQuarkList quarks)
     }
  }}
 
+/* Destructively tokenizes a legacy C string with pointer walks into the raw
+ * caller binding/quark arrays. */
 void
-XrmStringToBindingQuarkList(const char *name, XrmBindingList bindings,
-                            XrmQuarkList quarks)
+XrmStringToBindingQuarkList(_Xconst char *__null_terminated _Nullable name,
+                            XrmBindingList bindings, XrmQuarkList quarks)
 {__unsafe { 
     const char *__single start;
     const char *__single p;
@@ -322,42 +334,41 @@ struct _XrmHashBucketRec {
     RmEntry          *_Unchecked _Nullable tail;
 };
 
-static XrmDatabase
+static XrmDatabase _Nullable
 new_database(void)
-{__unsafe { 
-    XrmDatabase db = (XrmDatabase)calloc(1, sizeof(*db));
-    return db;
- }}
+{
+    return calloc(1, sizeof(struct _XrmHashBucketRec));
+ }
 
 static void
 free_entry(RmEntry *e)
-{__unsafe { 
+{
     if (!e)
         return;
     free(e->bindings);
     free(e->quarks);
     free(e->value);
     free(e);
- }}
+ }
 
 static void
-destroy_database(XrmDatabase db)
-{__unsafe { 
-    RmEntry *__single e;
-
+destroy_database(XrmDatabase _Nullable db)
+{
     if (!db)
         return;
-    e = db->entries;
+    RmEntry *__single e = ((RmEntry *__single)(db->entries));
     while (e) {
-        RmEntry *__single next = e->next;
+        RmEntry *__single next = ((RmEntry *__single)(e->next));
         free_entry(e);
         e = next;
     }
     free(db);
- }}
+ }
 
+/* Compares legacy quark/binding arrays by raw indexing. */
 static Bool
-entry_key_equal(const RmEntry *e, XrmBindingList bindings, XrmQuarkList quarks)
+entry_key_equal(const RmEntry *e, XrmBindingList _Nullable bindings,
+                XrmQuarkList _Nullable quarks)
 {__unsafe { 
     int i;
     for (i = 0; i < e->n; i++)
@@ -371,6 +382,8 @@ entry_key_equal(const RmEntry *e, XrmBindingList bindings, XrmQuarkList quarks)
     return True;
  }}
 
+/* Allocates/copies raw entry quark, binding and value buffers; audited
+ * database-entry ownership boundary. */
 static void
 put_entry(XrmDatabase db, XrmBindingList bindings, XrmQuarkList quarks,
           XrmRepresentation type, XrmValue *value)
@@ -457,7 +470,7 @@ put_entry(XrmDatabase db, XrmBindingList bindings, XrmQuarkList quarks,
 
 static int
 match_rank(XrmQuark v, XrmQuark name, XrmQuark cls, Bool tight)
-{__unsafe { 
+{
     if (v == name)
         return tight ? 0 : 1;
     if (v == cls)
@@ -465,13 +478,14 @@ match_rank(XrmQuark v, XrmQuark name, XrmQuark cls, Bool tight)
     if (v == quark_ANY)
         return tight ? 4 : 5;
     return -1;
- }}
+ }
 
 /*
  * Depth-first match of one entry against a complete query.  Choices are
  * explored earliest-position-first, so the first successful alignment found is
  * also the lexicographically most specific one for this entry.
  */
+/* Recursive wildcard matcher indexing legacy quark/rank arrays directly. */
 static Bool
 match_rec(const RmEntry *e, int ei, int qi, XrmQuarkList names,
           XrmQuarkList classes, int m, int *ranks)
@@ -516,15 +530,16 @@ match_rec(const RmEntry *e, int ei, int qi, XrmQuarkList names,
  }}
 
 static int
-cmp_ranks(const int *a, const int *b, int n)
-{__unsafe { 
-    int i;
-    for (i = 0; i < n; i++)
-        if (((const int *__unsafe_indexable)(a))[i] != ((const int *__unsafe_indexable)(b))[i])
-            return ((const int *__unsafe_indexable)(a))[i] - ((const int *__unsafe_indexable)(b))[i];
+cmp_ranks(const int *__counted_by(n) a, const int *__counted_by(n) b, int n)
+{
+    for (int i = 0; i < n; i++)
+        if (a[i] != b[i])
+            return a[i] - b[i];
     return 0;
- }}
+ }
 
+/* Evaluates all entries against raw query/rank arrays, using stack or heap
+ * scratch arrays selected through a plain pointer. */
 static RmEntry *
 best_match(XrmDatabase db, XrmQuarkList names, XrmQuarkList classes, int m)
 {__unsafe { 
@@ -571,9 +586,9 @@ best_match(XrmDatabase db, XrmQuarkList names, XrmQuarkList classes, int m)
 /* ========================================================== put interface */
 
 void
-XrmQPutResource(XrmDatabase *pdb, XrmBindingList bindings, XrmQuarkList quarks,
-                XrmRepresentation type, XrmValue *value)
-{__unsafe { 
+XrmQPutResource(XrmDatabase _Nullable *pdb, XrmBindingList bindings,
+                XrmQuarkList quarks, XrmRepresentation type, XrmValue *value)
+{
     if (!pdb)
         return;
     if (!*pdb) {
@@ -582,12 +597,12 @@ XrmQPutResource(XrmDatabase *pdb, XrmBindingList bindings, XrmQuarkList quarks,
             return;
     }
     put_entry(*pdb, bindings, quarks, type, value);
- }}
+ }
 
 void
-XrmPutResource(XrmDatabase *pdb, const char *specifier, const char *type,
-               XrmValue *value)
-{__unsafe { 
+XrmPutResource(XrmDatabase _Nullable *pdb, _Xconst char *__null_terminated specifier,
+               _Xconst char *__null_terminated type, XrmValue *value)
+{
     size_t cap;
     XrmBinding *__single bindings;
     XrmQuark *__single quarks;
@@ -606,23 +621,24 @@ XrmPutResource(XrmDatabase *pdb, const char *specifier, const char *type,
     XrmQPutResource(pdb, bindings, quarks, XrmStringToQuark(type), value);
     free(bindings);
     free(quarks);
- }}
+ }
 
 void
-XrmQPutStringResource(XrmDatabase *pdb, XrmBindingList bindings,
-                      XrmQuarkList quarks, const char *str)
-{__unsafe { 
+XrmQPutStringResource(XrmDatabase _Nullable *pdb, XrmBindingList bindings,
+                      XrmQuarkList quarks, _Xconst char *__null_terminated str)
+{
     XrmValue value;
 
     xrm_init_once();
     value.addr = (XPointer)mw_cstr(str);
     value.size = (unsigned int)(strlen(str) + 1);
     XrmQPutResource(pdb, bindings, quarks, quark_String, &value);
- }}
+ }
 
 void
-XrmPutStringResource(XrmDatabase *pdb, const char *specifier, const char *str)
-{__unsafe { 
+XrmPutStringResource(XrmDatabase _Nullable *pdb, _Xconst char *__null_terminated specifier,
+                     _Xconst char *__null_terminated str)
+{
     size_t cap;
     XrmBinding *__single bindings;
     XrmQuark *__single quarks;
@@ -641,13 +657,15 @@ XrmPutStringResource(XrmDatabase *pdb, const char *specifier, const char *str)
     XrmQPutStringResource(pdb, bindings, quarks, str);
     free(bindings);
     free(quarks);
- }}
+ }
 
 /* ======================================================= database parsing */
 
 /* Read one logical line, honouring backslash-newline continuations and
  * stripping the leading whitespace of a continuation.  Returns a malloc'd
  * NUL-terminated string and advances *pp past the consumed input. */
+/* Parses continuation/escape lines with raw input-pointer advancement and a
+ * growable malloc byte buffer. */
 static char *
 read_logical_line(const char **pp)
 {__unsafe { 
@@ -707,6 +725,7 @@ read_logical_line(const char **pp)
  }}
 
 /* Process backslash escapes in a value in place; returns the same pointer. */
+/* Escape expansion with in-place raw read/write character pointers. */
 static char *
 unescape_inplace(char *s)
 {__unsafe { 
@@ -744,6 +763,7 @@ unescape_inplace(char *s)
     return s;
  }}
 
+/* Destructive resource-line tokenizer using strchr/pointer trimming. */
 static void
 parse_one_line(XrmDatabase db, char *line)
 {__unsafe { 
@@ -828,6 +848,8 @@ static void parse_database_in(XrmDatabase db, const char *data, Bool doall,
 #define XRM_MAX_INCLUDES 256
 #define XRM_MAX_FILE     (16L << 20)
 
+/* Resolves #include path strings and reads included files through raw
+ * character pointer slices. */
 static void include_file(XrmDatabase db, const char *line, const char *dir,
                          int depth, int *includes)
 {__unsafe { 
@@ -861,12 +883,15 @@ static void include_file(XrmDatabase db, const char *line, const char *dir,
     free(path);
  }}
 
+/* Wrapper around the audited database text parser. */
 static void
 parse_database(XrmDatabase db, const char *data, Bool doall)
 {__unsafe { 
     parse_database_in(db, data, doall, NULL, 0, NULL);
  }}
 
+/* Scans resource-database text with raw pointer advancement, directive and
+ * logical-line parsing. */
 static void
 parse_database_in(XrmDatabase db, const char *data, Bool doall,
                   const char *dir, int depth, int *includes)
@@ -920,8 +945,8 @@ parse_database_in(XrmDatabase db, const char *data, Bool doall,
  }}
 
 XrmDatabase
-XrmGetStringDatabase(const char *data)
-{__unsafe { 
+XrmGetStringDatabase(const char *__null_terminated data)
+{
     XrmDatabase db;
 
     xrm_init_once();
@@ -930,8 +955,10 @@ XrmGetStringDatabase(const char *data)
         return NULL;
     parse_database(db, data, True);
     return db;
- }}
+ }
 
+/* Opens a bounded regular file and fills a malloc NUL-terminated byte buffer
+ * with raw read() offsets; audited file I/O boundary. */
 static char *
 read_in_file(const char *filename)
 {__unsafe { 
@@ -970,6 +997,7 @@ read_in_file(const char *filename)
     return buf;
  }}
 
+/* Loads a resource file and splits its directory via raw string pointers. */
 XrmDatabase
 XrmGetFileDatabase(const char *filename)
 {__unsafe { 
@@ -995,8 +1023,8 @@ XrmGetFileDatabase(const char *filename)
  }}
 
 void
-XrmPutLineResource(XrmDatabase *pdb, const char *line)
-{__unsafe { 
+XrmPutLineResource(XrmDatabase _Nullable *pdb, const char *__null_terminated line)
+{
     XrmDatabase db;
 
     if (!pdb || !line)
@@ -1008,14 +1036,13 @@ XrmPutLineResource(XrmDatabase *pdb, const char *line)
     }
     db = *pdb;
     parse_database(db, line, False);
- }}
+ }
 
 /* =========================================================== db management */
 
 void
-XrmCombineDatabase(XrmDatabase source, XrmDatabase *target, Bool override)
-{__unsafe { 
-    RmEntry *__single e;
+XrmCombineDatabase(XrmDatabase source, XrmDatabase *_Nullable target, Bool override)
+{
     XrmDatabase into;
 
     if (!target)
@@ -1028,13 +1055,12 @@ XrmCombineDatabase(XrmDatabase source, XrmDatabase *target, Bool override)
     if (!source || source == into)
         return;
 
-    e = source->entries;
+    RmEntry *__single e = ((RmEntry *__single)(source->entries));
     while (e) {
-        RmEntry *__single next = e->next;
-        RmEntry *__single t;
+        RmEntry *__single next = ((RmEntry *__single)(e->next));
         RmEntry *__single match = ((RmEntry *__single)(NULL));
 
-        for (t = into->entries; t; t = t->next) {
+        for (RmEntry *__single t = ((RmEntry *__single)(into->entries)); t; t = t->next) {
             if (t->n == e->n && entry_key_equal(t, e->bindings, e->quarks)) {
                 match = t;
                 break;
@@ -1062,14 +1088,15 @@ XrmCombineDatabase(XrmDatabase source, XrmDatabase *target, Bool override)
     source->entries = NULL;
     source->tail = NULL;
     destroy_database(source);
- }}
+ }
 
 void
-XrmMergeDatabases(XrmDatabase source, XrmDatabase *target)
-{__unsafe { 
+XrmMergeDatabases(XrmDatabase source, XrmDatabase *_Nullable target)
+{
     XrmCombineDatabase(source, target, True);
- }}
+ }
 
+/* Loads/merges a resource file with raw directory-string handling. */
 Status
 XrmCombineFileDatabase(const char *filename, XrmDatabase *target, Bool override)
 {__unsafe { 
@@ -1113,11 +1140,10 @@ XrmCombineFileDatabase(const char *filename, XrmDatabase *target, Bool override)
 
 Bool
 XrmQGetResource(XrmDatabase db, XrmNameList quark_name,
-                XrmClassList quark_class, XrmRepresentation *quark_type_return,
-                XrmValue *value_return)
-{__unsafe { 
+                XrmClassList quark_class, XrmRepresentation *_Nullable quark_type_return,
+                XrmValue *_Nullable value_return)
+{
     int m;
-    RmEntry *__single e;
     XrmQuark *__single zero_classes = ((XrmQuark *__single)(NULL));
     XrmClassList classes = quark_class;
 
@@ -1133,7 +1159,7 @@ XrmQGetResource(XrmDatabase db, XrmNameList quark_name,
         classes = zero_classes;
     }
 
-    e = best_match(db, quark_name, classes, m);
+    RmEntry *__single e = ((RmEntry *__single)(best_match(db, quark_name, classes, m)));
     free(zero_classes);
 
     if (e) {
@@ -1152,12 +1178,13 @@ XrmQGetResource(XrmDatabase db, XrmNameList quark_name,
         value_return->size = 0;
     }
     return False;
- }}
+ }
 
 Bool
-XrmGetResource(XrmDatabase db, const char *name_str, const char *class_str,
-               char **pType_str, XrmValue *pValue)
-{__unsafe { 
+XrmGetResource(XrmDatabase db, _Xconst char *__null_terminated _Nullable name_str,
+               _Xconst char *__null_terminated _Nullable class_str,
+               char *_Nullable *pType_str, XrmValue *pValue)
+{
     XrmQuark *__single names;
     XrmQuark *__single classes;
     XrmRepresentation type = NULLQUARK;
@@ -1192,7 +1219,7 @@ XrmGetResource(XrmDatabase db, const char *name_str, const char *class_str,
     free(names);
     free(classes);
     return result;
- }}
+ }
 
 /* The search list is the query itself, kept in the caller's array:
  *   [0] a marker, [1] the database, [2] n, then n names and n classes.
@@ -1201,6 +1228,8 @@ XrmGetResource(XrmDatabase db, const char *name_str, const char *class_str,
  * accumulate on the database for its lifetime). */
 static char search_marker;
 
+/* Encodes libX11 search-list entries as forged pointer/word slots in the
+ * caller XrmHashTable array; audited ABI layout boundary. */
 Bool
 XrmQGetSearchList(XrmDatabase db, XrmNameList names, XrmClassList classes,
                   XrmHashTable *list_return, int list_length)
@@ -1226,6 +1255,8 @@ XrmQGetSearchList(XrmDatabase db, XrmNameList names, XrmClassList classes,
     return True;
  }}
 
+/* Decodes the libX11 search-list pointer/word layout and builds raw quark
+ * query arrays. */
 Bool
 XrmQGetSearchResource(XrmHashTable *searchList, XrmName name, XrmClass class,
                       XrmRepresentation *pType, XrmValue *pValue)
@@ -1271,6 +1302,7 @@ typedef Bool (*XrmEnumProc)(XrmDatabase *, XrmBindingList, XrmQuarkList,
 
 /* Match a name/class prefix against the start of an entry.  Returns True when
  * the prefix is consumed and the residual length satisfies the mode. */
+/* Recursive enumeration-prefix matcher indexing raw quark/binding arrays. */
 static Bool
 enum_match_rec(const RmEntry *e, int ei, int qi, XrmQuarkList names,
                XrmQuarkList classes, int m, int mode, int *remaining)
@@ -1307,6 +1339,8 @@ enum_match_rec(const RmEntry *e, int ei, int qi, XrmQuarkList names,
     }
  }}
 
+/* Walks database entries and invokes the caller callback with raw copied
+ * binding/quark arrays. */
 Bool
 XrmEnumerateDatabase(XrmDatabase db, XrmNameList name_prefix,
                      XrmClassList class_prefix, int mode, XrmEnumProc proc,
@@ -1361,6 +1395,7 @@ XrmEnumerateDatabase(XrmDatabase db, XrmNameList name_prefix,
 
 /* ========================================================== file writing */
 
+/* Walks raw binding/quark arrays while printing resource names. */
 static void
 dump_binding_quarks(FILE *f, XrmBindingList bindings, XrmQuarkList quarks)
 
@@ -1378,6 +1413,7 @@ dump_binding_quarks(FILE *f, XrmBindingList bindings, XrmQuarkList quarks)
     }
  }}
 
+/* Walks the raw value byte buffer through its legacy addr/size pair. */
 static void
 dump_value(FILE *f, XrmRepresentation type, XrmValue *value)
 {__unsafe { 
@@ -1405,6 +1441,7 @@ dump_value(FILE *f, XrmRepresentation type, XrmValue *value)
     }
  }}
 
+/* Enumeration callback invoking the raw value/name dump helpers. */
 static Bool
 dump_proc(XrmDatabase *db, XrmBindingList bindings, XrmQuarkList quarks,
           XrmRepresentation *type, XrmValue *value, XPointer closure)
@@ -1422,6 +1459,7 @@ dump_proc(XrmDatabase *db, XrmBindingList bindings, XrmQuarkList quarks,
     return ferror(f) != 0;
  }}
 
+/* Opens the output file and enumerates raw entries through dump_proc. */
 void
 XrmPutFileDatabase(XrmDatabase db, const char *fileName)
 {__unsafe { 
@@ -1441,33 +1479,42 @@ XrmPutFileDatabase(XrmDatabase db, const char *fileName)
 
 /* ========================================================= display hooks */
 
+/* Access the Xlib display's private resource-database slot through the legacy
+ * _XPrivDisplay ABI; the public Display type is opaque here. */
+__unsafe static XrmDatabase *xrm_db_slot(Display *display)
+{
+    return &((_XPrivDisplay)display)->db;
+}
+
+
 XrmDatabase
 XrmGetDatabase(Display *display)
-{__unsafe { 
-    return ((_XPrivDisplay)display)->db;
- }}
+{
+    return *xrm_db_slot(display);
+ }
 
 void
 XrmSetDatabase(Display *display, XrmDatabase database)
-{__unsafe { 
-    ((_XPrivDisplay)display)->db = database;
- }}
+{
+    *xrm_db_slot(display) = database;
+ }
 
 const char *
 XrmLocaleOfDatabase(XrmDatabase database)
-{__unsafe { 
+{
     (void)database;
     return "C";
- }}
+ }
 
 void
-XrmDestroyDatabase(XrmDatabase db)
-{__unsafe { 
+XrmDestroyDatabase(XrmDatabase _Nullable db)
+{
     destroy_database(db);
- }}
+ }
 
 /* ====================================================== command line parse */
 
+/* Builds raw prefix + specifier binding/quark arrays for command options. */
 static void
 put_command_resource(XrmDatabase *pdb, XrmQuark prefix, const char *specifier,
                      const char *value)
@@ -1490,6 +1537,8 @@ put_command_resource(XrmDatabase *pdb, XrmQuark prefix, const char *specifier,
     free(quarks);
  }}
 
+/* Legacy argv parser walking raw char** pointers and option descriptor
+ * arrays; audited command-line ABI boundary. */
 void
 XrmParseCommand(XrmDatabase *pdb, XrmOptionDescList options, int num_options,
                 const char *prefix, int *argc, char **argv)

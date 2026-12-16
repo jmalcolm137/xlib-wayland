@@ -4,4 +4,5 @@
 #pragma clang safe_c types
 int pthread_mutex_lock(pthread_mutex_t *__mutex);
 int pthread_mutex_unlock(pthread_mutex_t *__mutex);
+int pthread_once(pthread_once_t *once_control, void (*init_routine)(void));
 #endif

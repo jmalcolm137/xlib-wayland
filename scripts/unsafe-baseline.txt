@@ -29,7 +29,7 @@
   11 src/xlib/mw_safe.h
   31 src/xlib/region.c
   88 src/xlib/render.c
-  55 src/xlib/resource.c
+  31 src/xlib/resource.c
   17 src/xlib/safec.h
    4 src/xlib/selection.c
    6 src/xlib/session.c

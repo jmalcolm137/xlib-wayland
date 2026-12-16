@@ -6,6 +6,27 @@ XrmQuark XrmStringToQuark(_Xconst char *__null_terminated string);
 XrmDatabase _Nullable XrmGetStringDatabase(_Xconst char *__null_terminated data);
 Bool XrmQGetResource(XrmDatabase database, XrmNameList quark_name,
                      XrmClassList quark_class,
-                     XrmRepresentation *quark_type_return,
-                     XrmValue *value_return);
+                     XrmRepresentation *_Nullable quark_type_return,
+                     XrmValue *_Nullable value_return);
+void XrmStringToQuarkList(_Xconst char *__null_terminated _Nullable name,
+                          XrmQuarkList quarks_return);
+void XrmStringToBindingQuarkList(_Xconst char *__null_terminated _Nullable name,
+                                 XrmBindingList bindings_return,
+                                 XrmQuarkList quarks_return);
+void XrmQPutResource(XrmDatabase _Nullable *database, XrmBindingList bindings,
+                     XrmQuarkList quarks, XrmRepresentation type,
+                     XrmValue *value);
+void XrmPutResource(XrmDatabase _Nullable *database,
+                    _Xconst char *__null_terminated specifier,
+                    _Xconst char *__null_terminated type, XrmValue *value);
+void XrmQPutStringResource(XrmDatabase _Nullable *database,
+                           XrmBindingList bindings, XrmQuarkList quarks,
+                           _Xconst char *__null_terminated str);
+void XrmPutStringResource(XrmDatabase _Nullable *database,
+                          _Xconst char *__null_terminated specifier,
+                          _Xconst char *__null_terminated str);
+Bool XrmGetResource(XrmDatabase database,
+                    _Xconst char *__null_terminated _Nullable name_str,
+                    _Xconst char *__null_terminated _Nullable class_str,
+                    char *_Nullable *pType_str, XrmValue *value_return);
 #endif
