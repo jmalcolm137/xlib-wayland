@@ -329,7 +329,7 @@ static void composite_popups(struct mw_compositor *comp,
 	}
  }}
 
-void save_screenshot_path(struct mw_compositor *comp, const char *path)
+void save_screenshot_path(struct mw_compositor *comp, const char *path _Noescape)
 {__unsafe { 
 	struct mw_surface *__single s = ((struct mw_surface *__single)(pick_screenshot_surface(comp)));
 	uint8_t *__single rgba = ((uint8_t *__single)(NULL));

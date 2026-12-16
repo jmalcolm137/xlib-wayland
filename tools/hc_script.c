@@ -3,14 +3,6 @@
 #include "hc.h"
 #include "mw_parse.h"
 
-/* libwayland-server resource calls are an audited legacy C boundary. */
-#define HC_WL_EXPR(type, expr) ({ type __r; __unsafe { __r = (expr); } __r; })
-
-__unsafe static struct mw_compositor *script_comp(void *data)
-{
-	return (struct mw_compositor *)data;
-}
-
 /* ------------------------------------------------------------------ */
 /* Scripted input                                                      */
 /* ------------------------------------------------------------------ */
@@ -233,7 +225,7 @@ int parse_script(struct mw_compositor *comp, const char *path)
 	return 0;
  }}
 
-static struct mw_device *pointer_for_surface(struct mw_compositor *comp,
+static struct mw_device *_Nullable pointer_for_surface(struct mw_compositor *comp,
 					     struct mw_surface *_Nullable surface)
 {
 	struct mw_device *__single dev = NULL;
@@ -245,7 +237,7 @@ static struct mw_device *pointer_for_surface(struct mw_compositor *comp,
 	return dev ? dev : first_device(&comp->pointers);
  }
 
-static struct mw_device *touch_for_surface(struct mw_compositor *comp,
+static struct mw_device *_Nullable touch_for_surface(struct mw_compositor *comp,
 					   struct mw_surface *_Nullable surface)
 {
 	struct mw_device *__single dev = NULL;
@@ -257,7 +249,7 @@ static struct mw_device *touch_for_surface(struct mw_compositor *comp,
 	return dev ? dev : first_device(&comp->touches);
  }
 
-static struct mw_device *keyboard_for_surface(struct mw_compositor *comp,
+static struct mw_device *_Nullable keyboard_for_surface(struct mw_compositor *comp,
 					      struct mw_surface *_Nullable surface)
 {
 	struct mw_device *__single dev = NULL;
@@ -656,7 +648,7 @@ static int script_has_target(struct mw_compositor *comp)
 
 int script_gate_func(void *data)
 {
-	struct mw_compositor *__single comp = script_comp(data);
+	struct mw_compositor *__single comp = HC_FORGE_PTR(struct mw_compositor *, data);
 
 	/* Wait for a window to exist before delivering input, but not forever:
 	 * a client that maps late still gets its script, and one that never

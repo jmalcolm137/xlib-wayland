@@ -2,13 +2,6 @@
 #include "mw_safe.h"
 #include "hc.h"
 
-/* libwayland-server is a trusted legacy C boundary; these audited wrappers
- * keep its resource calls isolated from checked compositor code. */
-#define HC_WL_EXPR(type, expr) ({ type __r; __unsafe { __r = (expr); } __r; })
-#define HC_WL_VOID(stmt) do { __unsafe { stmt; } } while (0)
-#define HC_DATA(type, resource) \
-    HC_WL_EXPR(type *_Nullable, (type *)wl_resource_get_user_data(resource))
-
 /* wl_array_add returns type-erased storage for one MIME pointer slot. */
 __unsafe static char **hc_mime_slot(struct wl_array *array)
 {

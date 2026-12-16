@@ -143,6 +143,16 @@ struct mw_surface;
 struct mw_xdg_surface;
 struct mw_xdg_toplevel;
 
+/* libwayland-server is a trusted legacy C boundary; these audited wrappers
+ * keep its resource/event-loop calls isolated from checked compositor code. */
+#define HC_WL_EXPR(type, expr) ({ type __r; __unsafe { __r = (expr); } __r; })
+#define HC_WL_VOID(stmt) do { __unsafe { stmt; } } while (0)
+#define HC_DATA(type, resource) \
+    HC_WL_EXPR(type *_Nullable, (type *)wl_resource_get_user_data(resource))
+#define HC_FORGE_PTR(type, v) \
+    HC_WL_EXPR(type, __unsafe_forge_single(type, (void *)(uintptr_t)(v)))
+
+
 /* ------------------------------------------------------------------ */
 /* Data model                                                          */
 /* ------------------------------------------------------------------ */
@@ -398,14 +408,14 @@ extern int hc_trace;
 
 /* Core helpers (headless-compositor.c) */
 uint32_t now_ms(void);
-struct mw_device *device_for_client(struct wl_list *list, struct wl_client *client);
-struct mw_device *first_device(struct wl_list *list);
-struct mw_surface *fallback_toplevel(struct mw_compositor *comp,
+struct mw_device *_Nullable device_for_client(struct wl_list *list, struct wl_client *client);
+struct mw_device *_Nullable first_device(struct wl_list *list);
+struct mw_surface *_Nullable fallback_toplevel(struct mw_compositor *comp,
                                      struct mw_surface *exclude);
 void pointer_leave(struct mw_device *dev, struct mw_surface *surface);
 
 /* PNG capture (hc_capture.c) */
-void save_screenshot_path(struct mw_compositor *comp, const char *path);
+void save_screenshot_path(struct mw_compositor *comp, const char *path _Noescape);
 void capture_and_exit(struct mw_compositor *comp);
 
 /* Extra protocols (hc_extras.c) */

@@ -5,30 +5,18 @@
 
 int hc_trace;
 
-/* libwayland-server is a trusted legacy C boundary; these audited wrappers
- * keep its resource/event-loop calls isolated from checked compositor code. */
-#define HC_WL_EXPR(type, expr) ({ type __r; __unsafe { __r = (expr); } __r; })
-#define HC_WL_VOID(stmt) do { __unsafe { stmt; } } while (0)
-#define HC_DATA(type, resource) \
-    HC_WL_EXPR(type *_Nullable, (type *)wl_resource_get_user_data(resource))
-
-/* Global bind()/callback data stores the compositor pointer type-erased. */
-__unsafe static struct mw_compositor *hc_comp_from_data(void *data)
-{
-    return (struct mw_compositor *)data;
-}
-
 /* ------------------------------------------------------------------ */
 /* Small helpers                                                       */
 /* ------------------------------------------------------------------ */
 
 /* Reads the monotonic clock into a timespec through the libc time ABI. */
 uint32_t now_ms(void)
-{__unsafe { 
+{
+
 	struct timespec ts;
 	clock_gettime(CLOCK_MONOTONIC, &ts);
 	return (uint32_t)((uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u);
- }}
+ }
 
 /*
  * Anonymous, sealable-enough file for the keyboard keymap.  memfd_create is
@@ -36,14 +24,15 @@ uint32_t now_ms(void)
  */
 /* Creates/seals the anonymous keymap file with memfd/shm syscalls. */
 static int create_anon_file(size_t size)
-{__unsafe { 
-	static unsigned counter;
+{
+
+	static _Thread_local unsigned counter;
 	int fd = memfd_create("mw-keymap", MFD_CLOEXEC);
 
 	if (fd < 0) {
 		char name[64];
 		snprintf(name, sizeof name, "/mw-keymap-%d-%u", (int)getpid(), counter++);
-		fd = shm_open(name, O_RDWR | O_CREAT | O_EXCL, 0600);
+		fd = HC_WL_EXPR(int, shm_open(name, O_RDWR | O_CREAT | O_EXCL, 0600));
 		if (fd >= 0)
 			shm_unlink(name);
 	}
@@ -54,38 +43,39 @@ static int create_anon_file(size_t size)
 		return -1;
 	}
 	return fd;
- }}
+ }
 
 /* Walks the Wayland intrusive device list with the audited list macro. */
-struct mw_device *device_for_client(struct wl_list *list,
-					   struct wl_client *client)
-{__unsafe { 
+struct mw_device *_Nullable device_for_client(struct wl_list *list,
+					      struct wl_client *client)
+{
 	struct mw_device *__single dev;
 
 	MW_WL_LIST_FOR_EACH(dev, list, link) {
-		if (wl_resource_get_client(dev->resource) == client)
+		if (HC_WL_EXPR(struct wl_client *, wl_resource_get_client(dev->resource)) == client)
 			return dev;
 	}
 	return NULL;
- }}
+ }
 
 /* Walks the Wayland intrusive device list with the audited list macro. */
-struct mw_device *first_device(struct wl_list *list)
-{__unsafe { 
+struct mw_device *_Nullable first_device(struct wl_list *list)
+{
 	struct mw_device *__single dev;
 
 	MW_WL_LIST_FOR_EACH(dev, list, link)
 		return dev;
 	return NULL;
- }}
+ }
 
 /* Scans the intrusive output list with the audited list macro. */
-static struct wl_resource *output_for_client(struct mw_compositor *comp,
+static struct wl_resource *_Nullable output_for_client(struct mw_compositor *comp,
 					     struct wl_client *client)
-{__unsafe { 
+{
+
 	struct mw_device *__single dev = ((struct mw_device *__single)(device_for_client(&comp->outputs, client)));
 	return dev ? dev->resource : NULL;
- }}
+ }
 
 
 /* ------------------------------------------------------------------ */
@@ -113,26 +103,28 @@ static void frame_cb_destroyed(struct wl_resource *resource)
 /* Iterates pending frame callbacks through the audited intrusive-list macro
  * and destroys legacy Wayland resources. */
 static int frame_timer_func(void *data)
-{__unsafe { 
-	struct mw_compositor *__single comp = ((struct mw_compositor *__single)(data));
+{
+
+	struct mw_compositor *__single comp = HC_FORGE_PTR(struct mw_compositor *, data);
 	struct mw_frame_cb *__single cb = ((struct mw_frame_cb *__single)(NULL)), *tmp = NULL;
 	uint32_t t = now_ms();
 
 	MW_WL_LIST_FOR_EACH_SAFE(cb, tmp, &comp->pending_frame_cbs, link) {
-		wl_callback_send_done(cb->resource, t);
-		wl_resource_destroy(cb->resource);
+		HC_WL_VOID(wl_callback_send_done(cb->resource, t));
+		HC_WL_VOID(wl_resource_destroy(cb->resource));
 	}
 	return 0;
- }}
+ }
 
 /* Moves frame callbacks across intrusive Wayland lists using the audited
  * list macros. */
 static void fire_frame_callbacks(struct mw_surface *surface)
-{__unsafe { 
-	struct mw_compositor *__single comp = surface->comp;
+{
+
+	struct mw_compositor *__single _Nullable comp = surface->comp;
 	struct mw_frame_cb *__single cb = ((struct mw_frame_cb *__single)(NULL)), *tmp = NULL;
 
-	if (wl_list_empty(&surface->frame_callbacks))
+	if (!comp || wl_list_empty(&surface->frame_callbacks))
 		return;
 
 	MW_WL_LIST_FOR_EACH_SAFE(cb, tmp, &surface->frame_callbacks, link) {
@@ -140,7 +132,7 @@ static void fire_frame_callbacks(struct mw_surface *surface)
 		wl_list_insert(comp->pending_frame_cbs.prev, &cb->link);
 	}
 	arm_frame_timer(comp);
- }}
+ }
 
 /* ------------------------------------------------------------------ */
 /* wl_compositor / wl_surface / wl_region                              */
@@ -155,7 +147,8 @@ void pointer_leave(struct mw_device *dev, struct mw_surface *surface);
 /* Scans the intrusive surface list with the audited list macro. */
 struct mw_surface *fallback_toplevel(struct mw_compositor *comp,
 					    struct mw_surface *avoid)
-{__unsafe { 
+{
+
 	struct mw_surface *__single s, *best = NULL;
 	uint64_t best_seq = 0;
 
@@ -168,7 +161,7 @@ struct mw_surface *fallback_toplevel(struct mw_compositor *comp,
 		}
 	}
 	return best;
- }}
+ }
 
 /* A surface that stops being mapped must not keep the input focus: a real
  * compositor sends wl_pointer.leave and routes subsequent input elsewhere.
@@ -178,9 +171,11 @@ struct mw_surface *fallback_toplevel(struct mw_compositor *comp,
 /* Walks intrusive pointer/keyboard device lists with the audited list
  * macros while dropping focus. */
 static void drop_input_focus(struct mw_surface *surface)
-{__unsafe { 
-	struct mw_compositor *__single comp = surface->comp;
+{
+
+	struct mw_compositor *__single _Nullable comp = surface->comp;
 	struct mw_device *__single dev;
+	if (!comp) return;
 
 	if (comp->input_surface == surface)
 		comp->input_surface = fallback_toplevel(comp, surface);
@@ -196,19 +191,22 @@ static void drop_input_focus(struct mw_surface *surface)
 			dev->entered = 0;
 		}
 	}
- }}
+ }
 
 /* Walks the surface callback list with the audited list macro while
  * tearing down legacy Wayland resources. */
 static void surface_destroyed(struct wl_resource *resource)
-{__unsafe { 
-	struct mw_surface *__single surface = ((struct mw_surface *__single)(wl_resource_get_user_data(resource)));
+{
+
+	struct mw_surface *__single _Nullable surface = HC_DATA(struct mw_surface, resource);
 	struct mw_frame_cb *__single cb = ((struct mw_frame_cb *__single)(NULL)), *tmp = NULL;
+	struct mw_compositor *__single _Nullable comp;
 
 	if (!surface)
 		return;
-	if (surface->mapped && surface->comp)
-		surface->comp->n_unmapped++;   /* for "wait unmapped" */
+	comp = surface->comp;
+	if (surface->mapped && comp)
+		comp->n_unmapped++;   /* for "wait unmapped" */
 
 	if (surface->xdg_surface) {
 		surface->xdg_surface->surface = NULL;
@@ -217,26 +215,26 @@ static void surface_destroyed(struct wl_resource *resource)
 	/* The viewport can outlive its surface (client teardown destroys
 	 * resources in any order); its destructor must not reach a freed one. */
 	if (surface->viewport) {
-		wl_resource_set_user_data(surface->viewport, NULL);
+		HC_WL_VOID(wl_resource_set_user_data(surface->viewport, NULL));
 		surface->viewport = NULL;
 	}
 	MW_WL_LIST_FOR_EACH_SAFE(cb, tmp, &surface->frame_callbacks, link)
-		wl_resource_destroy(cb->resource);
+		HC_WL_VOID(wl_resource_destroy(cb->resource));
 
-	if (surface->comp->last_toplevel == surface)
-		surface->comp->last_toplevel = NULL;
+	if (comp && comp->last_toplevel == surface)
+		comp->last_toplevel = NULL;
 	/* A dismissed popup (or the surface under a drag) also has to be forgotten:
 	 * execute_action prefers comp->popup_surface, so a destroyed one left it
 	 * calling wl_resource_get_client() on a freed resource -- a segfault in
 	 * script_timer_func once the client had taken its popup down. */
-	if (surface->comp->popup_surface == surface)
-		surface->comp->popup_surface = NULL;
-	if (surface->comp->drag_surface == surface)
-		surface->comp->drag_surface = NULL;
+	if (comp && comp->popup_surface == surface)
+		comp->popup_surface = NULL;
+	if (comp && comp->drag_surface == surface)
+		comp->drag_surface = NULL;
 	drop_input_focus(surface);
 	wl_list_remove(&surface->link);
 	free(surface);
- }}
+ }
 
 static void surface_destroy(struct wl_client *client,
                             struct wl_resource *resource)
@@ -573,8 +571,9 @@ static void bind_compositor(struct wl_client *client, void *data,
 /* Scans the intrusive surface list with the audited list macro to clear
  * dangling buffer references. */
 static void buffer_destroyed(struct wl_resource *resource)
-{__unsafe { 
-	struct mw_buffer *__single buf = ((struct mw_buffer *__single)(wl_resource_get_user_data(resource)));
+{
+
+	struct mw_buffer *__single _Nullable buf = HC_DATA(struct mw_buffer, resource);
 	struct mw_surface *__single surface;
 
 	if (!buf)
@@ -596,7 +595,7 @@ static void buffer_destroyed(struct wl_resource *resource)
 	if (buf->fd >= 0)
 		close(buf->fd);
 	free(buf);
- }}
+ }
 
 static void buffer_destroy(struct wl_client *client,
                            struct wl_resource *resource)
@@ -887,7 +886,7 @@ static const struct wl_output_interface output_implementation = {
 static void bind_output(struct wl_client *client, void *data,
                         uint32_t version, uint32_t id)
 {
-    struct mw_compositor *__single comp = hc_comp_from_data(data);
+    struct mw_compositor *__single comp = HC_FORGE_PTR(struct mw_compositor *, data);
     uint32_t v = MIN(version, 3);
     struct mw_device *__single dev = ((struct mw_device *__single)(calloc(1, sizeof *dev)));
 
@@ -1527,7 +1526,7 @@ static const struct xdg_popup_interface popup_implementation = {
 
 static int timeout_func(void *data)
 {
-    capture_and_exit(hc_comp_from_data(data));
+    capture_and_exit(HC_FORGE_PTR(struct mw_compositor *, data));
     return 0;
  }
 
@@ -1536,8 +1535,9 @@ static int timeout_func(void *data)
 /* Formats the capture path into a stack buffer and hands it to the capture
  * helper; the legacy string-retention boundary stays audited here. */
 static int capture_timer_func(void *data)
-{__unsafe {
-	struct mw_compositor *__single comp = ((struct mw_compositor *__single)(data));
+{
+
+	struct mw_compositor *__single comp = HC_FORGE_PTR(struct mw_compositor *, data);
 	char path[1024];
 
 	if (comp->captured || !comp->capture_prefix)
@@ -1547,12 +1547,12 @@ static int capture_timer_func(void *data)
 	save_screenshot_path(comp, path);
 	wl_event_source_timer_update(comp->capture_timer, comp->capture_every_ms);
 	return 0;
- }}
+ }
 
 /* Reads stdin notification bytes through the legacy raw fd/buffer ABI. */
 static int stdin_func(int fd, uint32_t mask, void *data)
 {__unsafe { 
-	struct mw_compositor *__single comp = ((struct mw_compositor *__single)(data));
+	struct mw_compositor *__single comp = HC_FORGE_PTR(struct mw_compositor *, data);
 	char buf[512];
 	ssize_t n;
 
@@ -1571,7 +1571,7 @@ static int stdin_func(int fd, uint32_t mask, void *data)
 
 static int signal_func(int signal_number, void *data)
 {
-    struct mw_compositor *__single comp = hc_comp_from_data(data);
+    struct mw_compositor *__single comp = HC_FORGE_PTR(struct mw_compositor *, data);
     (void)signal_number;
     HC_WL_VOID(wl_display_terminate(comp->display));
     return 0;
@@ -1583,7 +1583,8 @@ static int signal_func(int signal_number, void *data)
 
 /* Legacy printf-format usage text with raw C-string arguments. */
 static void usage(const char *argv0)
-{__unsafe { 
+{
+
 	fprintf(stderr,
 		"usage: %s [--socket NAME] [--size WxH] [--scale N] [--timeout SECONDS]\n"
 		"          [--output FILE] [--input FILE]\n"
@@ -1632,7 +1633,7 @@ static void usage(const char *argv0)
 		argv0, DEFAULT_SOCKET, DEFAULT_WIDTH, DEFAULT_HEIGHT,
 		DEFAULT_TIMEOUT, DEFAULT_OUTPUT, WAIT_DEFAULT_MS,
 		HC_EXIT_SCRIPT, HC_EXIT_WAIT, HC_EXIT_NOWINDOW);
- }}
+ }
 
 /* Process entry point: builds the compositor, binds Wayland globals/event
  * sources from raw argv and runs the event loop; audited setup boundary. */

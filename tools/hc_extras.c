@@ -2,25 +2,6 @@
 #include "mw_safe.h"
 #include "hc.h"
 
-/* libwayland-server is a trusted legacy C boundary; these audited wrappers
- * keep its resource/event-loop calls isolated from checked compositor code. */
-#define HC_WL_EXPR(type, expr) ({ type __r; __unsafe { __r = (expr); } __r; })
-#define HC_WL_VOID(stmt) do { __unsafe { stmt; } } while (0)
-#define HC_DATA(type, resource) \
-    HC_WL_EXPR(type *_Nullable, (type *)wl_resource_get_user_data(resource))
-
-/* Global bind() data is the compositor pointer stored type-erased by Wayland. */
-__unsafe static struct mw_compositor *hc_comp_from_data(void *data)
-{
-    return (struct mw_compositor *)data;
-}
-
-/* Timer callback data is the text-input object stored as void *. */
-__unsafe static struct hc_text_input *hc_text_input_from_data(void *data)
-{
-    return (struct hc_text_input *)data;
-}
-
 /* ------------------------------------------------------------------ */
 /* wp_viewporter / wp_viewport                                         */
 /*                                                                      */
@@ -386,7 +367,7 @@ void bind_pointer_warp(struct wl_client *client, void *data,
 			      uint32_t version, uint32_t id)
 {
 	struct mw_compositor *__single comp =
-		((struct mw_compositor *__single)(hc_comp_from_data(data)));
+		((struct mw_compositor *__single)(HC_FORGE_PTR(struct mw_compositor *, data)));
 	struct wl_resource *__single resource = ((struct wl_resource *__single)(HC_WL_EXPR(struct wl_resource *, wl_resource_create(client,
 			&wp_pointer_warp_v1_interface, MIN(version, 1), id))));
 
@@ -434,7 +415,7 @@ static struct mw_surface *ti_target_surface(struct hc_text_input *ti)
 static int ti_commit_timer_cb(void *data)
 {
 	struct hc_text_input *__single ti =
-		((struct hc_text_input *__single)(hc_text_input_from_data(data)));
+		((struct hc_text_input *__single)(HC_FORGE_PTR(struct hc_text_input *, data)));
 	if (!ti) return 0;
 	struct mw_compositor *__single comp =
 		((struct mw_compositor *__single)(ti->comp));

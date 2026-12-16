@@ -97,9 +97,11 @@ __unsafe _No_bounds_checks static inline int mw_memcmp_impl(const void *a, const
  * single pointers, which Safe C rejects at the expansion site.  These
  * equivalents do the offset arithmetic in uintptr_t and forge the result. */
 #define MW_WL_CONTAINER_OF(ptr, sample, member) \
-    ((__typeof__(*(sample)) *)__unsafe_forge_single(void *, \
-        (void *)((uintptr_t)__unsafe_forge_single(void *, (ptr)) - \
-                 offsetof(__typeof__(*(sample)), member))))
+    ({ __typeof__(*(sample)) *__single __mw_r = NULL; \
+       __unsafe { __mw_r = (__typeof__(*(sample)) *__single)__unsafe_forge_single(void *, \
+           (void *)((uintptr_t)__unsafe_forge_single(void *, (ptr)) - \
+                    offsetof(__typeof__(*(sample)), member))); } \
+       __mw_r; })
 #define MW_WL_LIST_FOR_EACH(pos, head, member) \
     for (pos = MW_WL_CONTAINER_OF((head)->next, pos, member); \
          &(pos)->member != (head); \
