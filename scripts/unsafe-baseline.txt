@@ -97,5 +97,5 @@
    8 tools/hc_data_device.c
    6 tools/hc_extras.c
    9 tools/hc_script.c
- 108 tools/headless-compositor.c
+  18 tools/headless-compositor.c
    1 tools/mw-session.c
