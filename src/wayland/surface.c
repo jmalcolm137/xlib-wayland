@@ -21,14 +21,31 @@
 #include <fcntl.h>
 #include <errno.h>
 
+/* Casts type-erased proxy pointer for wl_proxy_get_version. */
 static uint32_t proxy_version(void *p) {__unsafe { 
     return p ? wl_proxy_get_version((struct wl_proxy *)p) : 0;
  }}
+
+/* Wayland callbacks deliver type-erased void * user data for a toplevel. */
+__unsafe static MwToplevel *tl_from_data(void *data)
+{
+    return (MwToplevel *)data;
+}
+
+/* Wayland buffer release callbacks deliver type-erased MwBuf * user data. */
+__unsafe static MwBuf *buf_from_data(void *data)
+{
+    return (MwBuf *)data;
+}
+
+/* Wayland protocol listener registration takes type-erased callback data. */
+#define SURF_ADD_LISTENER(fn, ...) do { __unsafe { (void)fn(__VA_ARGS__); } } while (0)
 
 static int buffer_create(MwToplevel *tl, int w, int h);
 
 /* ------------------------------------------------------------- listeners */
 
+/* Decodes raw wl_array state words and applies xdg_toplevel configure. */
 static void tl_configure(void *data, struct xdg_toplevel *t, int32_t w, int32_t h,
                          struct wl_array *states);
 static void tl_close(void *data, struct xdg_toplevel *t);
@@ -43,16 +60,10 @@ static const struct xdg_toplevel_listener toplevel_listener = {
 };
 
 static void xs_configure(void *data, struct xdg_surface *xs, uint32_t serial)
-{__unsafe { 
-    MwToplevel *__single tl = ((MwToplevel *__single)(data));
-    Display *__single d = tl->win->d;
-    /* xdg-shell wants the ack in the commit that applies the configure, and
-     * only the newest pending configure is acked (so a burst of configures
-     * that arrives before we repaint is acked once).  Acking here -- in the
-     * event handler, possibly several times with no commit between -- made
-     * wlroots reject a repeated serial ("wrong configure serial").  Popups
-     * are the exception: their reposition must follow the ack, so they ack
-     * here. */
+{
+    MwToplevel *__single tl = tl_from_data(data);
+    MwWindow *__single win = ((MwWindow *__single)(tl->win));
+    if (!win) return;
     if (tl->is_popup)
         xdg_surface_ack_configure(xs, serial);
     else
@@ -60,60 +71,46 @@ static void xs_configure(void *data, struct xdg_surface *xs, uint32_t serial)
     tl->configured = true;
     if (MW_TRACE())
         fprintf(stderr, "MW: xdg configure serial=%u suggested=%dx%d keep=%dx%d%s\n",
-                serial, tl->req_w, tl->req_h, tl->win->w, tl->win->h,
+                serial, tl->req_w, tl->req_h, win->w, win->h,
                 tl->csd ? " (csd)" : "");
 
-    /* With server-side decorations the compositor owns interactive resize:
-     * a configure carrying a size is a resize request the window has to
-     * adopt, which is the xdg-shell equivalent of the window manager resizing
-     * the X window.  A configure of 0 means "no preference" -- keep the
-     * client's own size, the normal case for a floating window. */
     if (!tl->is_popup && tl->req_w > 0 && tl->req_h > 0) {
         int want_w = tl->req_w;
         int want_h = tl->req_h - tl->tb_h;
         if (want_h < 1) want_h = 1;
-        if (want_w != tl->win->w || want_h != tl->win->h)
-            mw_window_wm_resize(tl->win, want_w, want_h);
+        if (want_w != win->w || want_h != win->h)
+            mw_window_wm_resize(win, want_w, want_h);
     }
 
-    tl->req_w = tl->win->w;
-    tl->req_h = tl->win->h + tl->tb_h;
+    tl->req_w = win->w;
+    tl->req_h = win->h + tl->tb_h;
     if (tl->width != tl->req_w || tl->height != tl->req_h)
         buffer_create(tl, tl->req_w, tl->req_h);
-    /* Now that the configure is acked, the popup is allowed to reposition. */
     if (tl->is_popup && !tl->repositioned) {
         tl->repositioned = true;
         mw_toplevel_reposition(tl);
     }
-
-    /* Acknowledge the configure by committing a frame: without a commit the
-     * surface stays unmapped.  Resizing already sent Expose to the window and
-     * its children (mw_window_move_resize), so the client repaints and the
-     * next damage flush presents the real contents; this frame is just the
-     * empty/background one that satisfies the configure handshake. */
     mw_toplevel_damage(tl);
     mw_toplevel_render(tl);
-    (void)d;
- }}
+ }
 
 static const struct xdg_surface_listener xdg_surface_listener = {
     .configure = xs_configure,
 };
 
 static void buf_release(void *data, struct wl_buffer *b)
-{__unsafe { 
+{
     (void)b;
-    MwBuf *__single buf = ((MwBuf *__single)(data));
+    MwBuf *__single buf = buf_from_data(data);
     buf->busy = false;
     if (MW_TRACE()) fprintf(stderr, "MW: buffer release idx=%d\n", buf->idx);
-    /* Paint pending damage through the capped path.  Rendering here directly
-     * defeated the frame pacing: the compositor releases buffers as fast as we
-     * commit them, so a repaint that keeps marking damage turned into a
-     * composite per release (~180/s) and the window stayed busy for a second
-     * or two after a resize ended. */
-    if (buf->tl && buf->tl->dirty && buf->tl->win->d)
-        mw_flush_damage_deferred(buf->tl->win->d);
- }}
+    MwToplevel *__single tl = ((MwToplevel *__single)(buf->tl));
+    if (tl && tl->dirty) {
+        MwWindow *__single win = ((MwWindow *__single)(tl->win));
+        Display *__single d = win ? win->d : NULL;
+        if (d) mw_flush_damage_deferred(d);
+    }
+ }
 
 static const struct wl_buffer_listener buffer_listener = {
     .release = buf_release,
@@ -124,40 +121,33 @@ static const struct wl_buffer_listener buffer_listener = {
  * valid Wayland and does not tear. */
 static void mw_toplevel_request_frame(MwToplevel *tl);
 
-/* wl_surface.frame: the compositor tells us when a new frame can be presented.
- * Without it the only thing pacing us is the client happening to block, and a
- * big repaint (which a resize triggers) made the client composite and upload a
- * whole window hundreds of times a second. */
 static void frame_done(void *data, struct wl_callback *cb, uint32_t t)
-{__unsafe { 
+{
     (void)t;
-    MwToplevel *__single tl = ((MwToplevel *__single)(data));
+    MwToplevel *__single tl = tl_from_data(data);
     wl_callback_destroy(cb);
     tl->frame_cb = NULL;
-    /* The compositor calls this at most once per refresh, so it is already the
-     * natural pace: flush even when the 16ms limiter would defer us.  Letting
-     * the limiter drop this one stranded the final frame -- xterm's scroll
-     * ended a frame short on a real compositor, while the headless test passed
-     * purely because its buffer-release timing did not hit the window. */
-    if (tl->dirty && tl->win && tl->win->d) mw_toplevel_render(tl);
- }}
+    MwWindow *__single win = ((MwWindow *__single)(tl->win));
+    if (tl->dirty && win && win->d) mw_toplevel_render(tl);
+ }
 
 static const struct wl_callback_listener frame_listener = {
     .done = frame_done,
 };
 
 static void mw_toplevel_request_frame(MwToplevel *tl)
-{__unsafe { 
+{
     if (!tl || tl->frame_cb || !tl->surface) return;
     tl->frame_cb = wl_surface_frame(tl->surface);
     if (tl->frame_cb)
-        wl_callback_add_listener(tl->frame_cb, &frame_listener, tl);
- }}
+        SURF_ADD_LISTENER(wl_callback_add_listener, tl->frame_cb, &frame_listener, tl);
+ }
 
 /* --------------------------------------------------------------- buffers */
 
+/* Releases the shared-memory mapping and Wayland buffer/pool handles. */
 static void buf_free(MwBuf *b)
-{__unsafe { 
+{__unsafe {
     if (b->buffer) { wl_buffer_destroy(b->buffer); b->buffer = NULL; }
     if (b->pool)   { wl_shm_pool_destroy(b->pool);   b->pool = NULL; }
     if (b->frame)  { mw_surface_destroy(b->frame);   b->frame = NULL; }
@@ -166,13 +156,13 @@ static void buf_free(MwBuf *b)
     b->frame_w = b->frame_h = b->frame_scale = 0;
     b->busy = false;
  }}
-
 static void buffer_destroy(MwToplevel *tl)
-{__unsafe { 
-    buf_free(((MwBuf *)mw_forge(&((MwBuf *__unsafe_indexable)(tl->bufs))[0])));
-    buf_free(((MwBuf *)mw_forge(&((MwBuf *__unsafe_indexable)(tl->bufs))[1])));
- }}
+{
+    buf_free(&tl->bufs[0]);
+    buf_free(&tl->bufs[1]);
+ }
 
+/* Allocates raw mmap shm storage and creates the Wayland buffer/pool pair. */
 static int buf_alloc(MwBuf *b, MwToplevel *tl, int idx,
                      int pw, int ph, int scale)
 {__unsafe { 
@@ -219,6 +209,7 @@ static int buf_alloc(MwBuf *b, MwToplevel *tl, int idx,
  * below 25% of capacity so a temporary maximize does not permanently pin RAM. */
 #define MW_BUF_QUANTUM 128
 
+/* Manages growable Wayland shm buffers through raw buffer-array indexing. */
 static int buffer_create(MwToplevel *tl, int w, int h)
 {__unsafe { 
     if (w <= 0 || h <= 0) return -1;
@@ -275,40 +266,32 @@ static int buffer_create(MwToplevel *tl, int w, int h)
 
 static void popup_configure(void *data, struct xdg_popup *p, int32_t x, int32_t y,
                             int32_t w, int32_t h)
-{__unsafe { 
+{
     (void)p;
-    MwToplevel *__single tl = ((MwToplevel *__single)(data));
+    MwToplevel *__single tl = tl_from_data(data);
     if (MW_TRACE())
         fprintf(stderr, "MW: popup configure placed x=%d y=%d %dx%d\n", x, y, w, h);
     if (w > 0) tl->req_w = w > 32767 ? 32767 : w;
     if (h > 0) tl->req_h = h > 32767 ? 32767 : h;
     mw_toplevel_damage(tl);
- }}
+ }
 
 static void popup_done(void *data, struct xdg_popup *p)
-{__unsafe { 
+{
     (void)p;
-    MwToplevel *__single tl = ((MwToplevel *__single)(data));
-    Display *__single d = tl->win->d;
+    MwToplevel *__single tl = tl_from_data(data);
+    MwWindow *__single win = ((MwWindow *__single)(tl->win));
+    if (!win) return;
     if (MW_TRACE())
-        fprintf(stderr, "MW: popup_done 0x%lx (dismissed)\n", tl->win->id);
-
-    /* A dismissed xdg_popup is inert and must not be re-used, so the Wayland
-     * object set has to be rebuilt before the menu can be posted again.
-     * Flags are not destroyed here, though: this runs from the Wayland event
-     * dispatch, possibly while the application still holds the X window, and
-     * Motif re-posts a dismissed menu by mapping the same X window again.
-     * The teardown is deferred to mw_toplevel_map() so it happens at a
-     * well-defined point, just before the re-post. */
+        fprintf(stderr, "MW: popup_done 0x%lx (dismissed)\n", win->id);
     tl->popup_dismissed = true;
-    if (d) mw_unmap_window(d, tl->win);   /* dismissed: hidden, like X */
-    /* The compositor's popup grab is gone; a modeled XGrabPointer on this
-     * popup would otherwise strand the next press on the hidden window. */
-    if (d) mw_pointer_drop_grab(d, tl->win);
- }}
+    Display *__single d = win->d;
+    if (d) mw_unmap_window(d, win);
+    if (d) mw_pointer_drop_grab(d, win);
+ }
 
 static void popup_repositioned(void *data, struct xdg_popup *p, uint32_t token)
-{__unsafe {  (void)data; (void)p; (void)token;  }}
+{  (void)data; (void)p; (void)token;  }
 
 static const struct xdg_popup_listener popup_listener = {
     .configure = popup_configure,
@@ -331,9 +314,9 @@ static const struct xdg_popup_listener popup_listener = {
  * an XForms form shown with FL_NOBORDER, say.  A client whose only window is
  * borderless still needs its menus anchored to something. */
 static bool mw_anchorable(MwWindow *w)
-{__unsafe { 
+{
     return w && w->tl && w->tl->xdg_surface && !w->tl->is_popup;
- }}
+ }
 
 /* Resolve the toplevel that an override-redirect window (a Motif menu shell, say)
  * should be anchored to, or NULL if there is nothing to anchor to yet.  Tries, in
@@ -345,6 +328,7 @@ static bool mw_anchorable(MwWindow *w)
  *   4. the X hierarchy (covers popups parented to their app shell).
  *
  * Popups are skipped and the search continues, see mw_anchorable(). */
+/* Resolves popup anchors through raw focus/pointer/window-tree fields. */
 MwWindow *mw_popup_anchor(MwWindow *win)
 {__unsafe { 
     if (!win || !win->override_redirect) return NULL;
@@ -377,6 +361,7 @@ MwWindow *mw_popup_anchor(MwWindow *win)
     return cand;
  }}
 
+/* Creates xdg-shell/Wayland objects and titlebar/CSD resources for a toplevel. */
 void mw_toplevel_create(MwWindow *win)
 {__unsafe { 
     if (win->tl) return;
@@ -601,6 +586,7 @@ void mw_toplevel_create(MwWindow *win)
                 tl->csd ? " (csd)" : "");
  }}
 
+/* Tears down raw Wayland/pixman resources and unlinks the dirty-list entry. */
 void mw_toplevel_destroy(MwToplevel *tl)
 {__unsafe { 
     if (!tl) return;
@@ -634,7 +620,7 @@ void mw_toplevel_destroy(MwToplevel *tl)
  }}
 
 void mw_toplevel_set_size(MwToplevel *tl, int w, int h)
-{__unsafe { 
+{
     if (!tl) return;
     tl->req_w = w;
     tl->req_h = h + tl->tb_h;
@@ -642,7 +628,7 @@ void mw_toplevel_set_size(MwToplevel *tl, int w, int h)
         buffer_create(tl, w, h + tl->tb_h);
         mw_toplevel_damage(tl);
     }
- }}
+ }
 
 /* ---- EWMH _NET_WM_STATE (we are the window manager) ----
  *
@@ -656,24 +642,25 @@ void mw_toplevel_set_size(MwToplevel *tl, int w, int h)
  * gdk_window_get_state()/get_fullscreen() and to update the application's UI,
  * and it watches the property for changes. */
 static void toplevel_sync_net_wm_state(Display *d, MwWindow *win)
-{__unsafe { 
+{
     Atom state = mw_intern_atom(d, "_NET_WM_STATE", True);
-    if (!state || !win->tl) return;
+    MwToplevel *__single tl = ((MwToplevel *__single)(win->tl));
+    if (!state || !tl) return;
     unsigned long atoms[3];
     int n = 0;
-    if (win->tl->fullscreen)
-        ((unsigned long *__unsafe_indexable)(atoms))[n++] = mw_intern_atom(d, "_NET_WM_STATE_FULLSCREEN", True);
-    if (win->tl->maximized) {
-        ((unsigned long *__unsafe_indexable)(atoms))[n++] = mw_intern_atom(d, "_NET_WM_STATE_MAXIMIZED_VERT", True);
-        ((unsigned long *__unsafe_indexable)(atoms))[n++] = mw_intern_atom(d, "_NET_WM_STATE_MAXIMIZED_HORZ", True);
+    if (tl->fullscreen)
+        atoms[n++] = mw_intern_atom(d, "_NET_WM_STATE_FULLSCREEN", True);
+    if (tl->maximized) {
+        atoms[n++] = mw_intern_atom(d, "_NET_WM_STATE_MAXIMIZED_VERT", True);
+        atoms[n++] = mw_intern_atom(d, "_NET_WM_STATE_MAXIMIZED_HORZ", True);
     }
     XChangeProperty(d, win->id, state, XA_ATOM, 32, PropModeReplace,
                     n ? (unsigned char *)atoms : NULL, n);
- }}
+ }
 
 void mw_toplevel_set_fullscreen(Display *d, MwWindow *win, bool on)
-{__unsafe { 
-    MwToplevel *__single tl = win ? win->tl : NULL;
+{
+    MwToplevel *__single tl = win ? ((MwToplevel *__single)(win->tl)) : NULL;
     if (!tl || tl->is_popup || win->override_redirect) return;
     if (tl->fullscreen == on) return;
 
@@ -683,9 +670,6 @@ void mw_toplevel_set_fullscreen(Display *d, MwWindow *win, bool on)
         else    xdg_toplevel_unset_fullscreen(tl->xdg_toplevel);
     }
 
-    /* Fullscreen covers the screen, so drop the client-side titlebar and fill
-     * the screen; the compositor may adjust the geometry with its own
-     * configure afterwards. */
     if (on) {
         tl->fs_w = win->w;
         tl->fs_h = win->h;
@@ -709,8 +693,9 @@ void mw_toplevel_set_fullscreen(Display *d, MwWindow *win, bool on)
     if (MW_TRACE())
         fprintf(stderr, "MW: fullscreen %d win=0x%lx %dx%d csd=%d\n",
                 on, win->id, win->w, win->h, tl->csd);
- }}
+ }
 
+/* Reads raw XClientMessageEvent data.l entries for EWMH state requests. */
 void mw_wm_net_wm_state(Display *d, XClientMessageEvent *cm)
 {__unsafe { 
     MwWindow *__single win = ((MwWindow *__single)(mw_window(d, cm->window)));
@@ -740,6 +725,7 @@ void mw_wm_net_wm_state(Display *d, XClientMessageEvent *cm)
  * this way (gdk_window_begin_move_drag); we are the window manager, so turn it
  * into an xdg-shell move/resize on the toplevel, with the serial of the press
  * that started the drag. */
+/* Reads raw XClientMessageEvent data.l direction and emits xdg move/resize. */
 void mw_wm_moveresize(Display *d, XClientMessageEvent *cm)
 {__unsafe { 
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
@@ -784,8 +770,8 @@ void mw_wm_moveresize(Display *d, XClientMessageEvent *cm)
  * lets the compositor size the window (keeping its decorations), and its
  * configure resizes the X window.  We only track the state and mirror it. */
 void mw_toplevel_set_maximized(Display *d, MwWindow *win, bool on)
-{__unsafe { 
-    MwToplevel *__single tl = win ? win->tl : NULL;
+{
+    MwToplevel *__single tl = win ? ((MwToplevel *__single)(win->tl)) : NULL;
     if (!tl || tl->is_popup || win->override_redirect) return;
     if (tl->maximized == on) return;
     tl->maximized = on;
@@ -796,8 +782,9 @@ void mw_toplevel_set_maximized(Display *d, MwWindow *win, bool on)
     toplevel_sync_net_wm_state(d, win);
     if (MW_TRACE())
         fprintf(stderr, "MW: maximize %d win=0x%lx\n", on, win->id);
- }}
+ }
 
+/* Maps a toplevel/popup and emits the initial Wayland surface commit. */
 void mw_toplevel_map(MwToplevel *tl)
 {__unsafe { 
     if (!tl) return;
@@ -832,54 +819,46 @@ void mw_toplevel_map(MwToplevel *tl)
  }}
 
 void mw_toplevel_unmap(MwToplevel *tl)
-{__unsafe { 
+{
     if (!tl) return;
     tl->mapped = false;
-    /* A popup is rebuilt for the next posting rather than re-used.  A popup
-     * that has been configured once stays configured as far as KWin is
-     * concerned: it does not send a second xdg_popup.configure when the same
-     * surface is mapped again.  Waiting for one (which is what clearing
-     * tl->configured here asks for) meant the re-mapped menu was never
-     * rendered -- the X window was there and clicks reached it, but nothing
-     * was ever painted, so no menu appeared to drop down.  Building a fresh
-     * xdg_popup per posting, as GTK and Qt do, always gets a configure. */
-    /* River closes its river_window_v1 when a toplevel's surface is unmapped,
-     * so the same wl_surface cannot simply be re-mapped: the compositor would
-     * never announce a window again (this broke any X client that withdraws and
-     * re-maps a toplevel, dtwm sub-panels among them).  Mark it for rebuild so
-     * mw_toplevel_map() -- actually mw_map_window() -- makes a fresh
-     * xdg_toplevel on the next map.  Popups already worked this way. */
     tl->popup_dismissed = true;
     tl->configured = false;
     tl->dirty = false;
-    wl_surface_attach(tl->surface, NULL, 0, 0);
-    wl_surface_commit(tl->surface);
-    Display *__single d = tl->win->d;
+    struct wl_surface *__single surface = ((struct wl_surface *__single)(tl->surface));
+    if (surface) {
+        wl_surface_attach(surface, NULL, 0, 0);
+        wl_surface_commit(surface);
+    }
+    MwWindow *__single win = ((MwWindow *__single)(tl->win));
+    Display *__single d = win ? win->d : NULL;
     if (d) {
         MWD(d)->last_flush_ms = (uint64_t)mw_now();
         if (MWD(d)->wl_display) wl_display_flush(MWD(d)->wl_display);
     }
- }}
+ }
 
 static void toplevel_mark_dirty_list(MwToplevel *tl)
-{__unsafe { 
+{
     tl->dirty = true;
-    Display *__single d = tl->win->d;
+    MwWindow *__single win = ((MwWindow *__single)(tl->win));
+    Display *__single d = win ? win->d : NULL;
     if (!d) return;
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (tl->in_dirty_list) return;
     tl->in_dirty_list = true;
     tl->dirty_next = dp->dirty_toplevels;
     dp->dirty_toplevels = tl;
- }}
+ }
 
 void mw_toplevel_damage(MwToplevel *tl)
-{__unsafe { 
+{
     if (!tl) return;
     tl->damage_full = true;
     toplevel_mark_dirty_list(tl);
- }}
+ }
 
+/* Accumulates pixman damage in raw per-buffer damage arrays. */
 void mw_toplevel_damage_rect(MwToplevel *tl, int x, int y, int w, int h)
 {__unsafe { 
     if (!tl || w <= 0 || h <= 0) return;
@@ -904,6 +883,7 @@ void mw_toplevel_damage_rect(MwToplevel *tl, int x, int y, int w, int h)
     toplevel_mark_dirty_list(tl);
  }}
 
+/* Creates a positioner and sends/repositions the xdg popup. */
 void mw_toplevel_reposition(MwToplevel *tl)
 {__unsafe { 
     if (!tl || !tl->is_popup || !tl->xdg_popup || !tl->parent_tl) return;
@@ -940,10 +920,11 @@ void mw_toplevel_reposition(MwToplevel *tl)
  }}
 
 int mw_toplevel_content_offset(MwToplevel *tl)
-{__unsafe { 
+{
     return (tl && tl->csd && !tl->is_popup) ? tl->tb_h : 0;
- }}
+ }
 
+/* Reads raw format-32 WM_PROTOCOLS property bytes before closing. */
 void mw_toplevel_close(MwToplevel *tl)
 {__unsafe { 
     if (!tl) return;
@@ -971,6 +952,7 @@ void mw_toplevel_close(MwToplevel *tl)
 
 /* ------------------------------------------------------------- compositor */
 
+/* Recursively composites raw window-tree/surface pixels, shapes and damage. */
 static void composite_rec(MwCanvas *c, MwToplevel *tl, MwWindow *win,
                           int ox, int oy, pixman_region32_t *dmg)
 {__unsafe { 
@@ -1063,6 +1045,7 @@ static void composite_rec(MwCanvas *c, MwToplevel *tl, MwWindow *win,
     mw_canvas_restore(c);
  }}
 
+/* Composites one toplevel frame over raw raster canvas/surface pixels. */
 static void toplevel_render_one(MwToplevel *tl)
 {__unsafe { 
     if (!tl || !tl->mapped) return;
@@ -1244,6 +1227,7 @@ static void toplevel_render_one(MwToplevel *tl)
     if (d) MWD(d)->last_flush_ms = now;
  }}
 
+/* Renders toplevel frames through the raster canvas backend. */
 void mw_toplevel_render(MwToplevel *tl)
 {__unsafe { 
     if (!tl || !tl->win) return;
@@ -1252,6 +1236,7 @@ void mw_toplevel_render(MwToplevel *tl)
     if (d && MWD(d)->wl_display) wl_display_flush(MWD(d)->wl_display);
  }}
 
+/* Uploads raw damage/frame pixels to the Wayland shm buffer. */
 void mw_flush_damage(Display *d)
 {__unsafe { 
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
@@ -1265,6 +1250,7 @@ void mw_flush_damage(Display *d)
     if (flushed && dp->wl_display) wl_display_flush(dp->wl_display);
  }}
 
+/* Schedules/deduplicates raw damage flushes for a display. */
 void mw_flush_damage_deferred(Display *d)
 {__unsafe { 
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
@@ -1326,16 +1312,18 @@ static void tl_configure(void *data, struct xdg_toplevel *t, int32_t w, int32_t 
  }}
 
 static void tl_close(void *data, struct xdg_toplevel *t)
-{__unsafe { 
+{
     (void)t;
-    MwToplevel *__single tl = ((MwToplevel *__single)((MwToplevel *)data));
-    if (tl && tl->win && mw_motif_no_close(tl->win->d, tl->win->id))
-        return;   /* the client disabled the close function */
+    MwToplevel *__single tl = tl_from_data(data);
+    MwWindow *__single win = ((MwWindow *__single)(tl->win));
+    Display *__single d = win ? win->d : NULL;
+    if (tl && win && d && mw_motif_no_close(d, win->id))
+        return;
     mw_toplevel_close(tl);
- }}
+ }
 
 static void tl_configure_bounds(void *data, struct xdg_toplevel *t,
                                 int32_t w, int32_t h)
-{__unsafe {  (void)data; (void)t; (void)w; (void)h;  }}
+{  (void)data; (void)t; (void)w; (void)h;  }
 static void tl_wm_capabilities(void *data, struct xdg_toplevel *t, struct wl_array *c)
-{__unsafe {  (void)data; (void)t; (void)c;  }}
+{  (void)data; (void)t; (void)c;  }
