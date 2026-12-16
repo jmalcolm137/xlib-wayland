@@ -639,7 +639,8 @@ static void check_xim(Display *d, Window w)
  * calls on an XSETTINGS change) frees the old theme's wl_cursors; existing
  * cursors must be re-resolved, not left pointing into it. */
 static void check_cursor_reload(Display *d)
-{__unsafe { 
+{
+
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     Cursor c = XCreateFontCursor(d, XC_xterm);
     MwCursor *__single mc = ((MwCursor *__single)(mw_cursor(d, c)));
@@ -652,13 +653,14 @@ static void check_cursor_reload(Display *d)
     }
     XFreeCursor(d, c);
     mw_cursor_size_set(d, 24);
- }}
+ }
 
 /* A runtime output-scale change must reallocate the toplevel's buffers
  * before the next frame wraps them at the new scale (AddressSanitizer
  * catches the overflow if it does not). */
 static void check_scale_change(Display *d, Window root)
-{__unsafe { 
+{
+
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     Window w = XCreateSimpleWindow(d, root, 0, 0, 120, 80, 0, 0, 0xffffff);
     XSelectInput(d, w, ExposureMask);
@@ -687,7 +689,7 @@ static void check_scale_change(Display *d, Window root)
     XFreeGC(d, gc);
     XDestroyWindow(d, w);
     drain(d);
- }}
+ }
 
 /* Writing to a Wayland peer's pipe: a closed reader must not kill the
  * client with SIGPIPE, and a reader that never reads must not hang it. */
@@ -1042,7 +1044,8 @@ static void check_case_and_modifiers(void)
  * (HiDPI) drawable used to allocate a coverage mask of its whole bounding
  * box -- tens of megabytes for one rubber-band diagonal. */
 static void check_rop_bands(Display *d, Window root)
-{__unsafe { 
+{
+
     Pixmap pm = XCreatePixmap(d, root, 3000, 2000, 24);
     GC gc = XCreateGC(d, pm, 0, NULL);
     XSetForeground(d, gc, 0x123456);
@@ -1074,7 +1077,7 @@ static void check_rop_bands(Display *d, Window root)
     if (im) XDestroyImage(im);
     XFreeGC(d, gc);
     XFreePixmap(d, pm);
- }}
+ }
 
 static int last_error;
 static int on_error(Display *d, XErrorEvent *e) {

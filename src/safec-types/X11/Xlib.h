@@ -141,6 +141,21 @@ int XSetDashes(Display *dpy, GC gc, int dash_offset,
                _Xconst char *__counted_by_or_null(n) dash_list, int n);
 int XDrawPoints(Display *dpy, Drawable d, GC gc,
                 XPoint *__counted_by_or_null(n) points, int n, int mode);
+int XSelectInput(Display *dpy, Window w, long event_mask);
+int XMapWindow(Display *dpy, Window w);
+Bool XCheckTypedWindowEvent(Display *dpy, Window w, int type,
+                            XEvent *event_return);
+int XFillRectangle(Display *dpy, Drawable d, GC gc, int x, int y,
+                   unsigned int width, unsigned int height);
+int XFreeGC(Display *dpy, GC gc);
+int XDestroyWindow(Display *dpy, Window w);
+int XSetForeground(Display *dpy, GC gc, unsigned long foreground);
+int XSetFunction(Display *dpy, GC gc, int function);
+int XDrawLine(Display *dpy, Drawable d, GC gc, int x1, int y1,
+              int x2, int y2);
+Pixmap XCreatePixmap(Display *dpy, Drawable d, unsigned int width,
+                     unsigned int height, unsigned int depth);
+int XFreePixmap(Display *dpy, Pixmap pixmap);
 int XDrawLines(Display *dpy, Drawable d, GC gc,
                XPoint *__counted_by_or_null(n) points, int n, int mode);
 int XDrawSegments(Display *dpy, Drawable d, GC gc,
@@ -303,6 +318,8 @@ int XQueryColors(Display *d, Colormap cmap,
                  XColor *__counted_by_or_null(ncolors) defs, int ncolors);
 int *_Nullable XListDepths(Display *d, int scr, int *count);
 XPixmapFormatValues *_Nullable XListPixmapFormats(Display *d, int *count);
+Cursor XCreateFontCursor(Display *dpy, unsigned int shape);
+int XFreeCursor(Display *dpy, Cursor cursor);
 GC _Nullable XCreateGC(Display *dpy, Drawable d, unsigned long valuemask,
                        XGCValues *values);
 int XDefaultScreen(Display *dpy);
