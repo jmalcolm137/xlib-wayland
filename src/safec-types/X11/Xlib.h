@@ -36,6 +36,10 @@ Atom *_Nullable XListProperties(Display *dpy, Window w,
                                 int *_Nullable num_prop_return);
 Status XGetIconName(Display *dpy, Window w, char *_Nullable *icon_name_return);
 int XDeleteProperty(Display *dpy, Window w, Atom property);
+int XmbLookupString(XIC ic, XKeyEvent *event, char *_Nullable buffer, int nbytes,
+                    KeySym *_Nullable keysym, Status *_Nullable status);
+int Xutf8LookupString(XIC ic, XKeyEvent *event, char *_Nullable buffer, int nbytes,
+                      KeySym *_Nullable keysym, Status *_Nullable status);
 int XReadBitmapFileData(_Xconst char *__null_terminated filename,
                         unsigned int *width, unsigned int *height,
                         unsigned char *_Nullable *data, int *_Nullable x_hot,

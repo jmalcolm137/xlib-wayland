@@ -181,30 +181,33 @@ __unsafe static void xim_commit_free_all(struct _XIC *ic)
 /* Invokes an XIM callback through its legacy XIMProc/XPointer ABI; extra is
  * the optional client data pointer (often NULL). */
 __unsafe static void xim_cb_call(XIMProc fn, XIM im, XPointer data,
-                                 XPointer _Nullable extra)
+                                 void *_Nullable extra)
 {
-    if (fn) fn(im, data, extra);
+    if (fn) fn(im, data, (XPointer)extra);
 }
 
 /* ------------------------------------------------------------- utf-8 helpers */
 
 /* Counts UTF-8 code points by raw C-string byte scan. */
-static int utf8_count(const char *s)
-{__unsafe { 
+static int utf8_count(const char *__null_terminated _Nullable s)
+{
+    if (!s) return 0;
+    const char *__bidi_indexable si = __null_terminated_to_indexable(s);
     int n = 0;
-    for (; s && *s; ({ const char * __mw_old = (s); (s) = ((const char *)mw_forge((( (const char *__unsafe_indexable)(s)) + (1)))); __mw_old; }))
-        if (((unsigned char)*s & 0xC0) != 0x80) n++;
+    for (size_t i = 0; si[i]; i++)
+        if (((unsigned char)si[i] & 0xC0) != 0x80) n++;
     return n;
- }}
+ }
 
 /* Counts UTF-8 code points in a raw byte prefix. */
-static int utf8_byte_to_char(const char *s, int bytes)
-{__unsafe { 
+static int utf8_byte_to_char(const char *__null_terminated s, int bytes)
+{
+    const char *__bidi_indexable si = __null_terminated_to_indexable(s);
     int c = 0;
-    for (int i = 0; i < bytes && ((const char *__unsafe_indexable)(s))[i]; i++)
-        if (((unsigned char)((const char *__unsafe_indexable)(s))[i] & 0xC0) != 0x80) c++;
+    for (int i = 0; i < bytes && si[i]; i++)
+        if (((unsigned char)si[i] & 0xC0) != 0x80) c++;
     return c;
- }}
+ }
 
 /* Walk up to the window that owns a toplevel (a child has parent set; only a
  * top-level window carries ->tl). */
@@ -422,15 +425,15 @@ static void call_preedit_draw(struct _XIC *ic, const char *text,
 
 /* Packs the caret callback struct and invokes the preedit caret callback. */
 static void call_preedit_caret(struct _XIC *ic, int pos)
-{__unsafe { 
+{
     if (!ic->preedit_caret || !ic->preedit_caret->callback) return;
-    XIMPreeditCaretCallbackStruct c;
-    mw_memset(&c, 0, sizeof c);
+    XIMPreeditCaretCallbackStruct c = {0};
     c.position = pos;
     c.direction = XIMAbsolutePosition;
     c.style = XIMIsPrimary;
-    ic->preedit_caret->callback((XIM)ic, ic->preedit_caret->client_data, (XPointer)&c);
- }}
+    xim_cb_call(ic->preedit_caret->callback, xim_ic_as_im(ic),
+                ic->preedit_caret->client_data, &c);
+ }
 
 /* --------------------------------------------------------------- text-input */
 
@@ -799,18 +802,18 @@ char *XLocaleOfIM(XIM im)
 /* Pack XIMStyles and its array into a single allocation so the caller's
  * single XFree() frees everything without leaking. */
 /* Packs XIMStyles and its inline style array into one caller-freed block. */
-static XIMStyles *query_styles(void)
-{__unsafe { 
+static XIMStyles *_Nullable query_styles(void)
+{
     struct { XIMStyles s; XIMStyle list[4]; } *buf = malloc(sizeof *buf);
     if (!buf) return NULL;
-    ((XIMStyle *__unsafe_indexable)(buf->list))[0] = XIMPreeditPosition  | XIMStatusNothing;
-    ((XIMStyle *__unsafe_indexable)(buf->list))[1] = XIMPreeditCallbacks | XIMStatusCallbacks;
-    ((XIMStyle *__unsafe_indexable)(buf->list))[2] = XIMPreeditNothing   | XIMStatusNothing;
-    ((XIMStyle *__unsafe_indexable)(buf->list))[3] = XIMPreeditNone      | XIMStatusNone;
+    buf->list[0] = XIMPreeditPosition  | XIMStatusNothing;
+    buf->list[1] = XIMPreeditCallbacks | XIMStatusCallbacks;
+    buf->list[2] = XIMPreeditNothing   | XIMStatusNothing;
+    buf->list[3] = XIMPreeditNone      | XIMStatusNone;
     buf->s.count_styles = 4;
     buf->s.supported_styles = buf->list;
     return &buf->s;
- }}
+ }
 
 /* Packs XIMValuesList and its raw string array into one caller-freed block. */
 static XIMValuesList *query_values_list(void)
@@ -1216,8 +1219,9 @@ static bool locale_is_utf8(void)
 
 /* Legacy key-event bytes and commit FIFO conversion; indexes raw commit and
  * retry buffers and reads XKeyEvent fields directly. */
-static int im_lookup(struct _XIC *ic, XKeyEvent *event, char *buffer,
-                     int nbytes, KeySym *keysym, Status *status, bool utf8)
+static int im_lookup(struct _XIC *ic, XKeyEvent *event, char *_Nullable buffer,
+                     int nbytes, KeySym *_Nullable keysym, Status *_Nullable status,
+                     bool utf8)
 {__unsafe { 
     if (keysym) *keysym = NoSymbol;
 
@@ -1303,19 +1307,19 @@ static int im_lookup(struct _XIC *ic, XKeyEvent *event, char *buffer,
  }}
 
 /* Legacy XmbLookupString buffer ABI forwarding to the audited lookup. */
-int XmbLookupString(XIC ic, XKeyEvent *event, char *buffer, int nbytes,
-                    KeySym *keysym, Status *status)
-{__unsafe { 
+int XmbLookupString(XIC ic, XKeyEvent *event, char *_Nullable buffer, int nbytes,
+                    KeySym *_Nullable keysym, Status *_Nullable status)
+{
     return im_lookup(ic, event, buffer, nbytes, keysym, status,
                      locale_is_utf8());
- }}
+ }
 
 /* Legacy Xutf8LookupString buffer ABI forwarding to the audited lookup. */
-int Xutf8LookupString(XIC ic, XKeyEvent *event, char *buffer, int nbytes,
-                      KeySym *keysym, Status *status)
-{__unsafe { 
+int Xutf8LookupString(XIC ic, XKeyEvent *event, char *_Nullable buffer, int nbytes,
+                      KeySym *_Nullable keysym, Status *_Nullable status)
+{
     return im_lookup(ic, event, buffer, nbytes, keysym, status, true);
- }}
+ }
 
 /* Decodes one UTF-8 code point with raw input pointer arithmetic. */
 static int utf8_decode(const unsigned char *s, int len, uint32_t *cp)
