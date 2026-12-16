@@ -18,7 +18,7 @@
   12 src/xlib/display.c
   13 src/xlib/dnd.c
    5 src/xlib/drawing.c
-  45 src/xlib/event.c
+  17 src/xlib/event.c
    3 src/xlib/extension.c
    5 src/xlib/fdio.c
   43 src/xlib/font.c

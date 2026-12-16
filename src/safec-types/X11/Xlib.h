@@ -31,6 +31,7 @@ char *_Nullable XScreenResourceString(Screen *screen);
 int XInternalConnectionNumbers(Display *dpy,
                                int *_Nullable *_Nullable fd, int *_Nullable n);
 int XNextEvent(Display *dpy, XEvent *event_return);
+int XGetErrorText(Display *dpy, int code, char *buffer, int length);
 int XConvertSelection(Display *dpy, Atom selection, Atom target, Atom property,
                       Window requestor, Time time);
 
