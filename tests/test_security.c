@@ -32,20 +32,22 @@
 char *_Nullable _XGetRequest(Display *d, unsigned char type, size_t len);
 
 static double now_s(void)
-{__unsafe { 
+{
+
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (double)ts.tv_sec + ts.tv_nsec / 1e9;
- }}
+ }
 
 static unsigned long pixel_at(Display *d, Drawable dr, int x, int y)
-{__unsafe { 
+{
+
     XImage *__single im = ((XImage *__single)(XGetImage(d, dr, x, y, 1, 1, AllPlanes, ZPixmap)));
     if (!im) return 0xdeadbeef;
     unsigned long v = XGetPixel(im, 0, 0) & 0xffffff;
     XDestroyImage(im);
     return v;
- }}
+ }
 
 /* ------------------------------------------------------------ pure helpers */
 
@@ -91,7 +93,8 @@ static void check_owned_files(void)
  }}
 
 static void check_create_image(Display *d)
-{__unsafe { 
+{
+
     /* A pitch shorter than a row, an impossible pad or depth, oversized
      * geometry and a negative offset are all refused. */
     CHECK(!XCreateImage(d, NULL, 24, ZPixmap, 0, NULL, 100, 10, 32, 10));
@@ -107,7 +110,8 @@ static void check_create_image(Display *d)
     if (ok) XDestroyImage(ok);
 
     /* Pixel accessors ignore coordinates outside the image (ASan). */
-    char *__single pix = mw_v(calloc(4 * 4, 4));
+    char *__single pix = calloc(4 * 4, 4);
+    if (!pix) return;
     XImage *__single im = ((XImage *__single)(XCreateImage(d, NULL, 24, ZPixmap, 0, pix, 4, 4, 32, 0)));
     CHECK(im != NULL);
     if (im) {
@@ -119,15 +123,16 @@ static void check_create_image(Display *d)
         CHECK((XGetPixel(im, 3, 3) & 0xffffff) == 0x123456);
         XDestroyImage(im);                           /* frees pix */
     }
- }}
+ }
 
 static void write_file(const char *path, const char *text)
-{__unsafe { 
+{
+
     FILE *__single f = ((FILE *__single)(fopen(path, "w")));
     if (!f) return;
     fputs(text, f);
     fclose(f);
- }}
+ }
 
 static void check_xrm_files(void)
 {__unsafe { 

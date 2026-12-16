@@ -43,7 +43,7 @@
    1 src/xlib/xfixes.c
    1 src/xlib/xftbridge.c
    8 src/xlib/xi2.c
-  19 src/xlib/xim.c
+  14 src/xlib/xim.c
    3 src/xlib/xkb.c
    7 src/xlib/xlibint.c
    6 src/xlib/xmb.c
@@ -75,7 +75,7 @@
   13 tests/test_render.c
    6 tests/test_render_extra.c
    2 tests/test_repeat.c
-  21 tests/test_security.c
+  17 tests/test_security.c
    1 tests/test_session.c
    2 tests/test_wheel.c
    8 tests/test_xcursor_xft.c

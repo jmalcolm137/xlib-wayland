@@ -599,7 +599,7 @@ typedef struct _XDisplay {
      * the local pass-through. */
     struct zwp_text_input_manager_v3  *_Unchecked _Nullable text_input_mgr;
     struct zwp_text_input_v3          *_Unchecked _Nullable text_input;
-    void                              *_Unchecked _Nullable text_input_ic;
+    uintptr_t                          text_input_ic;
     bool                               text_input_entered;
 
     /* Global pointer observation (ext-input-observation-v1, used by

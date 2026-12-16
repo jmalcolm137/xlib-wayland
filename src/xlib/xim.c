@@ -122,39 +122,41 @@ struct _XIC {
 #define XIM_ADD_LISTENER(fn, ...) do { __unsafe { (void)fn(__VA_ARGS__); } } while (0)
 
 /* Display's active text-input IC is stored as a type-erased void * slot. */
-__unsafe static struct _XIC *xim_display_ic(Display *d)
+static struct _XIC *_Nullable xim_display_ic(Display *d)
 {
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
-    return (struct _XIC *)dp->text_input_ic;
+    return dp->text_input_ic ? MW_FORGE_PTR(struct _XIC *, dp->text_input_ic) : NULL;
 }
 
 /* Stores the display's active text-input IC in its type-erased void * slot. */
-__unsafe static void xim_set_display_ic(Display *d, struct _XIC *_Nullable ic)
+static void xim_set_display_ic(Display *d, struct _XIC *_Nullable ic)
 {
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
-    dp->text_input_ic = ic;
+    dp->text_input_ic = (uintptr_t)ic;
 }
 
 /* Stores a typed getter result through the legacy raw output pointer. */
-__unsafe static void xim_out_value(void *__single out, const void *__single src, size_t n)
+static void xim_out_value(void *__single out, const void *__single src, size_t n)
 {
     memcpy(out, src, n);
 }
 /* Frees the caller-owned committed-string FIFO entries and array. */
-__unsafe static void xim_commit_free_all(struct _XIC *ic)
+static void xim_commit_free_all(struct _XIC *ic)
 {
-    for (int i = 0; i < ic->ncommits; i++)
-        free(((char **__unsafe_indexable)(ic->commits))[i]);
+    if (ic->commits) {
+        for (int i = 0; i < ic->ncommits; i++)
+            free(*MW_AT(char *, ic->commits, i));
+    }
     free(ic->commits);
     ic->commits = NULL;
     ic->ncommits = ic->commit_cap = 0;
 }
 /* Invokes an XIM callback through its legacy XIMProc/XPointer ABI; extra is
  * the optional client data pointer (often NULL). */
-__unsafe static void xim_cb_call(XIMProc fn, XIM im, XPointer data,
-                                 void *_Nullable extra)
+static void xim_cb_call(XIMProc fn, XIM im, XPointer data,
+                        void *_Nullable extra)
 {
-    if (fn) fn(im, data, (XPointer)extra);
+    if (fn) fn(im, data, MW_FORGE_PTR(XPointer, extra));
 }
 
 /* ------------------------------------------------------------- utf-8 helpers */
@@ -996,7 +998,7 @@ char *XSetICValues(XIC xic, ...)
     }
     va_end(ap);
     /* The spot may have moved: refresh the IME's cursor rectangle. */
-    if (ic->im && MWD(ic->im->display)->text_input_ic == ic) {
+    if (ic->im && xim_display_ic(ic->im->display) == ic) {
         text_input_ensure(ic->im->display);
         send_cursor_rect(ic->im->display);
         if (MWD(ic->im->display)->text_input)
@@ -1391,7 +1393,7 @@ char *XmbResetIC(XIC xic)
     if (ic->im && ic->im->display) {
         Display *__single d = ((Display *__single)(ic->im->display));
         XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
-        if (dp->text_input_ic == ic && dp->text_input) {
+        if (xim_display_ic(d) == ic && dp->text_input) {
             ti_disable(d);
             ti_enable(d);
         }
