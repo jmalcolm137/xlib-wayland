@@ -25,10 +25,11 @@ extern int (XAddPixel)(XImage *, long);
 /* ------------------------------------------------------ Xrm and keysyms */
 
 static void write_file(const char *path, const char *text)
-{__unsafe { 
+{
+
     FILE *__single f = ((FILE *__single)(fopen(path, "w")));
     if (f) { fputs(text, f); fclose(f); }
- }}
+ }
 
 static void check_xrm(void)
 {__unsafe { 
@@ -93,7 +94,9 @@ static void check_xrm(void)
 /* ------------------------------------------------ display-dependent checks */
 
 static Bool any_event(Display *d, XEvent *e, XPointer a)
-{__unsafe {  (void)d; (void)e; (void)a; return True;  }}
+{
+ (void)d; (void)e; (void)a; return True;
+ }
 
 static void drain(Display *d)
 {__unsafe { 
@@ -103,7 +106,9 @@ static void drain(Display *d)
  }}
 
 static unsigned long pix(XImage *im, int x, int y)
-{__unsafe {  return XGetPixel(im, x, y) & 0xffffff;  }}
+{
+ return XGetPixel(im, x, y) & 0xffffff;
+ }
 
 static void check_properties(Display *d, Window win)
 {__unsafe { 
@@ -246,7 +251,8 @@ static void check_text_apis(Display *d, Window win)
  }}
 
 static void check_drawing(Display *d, Window root)
-{__unsafe { 
+{
+
     Pixmap pm = XCreatePixmap(d, root, 40, 40, 24);
     GC gc = XCreateGC(d, pm, 0, NULL);
     XSetForeground(d, gc, 0xffffff);
@@ -286,10 +292,11 @@ static void check_drawing(Display *d, Window root)
     }
     XFreeGC(d, gc);
     XFreePixmap(d, pm);
- }}
+ }
 
 static void check_fonts(Display *d, Window root)
-{__unsafe { 
+{
+
     Pixmap pm = XCreatePixmap(d, root, 60, 20, 24);
 
     /* GCs created without a font share one default font. */
@@ -326,32 +333,35 @@ static void check_fonts(Display *d, Window root)
     XFreeGC(d, g1);
     XFreeGC(d, g2);
     XFreePixmap(d, pm);
- }}
+ }
 
 /* ---------------------------------------------- core drawing semantics */
 
 static Pixmap filled_pixmap(Display *d, Window root, int w, int h,
                             unsigned long pixel)
-{__unsafe { 
+{
+
     Pixmap pm = XCreatePixmap(d, root, w, h, 24);
     GC gc = XCreateGC(d, pm, 0, NULL);
     XSetForeground(d, gc, pixel);
     XFillRectangle(d, pm, gc, 0, 0, w, h);
     XFreeGC(d, gc);
     return pm;
- }}
+ }
 
 static unsigned long pixel_at(Display *d, Drawable dr, int x, int y)
-{__unsafe { 
+{
+
     XImage *__single im = ((XImage *__single)(XGetImage(d, dr, x, y, 1, 1, AllPlanes, ZPixmap)));
     if (!im) return 0xdeadbeef;
     unsigned long v = pix(im, 0, 0);
     XDestroyImage(im);
     return v;
- }}
+ }
 
 static void check_raster_ops(Display *d, Window root)
-{__unsafe { 
+{
+
     Pixmap pm = filled_pixmap(d, root, 20, 20, 0x123456);
     GC gc = XCreateGC(d, pm, 0, NULL);
 
@@ -412,7 +422,7 @@ static void check_raster_ops(Display *d, Window root)
 
     XFreeGC(d, gc);
     XFreePixmap(d, pm);
- }}
+ }
 
 static void check_copies(Display *d, Window root)
 {__unsafe { 
@@ -825,7 +835,8 @@ static void check_font_sets(Display *d)
  }}
 
 static void run_display_checks(Display *d)
-{__unsafe { 
+{
+
     Window root = XDefaultRootWindow(d);
     Window win = XCreateSimpleWindow(d, root, 0, 0, 50, 50, 0, 0, 0);
     check_properties(d, win);
@@ -843,7 +854,7 @@ static void run_display_checks(Display *d)
     check_thin_line_ends(d, root);
     check_image_text(d, root);
     XDestroyWindow(d, win);
- }}
+ }
 
 int main(void)
 {__unsafe { 

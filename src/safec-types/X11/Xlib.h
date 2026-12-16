@@ -156,6 +156,15 @@ int XDrawLine(Display *dpy, Drawable d, GC gc, int x1, int y1,
 Pixmap XCreatePixmap(Display *dpy, Drawable d, unsigned int width,
                      unsigned int height, unsigned int depth);
 int XFreePixmap(Display *dpy, Pixmap pixmap);
+int XDrawArc(Display *dpy, Drawable d, GC gc, int x, int y,
+             unsigned int width, unsigned int height, int angle1, int angle2);
+int XFillArc(Display *dpy, Drawable d, GC gc, int x, int y,
+             unsigned int width, unsigned int height, int angle1, int angle2);
+int XFreeFont(Display *dpy, XFontStruct *font_struct);
+int XSetFont(Display *dpy, GC gc, Font font);
+int XCopyGC(Display *dpy, GC src, unsigned long mask, GC dest);
+Status XGetGCValues(Display *dpy, GC gc, unsigned long mask,
+                    XGCValues *values_return);
 int XDrawLines(Display *dpy, Drawable d, GC gc,
                XPoint *__counted_by_or_null(n) points, int n, int mode);
 int XDrawSegments(Display *dpy, Drawable d, GC gc,
