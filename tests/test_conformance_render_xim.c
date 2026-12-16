@@ -175,9 +175,10 @@ static void test_render_ops_and_transforms(Display *d)
  }}
 
 static void dummy_preedit_cb(XIC ic, XPointer client_data, XPointer call_data)
-{__unsafe { 
+{
+
     (void)ic; (void)client_data; (void)call_data;
- }}
+ }
 
 static void test_xim_and_xic(Display *d)
 {__unsafe { 

@@ -511,13 +511,13 @@ static void check_reparent_popup(Display *d, Window root)
 static int getaddrinfo_calls;
 
 int getaddrinfo(const char *node, const char *service,
-                const struct addrinfo *hints, struct addrinfo **res)
-{__unsafe { 
+                const struct addrinfo *hints, struct addrinfo *_Nullable *res)
+{
     (void)node; (void)service; (void)hints;
     getaddrinfo_calls++;
     if (res) *res = NULL;
     return EAI_NONAME;
- }}
+ }
 
 static void check_xcb(Display *d)
 {

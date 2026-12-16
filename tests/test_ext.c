@@ -43,7 +43,8 @@ static void check_sync_values(void)
  }
 
 static void check_regions(Display *d)
-{__unsafe { 
+{
+
     XRectangle r1 = { 0, 0, 10, 10 }, r2 = { 5, 0, 10, 10 };
     XserverRegion a = XFixesCreateRegion(d, &r1, 1);
     XserverRegion b = XFixesCreateRegion(d, &r2, 1);
@@ -70,7 +71,7 @@ static void check_regions(Display *d)
     XFixesDestroyRegion(d, a);
     XFixesDestroyRegion(d, b);
     XFixesDestroyRegion(d, u);
- }}
+ }
 
 static int damage_base;
 

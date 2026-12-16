@@ -17,11 +17,11 @@
    4 src/xlib/display.c
   10 src/xlib/dnd.c
    1 src/xlib/drawing.c
-  13 src/xlib/event.c
+  10 src/xlib/event.c
    1 src/xlib/extension.c
    5 src/xlib/fdio.c
    5 src/xlib/font.c
-   8 src/xlib/image.c
+   7 src/xlib/image.c
    7 src/xlib/input.c
    5 src/xlib/internal.h
    3 src/xlib/keyboard.c
@@ -62,19 +62,19 @@
    6 tests/test_conformance_core.c
    5 tests/test_conformance_ext.c
    6 tests/test_conformance_input_draw.c
-   4 tests/test_conformance_render_xim.c
+   3 tests/test_conformance_render_xim.c
    5 tests/test_conformance_x11_core.c
    4 tests/test_conformance_xkb_misc.c
   13 tests/test_core.c
    3 tests/test_draw.c
-   4 tests/test_ext.c
+   3 tests/test_ext.c
    2 tests/test_global_pointer.c
   34 tests/test_internal.c
    1 tests/test_popup.c
    1 tests/test_props.c
    6 tests/test_render_extra.c
    2 tests/test_repeat.c
-   8 tests/test_security.c
+   7 tests/test_security.c
    1 tests/test_session.c
    2 tests/test_wheel.c
    4 tests/test_xcursor_xft.c

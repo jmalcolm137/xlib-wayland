@@ -471,8 +471,8 @@ Pixmap XCreatePixmapFromBitmapData(Display *d, Drawable dr, char *data,
 /* -------------------------------------------------------- XBM file I/O */
 
 /* Parses legacy XBM text with raw string/pointer scans and hex conversion. */
-static int parse_xbm(_Xconst char *data, int *w, int *h, char **bits_out,
-                     int *xhot, int *yhot)
+static int parse_xbm(_Xconst char *__null_terminated data _Noescape, int *w,
+                     int *h, char *_Nullable *bits_out, int *xhot, int *yhot)
 {__unsafe { 
     const char *__single p = mw_cstr(data);
     int bw = 0, bh = 0, nbytes = 0, xh = -1, yh = -1;
@@ -529,7 +529,8 @@ static int parse_xbm(_Xconst char *data, int *w, int *h, char **bits_out,
 int XReadBitmapFileData(_Xconst char *__null_terminated filename, unsigned int *width,
                         unsigned int *height, unsigned char *_Nullable *data,
                         int *_Nullable x_hot, int *_Nullable y_hot)
-{__unsafe { 
+{
+
     FILE *__single f = ((FILE *__single)(fopen(filename, "rb")));
     if (!f) return BitmapOpenFailed;
     if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return BitmapFileInvalid; }
@@ -538,12 +539,12 @@ int XReadBitmapFileData(_Xconst char *__null_terminated filename, unsigned int *
      * so a hostile path (/dev/zero, a huge file) cannot exhaust memory. */
     if (sz < 0 || sz > (64L << 20)) { fclose(f); return BitmapFileInvalid; }
     fseek(f, 0, SEEK_SET);
-    char *__single buf = mw_v(malloc((size_t)sz + 1));
+    char *__bidi_indexable buf = malloc((size_t)sz + 1);
     if (!buf) { fclose(f); return BitmapNoMemory; }
     size_t rd = fread(buf, 1, (size_t)sz, f);
-    ((char *__unsafe_indexable)(buf))[rd] = 0;
+    buf[rd] = 0;
     fclose(f);
-    int w = 0, h = 0, xh = -1, yh = -1; char *__single bits = mw_cstr(NULL);
+    int w = 0, h = 0, xh = -1, yh = -1; char *__single _Nullable bits = NULL;
     int r = parse_xbm(buf, &w, &h, &bits, &xh, &yh);
     free(buf);
     if (r != 0) return BitmapFileInvalid;
@@ -552,7 +553,7 @@ int XReadBitmapFileData(_Xconst char *__null_terminated filename, unsigned int *
     if (x_hot) *x_hot = xh;
     if (y_hot) *y_hot = yh;
     return BitmapSuccess;
- }}
+ }
 
 int XReadBitmapFile(Display *d, Drawable dr, _Xconst char *filename,
                     unsigned int *width, unsigned int *height, Pixmap *bitmap,

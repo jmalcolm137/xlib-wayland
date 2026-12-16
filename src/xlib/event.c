@@ -56,11 +56,11 @@ int mw_io_error(Display *d, const char *__null_terminated _Nullable reason)
  }
 
 /* Typed view of the display's raw unchecked error-ring storage. */
-__unsafe static XErrorEvent *__single _Nullable errq_at(XDisplayImpl *dp, int i)
+static XErrorEvent *__single _Nullable errq_at(XDisplayImpl *dp, int i)
 {
     if (!dp->errq || dp->errq_cap <= 0) return NULL;
     int idx = (i % dp->errq_cap + dp->errq_cap) % dp->errq_cap;
-    return __unsafe_forge_single(XErrorEvent *, ((XErrorEvent *__unsafe_indexable)dp->errq) + idx);
+    return &dp->errq[idx];
 }
 
 /* Error delivery stores XErrorEvent records in the display's raw unchecked
@@ -85,9 +85,10 @@ void mw_deliver_error(Display *d, int code, int request, int minor,
         return;
     }
     if (!dp->errq) {
-        dp->errq = calloc(16, sizeof *dp->errq);
-        if (!dp->errq) return;
+        XErrorEvent *eq = calloc(16, sizeof *eq);
+        if (!eq) return;
         dp->errq_cap = 16;
+        dp->errq = eq;
     }
     XErrorEvent *__single e = errq_at(dp, dp->errq_head + dp->errq_count);
     if (!e) return;
@@ -187,29 +188,31 @@ static size_t mw_event_size(int type)
  * its cookie pointer bookkeeping in these audited helpers. */
 /* Make room for one more event.  False only when memory runs out. */
 static bool queue_reserve(XDisplayImpl *dp)
-{__unsafe { 
+{
     if (!dp->queue) {
-        dp->queue = calloc(256, sizeof(XEvent));
-        if (!dp->queue) return false;
+        XEvent *q = calloc(256, sizeof(XEvent));
+        if (!q) return false;
+        dp->queue = q;
         dp->qcap = 256;
     }
     if (dp->qcount < dp->qcap) return true;
     int ncap = dp->qcap * 2;
-    XEvent *__single nq = ((XEvent *__single)(calloc((size_t)ncap, sizeof(XEvent))));
+    XEvent *__bidi_indexable nq = calloc((size_t)ncap, sizeof(XEvent));
     if (!nq) return false;
     for (int i = 0; i < dp->qcount; i++)
-        ((XEvent *__unsafe_indexable)(nq))[i] = ((XEvent *__unsafe_indexable)(dp->queue))[(dp->qhead + i) % dp->qcap];
+        nq[i] = dp->queue[(dp->qhead + i) % dp->qcap];
     free(dp->queue);
-    dp->queue = nq;
     dp->qcap = ncap;
+    dp->queue = nq;
     dp->qhead = 0;
     return true;
- }}
+ }
 
 static XEvent *queue_at(XDisplayImpl *dp, int i)
-{__unsafe { 
-    return ((XEvent *)mw_forge(&((XEvent *__unsafe_indexable)(dp->queue))[(dp->qhead + i) % dp->qcap]));
- }}
+{
+    if (!dp->queue || dp->qcap <= 0) abort();
+    return &dp->queue[(dp->qhead + i) % dp->qcap];
+ }
 
 /* Copy out and remove the i-th queued event, keeping the rest in order and
  * QLength() (dp->qlen, read directly by the macro) in step. */

@@ -704,13 +704,13 @@ typedef struct _XDisplay {
     char                       *_Unchecked _Nullable atom_buf;     /* names of interned atoms */
 
     /* event queue */
-    XEvent                     *_Unchecked _Nullable queue;
+    XEvent                     *__counted_by_or_null(qcap) _Nullable queue;
     int                         qcap;
     int                         qhead;
     int                         qcount;
 
     /* error handling */
-    XErrorEvent                *_Unchecked _Nullable errq;
+    XErrorEvent                *__counted_by_or_null(errq_cap) _Nullable errq;
     int                         errq_cap, errq_head, errq_count;
 
     /* keymap */
