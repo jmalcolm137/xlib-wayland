@@ -11,7 +11,15 @@
 
 /* ------------------------------------------------------------- registry */
 
-static size_t hash_id(XID id, size_t cap) {__unsafe {  return (size_t)((id * 2654435761u) & (cap - 1));  }}
+/* The display object table is a legacy open-addressed XID table stored in the
+ * internal display as an unchecked pointer.  Growth, probing, deletion and
+ * lookup operate on those raw entries in the audited blocks below; every
+ * caller still receives checked typed lookups through the helpers below. */
+
+static size_t hash_id(XID id, size_t cap)
+{
+    return (size_t)((id * 2654435761u) & (cap - 1));
+ }
 
 static void table_grow(Display *d)
 {__unsafe { 
@@ -92,20 +100,24 @@ void *mw_lookup(Display *d, XID id, MwObjKind kind)
     return NULL;
  }}
 
-XID mw_alloc_id(Display *d) {__unsafe {  return MWD(d)->next_id++;  }}
+XID mw_alloc_id(Display *d)
+{
+    return MWD(d)->next_id++;
+ }
 
 /* The HiDPI device scale for the display, always >= 1.  Wayland surfaces are
  * rendered at this many physical pixels per logical pixel and the matching
  * wl_surface buffer scale is advertised to the compositor.  Derived from
  * wl_output.scale (see wl.c); 1 on a non-HiDPI output. */
 int mw_display_scale(Display *d)
-{__unsafe { 
+{
     int s = MWD(d)->output_scale;
     if (s < 1) s = 1;
     if (s > 4) s = 4;   /* the compositor never offers more; clamp defensively */
     return s;
- }}
+ }
 
+/* Typed casts over the type-erased object lookup stay at this registry edge. */
 MwWindow   *mw_window(Display *d, Window w)       {__unsafe {  return mw_lookup(d, w, MW_OBJ_WINDOW);  }}
 MwPixmap   *mw_pixmap(Display *d, Pixmap p)       {__unsafe {  return mw_lookup(d, p, MW_OBJ_PIXMAP);  }}
 MwXFont    *mw_font(Display *d, Font f)
@@ -131,8 +143,13 @@ static pthread_mutex_t display_list_lock = PTHREAD_MUTEX_INITIALIZER;
 /* XAllocID is the macro (*dpy->resource_alloc)(dpy).  Ecosystem libraries --
  * libXrender above all -- allocate their object ids through it, so the field
  * must hold a real function or they call through NULL. */
-static XID mw_display_resource_alloc(Display *d) {__unsafe {  return mw_alloc_id(d);  }}
+static XID mw_display_resource_alloc(Display *d)
+{
+    return mw_alloc_id(d);
+ }
 
+/* Display construction initializes the Xlib ABI prefix, fixed screen/visual
+ * arrays, output buffer and pthread lock in one ordered lifecycle block. */
 Display *XOpenDisplay(_Xconst char *display_name)
 {__unsafe { 
     if (mw_raster_init() != 0) return NULL;
@@ -380,6 +397,9 @@ Display *XOpenDisplay(_Xconst char *display_name)
     return d;
  }}
 
+/* Teardown unwinds the ABI object table and subsystem close hooks in a strict
+ * order while concurrently racing open-display list removal; keep the whole
+ * lifecycle sequence in this audited block. */
 int XCloseDisplay(Display *d)
 {__unsafe { 
     if (!d) return 1;
@@ -516,28 +536,35 @@ int XCloseDisplay(Display *d)
 
 /* --------------------------------------------------------- misc server ops */
 
-char *XDisplayName(_Xconst char *string)
-{__unsafe { 
+char *XDisplayName(_Xconst char *__null_terminated _Nullable string)
+{
     if (string && *string) return mw_cstr(string);
-    char *__single w = mw_cstr(mw_getenv("WAYLAND_DISPLAY"));
-    if (w) return w;
-    return mw_getenv("DISPLAY");
- }}
+    const char *__null_terminated _Nullable w = getenv("WAYLAND_DISPLAY");
+    if (w) return mw_cstr(w);
+    const char *__null_terminated _Nullable d = getenv("DISPLAY");
+    return d ? mw_cstr(d) : NULL;
+ }
 
-int XSetCloseDownMode(Display *d, int mode) {__unsafe {  (void)d; (void)mode; return 0;  }}
+int XSetCloseDownMode(Display *d, int mode)
+{  (void)d; (void)mode; return 0;  }
 
-int XScreenNumberOfScreen(Screen *screen) {__unsafe {  (void)screen; return 0;  }}
-Screen *XScreenOfDisplay(Display *d, int scr) {__unsafe {  (void)scr; return MWSCR(d);  }}
-Display *XDisplayOfScreen(Screen *s) {__unsafe {  return s->display;  }}
-VisualID XVisualIDFromVisual(Visual *v) {__unsafe {  return v->visualid;  }}
+int XScreenNumberOfScreen(Screen *screen)
+{  (void)screen; return 0;  }
+Screen *XScreenOfDisplay(Display *d, int scr)
+{  (void)scr; return MWSCR(d);  }
+Display *XDisplayOfScreen(Screen *s)
+{  return s->display;  }
+VisualID XVisualIDFromVisual(Visual *v)
+{  return v->visualid;  }
 
 /* How many motion events the server buffers for this client.  There is no
  * server-side event queue here, so report the value carried in the display
  * structure (zero, i.e. motion is not buffered); xdpyinfo prints it. */
-unsigned long XDisplayMotionBufferSize(Display *d) {__unsafe {  return MWD(d)->motion_buffer;  }}
+unsigned long XDisplayMotionBufferSize(Display *d)
+{  return MWD(d)->motion_buffer;  }
 
 int XFlush(Display *d)
-{__unsafe { 
+{
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     /* Dispatch any buffered extension requests (Render) before the commit. */
     mw_render_drain(d);
@@ -554,10 +581,10 @@ int XFlush(Display *d)
     mw_flush_damage_deferred(d);
     if (dp->wl_display) wl_display_flush(dp->wl_display);
     return 1;
- }}
+ }
 
 int XSync(Display *d, Bool discard)
-{__unsafe { 
+{
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     mw_render_drain(d);
     mw_dispatch_errors(d);
@@ -577,15 +604,17 @@ int XSync(Display *d, Bool discard)
         while (dp->qcount > 0) XNextEvent(d, &ev);
     }
     return 1;
- }}
+ }
 
 static int mw_sync_after_fn(Display *d)
-{__unsafe { 
+{
     return XSync(d, False);
- }}
+ }
 
+/* The legacy after_function hook is stored as a nullable function pointer
+ * slot; toggling it off (NULL) will move with a field nullability update. */
 int (*XSynchronize(Display *d, Bool on)) (Display *)
-{__unsafe { 
+{__unsafe {
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     int (*old)(Display *) = dp->after_fn;
     dp->syncing = on;
@@ -594,53 +623,67 @@ int (*XSynchronize(Display *d, Bool on)) (Display *)
  }}
 
 int (*XSetErrorHandler(int (*handler)(Display *, XErrorEvent *)))(Display *, XErrorEvent *)
-{__unsafe { 
+{
     XErrorHandler old = mw_error_handler();
     mw_set_error_handler(handler);
     return old;
- }}
+ }
 
 int (*XSetIOErrorHandler(int (*handler)(Display *)))(Display *)
-{__unsafe { 
+{
     XIOErrorHandler old = mw_io_error_handler_get();
     mw_set_io_error_handler(handler);
     return old;
- }}
+ }
 
-int XGetErrorText(Display *d, int code, char *buffer, int length)
-{__unsafe { 
+int XGetErrorText(Display *d, int code, char *_Nullable buffer, int length)
+{
     (void)d;
     if (!buffer || length <= 0) return 0;
     snprintf(buffer, (size_t)length, "X error %d", code);
     return 0;
- }}
+ }
 
-int XGetErrorDatabaseText(Display *d, _Xconst char *name, _Xconst char *msg,
-                          _Xconst char *def, char *buf, int len)
-{__unsafe { 
+int XGetErrorDatabaseText(Display *d, _Xconst char *__null_terminated _Nullable name,
+                          _Xconst char *__null_terminated _Nullable msg,
+                          _Xconst char *__null_terminated _Nullable def,
+                          char *_Nullable buf, int len)
+{
     (void)d; (void)name; (void)msg;
     if (!buf || len <= 0) return 0;
     snprintf(buf, (size_t)len, "%s", def ? def : "");
     return 0;
- }}
+ }
 
-char *XResourceManagerString(Display *d) {__unsafe {  return MWD(d)->xdefaults;  }}
-char *XScreenResourceString(Screen *screen) {__unsafe {  (void)screen; return NULL;  }}
+char *XResourceManagerString(Display *d)
+{  return MWD(d)->xdefaults;  }
+char *XScreenResourceString(Screen *screen)
+{  (void)screen; return NULL;  }
 
-long XMaxRequestSize(Display *d) {__unsafe {  return (long)MWD(d)->max_request_size;  }}
-long XExtendedMaxRequestSize(Display *d) {__unsafe {  (void)d; return 0;  }}
-unsigned long XLastKnownRequestProcessed(Display *d) {__unsafe {  return MWD(d)->last_request_read;  }}
-unsigned long XNextRequest(Display *d) {__unsafe {  return MWD(d)->request + 1;  }}   /* only looks */
+long XMaxRequestSize(Display *d)
+{  return (long)MWD(d)->max_request_size;  }
+long XExtendedMaxRequestSize(Display *d)
+{  (void)d; return 0;  }
+unsigned long XLastKnownRequestProcessed(Display *d)
+{  return MWD(d)->last_request_read;  }
+unsigned long XNextRequest(Display *d)
+{  return MWD(d)->request + 1;  }   /* only looks */   /* only looks */
 
-int XBell(Display *d, int percent) {__unsafe {  (void)d; (void)percent; return 1;  }}
-int XKillClient(Display *d, XID resource) {__unsafe {  (void)d; (void)resource; return 0;  }}
-int XUngrabServer(Display *d) {__unsafe {  (void)d; return 1;  }}
-int XGrabServer(Display *d) {__unsafe {  (void)d; return 1;  }}
+int XBell(Display *d, int percent)
+{  (void)d; (void)percent; return 1;  }
+int XKillClient(Display *d, XID resource)
+{  (void)d; (void)resource; return 0;  }
+int XUngrabServer(Display *d)
+{  (void)d; return 1;  }
+int XGrabServer(Display *d)
+{  (void)d; return 1;  }
 
 int XAddConnectionWatch(Display *d, XConnectionWatchProc proc, XPointer data)
-{__unsafe {  (void)d; (void)proc; (void)data; return 1;  }}
+{  (void)d; (void)proc; (void)data; return 1;  }
 void XRemoveConnectionWatch(Display *d, XConnectionWatchProc proc, XPointer data)
-{__unsafe {  (void)d; (void)proc; (void)data;  }}
-void XProcessInternalConnection(Display *d, int fd) {__unsafe {  (void)d; (void)fd;  }}
-int XInternalConnectionNumbers(Display *d, int **fd, int *n)
-{__unsafe {  (void)d; if (fd) *fd = NULL; if (n) *n = 0; return 1;  }}
+{  (void)d; (void)proc; (void)data;  }
+void XProcessInternalConnection(Display *d, int fd)
+{  (void)d; (void)fd;  }
+int XInternalConnectionNumbers(Display *d,
+                               int *_Nullable *_Nullable fd, int *_Nullable n)
+{  (void)d; if (fd) *fd = NULL; if (n) *n = 0; return 1;  }

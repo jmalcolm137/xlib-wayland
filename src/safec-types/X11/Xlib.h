@@ -25,6 +25,12 @@ int XGetWindowProperty(Display *dpy, Window w, Atom property,
                        unsigned char *_Nullable *prop_return);
 int XSetSelectionOwner(Display *dpy, Atom selection, Window owner, Time time);
 Window XGetSelectionOwner(Display *dpy, Atom selection);
+char *_Nullable XDisplayName(_Xconst char *__null_terminated _Nullable string);
+char *_Nullable XResourceManagerString(Display *dpy);
+char *_Nullable XScreenResourceString(Screen *screen);
+int XInternalConnectionNumbers(Display *dpy,
+                               int *_Nullable *_Nullable fd, int *_Nullable n);
+int XNextEvent(Display *dpy, XEvent *event_return);
 int XConvertSelection(Display *dpy, Atom selection, Atom target, Atom property,
                       Window requestor, Time time);
 

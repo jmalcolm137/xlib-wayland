@@ -15,7 +15,7 @@
    8 src/xlib/compat.c
    1 src/xlib/context.c
    6 src/xlib/cursor.c
-  44 src/xlib/display.c
+  12 src/xlib/display.c
   13 src/xlib/dnd.c
    5 src/xlib/drawing.c
   45 src/xlib/event.c
