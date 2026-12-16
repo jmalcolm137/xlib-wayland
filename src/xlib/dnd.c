@@ -271,26 +271,41 @@ static int targets_at(Display *d, Window mw, unsigned idx,
  * buffers and XClientMessageEvent; these small audited codec helpers own the
  * packed-word stores and the XEvent union send boundary. */
 
+/* Raw byte store helper for fixed-width little-endian message fields. */
+__unsafe static void put_byte(unsigned char *p, size_t off, unsigned char v)
+{
+    ((unsigned char *__unsafe_indexable)p)[off] = v;
+}
+static void put16_at(unsigned char *p, size_t off, unsigned v)
+{
+    put_byte(p, off, (unsigned char)(v & 0xff));
+    put_byte(p, off + 1, (unsigned char)((v >> 8) & 0xff));
+}
+static void put32_at(unsigned char *p, size_t off, unsigned long v)
+{
+    put_byte(p, off, (unsigned char)(v & 0xff));
+    put_byte(p, off + 1, (unsigned char)((v >> 8) & 0xff));
+    put_byte(p, off + 2, (unsigned char)((v >> 16) & 0xff));
+    put_byte(p, off + 3, (unsigned char)((v >> 24) & 0xff));
+}
 static void put16(unsigned char *p, unsigned v)
-{__unsafe {  ((unsigned char *__unsafe_indexable)(p))[0] = (unsigned char)(v & 0xff); ((unsigned char *__unsafe_indexable)(p))[1] = (unsigned char)((v >> 8) & 0xff);  }}
-
+{
+    put16_at(p, 0, v);
+ }
 static void put32(unsigned char *p, unsigned long v)
-{__unsafe { 
-    ((unsigned char *__unsafe_indexable)(p))[0] = (unsigned char)(v & 0xff);
-    ((unsigned char *__unsafe_indexable)(p))[1] = (unsigned char)((v >> 8) & 0xff);
-    ((unsigned char *__unsafe_indexable)(p))[2] = (unsigned char)((v >> 16) & 0xff);
-    ((unsigned char *__unsafe_indexable)(p))[3] = (unsigned char)((v >> 24) & 0xff);
- }}
+{
+    put32_at(p, 0, v);
+ }
 
 /* Fill the common 6-byte ICC header of a Motif message buffer. */
 static void icc_header(unsigned char *m, int type, int originator,
                        unsigned flags, Time t)
-{__unsafe { 
-    ((unsigned char *__unsafe_indexable)(m))[0] = (unsigned char)(type | (originator ? ICC_ORIGINATOR_RECEIVER : 0));
-    ((unsigned char *__unsafe_indexable)(m))[1] = ICC_BYTE_ORDER;
-    put16(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(m)) + (2)))), flags);
-    put32(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(m)) + (4)))), (unsigned long)t);
- }}
+{
+    put_byte(m, 0, (unsigned char)(type | (originator ? ICC_ORIGINATOR_RECEIVER : 0)));
+    put_byte(m, 1, ICC_BYTE_ORDER);
+    put16_at(m, 2, flags);
+    put32_at(m, 4, (unsigned long)t);
+ }
 
 static unsigned icc_flags(int site_status, int operation, int operations)
 {
@@ -323,8 +338,8 @@ static void write_initiator_info(Display *d, MwDnd *x, unsigned targets_index)
     unsigned char info[8];
     info[0] = ICC_BYTE_ORDER;
     info[1] = ICC_PROTOCOL_VERSION;
-    put16(info + 2, targets_index);
-    put32(info + 4, (unsigned long)x->icc);
+    put16_at(info, 2, targets_index);
+    put32_at(info, 4, (unsigned long)x->icc);
     XChangeProperty(d, x->src_win, x->icc, a_motif_init_info(d), 8,
                     PropModeReplace, info, (int)sizeof info);
  }

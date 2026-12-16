@@ -1137,7 +1137,7 @@ const char *__null_terminated _Nullable mw_secure_getenv(const char *__null_term
 void      mw_wl_string(char *__counted_by(n) out, size_t n,
                        const char *_Nullable in, bool latin1);
 #define   MW_WL_STRING_MAX 1024
-XImage   *mw_create_image_alloc(Display *d, Visual *visual, unsigned int depth,
+XImage   *_Nullable mw_create_image_alloc(Display *d, Visual *visual, unsigned int depth,
                                 int format, unsigned int width,
                                 unsigned int height, int bitmap_pad);
 int       mw_draw_utf8(Display *d, Drawable dr, GC gc, int x, int y,

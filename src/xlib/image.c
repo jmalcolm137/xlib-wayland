@@ -124,7 +124,7 @@ static void set_funcs(XImage *img)
 XImage *XCreateImage(Display *d, Visual *visual, unsigned int depth, int format,
                      int offset, char *data, unsigned int width,
                      unsigned int height, int bitmap_pad, int bytes_per_line)
-{__unsafe { 
+{
     /* Reject geometry the pixel accessors cannot address safely: the X
      * protocol caps sizes at 16 bits, depth must be a real pixel depth (the
      * planar path shifts by depth-1), and a pad below one byte would make
@@ -170,14 +170,14 @@ XImage *XCreateImage(Display *d, Visual *visual, unsigned int depth, int format,
     img->obdata = NULL;
     set_funcs(img);
     return img;
- }}
+ }
 
 /* An image with its own zeroed pixels (XGetImage, XSubImage, MIT-SHM). */
 /* Allocates caller-zeroed raw XImage pixel memory. */
-XImage *mw_create_image_alloc(Display *d, Visual *visual, unsigned int depth,
+XImage *_Nullable mw_create_image_alloc(Display *d, Visual *visual, unsigned int depth,
                               int format, unsigned int width,
                               unsigned int height, int bitmap_pad)
-{__unsafe { 
+{
     XImage *__single img = ((XImage *__single)(XCreateImage(d, visual, depth, format, 0, NULL, width,
                                height, bitmap_pad, 0)));
     if (!img) return NULL;
@@ -185,7 +185,7 @@ XImage *mw_create_image_alloc(Display *d, Visual *visual, unsigned int depth,
     img->data = calloc((size_t)img->bytes_per_line * (height ? height : 1) * planes, 1);
     if (!img->data) { free(img); return NULL; }
     return img;
- }}
+ }
 
 static XImage *img_create_image(struct _XDisplay *d, Visual *v, unsigned int depth,
                                 int format, int offset, char *data,

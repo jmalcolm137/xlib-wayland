@@ -16,13 +16,13 @@
    1 src/xlib/context.c
    6 src/xlib/cursor.c
   12 src/xlib/display.c
-  13 src/xlib/dnd.c
+  11 src/xlib/dnd.c
    5 src/xlib/drawing.c
   15 src/xlib/event.c
    3 src/xlib/extension.c
    5 src/xlib/fdio.c
    7 src/xlib/font.c
-  15 src/xlib/image.c
+  13 src/xlib/image.c
    9 src/xlib/input.c
    4 src/xlib/keyboard.c
   13 src/xlib/keymap.c
