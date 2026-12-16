@@ -118,21 +118,12 @@ struct _XIC {
     struct _XIC  *_Nullable next_ic;          /* in im->ics */
 };
 
-/* Wayland text-input callbacks deliver type-erased void * user data for the
- * display; restore the concrete type at this audited callback boundary. */
-__unsafe static Display *xim_display(void *data)
-{
-    return (Display *)data;
-}
-
 /* Wayland protocol listener registration takes type-erased callback data. */
 #define XIM_ADD_LISTENER(fn, ...) do { __unsafe { (void)fn(__VA_ARGS__); } } while (0)
 
 /* XIM attribute lists pack typed pointers into legacy long values. */
 #define XIM_FORGE(type, v) \
     ({ type __r; __unsafe { __r = __unsafe_forge_single(type, (void *)(uintptr_t)(v)); } __r; })
-/* Legacy attribute pointer packed into long. */
-__unsafe static void *xim_value_ptr(long v) { return __unsafe_forge_single(void *, (void *)(uintptr_t)v); }
 /* Display's active text-input IC is stored as a type-erased void * slot. */
 __unsafe static struct _XIC *xim_display_ic(Display *d)
 {
@@ -147,11 +138,6 @@ __unsafe static void xim_set_display_ic(Display *d, struct _XIC *_Nullable ic)
     dp->text_input_ic = ic;
 }
 
-/* Advances a sentinel-terminated legacy MwArg array. */
-__unsafe static const MwArg *xim_arg_next(const MwArg *a)
-{
-    return __unsafe_forge_single(const MwArg *, ((const MwArg *__unsafe_indexable)a) + 1);
-}
 /* Stores a typed getter result through the legacy raw output pointer. */
 __unsafe static void xim_out_value(void *__single out, const void *__single src, size_t n)
 {
@@ -306,7 +292,7 @@ static bool ic_key_known(const char *__null_terminated key)
 
 static void ic_apply_list(struct _XIC *ic, const MwArg *list, int context)
 {
-    for (const MwArg *it = list; it && it->name; it = xim_arg_next(it))
+    for (const MwArg *it = list; it && it->name; it = XIM_FORGE(const MwArg *, (uintptr_t)it + sizeof *it))
         ic_apply(ic, it->name, it->value, context);
  }
 
@@ -316,8 +302,8 @@ static void ic_apply_list(struct _XIC *ic, const MwArg *list, int context)
  * legacy raw pointers. */
 static void ic_fill_preedit(struct _XIC *ic, const MwArg *list)
 {
-    for (const MwArg *it = list; it && it->name; it = xim_arg_next(it)) {
-        void *__single out = xim_value_ptr(it->value);
+    for (const MwArg *it = list; it && it->name; it = XIM_FORGE(const MwArg *, (uintptr_t)it + sizeof *it)) {
+        char *__single out = XIM_FORGE(char *, it->value);
         if (!out) continue;
         if (KEYEQ(it->name, XNPreeditState)) {
             XIMPreeditState v = ic->preedit_active ? XIMPreeditEnable
@@ -351,8 +337,8 @@ static void ic_fill_preedit(struct _XIC *ic, const MwArg *list)
  * legacy raw pointers. */
 static void ic_fill_status(struct _XIC *ic, const MwArg *list)
 {
-    for (const MwArg *it = list; it && it->name; it = xim_arg_next(it)) {
-        void *__single out = xim_value_ptr(it->value);
+    for (const MwArg *it = list; it && it->name; it = XIM_FORGE(const MwArg *, (uintptr_t)it + sizeof *it)) {
+        char *__single out = XIM_FORGE(char *, it->value);
         if (!out) continue;
         if (KEYEQ(it->name, XNArea)) {
             XRectangle *__single r = ((XRectangle *__single)(malloc(sizeof *r)));
@@ -579,7 +565,7 @@ static void ti_disable(Display *d)
 static void ti_enter(void *data, struct zwp_text_input_v3 *ti, struct wl_surface *s)
 {
     (void)ti; (void)s;
-    Display *__single d = xim_display(data);
+    Display *__single d = XIM_FORGE(Display *, data);
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     dp->text_input_entered = true;
     if (MW_TRACE()) fprintf(stderr, "MW: XIM ti_enter\n");
@@ -595,7 +581,7 @@ static void ti_enter(void *data, struct zwp_text_input_v3 *ti, struct wl_surface
 static void ti_leave(void *data, struct zwp_text_input_v3 *ti, struct wl_surface *s)
 {
     (void)ti; (void)s;
-    Display *__single d = xim_display(data);
+    Display *__single d = XIM_FORGE(Display *, data);
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     dp->text_input_entered = false;
     struct _XIC *__single ic = xim_display_ic(d);
@@ -611,7 +597,7 @@ static void ti_preedit_string(void *data, struct zwp_text_input_v3 *ti,
                               int32_t cursor_end)
 {
     (void)ti;
-    Display *__single d = xim_display(data);
+    Display *__single d = XIM_FORGE(Display *, data);
     struct _XIC *__single ic = xim_display_ic(d);
     if (!ic) return;
     free(ic->pend.preedit);
@@ -625,7 +611,7 @@ static void ti_commit_string(void *data, struct zwp_text_input_v3 *ti,
                              const char *text)
 {
     (void)ti;
-    Display *__single d = xim_display(data);
+    Display *__single d = XIM_FORGE(Display *, data);
     struct _XIC *__single ic = xim_display_ic(d);
     if (!ic) return;
     free(ic->pend.commit);
@@ -637,7 +623,7 @@ static void ti_delete_surrounding_text(void *data, struct zwp_text_input_v3 *ti,
 {
 #define MW_XIM_DELETE_MAX 4096u
     (void)ti;
-    Display *__single d = xim_display(data);
+    Display *__single d = XIM_FORGE(Display *, data);
     struct _XIC *__single ic = xim_display_ic(d);
     if (!ic) return;
     if (before_length > MW_XIM_DELETE_MAX) before_length = MW_XIM_DELETE_MAX;
@@ -702,7 +688,7 @@ static void send_keys(Display *d, KeySym ks, uint32_t count)
 static void ti_done(void *data, struct zwp_text_input_v3 *ti, uint32_t serial)
 {
     (void)ti; (void)serial;
-    Display *__single d = xim_display(data);
+    Display *__single d = XIM_FORGE(Display *, data);
     struct _XIC *__single ic = xim_display_ic(d);
     if (!ic) return;
     if (ic->pend.before || ic->pend.after || ic->pend.commit)
@@ -950,8 +936,6 @@ void XDestroyIC(XIC xic)
 
 /* One XGetICValues item: `value` is where to store the attribute.  A nested
  * list is a list of more items to fill (not values to apply). */
-/* Legacy IC attribute getter writing through raw void* outputs and walking
- * nested MwArg lists. */
 static char *ic_get(struct _XIC *ic, const char *key, void *value)
 {__unsafe { 
     if (!value) return NULL;
