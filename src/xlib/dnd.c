@@ -73,69 +73,101 @@ enum {
 
 
 static int dnd_trace(void)
-{__unsafe { 
+{
     return MW_TRACE_DND();
- }}
+ }
 #define TR(...) do { if (dnd_trace()) { fprintf(stderr, "MWDND[%d] ", (int)getpid()); fprintf(stderr, __VA_ARGS__); } } while (0)
 
 static uint64_t dnd_now_ms(void)
-{__unsafe { 
+{
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (uint64_t)ts.tv_sec * 1000u + (uint64_t)(ts.tv_nsec / 1000000);
- }}
+ }
 
 /* ------------------------------------------------------------- atoms */
 
 static Atom a_motif_dnd_msg(Display *d)
-{__unsafe {  return mw_intern_atom(d, "_MOTIF_DRAG_AND_DROP_MESSAGE", False);  }}
+{  return mw_intern_atom(d, "_MOTIF_DRAG_AND_DROP_MESSAGE", False);  }
 static Atom a_motif_init_info(Display *d)
-{__unsafe {  return mw_intern_atom(d, "_MOTIF_DRAG_INITIATOR_INFO", False);  }}
+{  return mw_intern_atom(d, "_MOTIF_DRAG_INITIATOR_INFO", False);  }
 static Atom a_motif_targets(Display *d)
-{__unsafe {  return mw_intern_atom(d, "_MOTIF_DRAG_TARGETS", False);  }}
+{  return mw_intern_atom(d, "_MOTIF_DRAG_TARGETS", False);  }
 static Atom a_motif_window(Display *d)
-{__unsafe {  return mw_intern_atom(d, "_MOTIF_DRAG_WINDOW", False);  }}
+{  return mw_intern_atom(d, "_MOTIF_DRAG_WINDOW", False);  }
 static Atom a_utf8(Display *d)
-{__unsafe {  return mw_intern_atom(d, "UTF8_STRING", False);  }}
+{  return mw_intern_atom(d, "UTF8_STRING", False);  }
 static Atom a_targets(Display *d)
-{__unsafe {  return mw_intern_atom(d, "TARGETS", False);  }}
+{  return mw_intern_atom(d, "TARGETS", False);  }
 static Atom a_compound_text(Display *d)
-{__unsafe {  return mw_intern_atom(d, "COMPOUND_TEXT", False);  }}
+{  return mw_intern_atom(d, "COMPOUND_TEXT", False);  }
 static Atom a_text(Display *d)
-{__unsafe {  return mw_intern_atom(d, "TEXT", False);  }}
+{  return mw_intern_atom(d, "TEXT", False);  }
 static Atom a_transfer_success(Display *d)
-{__unsafe {  return mw_intern_atom(d, "XmTRANSFER_SUCCESS", False);  }}
+{  return mw_intern_atom(d, "XmTRANSFER_SUCCESS", False);  }
 static Atom a_transfer_failure(Display *d)
-{__unsafe {  return mw_intern_atom(d, "XmTRANSFER_FAILURE", False);  }}
+{  return mw_intern_atom(d, "XmTRANSFER_FAILURE", False);  }
 static Atom a_host_name(Display *d)
-{__unsafe {  return mw_intern_atom(d, "HOST_NAME", False);  }}
+{  return mw_intern_atom(d, "HOST_NAME", False);  }
 static Atom a_sun_host(Display *d)
-{__unsafe {  return mw_intern_atom(d, "_SUN_FILE_HOST_NAME", False);  }}
+{  return mw_intern_atom(d, "_SUN_FILE_HOST_NAME", False);  }
+
+/* Read the first 32-bit item from XGetWindowProperty format-32 data (longs).
+ * Xlib returns raw long-array storage without a byte count, so the audited
+ * 4-byte copy stays here. */
+__unsafe static uint32_t dnd_prop_u32(const unsigned char *data)
+{
+    uint32_t v = 0;
+    mw_memcpy(&v, data, 4);
+    return v;
+}
+
+/* Wayland callback data is Display * in this bridge. */
+__unsafe static Display *dnd_display(void *data)
+{
+    return (Display *)data;
+}
+
+/* Extract the 16-bit little-endian target index from raw property bytes. */
+__unsafe static unsigned dnd_target_index(const unsigned char *data)
+{
+    const unsigned char *__unsafe_indexable p =
+        (const unsigned char *__unsafe_indexable)data;
+    return (unsigned)(p[2] | ((unsigned)p[3] << 8));
+}
+
+/* View a NUL-terminated text result as bytes with an explicit length for
+ * XChangeProperty. */
+__unsafe static const unsigned char *dnd_str_bytes(const char *__null_terminated s,
+                                                   size_t n)
+{
+    return __unsafe_forge_bidi_indexable(const unsigned char *, s, n);
+}
+
+/* Wayland protocol wrappers register type-erased listener callbacks. */
+#define DND_ADD_LISTENER(fn, ...) do { __unsafe { (void)fn(__VA_ARGS__); } } while (0)
 
 /* ------------------------------------------------- Motif tables */
 
 /* Motif keeps a persistent drag window (an InputOnly child of the root) that
  * holds the shared atom and targets tables. */
 static Window motif_window(Display *d)
-{__unsafe { 
+{
     Atom prop = a_motif_window(d);
-    Atom type; int fmt; unsigned long n = 0, after = 0;
-    unsigned char *__single data = ((unsigned char *__single)(NULL));
+    unsigned long n = 0;
+    unsigned char *__single _Nullable data =
+        mw_prop_get(d, XDefaultRootWindow(d), prop, XA_WINDOW, 32, &n);
     Window w = None;
-    if (XGetWindowProperty(d, XDefaultRootWindow(d), prop, 0, 1, False, XA_WINDOW,
-                           &type, &fmt, &n, &after, &data) == Success && data) {
-        if (fmt == 32 && n >= 1) {
-            uint32_t v;
-            mw_memcpy(&v, data, 4);
-            w = (Window)v;
-        }
-        XFree(data);
-    }
+    if (data && n >= 1)
+        w = (Window)dnd_prop_u32(data);
+    free(data);
     return w;
- }}
+ }
 
 /* Read the targets table property.  Returns a malloc'd buffer and its length,
- * or NULL.  *count is the number of target lists. */
+ * or NULL.  *count is the number of target lists.  The property is untrusted
+ * wire-format bytes with a separately supplied length, so its initial field
+ * decoding stays in this audited block. */
 static unsigned char *targets_read(Display *d, Window mw, unsigned long *len,
                                    unsigned *count)
 {__unsafe { 
@@ -152,7 +184,9 @@ static unsigned char *targets_read(Display *d, Window mw, unsigned long *len,
     return data;
  }}
 
-/* Find (or append) a target list; returns its index, or -1. */
+/* Find (or append) a target list; returns its index, or -1.  Parsing and
+ * appending the packed little-endian Motif targets table uses raw offsets
+ * validated against `len`; keep that wire-format walk at this audited edge. */
 static int targets_index(Display *d, Window mw, const Atom *list, int n)
 {__unsafe { 
     unsigned long len = 0;
@@ -201,8 +235,10 @@ static int targets_index(Display *d, Window mw, const Atom *list, int n)
     return (int)count;
  }}
 
-/* The atoms of the target list at `idx`, or 0. */
-static int targets_at(Display *d, Window mw, unsigned idx, Atom **out)
+/* The atoms of the target list at `idx`, or 0.  The table walk reads the
+ * packed property representation with bounds checks against `len`. */
+static int targets_at(Display *d, Window mw, unsigned idx,
+                      Atom *__counted_by(cap) out, int cap)
 {__unsafe { 
     unsigned long len = 0;
     unsigned count = 0;
@@ -215,16 +251,13 @@ static int targets_at(Display *d, Window mw, unsigned idx, Atom **out)
         size_t lob = (size_t)num * 4;
         if (off + 2 + lob > len) break;
         if (i == idx) {
-            Atom *__single v = ((Atom *__single)(calloc((size_t)num + 1, sizeof(Atom))));
-            if (v) {
-                for (int j = 0; j < num; j++) {
-                    uint32_t a;
-                    mw_memcpy(&a, ((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(data)) + (off)))))) + (2)))))) + ((size_t)j * 4)))), 4);
-                    ((Atom *__unsafe_indexable)(v))[j] = (Atom)a;
-                }
-                *out = v;
-                rc = num;
+            int got = num < cap ? num : cap;
+            for (int j = 0; j < got; j++) {
+                uint32_t a;
+                mw_memcpy(&a, ((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(data)) + (off)))))) + (2)))))) + ((size_t)j * 4)))), 4);
+                ((Atom *__unsafe_indexable)(out))[j] = (Atom)a;
             }
+            rc = got;
             break;
         }
         off += 2 + lob;
@@ -234,6 +267,9 @@ static int targets_at(Display *d, Window mw, unsigned idx, Atom **out)
  }}
 
 /* ------------------------------------------------ message codec */
+/* Motif ICC messages are fixed little-endian wire records assembled into stack
+ * buffers and XClientMessageEvent; these small audited codec helpers own the
+ * packed-word stores and the XEvent union send boundary. */
 
 static void put16(unsigned char *p, unsigned v)
 {__unsafe {  ((unsigned char *__unsafe_indexable)(p))[0] = (unsigned char)(v & 0xff); ((unsigned char *__unsafe_indexable)(p))[1] = (unsigned char)((v >> 8) & 0xff);  }}
@@ -246,6 +282,7 @@ static void put32(unsigned char *p, unsigned long v)
     ((unsigned char *__unsafe_indexable)(p))[3] = (unsigned char)((v >> 24) & 0xff);
  }}
 
+/* Fill the common 6-byte ICC header of a Motif message buffer. */
 static void icc_header(unsigned char *m, int type, int originator,
                        unsigned flags, Time t)
 {__unsafe { 
@@ -256,12 +293,13 @@ static void icc_header(unsigned char *m, int type, int originator,
  }}
 
 static unsigned icc_flags(int site_status, int operation, int operations)
-{__unsafe { 
+{
     return ((unsigned)(site_status & 0xf) << 4) |
            ((unsigned)(operation   & 0xf) << 0) |
            ((unsigned)(operations  & 0xf) << 8);
- }}
+ }
 
+/* Assemble and send the ClientMessage union carrying a Motif ICC record. */
 static void send_icc(Display *d, Window win, const unsigned char *buf, int len)
 {__unsafe { 
     if (win == None) return;
@@ -281,33 +319,37 @@ static void send_icc(Display *d, Window win, const unsigned char *buf, int len)
 /* Write `_MOTIF_DRAG_INITIATOR_INFO` (property named after the icc handle) so
  * the drop site can learn the initiator's targets. */
 static void write_initiator_info(Display *d, MwDnd *x, unsigned targets_index)
-{__unsafe { 
+{
     unsigned char info[8];
-    ((unsigned char *__unsafe_indexable)(info))[0] = ICC_BYTE_ORDER;
-    ((unsigned char *__unsafe_indexable)(info))[1] = ICC_PROTOCOL_VERSION;
-    put16(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(info)) + (2)))), targets_index);
-    put32(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(info)) + (4)))), (unsigned long)x->icc);
+    info[0] = ICC_BYTE_ORDER;
+    info[1] = ICC_PROTOCOL_VERSION;
+    put16(info + 2, targets_index);
+    put32(info + 4, (unsigned long)x->icc);
     XChangeProperty(d, x->src_win, x->icc, a_motif_init_info(d), 8,
                     PropModeReplace, info, (int)sizeof info);
- }}
+ }
 
 bool mw_dnd_owns_window(Display *d, Window w)
-{__unsafe { 
+{
     MwDnd *__single x = ((MwDnd *__single)(MWD(d)->dnd));
     return x && w != None && w == x->src_win;
- }}
+ }
 
 static void ensure_src_window(Display *d)
-{__unsafe { 
+{
     MwDnd *__single x = ((MwDnd *__single)(MWD(d)->dnd));
+    if (!x) return;
     if (x->src_win == None)
         x->src_win = XCreateSimpleWindow(d, XDefaultRootWindow(d), -1, -1, 1, 1,
                                          0, 0, 0);
- }}
+ }
 
 /* -------------------------------------------------------- receiving side */
 
-/* Interpret the bridge payload another shim advertised: "icc\0target\0...". */
+/* Interpret the bridge payload another shim advertised: "icc\0target\0...".
+ * The payload is untrusted hex text decoded into a raw stack buffer; the
+ * audited block keeps the byte-scan/offset logic together with explicit
+ * length checks. */
 static void dnd_apply_payload(Display *d, MwDnd *x, const char *hexpayload)
 {__unsafe { 
     unsigned char raw[4096];
@@ -354,7 +396,7 @@ static void dnd_apply_payload(Display *d, MwDnd *x, const char *hexpayload)
 void mw_dnd_wl_enter(Display *d, struct wl_surface *s, double sx, double sy,
                      const char *__null_terminated _Nullable mime,
                      const char *__null_terminated _Nullable motif_drag)
-{__unsafe { 
+{
     (void)s; (void)mime;
     MwDnd *__single x = ((MwDnd *__single)(MWD(d)->dnd));
     if (!x) return;
@@ -369,7 +411,9 @@ void mw_dnd_wl_enter(Display *d, struct wl_surface *s, double sx, double sy,
     Window shell = MWD(d)->drag_window;
     if (shell == None) return;
     MwWindow *__single w = ((MwWindow *__single)(mw_window(d, shell)));
-    if (!w || !w->tl || w->tl->is_popup) return;
+    if (!w) return;
+    MwToplevel *__single tl = ((MwToplevel *__single)(w->tl));
+    if (!tl || tl->is_popup) return;
 
     if (motif_drag) {
         dnd_apply_payload(d, x, motif_drag);
@@ -384,7 +428,7 @@ void mw_dnd_wl_enter(Display *d, struct wl_surface *s, double sx, double sy,
 
     int ox = 0, oy = 0;
     mw_window_origin(w, &ox, &oy);
-    int off = mw_toplevel_content_offset(w->tl);
+    int off = mw_toplevel_content_offset(tl);
     x->shell = shell;
     x->root_x = ox + (int)(sx + 0.5);
     x->root_y = oy + (int)(sy + 0.5) - off;
@@ -392,92 +436,95 @@ void mw_dnd_wl_enter(Display *d, struct wl_surface *s, double sx, double sy,
     x->entered = true;
     x->drop_ready = false;
     free(x->drop_data);
-    x->drop_data = NULL;
-    x->drop_len = 0;
+    x->drop_data = NULL, x->drop_len = 0;
     TR("enter shell=0x%lx root=%d,%d remote=%d\n", (unsigned long)shell,
        x->root_x, x->root_y, x->remote);
 
     unsigned char m[20];
-    mw_memset(m, 0, sizeof m);
+    memset(m, 0, sizeof m);
     icc_header(m, ICC_TOP_LEVEL_ENTER, 0, 0, CurrentTime);
-    put32(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(m)) + (8)))), (unsigned long)x->src_win);
-    put32(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(m)) + (12)))), (unsigned long)x->icc);
+    put32(m + 8, (unsigned long)x->src_win);
+    put32(m + 12, (unsigned long)x->icc);
     send_icc(d, shell, m, 16);
 
-    mw_memset(m, 0, sizeof m);
+    memset(m, 0, sizeof m);
     icc_header(m, ICC_DRAG_MOTION, 0,
                icc_flags(DND_SITE_VALID, DND_OP_COPY, DND_OP_COPY | DND_OP_MOVE),
                CurrentTime);
-    put16(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(m)) + (8)))), (unsigned short)x->root_x);
-    put16(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(m)) + (10)))), (unsigned short)x->root_y);
+    put16(m + 8, (unsigned short)x->root_x);
+    put16(m + 10, (unsigned short)x->root_y);
     send_icc(d, shell, m, 12);
- }}
+ }
 
 void mw_dnd_wl_motion(Display *d, double sx, double sy)
-{__unsafe { 
+{
     MwDnd *__single x = ((MwDnd *__single)(MWD(d)->dnd));
     if (!x || !x->active || x->shell == None) return;
     MwWindow *__single w = ((MwWindow *__single)(mw_window(d, x->shell)));
     if (!w) return;
+    MwToplevel *__single tl = ((MwToplevel *__single)(w->tl));
+    if (!tl) return;
     int ox = 0, oy = 0;
     mw_window_origin(w, &ox, &oy);
-    int off = mw_toplevel_content_offset(w->tl);
+    int off = mw_toplevel_content_offset(tl);
     x->root_x = ox + (int)(sx + 0.5);
     x->root_y = oy + (int)(sy + 0.5) - off;
 
     unsigned char m[12];
-    mw_memset(m, 0, sizeof m);
+    memset(m, 0, sizeof m);
     icc_header(m, ICC_DRAG_MOTION, 0,
                icc_flags(DND_SITE_VALID, DND_OP_COPY, DND_OP_COPY | DND_OP_MOVE),
                CurrentTime);
-    put16(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(m)) + (8)))), (unsigned short)x->root_x);
-    put16(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(m)) + (10)))), (unsigned short)x->root_y);
+    put16(m + 8, (unsigned short)x->root_x);
+    put16(m + 10, (unsigned short)x->root_y);
     send_icc(d, x->shell, m, 12);
- }}
+ }
 
 void mw_dnd_wl_leave(Display *d)
-{__unsafe { 
+{
     MwDnd *__single x = ((MwDnd *__single)(MWD(d)->dnd));
     if (!x || !x->active) return;
     if (x->entered && x->shell != None) {
         unsigned char m[20];
-        mw_memset(m, 0, sizeof m);
+        memset(m, 0, sizeof m);
         icc_header(m, ICC_TOP_LEVEL_LEAVE, 0, 0, CurrentTime);
-        put32(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(m)) + (8)))), (unsigned long)x->src_win);
+        put32(m + 8, (unsigned long)x->src_win);
         send_icc(d, x->shell, m, 12);
     }
     x->active = false;
     x->entered = false;
     x->shell = None;
- }}
+ }
 
 void mw_dnd_wl_drop(Display *d,
                     const unsigned char *__counted_by_or_null(len) _Nullable data,
                     size_t len)
-{__unsafe { 
+{
     MwDnd *__single x = ((MwDnd *__single)(MWD(d)->dnd));
     if (!x || !x->shell || x->shell == None) return;
     free(x->drop_data);
-    x->drop_data = NULL;
-    x->drop_len = 0;
+    x->drop_data = NULL, x->drop_len = 0;
     if (data && len) {
-        x->drop_data = malloc(len);
-        if (x->drop_data) { mw_memcpy(x->drop_data, data, len); x->drop_len = len; }
+        unsigned char *buf = malloc(len);
+        if (buf) {
+            memcpy(buf, data, len);
+            x->drop_data = buf, x->drop_len = len;
+        }
     }
     x->drop_ready = true;
     TR("drop %zu bytes at %d,%d -> shell=0x%lx remote=%d\n", len, x->root_x,
        x->root_y, (unsigned long)x->shell, x->remote);
 
     unsigned char m[20];
-    mw_memset(m, 0, sizeof m);
+    memset(m, 0, sizeof m);
     icc_header(m, ICC_DROP_START, 0,
                icc_flags(DND_SITE_VALID, DND_OP_COPY, DND_OP_COPY | DND_OP_MOVE)
                | ((unsigned)DND_ACTION_DROP << 12),
                CurrentTime);
-    put16(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(m)) + (8)))), (unsigned short)x->root_x);
-    put16(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(m)) + (10)))), (unsigned short)x->root_y);
-    put32(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(m)) + (12)))), (unsigned long)x->icc);
-    put32(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(m)) + (16)))), (unsigned long)x->src_win);
+    put16(m + 8, (unsigned short)x->root_x);
+    put16(m + 10, (unsigned short)x->root_y);
+    put32(m + 12, (unsigned long)x->icc);
+    put32(m + 16, (unsigned long)x->src_win);
     send_icc(d, x->shell, m, 20);
 
     /* The drop has been delivered.  Do NOT send TOP_LEVEL_LEAVE afterwards:
@@ -489,36 +536,27 @@ void mw_dnd_wl_drop(Display *d,
     x->active = false;
     x->entered = false;
     x->shell = None;
- }}
+ }
 
 /* Serve a convert on a synthetic icc handle we own (a Wayland-origin drag). */
 static void dnd_notify(Display *d, Atom selection, Atom target, Window requestor,
                        Time time, Atom prop, bool ok)
-{__unsafe { 
-    XSelectionEvent se;
-    mw_memset(&se, 0, sizeof se);
-    se.type = SelectionNotify;
-    se.display = d;
-    se.requestor = requestor;
-    se.selection = selection;
-    se.target = target;
-    se.property = ok ? prop : None;
-    se.time = time;
-    mw_put_event(d, (XEvent *)&se);
- }}
+{
+    mw_send_selection_notify(d, requestor, selection, target,
+                             ok ? prop : None, time);
+ }
 
 bool mw_dnd_xconvert(Display *d, Atom selection, Atom target, Atom property,
                      Window requestor, Time time)
-{__unsafe { 
+{
     MwDnd *__single x = ((MwDnd *__single)(MWD(d)->dnd));
     if (!x || x->src_win == None || selection != x->icc)
         return false;
 
     if (dnd_trace()) {
-        const char *__single tn = mw_cstr(XGetAtomName(d, target));
+        const char *__null_terminated _Nullable tn = mw_atom_name(d, target);
         TR("xconvert target=%lu (%s) drop_ready=%d remote=%d\n",
            (unsigned long)target, tn ? tn : "?", x->drop_ready, x->remote);
-        if (tn) XFree((char *)tn);
     }
 
     Atom prop = property == None ? target : property;
@@ -531,7 +569,8 @@ bool mw_dnd_xconvert(Display *d, Atom selection, Atom target, Atom property,
          * We are the initiator here, so answer it directly. */
         if (target == a_host_name(d) || target == a_sun_host(d)) {
             char host[256] = "";
-            if (gethostname(host, sizeof host - 1) != 0) ((char *__unsafe_indexable)(host))[0] = 0;
+            if (gethostname(host, sizeof host - 1) != 0) host[0] = 0;
+            host[sizeof host - 1] = 0;
             XChangeProperty(d, requestor, prop, XA_STRING, 8, PropModeReplace,
                             (const unsigned char *)host, (int)strlen(host) + 1);
             dnd_notify(d, selection, target, requestor, time, prop, true);
@@ -541,16 +580,14 @@ bool mw_dnd_xconvert(Display *d, Atom selection, Atom target, Atom property,
         }
         if (target == a_targets(d)) {
             Window mw = motif_window(d);
-            Atom *__single list = ((Atom *__single)(NULL));
-            int n = (mw != None) ? targets_at(d, mw, x->targets_index, &list) : 0;
+            Atom list[64];
+            int n = (mw != None) ? targets_at(d, mw, x->targets_index, list, 64) : 0;
             if (n > 0) {
                 long vals[64];
-                int cnt = n > 64 ? 64 : n;
-                for (int i = 0; i < cnt; i++) ((long *__unsafe_indexable)(vals))[i] = (long)((Atom *__unsafe_indexable)(list))[i];
+                for (int i = 0; i < n; i++) vals[i] = (long)list[i];
                 XChangeProperty(d, requestor, prop, XA_ATOM, 32, PropModeReplace,
-                                (const unsigned char *)vals, cnt);
+                                (const unsigned char *)vals, n);
             }
-            free(list);
             dnd_notify(d, selection, target, requestor, time, prop, n > 0);
             return true;
         }
@@ -569,25 +606,26 @@ bool mw_dnd_xconvert(Display *d, Atom selection, Atom target, Atom property,
 
     if (x->drop_ready && target == a_targets(d)) {
         long list[3];
-        ((long *__unsafe_indexable)(list))[0] = (long)XA_STRING;
-        ((long *__unsafe_indexable)(list))[1] = (long)a_utf8(d);
-        ((long *__unsafe_indexable)(list))[2] = (long)a_compound_text(d);
+        list[0] = (long)XA_STRING;
+        list[1] = (long)a_utf8(d);
+        list[2] = (long)a_compound_text(d);
         XChangeProperty(d, requestor, prop, XA_ATOM, 32, PropModeReplace,
                         (const unsigned char *)list, 3);
         ok = true;
-    } else if (x->drop_ready && target == a_utf8(d)) {
+    } else if (x->drop_ready && x->drop_data && target == a_utf8(d)) {
         XChangeProperty(d, requestor, prop, target, 8, PropModeReplace,
                         x->drop_data, (int)x->drop_len);
         ok = x->drop_len > 0;
         served = (long)x->drop_len;
-    } else if (x->drop_ready &&
+    } else if (x->drop_ready && x->drop_data &&
                (target == XA_STRING || target == a_text(d) ||
                 target == a_compound_text(d))) {
         size_t olen = 0;
-        char *__single enc = mw_cstr(mw_clipboard_from_utf8(x->drop_data, x->drop_len, &olen));
+        char *__null_terminated _Nullable enc =
+            mw_clipboard_from_utf8(x->drop_data, x->drop_len, &olen);
         if (enc && olen > 0) {
             XChangeProperty(d, requestor, prop, target, 8, PropModeReplace,
-                            (const unsigned char *)enc, (int)olen);
+                            dnd_str_bytes(enc, olen), (int)olen);
             ok = true;
             served = (long)olen;
         }
@@ -602,21 +640,21 @@ bool mw_dnd_xconvert(Display *d, Atom selection, Atom target, Atom property,
     dnd_notify(d, selection, target, requestor, time, prop, ok);
     TR("xconvert -> %s (served=%ld)\n", ok ? "ok" : "refused", served);
     return true;
- }}
+ }
 
 /* ------------------------------------------------------- life cycle */
 
 void mw_dnd_init(Display *d)
-{__unsafe { 
+{
     MwDnd *__single x = ((MwDnd *__single)(calloc(1, sizeof *x)));
     if (!x) return;
     x->d = d;
     x->shell = None;
     MWD(d)->dnd = x;
- }}
+ }
 
 void mw_dnd_fini(Display *d)
-{__unsafe { 
+{
     MwDnd *__single x = ((MwDnd *__single)(MWD(d)->dnd));
     if (!x) return;
     /* x->src_win is not destroyed here: XCloseDisplay has already freed
@@ -625,21 +663,21 @@ void mw_dnd_fini(Display *d)
     free(x->payload);
     free(x);
     MWD(d)->dnd = NULL;
- }}
+ }
 
 /* ------------------------------------------------------- sending side */
 
 static void dnd_release_now(Display *d)
-{__unsafe { 
+{
     MwDnd *__single x = ((MwDnd *__single)(MWD(d)->dnd));
     if (!x || !x->release_pending) return;
     x->release_pending = false;
     TR("releasing Motif drag\n");
     mw_pointer_synthetic_release(d, 1);
- }}
+ }
 
 void mw_dnd_source_done(Display *d)
-{__unsafe { 
+{
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (dp->dnd_src) { wl_data_source_destroy(dp->dnd_src); dp->dnd_src = NULL; }
     MwDnd *__single x = ((MwDnd *__single)(dp->dnd));
@@ -649,54 +687,55 @@ void mw_dnd_source_done(Display *d)
      * disowns it. */
     x->release_pending = true;
     x->release_at = dnd_now_ms() + DND_RELEASE_GRACE_MS;
- }}
+ }
 
 int mw_dnd_timeout(Display *d)
-{__unsafe { 
+{
     MwDnd *__single x = ((MwDnd *__single)(MWD(d)->dnd));
     if (!x || !x->release_pending) return -1;
     uint64_t now = dnd_now_ms();
     if (now >= x->release_at) return 0;
     return (int)(x->release_at - now);
- }}
+ }
 
 void mw_dnd_pump(Display *d)
-{__unsafe { 
+{
     MwDnd *__single x = ((MwDnd *__single)(MWD(d)->dnd));
     if (x && x->release_pending && dnd_now_ms() >= x->release_at)
         dnd_release_now(d);
- }}
+ }
 
 /* The broker has finished relaying a conversion for a Motif drag's icc handle:
  * the destination now has the data, so Motif's own drag can end. */
 void mw_dnd_serve_done(Display *d)
-{__unsafe { 
+{
     MwDnd *__single x = ((MwDnd *__single)(MWD(d)->dnd));
     if (x && x->release_pending) dnd_release_now(d);
- }}
+ }
 
-static void dnd_src_target(void *data, struct wl_data_source *src, const char *mime)
-{__unsafe {  (void)data; (void)src; TR("source target %s\n", mime);  }}
+static void dnd_src_target(void *data, struct wl_data_source *src,
+                          const char *__null_terminated mime)
+{  (void)data; (void)src; TR("source target %s\n", mime);  }
 
-static void dnd_src_send(void *data, struct wl_data_source *src, const char *mime,
-                         int32_t fd)
-{__unsafe { 
+static void dnd_src_send(void *data, struct wl_data_source *src,
+                         const char *__null_terminated mime, int32_t fd)
+{
     (void)src;
-    Display *__single d = ((Display *__single)(data));
+    Display *__single d = dnd_display(data);
     if (!mw_dnd_source_send(d, mime, fd)) close(fd);
- }}
+ }
 
 static void dnd_src_cancelled(void *data, struct wl_data_source *src)
-{__unsafe {  (void)src; TR("source cancelled\n"); mw_dnd_source_done((Display *)data);  }}
+{  (void)src; TR("source cancelled\n"); mw_dnd_source_done(dnd_display(data));  }
 
 static void dnd_src_drop(void *data, struct wl_data_source *src)
-{__unsafe {  (void)data; (void)src;  }}
+{  (void)data; (void)src;  }
 
 static void dnd_src_finished(void *data, struct wl_data_source *src)
-{__unsafe {  (void)src; TR("source finished\n"); mw_dnd_source_done((Display *)data);  }}
+{  (void)src; TR("source finished\n"); mw_dnd_source_done(dnd_display(data));  }
 
 static void dnd_src_action(void *data, struct wl_data_source *src, uint32_t a)
-{__unsafe {  (void)data; (void)src; (void)a;  }}
+{  (void)data; (void)src; (void)a;  }
 
 static const struct wl_data_source_listener dnd_source_listener = {
     .target = dnd_src_target,
@@ -711,43 +750,43 @@ static const struct wl_data_source_listener dnd_source_listener = {
  * targets, so the destination shim can present the same offer to its drop
  * site. */
 static void build_payload(Display *d, MwDnd *x)
-{__unsafe { 
+{
     free(x->payload);
     x->payload = NULL;
 
     char icc[256] = "";
-    char *__single nm = mw_cstr(XGetAtomName(d, x->x_icc));
-    if (nm) { snprintf(icc, sizeof icc, "%s", nm); XFree(nm); }
-    if (!((char *__unsafe_indexable)(icc))[0]) return;
+    const char *__null_terminated _Nullable nm = mw_atom_name(d, x->x_icc);
+    if (nm) snprintf(icc, sizeof icc, "%s", nm);
+    if (!icc[0]) return;
 
     unsigned char raw[2048];
     size_t rl = 0;
     size_t l = strlen(icc) + 1;
     if (l > sizeof raw) return;
-    mw_memcpy(raw, icc, l);
+    memcpy(raw, icc, l);
     rl = l;
 
-    Atom *__single list = ((Atom *__single)(NULL));
+    Atom list[64];
     Window mw = motif_window(d);
-    int n = (mw != None) ? targets_at(d, mw, x->x_targets_index, &list) : 0;
+    int n = (mw != None) ? targets_at(d, mw, x->x_targets_index, list, 64) : 0;
     for (int i = 0; i < n && rl + 256 < sizeof raw; i++) {
-        char *tn = XGetAtomName(d, ((Atom *__unsafe_indexable)(list))[i]);
+        const char *__null_terminated _Nullable tn = mw_atom_name(d, list[i]);
         if (!tn) continue;
         TR("  target %s\n", tn);
         size_t tl = strlen(tn) + 1;
-        if (rl + tl > sizeof raw) { XFree(tn); continue; }
-        mw_memcpy(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(raw)) + (rl)))), tn, tl);
+        if (rl + tl > sizeof raw) continue;
+        const char *__bidi_indexable ti = __null_terminated_to_indexable(tn);
+        memcpy(raw + rl, ti, tl);
         rl += tl;
-        XFree(tn);
     }
-    free(list);
 
-    char *__single hex = mw_v(malloc(rl * 2 + 1));
+    char *__bidi_indexable hex = malloc(rl * 2 + 1);
     if (!hex) return;
     mw_hex_encode(raw, rl, hex);
-    x->payload = hex;
+    x->payload = strdup(hex);
+    free(hex);
     TR("built payload %zu targets\n", (size_t)n);
- }}
+ }
 
 /* A Motif drag has started in this process.  Record the initiator's selection
  * and targets; the Wayland drag itself starts when the pointer leaves our
@@ -755,7 +794,7 @@ static void build_payload(Display *d, MwDnd *x)
  * behaviour. */
 void mw_dnd_initiator_info(Display *d, Window src, Atom icc, int format,
                            const unsigned char *data, unsigned long nitems)
-{__unsafe { 
+{
     MwDnd *__single x = ((MwDnd *__single)(MWD(d)->dnd));
     if (!x) return;
     if (x->src_win != None && src == x->src_win) return;  /* our own write */
@@ -764,7 +803,7 @@ void mw_dnd_initiator_info(Display *d, Window src, Atom icc, int format,
     x->x_icc = icc;
     x->x_active = true;
     if (data && nitems >= 8)
-        x->x_targets_index = (unsigned)((const unsigned char *__unsafe_indexable)(data))[2] | ((unsigned)((const unsigned char *__unsafe_indexable)(data))[3] << 8);
+        x->x_targets_index = dnd_target_index(data);
     build_payload(d, x);
     TR("Motif drag started src=0x%lx icc=%lu\n", (unsigned long)src,
        (unsigned long)icc);
@@ -775,17 +814,17 @@ void mw_dnd_initiator_info(Display *d, Window src, Atom icc, int format,
      * longer follows the pointer (the compositor shows its own), and an
      * in-process drag is handled by the same bridge as a cross-process one. */
     mw_dnd_maybe_start(d);
- }}
+ }
 
 void mw_dnd_selection_changed(Display *d, Atom selection, Window owner)
-{__unsafe { 
+{
     MwDnd *__single x = ((MwDnd *__single)(MWD(d)->dnd));
     if (!x || x->x_icc == None || selection != x->x_icc) return;
     if (owner == None) { x->x_active = false; x->release_pending = false; }
- }}
+ }
 
 void mw_dnd_maybe_start(Display *d)
-{__unsafe { 
+{
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     MwDnd *__single x = ((MwDnd *__single)(dp->dnd));
     if (!x || !x->x_active || x->x_src == None) return;
@@ -794,12 +833,14 @@ void mw_dnd_maybe_start(Display *d)
 
     MwWindow *__single sw = ((MwWindow *__single)(mw_window(d, x->x_src)));
     while (sw && !sw->tl) sw = sw->parent;
-    if (!sw || !sw->tl || !sw->tl->surface) return;
+    if (!sw) return;
+    MwToplevel *__single tl = ((MwToplevel *__single)(sw->tl));
+    if (!tl || !tl->surface) return;
 
     struct wl_data_source *__single src =
-        ((struct wl_data_source *__single)(wl_data_device_manager_create_data_source(dp->dnd_mgr)));
+        wl_data_device_manager_create_data_source(dp->dnd_mgr);
     if (!src) return;
-    wl_data_source_add_listener(src, &dnd_source_listener, d);
+    DND_ADD_LISTENER(wl_data_source_add_listener, src, &dnd_source_listener, d);
 
     /* The private MIME names the initiator's selection and targets; the text
      * MIMEs let a plain Wayland application accept a text drag too. */
@@ -818,20 +859,21 @@ void mw_dnd_maybe_start(Display *d)
     wl_data_source_offer(src, "UTF8_STRING");
     wl_data_source_offer(src, "text/plain");
     wl_data_source_offer(src, "STRING");
-    if (wl_proxy_get_version((struct wl_proxy *)src) >= 3)   /* set_actions: v3 */
+    if (wl_data_source_get_version(src) >= 3)   /* set_actions: v3 */
         wl_data_source_set_actions(src,
             WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY |
             WL_DATA_DEVICE_MANAGER_DND_ACTION_MOVE);
     dp->dnd_src = src;
-    wl_data_device_start_drag(dp->data_device, src, sw->tl->surface, NULL,
+    wl_data_device_start_drag(dp->data_device, src, tl->surface, NULL,
                               dp->last_press_serial);
     wl_display_flush(dp->wl_display);
     TR("started Wayland drag from 0x%lx serial=%u\n", (unsigned long)x->x_src,
        dp->last_press_serial);
- }}
+ }
 
-bool mw_dnd_source_send(Display *d, const char *mime, int fd)
-{__unsafe { 
+bool mw_dnd_source_send(Display *d,
+                        const char *__null_terminated _Nullable mime, int fd)
+{
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     MwDnd *__single x = ((MwDnd *__single)(dp->dnd));
     if (!x || x->x_icc == None) return false;
@@ -849,4 +891,4 @@ bool mw_dnd_source_send(Display *d, const char *mime, int fd)
                       CurrentTime);
     wl_display_flush(dp->wl_display);
     return true;
- }}
+ }

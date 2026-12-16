@@ -920,7 +920,7 @@ typedef struct MwDnd {
     bool     active;       /* a drag is over one of our surfaces */
     bool     entered;      /* TOP_LEVEL_ENTER has been sent */
     bool     drop_ready;   /* the dropped bytes have arrived (Wayland source) */
-    unsigned char *_Unchecked _Nullable drop_data;
+    unsigned char *__counted_by(drop_len) _Nullable drop_data;
     size_t         drop_len;
 
     /* --- sending a Motif drag ----------------------------------------- */
@@ -928,7 +928,7 @@ typedef struct MwDnd {
     Atom     x_icc;        /* the Motif icc handle selection */
     bool     x_active;     /* a Motif drag is in progress in this process */
     unsigned x_targets_index;
-    char    *_Unchecked _Nullable payload;      /* hex of "icc\0target\0..." to advertise */
+    char    *__null_terminated _Nullable payload;      /* hex of "icc\0target\0..." to advertise */
     bool     release_pending;
     uint64_t release_at;
 } MwDnd;
