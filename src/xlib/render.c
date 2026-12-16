@@ -2381,16 +2381,16 @@ static void req_tri_strip(Display *d, const unsigned char *b, size_t len)
 static void build_pict_formats(Display *d,
                                xRenderQueryPictFormatsReply *rep,
                                unsigned char **data, size_t *len)
-{__unsafe { 
-    mw_memset(rep, 0, sizeof *rep);
+{
+    memset(rep, 0, sizeof *rep);
     rep->type = 1; /* X_Reply */
     size_t nformats = 6;
     size_t payload = nformats * sz_xPictFormInfo
                    + sz_xPictScreen + 2 * (sz_xPictDepth + sz_xPictVisual)
                    + 4 /* subpixel */;
-    unsigned char *__single buf = ((unsigned char *__single)(calloc(1, payload)));
+    unsigned char *__bidi_indexable buf = calloc(1, payload);
     if (!buf) return;
-    unsigned char *__single p = ((unsigned char *__single)(buf));
+    size_t off = 0;
 
     xPictFormInfo fi;
 /* In xDirectFormat the component fields hold the bit shifts and the *Mask
@@ -2398,13 +2398,14 @@ static void build_pict_formats(Display *d,
  * e.g. ARGB32 is red=16,redMask=0xff; green=8,greenMask=0xff; ... Consumers
  * such as cairo reconstruct a pixel mask as (mask << shift). */
 #define PUTFORM(fmt_id, dep, rs, rm, gs, gm, bs, bm, as, am) do {   \
-        mw_memset(&fi, 0, sizeof fi);                                  \
+        memset(&fi, 0, sizeof fi);                                  \
         fi.id = (fmt_id); fi.type = PictTypeDirect; fi.depth = (dep); \
         fi.direct.red = (rs); fi.direct.redMask = (rm);             \
         fi.direct.green = (gs); fi.direct.greenMask = (gm);         \
         fi.direct.blue = (bs); fi.direct.blueMask = (bm);           \
         fi.direct.alpha = (as); fi.direct.alphaMask = (am);         \
-        mw_memcpy(p, &fi, sizeof fi); p = ((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(p)) + (sz_xPictFormInfo))));            \
+        memcpy(&buf[off], &fi, sizeof fi);                          \
+        off += sz_xPictFormInfo;                                    \
     } while (0)
     PUTFORM(FMT_ARGB32, 32, 16, 0xff, 8, 0xff, 0, 0xff, 24, 0xff);
     PUTFORM(FMT_RGB24,  24, 16, 0xff, 8, 0xff, 0, 0xff,  0, 0);
@@ -2416,31 +2417,37 @@ static void build_pict_formats(Display *d,
 
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
 
-    xPictScreen sc; mw_memset(&sc, 0, sizeof sc);
+    xPictScreen sc; memset(&sc, 0, sizeof sc);
     sc.nDepth = 2; sc.fallback = FMT_RGB24;
-    mw_memcpy(p, &sc, sizeof sc); (p = ((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(p)) + (sz_xPictScreen)))));
+    memcpy(&buf[off], &sc, sizeof sc);
+    off += sz_xPictScreen;
 
     /* Depth 24 (the root visual) and depth 32 ARGB (the RGBA visual GDK offers
      * for composited/transparent windows). */
     xPictDepth pd; xPictVisual pv;
-    mw_memset(&pd, 0, sizeof pd);
+    memset(&pd, 0, sizeof pd);
     pd.depth = 24; pd.nPictVisuals = 1;
-    mw_memcpy(p, &pd, sizeof pd); (p = ((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(p)) + (sz_xPictDepth)))));
-    mw_memset(&pv, 0, sizeof pv);
+    memcpy(&buf[off], &pd, sizeof pd);
+    off += sz_xPictDepth;
+    memset(&pv, 0, sizeof pv);
     pv.visual = dp->visual.visualid; pv.format = FMT_RGB24;
-    mw_memcpy(p, &pv, sizeof pv); (p = ((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(p)) + (sz_xPictVisual)))));
+    memcpy(&buf[off], &pv, sizeof pv);
+    off += sz_xPictVisual;
 
-    mw_memset(&pd, 0, sizeof pd);
+    memset(&pd, 0, sizeof pd);
     pd.depth = 32; pd.nPictVisuals = 1;
-    mw_memcpy(p, &pd, sizeof pd); (p = ((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(p)) + (sz_xPictDepth)))));
-    mw_memset(&pv, 0, sizeof pv);
+    memcpy(&buf[off], &pd, sizeof pd);
+    off += sz_xPictDepth;
+    memset(&pv, 0, sizeof pv);
     pv.visual = dp->visual32.visualid; pv.format = FMT_ARGB32;
-    mw_memcpy(p, &pv, sizeof pv); (p = ((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(p)) + (sz_xPictVisual)))));
+    memcpy(&buf[off], &pv, sizeof pv);
+    off += sz_xPictVisual;
 
     CARD32 sub = SubPixelUnknown;
-    mw_memcpy(p, &sub, 4); (p = ((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(p)) + (4)))));
+    memcpy(&buf[off], &sub, 4);
+    off += 4;
 
-    mw_memset(rep, 0, sizeof *rep);
+    memset(rep, 0, sizeof *rep);
     rep->type = 1;   /* X_Reply */
     rep->length = (CARD32)(payload / 4);
     rep->numFormats = (CARD32)nformats;
@@ -2450,25 +2457,28 @@ static void build_pict_formats(Display *d,
     rep->numSubpixel = 1;
     *data = buf;
     *len = payload;
- }}
-
+ }
 /* ------------------------------------------------------------ dispatch */
 
 /* Dispatches packed Render request bytes; reads/queues raw pending-request
  * arrays and legacy wire headers. */
 static void handle_request(Display *d, const unsigned char *b, size_t len,
                            unsigned long req_seq)
-{__unsafe { 
+{
     if (len < 4) return;
-    int minor = ((const unsigned char *__unsafe_indexable)(b))[1];
+    int minor = (int)req_byte_at(b, len, 1);
     if (MW_TRACE_RENDER() && minor == X_RenderCompositeGlyphs8) {
         fprintf(stderr, "MW: compositeglyphs8 bytes:");
-        for (size_t i = 0; i < len && i < 48; i++) fprintf(stderr, " %02x", ((const unsigned char *__unsafe_indexable)(b))[i]);
+        for (size_t i = 0; i < len && i < 48; i++)
+            fprintf(stderr, " %02x", req_byte_at(b, len, i));
         fprintf(stderr, "\n");
     }
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
-    if (dp->render_reply_data) { free(dp->render_reply_data);
-        dp->render_reply_data = NULL; dp->render_reply_len = dp->render_reply_off = 0; }
+    if (dp->render_reply_data) {
+        free(dp->render_reply_data);
+        dp->render_reply_data = NULL;
+        dp->render_reply_len = dp->render_reply_off = 0;
+    }
 
     switch (minor) {
     case X_RenderQueryVersion:
@@ -2477,10 +2487,9 @@ static void handle_request(Display *d, const unsigned char *b, size_t len,
     case X_RenderQueryPictIndexValues:
         /* Queue, don't overwrite: several queries can be drained before their
          * replies are read, and _XReply must answer them in request order. */
-        if (dp->render_npending < (int)(sizeof dp->render_pending /
-                                        sizeof ((int *__unsafe_indexable)(dp->render_pending))[0])) {
-            ((int *__unsafe_indexable)(dp->render_pending))[dp->render_npending] = minor;
-            ((unsigned long *__unsafe_indexable)(dp->render_pending_seq))[dp->render_npending] = req_seq;
+        if (dp->render_npending < (int)(sizeof dp->render_pending / sizeof dp->render_pending[0])) {
+            dp->render_pending[dp->render_npending] = minor;
+            dp->render_pending_seq[dp->render_npending] = req_seq;
             dp->render_npending++;
         }
         if (MW_TRACE_RENDER())
@@ -2518,7 +2527,7 @@ static void handle_request(Display *d, const unsigned char *b, size_t len,
     }
     (void)req_query_version;
     (void)req_query_pict_formats;
- }}
+ }
 
 void mw_render_request(Display *d, const unsigned char *req, size_t len,
                        unsigned long seq)
@@ -2635,17 +2644,15 @@ static void mw_render_build(Display *d, int minor, void *rep)
 /* The reply _XReply is waiting for: the last queued query. */
 /* Pops the raw pending-query queue and builds the reply record. */
 int mw_render_reply(Display *d, void *rep)
-{__unsafe { 
+{
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (dp->render_npending <= 0) return 0;
-    int minor = ((int *__unsafe_indexable)(dp->render_pending))[0];
-    unsigned long seq = ((unsigned long *__unsafe_indexable)(dp->render_pending_seq))[0];
+    int minor = dp->render_pending[0];
+    unsigned long seq = dp->render_pending_seq[0];
     dp->render_npending--;
-    if (dp->render_npending > 0) {
-        memmove(dp->render_pending, ((int *)mw_forge((( (int *__unsafe_indexable)(dp->render_pending)) + (1)))),
-                (size_t)dp->render_npending * sizeof ((int *__unsafe_indexable)(dp->render_pending))[0]);
-        memmove(dp->render_pending_seq, ((unsigned long *)mw_forge((( (unsigned long *__unsafe_indexable)(dp->render_pending_seq)) + (1)))),
-                (size_t)dp->render_npending * sizeof ((unsigned long *__unsafe_indexable)(dp->render_pending_seq))[0]);
+    for (int i = 0; i < dp->render_npending; i++) {
+        dp->render_pending[i] = dp->render_pending[i + 1];
+        dp->render_pending_seq[i] = dp->render_pending_seq[i + 1];
     }
     dp->last_request_read = seq;
     mw_render_build(d, minor, rep);
@@ -2653,7 +2660,7 @@ int mw_render_reply(Display *d, void *rep)
         fprintf(stderr, "MW: render_reply minor=%d seq=%lu (pending now %d)\n",
                 minor, seq, dp->render_npending);
     return 1;
- }}
+ }
 
 /* Xlib's async-handler list (struct _XInternalAsync in Xlibint.h).  Replies for
  * Render queries the caller is not waiting for are delivered here, matched by
