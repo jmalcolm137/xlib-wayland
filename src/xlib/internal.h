@@ -1195,7 +1195,8 @@ void       mw_session_handle_ready(Display *d);
 /* Absolute (root) origin of a window's content. */
 void mw_window_origin(MwWindow *win, int *x, int *y);
 MwWindow *_Nullable mw_child_at(MwWindow *parent, int x, int y);
-MwWindow *mw_deepest_at(MwWindow *toplevel, int x, int y, int *cx, int *cy);
+MwWindow *_Nullable mw_deepest_at(MwWindow *toplevel, int x, int y,
+                                  int *_Nullable cx, int *_Nullable cy);
 
 /* toplevel helpers (wayland/surface.c) */
 MwToplevel *mw_toplevel_of(MwWindow *win);

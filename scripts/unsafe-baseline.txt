@@ -23,7 +23,7 @@
    5 src/xlib/fdio.c
   19 src/xlib/font.c
   28 src/xlib/image.c
-  71 src/xlib/input.c
+   9 src/xlib/input.c
    4 src/xlib/keyboard.c
   13 src/xlib/keymap.c
   11 src/xlib/mw_safe.h

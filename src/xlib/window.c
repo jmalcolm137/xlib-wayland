@@ -838,7 +838,8 @@ MwWindow *_Nullable mw_child_at(MwWindow *parent, int x, int y)
     return NULL;
  }
 
-MwWindow *mw_deepest_at(MwWindow *top, int x, int y, int *cx, int *cy)
+MwWindow *_Nullable mw_deepest_at(MwWindow *top, int x, int y,
+                                  int *_Nullable cx, int *_Nullable cy)
 { 
     int rx = x, ry = y;
     MwWindow *__single w = ((MwWindow *__single)(top));

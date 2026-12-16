@@ -285,7 +285,7 @@ void mw_set_pointer_cursor(Display *d, Cursor cursor)
  * so this has to be re-evaluated as the pointer moves; the shim previously only
  * applied a cursor when the client called XDefineCursor, so a pointer moving
  * from one widget to another kept the first widget's cursor. */
-void mw_pointer_update_cursor(Display *d, MwWindow *w)
+void mw_pointer_update_cursor(Display *d, MwWindow *_Nullable w)
 { 
     MwCursor *__single c = ((MwCursor *__single)(NULL));
     for (MwWindow *__single n = ((MwWindow *__single)(w)); n; n = n->parent) {

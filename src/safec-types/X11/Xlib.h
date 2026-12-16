@@ -90,10 +90,43 @@ Status XGetGeometry(Display *dpy, Drawable d, Window *root_return,
 XImage *XGetImage(Display *dpy, Drawable d, int x, int y,
                   unsigned int width, unsigned int height,
                   unsigned long plane_mask, int format);
-int XQueryPointer(Display *dpy, Window w, Window *root_return,
-                  Window *child_return, int *root_x_return,
-                  int *root_y_return, int *win_x_return, int *win_y_return,
-                  unsigned int *mask_return);
+int XQueryPointer(Display *dpy, Window w, Window *_Nullable root_return,
+                  Window *_Nullable child_return, int *_Nullable root_x_return,
+                  int *_Nullable root_y_return, int *_Nullable win_x_return,
+                  int *_Nullable win_y_return, unsigned int *_Nullable mask_return);
+int XGrabPointer(Display *dpy, Window grab_window, Bool owner_events,
+                 unsigned int event_mask, int pointer_mode, int keyboard_mode,
+                 Window confine_to, Cursor cursor, Time time);
+int XUngrabPointer(Display *dpy, Time time);
+int XGrabButton(Display *dpy, unsigned int button, unsigned int modifiers,
+                Window grab_window, Bool owner_events, unsigned int event_mask,
+                int pointer_mode, int keyboard_mode, Window confine_to,
+                Cursor cursor);
+int XUngrabButton(Display *dpy, unsigned int button, unsigned int modifiers,
+                  Window grab_window);
+int XGrabKey(Display *dpy, int keycode, unsigned int modifiers,
+             Window grab_window, Bool owner_events, int pointer_mode,
+             int keyboard_mode);
+int XUngrabKey(Display *dpy, int keycode, unsigned int modifiers,
+               Window grab_window);
+int XGrabKeyboard(Display *dpy, Window w, Bool owner_events, int pointer_mode,
+                  int keyboard_mode, Time time);
+int XUngrabKeyboard(Display *dpy, Time time);
+int XChangeActivePointerGrab(Display *dpy, unsigned int event_mask, Cursor cursor,
+                             Time time);
+int XWarpPointer(Display *dpy, Window src_w, Window dest_w, int src_x,
+                 int src_y, unsigned int src_width, unsigned int src_height,
+                 int dest_x, int dest_y);
+int XChangePointerControl(Display *dpy, Bool do_accel, Bool do_thresh,
+                          int accel_num, int accel_denom, int threshold);
+int XGetPointerControl(Display *dpy, int *_Nullable accel_num_return,
+                       int *_Nullable accel_denom_return,
+                       int *_Nullable threshold_return);
+int XGetPointerMapping(Display *dpy,
+                       unsigned char *__counted_by_or_null(nmap) map_return,
+                       int nmap);
+int XSetPointerMapping(Display *dpy,
+                       _Xconst unsigned char *__counted_by(nmap) map, int nmap);
 Bool XQueryExtension(Display *dpy, const char *__null_terminated name,
                      int *major_opcode_return,
                      int *first_event_return,

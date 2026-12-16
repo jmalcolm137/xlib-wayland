@@ -66,7 +66,7 @@ static void kbd_enter(void *data, struct wl_keyboard *kbd, uint32_t serial,
     if (MW_TRACE())
         fprintf(stderr, "MW: kbd_enter surface->win=%lx explicit=%d\n",
                 w ? w->id : 0UL, dp->focus_explicit);
-    if (mw_input_is_transient_popup(w) &&
+    if (w && mw_input_is_transient_popup(w) &&
         (!dp->kbd_focus || !mw_input_same_toplevel(dp->kbd_focus, w))) {
         if (MW_TRACE())
             fprintf(stderr, "MW: kbd_enter popup 0x%lx ignored (focus stays 0x%lx)\n",
