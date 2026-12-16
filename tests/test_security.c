@@ -52,7 +52,8 @@ static unsigned long pixel_at(Display *d, Drawable dr, int x, int y)
 /* ------------------------------------------------------------ pure helpers */
 
 static void check_wl_string(void)
-{__unsafe { 
+{
+
     char out[MW_WL_STRING_MAX];
 
     mw_wl_string(out, sizeof out, "caf\xe9", true);           /* Latin-1 */
@@ -67,14 +68,15 @@ static void check_wl_string(void)
     /* Long titles are cut below libwayland's message limit, and never in the
      * middle of a multi-byte sequence. */
     size_t n = 3000;
-    char *__single big = mw_v(malloc(n * 2 + 1));
-    for (size_t i = 0; i < n; i++) mw_memcpy(((char *)mw_forge((( (char *__unsafe_indexable)(big)) + (i * 2)))), "\xc3\xa9", 2);
-    ((char *__unsafe_indexable)(big))[n * 2] = 0;
+    char *__bidi_indexable big = malloc(n * 2 + 1);
+    if (!big) return;
+    for (size_t i = 0; i < n; i++) { big[i * 2] = (char)0xc3; big[i * 2 + 1] = (char)0xa9; }
+    big[n * 2] = 0;
     mw_wl_string(out, sizeof out, big, false);
     size_t len = strlen(out);
     CHECK(len < MW_WL_STRING_MAX && len % 2 == 0 && len > 1000);
     free(big);
- }}
+ }
 
 static void check_owned_files(void)
 {__unsafe { 
@@ -176,16 +178,17 @@ static void check_xrm_files(void)
 /* -------------------------------------------------------- display-backed */
 
 static void check_error_text(Display *d)
-{__unsafe { 
+{
+
     char buf[16];
-    mw_memset(buf, 'Z', sizeof buf);
+    memset(buf, 'Z', sizeof buf);
     XGetErrorText(d, BadValue, buf, -1);             /* used to be SIZE_MAX */
     CHECK(buf[0] == 'Z');
     XGetErrorDatabaseText(d, "x", "y", "default", buf, 0);
     CHECK(buf[0] == 'Z');
     XGetErrorText(d, BadValue, buf, sizeof buf);
     CHECK(buf[sizeof buf - 1] == 0 || strlen(buf) < sizeof buf);
- }}
+ }
 
 /* Properties set with the wrong format hold bytes, not longs. */
 static void check_property_formats(Display *d, Window w)
@@ -295,7 +298,8 @@ static void check_send_event(Display *d, Window w)
 /* Offsets near INT_MAX used to wrap the self-copy clamps into a write far
  * outside the pixmap, and the CopyPlane clip into an out-of-bounds read. */
 static void check_copy_overflow(Display *d, Window root)
-{__unsafe { 
+{
+
     Pixmap pm = XCreatePixmap(d, root, 64, 64, 24);
     GC gc = XCreateGC(d, pm, 0, NULL);
     XSetForeground(d, gc, 0xff0000);
@@ -328,26 +332,29 @@ static void check_copy_overflow(Display *d, Window root)
     XFreePixmap(d, bm);
     XFreeGC(d, gc);
     XFreePixmap(d, pm);
- }}
+ }
 
 /* XClearArea with a huge width used to wrap past its clamp. */
 static void check_clear_area(Display *d, Window root)
-{__unsafe { 
+{
+
     Window w = XCreateSimpleWindow(d, root, 0, 0, 20, 20, 0, 0, 0xffffff);
     XClearArea(d, w, 5, 5, UINT_MAX, UINT_MAX, False);
     XClearArea(d, w, INT_MAX, INT_MAX, 10, 10, False);
     XClearArea(d, w, INT_MIN, INT_MIN, UINT_MAX, 10, False);
     XSync(d, False);
     XDestroyWindow(d, w);
- }}
+ }
 
 static void check_clip_rects(Display *d, Window root)
-{__unsafe { 
+{
+
     GC gc = XCreateGC(d, root, 0, NULL);
+    if (!gc) return;
     XSetClipRectangles(d, gc, 0, 0, NULL, 5, Unsorted);
     CHECK(gc->nclip == 0);                 /* not 5 uninitialised rectangles */
     XFreeGC(d, gc);
- }}
+ }
 
 /* XkbAlloc* used to report Success without the room asked for. */
 static void check_xkb_alloc(Display *d)
@@ -438,15 +445,17 @@ static void check_render_requests(Display *d, Window root)
 /* A title larger than libwayland's message buffer used to abort the whole
  * connection (xterm titles are settable by remote output). */
 static void check_long_title(Display *d, Window root)
-{__unsafe { 
+{
+
     Window w = XCreateSimpleWindow(d, root, 0, 0, 40, 40, 0, 0, 0xffffff);
     XMapWindow(d, w);
     XSync(d, False);
     size_t n = 200000;
-    char *__single title = mw_v(malloc(n + 1));
-    mw_memset(title, 'T', n);
-    ((char *__unsafe_indexable)(title))[n] = 0;
-    ((char *__unsafe_indexable)(title))[10] = (char)0xe9;                   /* Latin-1 in a STRING property */
+    char *__bidi_indexable title = malloc(n + 1);
+    if (!title) return;
+    memset(&title[0], 'T', n);
+    title[n] = 0;
+    title[10] = (char)0xe9;                   /* Latin-1 in a STRING property */
     XStoreName(d, w, title);
     XSync(d, False);
     XSync(d, False);
@@ -454,11 +463,11 @@ static void check_long_title(Display *d, Window root)
     CHECK(mw && mw->tl && mw->tl->title &&
           strlen(mw->tl->title) < MW_WL_STRING_MAX);
     CHECK(mw && mw->tl && mw->tl->title &&
-          mw_memcmp(((char *)mw_forge((( (char *__unsafe_indexable)(mw->tl->title)) + (10)))), "\xc3\xa9", 2) == 0);
+          strstr(mw->tl->title, "\xc3\xa9") != NULL);
     free(title);
     XDestroyWindow(d, w);
     XSync(d, False);
- }}
+ }
 
 /* XReparentWindow into a child used to leave popups anchored to the old
  * toplevel pointing at it once it was destroyed. */
@@ -511,15 +520,17 @@ int getaddrinfo(const char *node, const char *service,
  }}
 
 static void check_xcb(Display *d)
-{__unsafe { 
+{
+
     xcb_connection_t *__single c = ((xcb_connection_t *__single)(XGetXCBConnection(d)));
     CHECK(c != NULL && xcb_connection_has_error(c) != 0);
     CHECK(XGetXCBConnection(d) == c);
     CHECK(getaddrinfo_calls == 0);
- }}
+ }
 
 int main(void)
-{__unsafe { 
+{
+
     check_wl_string();
     check_owned_files();
     check_xrm_files();
@@ -548,4 +559,4 @@ int main(void)
     XCloseDisplay(d);
 
     return mw_test_done();
- }}
+ }

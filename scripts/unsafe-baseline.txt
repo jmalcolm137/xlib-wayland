@@ -74,7 +74,7 @@
    1 tests/test_props.c
    6 tests/test_render_extra.c
    2 tests/test_repeat.c
-  17 tests/test_security.c
+   9 tests/test_security.c
    1 tests/test_session.c
    2 tests/test_wheel.c
    4 tests/test_xcursor_xft.c

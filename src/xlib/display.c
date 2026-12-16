@@ -706,7 +706,7 @@ int XGetErrorText(Display *d, int code, char *_Nullable buffer, int length)
 int XGetErrorDatabaseText(Display *d, _Xconst char *__null_terminated _Nullable name,
                           _Xconst char *__null_terminated _Nullable msg,
                           _Xconst char *__null_terminated _Nullable def,
-                          char *_Nullable buf, int len)
+                          char *__counted_by_or_null(len) _Nullable buf, int len)
 {
     (void)d; (void)name; (void)msg;
     if (!buf || len <= 0) return 0;

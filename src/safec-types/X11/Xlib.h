@@ -143,6 +143,20 @@ int XDrawPoints(Display *dpy, Drawable d, GC gc,
                 XPoint *__counted_by_or_null(n) points, int n, int mode);
 int XSelectInput(Display *dpy, Window w, long event_mask);
 int XUnmapWindow(Display *dpy, Window w);
+int XClearArea(Display *dpy, Window w, int x, int y, unsigned int width,
+               unsigned int height, Bool exposures);
+int XCopyArea(Display *dpy, Drawable src, Drawable dest, GC gc,
+              int src_x, int src_y, unsigned int width, unsigned int height,
+              int dest_x, int dest_y);
+int XCopyPlane(Display *dpy, Drawable src, Drawable dest, GC gc,
+               int src_x, int src_y, unsigned int width, unsigned int height,
+               int dest_x, int dest_y, unsigned long plane);
+int XStoreName(Display *dpy, Window w, _Xconst char *window_name);
+int XGetErrorDatabaseText(Display *dpy, _Xconst char *name,
+                          _Xconst char *message,
+                          _Xconst char *default_string,
+                          char *__counted_by_or_null(length) buffer_return,
+                          int length);
 Bool XTranslateCoordinates(Display *dpy, Window src_w, Window dest_w,
                            int src_x, int src_y, int *dest_x_return,
                            int *dest_y_return, Window *child_return);
