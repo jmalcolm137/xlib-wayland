@@ -46,6 +46,12 @@ int XDrawString16(Display *d, Drawable dr, GC gc, int x, int y,
                   _Xconst XChar2b *__counted_by_or_null(length) s, int length);
 int XDrawImageString16(Display *d, Drawable dr, GC gc, int x, int y,
                        _Xconst XChar2b *__counted_by_or_null(length) s, int length);
+XModifierKeymap *_Nullable XGetModifierMapping(Display *dpy);
+XModifierKeymap *_Nullable XNewModifiermap(int max_keys_per_mod);
+XModifierKeymap *_Nullable XInsertModifiermapEntry(
+    XModifierKeymap *_Nullable modmap, KeyCode keycode_entry, int modifier);
+XModifierKeymap *_Nullable XDeleteModifiermapEntry(
+    XModifierKeymap *_Nullable modmap, KeyCode keycode_entry, int modifier);
 int XTextExtents(XFontStruct *fs, _Xconst char *__counted_by_or_null(nchars) s,
                  int nchars, int *dir, int *font_ascent, int *font_descent,
                  XCharStruct *overall);

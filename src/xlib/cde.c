@@ -262,7 +262,7 @@ static void check_no_wm_info(void)
 #endif
 
 void mw_init_wm_window(Display *d)
-{__unsafe { 
+{
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     MwWindow *__single root = mw_window(d, MWSCR(d)->root);
     if (!root) return;
@@ -278,27 +278,28 @@ void mw_init_wm_window(Display *d)
         Atom check     = mw_intern_atom(d, "_NET_SUPPORTING_WM_CHECK", false);
         unsigned long atoms[16];
         int n = 0;
-        ((unsigned long *__unsafe_indexable)(atoms))[n++] = supported;
-        ((unsigned long *__unsafe_indexable)(atoms))[n++] = check;
-        ((unsigned long *__unsafe_indexable)(atoms))[n++] = mw_intern_atom(d, "_NET_WM_NAME", false);
-        ((unsigned long *__unsafe_indexable)(atoms))[n++] = mw_intern_atom(d, "_NET_WM_MOVERESIZE", false);
-        ((unsigned long *__unsafe_indexable)(atoms))[n++] = mw_intern_atom(d, "_NET_CLOSE_WINDOW", false);
-        ((unsigned long *__unsafe_indexable)(atoms))[n++] = mw_intern_atom(d, "_NET_ACTIVE_WINDOW", false);
-        ((unsigned long *__unsafe_indexable)(atoms))[n++] = mw_intern_atom(d, "_NET_WM_STATE", false);
-        ((unsigned long *__unsafe_indexable)(atoms))[n++] = mw_intern_atom(d, "_NET_WM_STATE_FULLSCREEN", false);
-        ((unsigned long *__unsafe_indexable)(atoms))[n++] = mw_intern_atom(d, "_NET_WM_STATE_MAXIMIZED_VERT", false);
-        ((unsigned long *__unsafe_indexable)(atoms))[n++] = mw_intern_atom(d, "_NET_WM_STATE_MAXIMIZED_HORZ", false);
+        atoms[n++] = supported;
+        atoms[n++] = check;
+        atoms[n++] = mw_intern_atom(d, "_NET_WM_NAME", false);
+        atoms[n++] = mw_intern_atom(d, "_NET_WM_MOVERESIZE", false);
+        atoms[n++] = mw_intern_atom(d, "_NET_CLOSE_WINDOW", false);
+        atoms[n++] = mw_intern_atom(d, "_NET_ACTIVE_WINDOW", false);
+        atoms[n++] = mw_intern_atom(d, "_NET_WM_STATE", false);
+        atoms[n++] = mw_intern_atom(d, "_NET_WM_STATE_FULLSCREEN", false);
+        atoms[n++] = mw_intern_atom(d, "_NET_WM_STATE_MAXIMIZED_VERT", false);
+        atoms[n++] = mw_intern_atom(d, "_NET_WM_STATE_MAXIMIZED_HORZ", false);
         XChangeProperty(d, root->id, supported, XA_ATOM, 32, PropModeReplace,
-                        (unsigned char *)atoms, n);
+                        (const unsigned char *)atoms, n);
         unsigned long wid = wm->id;
         XChangeProperty(d, root->id, check, XA_WINDOW, 32, PropModeReplace,
-                        (unsigned char *)&wid, 1);
+                        (const unsigned char *)&wid, 1);
         XChangeProperty(d, wm->id, check, XA_WINDOW, 32, PropModeReplace,
-                        (unsigned char *)&wid, 1);
-        const char *__single name = mw_cstr("xlib-wayland");
+                        (const unsigned char *)&wid, 1);
+        const char *__null_terminated name = "xlib-wayland";
         XChangeProperty(d, wm->id, mw_intern_atom(d, "_NET_WM_NAME", false),
                         mw_intern_atom(d, "UTF8_STRING", false), 8,
-                        PropModeReplace, (const unsigned char *)name,
+                        PropModeReplace,
+                        (const unsigned char *)__null_terminated_to_indexable(name),
                         (int)strlen(name));
     }
 
@@ -306,14 +307,16 @@ void mw_init_wm_window(Display *d)
     /* Advertise the ToolTalk session on the root window, as a real X server's
      * session manager does. */
     {
-        const char *__single tt = mw_cstr(mw_getenv("TT_SESSION"));
-        if (tt && *tt) {
+        const char *__null_terminated _Nullable tt = mw_secure_getenv("TT_SESSION");
+        if (tt && tt[0]) {
             Atom a1 = mw_intern_atom(d, "_SUN_TT_SESSION", false);
             Atom a2 = mw_intern_atom(d, "TT_SESSION", false);
             mw_set_prop(d, root, a1, XA_STRING, 8,
-                        (const unsigned char *)tt, strlen(tt));
+                        (const unsigned char *)__null_terminated_to_indexable(tt),
+                        (unsigned long)strlen(tt));
             mw_set_prop(d, root, a2, XA_STRING, 8,
-                        (const unsigned char *)tt, strlen(tt));
+                        (const unsigned char *)__null_terminated_to_indexable(tt),
+                        (unsigned long)strlen(tt));
         }
     }
 
@@ -322,12 +325,13 @@ void mw_init_wm_window(Display *d)
 
     Atom mwm_info = mw_intern_atom(d, "_MOTIF_WM_INFO", false);
     uint32_t info[2];
-    ((uint32_t *__unsafe_indexable)(info))[0] = 1;                  /* flags */
-    ((uint32_t *__unsafe_indexable)(info))[1] = (uint32_t)wm->id;   /* wmWindow */
-    mw_set_prop(d, root, mwm_info, mwm_info, 32, (const unsigned char *)info, 2);
+    info[0] = 1;                  /* flags */
+    info[1] = (uint32_t)wm->id;   /* wmWindow */
+    mw_set_prop(d, root, mwm_info, mwm_info, 32,
+                (const unsigned char *)info, 2);
 
     dp->cde.ws_list = mw_intern_atom(d, "_DT_WORKSPACE_LIST", false);
     dp->cde.ws_cur  = mw_intern_atom(d, "_DT_WORKSPACE_CURRENT", false);
     mw_set_workspace_props(d, wm);
 #endif
- }}
+ }

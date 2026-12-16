@@ -14,6 +14,16 @@
 #include <wchar.h>
 #include <xkbcommon/xkbcommon-compose.h>
 
+/* Typed views over the single-block XModifierKeymap trailing keycode matrix. */
+__unsafe static KeyCode *modmap_data(XModifierKeymap *m)
+{
+    return __unsafe_forge_single(KeyCode *, ((XModifierKeymap *__unsafe_indexable)m) + 1);
+}
+__unsafe static KeyCode *modmap_at(XModifierKeymap *m, size_t i)
+{
+    return __unsafe_forge_single(KeyCode *, &((KeyCode *__unsafe_indexable)m->modifiermap)[i]);
+}
+
 /* Copy keysyms for one key/group/level out of xkbcommon; its output pointer
  * is an unannotated xkbcommon API boundary. */
 __unsafe static int keymap_get_syms(const struct xkb_keymap *km,
@@ -450,19 +460,22 @@ void mw_update_modmap(Display *d)
 
 /* Copies the raw single-block XModifierKeymap representation into a
  * caller-owned allocation. */
-XModifierKeymap *XGetModifierMapping(Display *d)
-{__unsafe { 
+XModifierKeymap *_Nullable XGetModifierMapping(Display *d)
+{
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     mw_update_modmap(d);
     if (!dp->modmap) return NULL;
     int per = dp->modmap->max_keypermod;
-    XModifierKeymap *m = malloc(sizeof(*m) + 8 * per * sizeof(KeyCode));
+    size_t total = (size_t)per * 8;
+    XModifierKeymap *__single m = ((XModifierKeymap *__single)(malloc(sizeof(*m) + total * sizeof(KeyCode))));
     if (!m) return NULL;
     m->max_keypermod = per;
-    m->modifiermap = (KeyCode *)(((XModifierKeymap *)mw_forge((( (XModifierKeymap *__unsafe_indexable)(m)) + (1)))));
-    mw_memcpy(m->modifiermap, dp->modmap->modifiermap, 8 * per * sizeof(KeyCode));
+    m->modifiermap = modmap_data(m);
+    if (total && !dp->modmap->modifiermap) { free(m); return NULL; }
+    for (size_t i = 0; i < total; i++)
+        *modmap_at(m, i) = *modmap_at(dp->modmap, i);
     return m;
- }}
+ }
 
 int XSetModifierMapping(Display *d, XModifierKeymap *m)
 {  (void)d; (void)m; return MappingSuccess;  }
@@ -668,8 +681,8 @@ MW_EXPORT unsigned int KeySymToUcs4(KeySym keysym)
 
 /* Allocates Xlib's raw contiguous XModifierKeymap block (struct + trailing
  * modifiermap entries). */
-XModifierKeymap *XNewModifiermap(int max_keys_per_mod)
-{__unsafe { 
+XModifierKeymap *_Nullable XNewModifiermap(int max_keys_per_mod)
+{
     if (max_keys_per_mod < 0) max_keys_per_mod = 0;
     /* One block, as XGetModifierMapping allocates: XFreeModifiermap frees
      * the map with a single free (the separate key array leaked). */
@@ -677,51 +690,53 @@ XModifierKeymap *XNewModifiermap(int max_keys_per_mod)
     XModifierKeymap *__single m = ((XModifierKeymap *__single)(calloc(1, sizeof *m + count * sizeof(KeyCode))));
     if (!m) return NULL;
     m->max_keypermod = max_keys_per_mod;
-    m->modifiermap = count ? (KeyCode *)(((XModifierKeymap *)mw_forge((( (XModifierKeymap *__unsafe_indexable)(m)) + (1))))) : NULL;
+    m->modifiermap = count ? modmap_data(m) : NULL;
     return m;
- }}
+ }
 
 /* Mutates Xlib's raw contiguous XModifierKeymap block, growing/repacking the
  * trailing KeyCode matrix by modifier rows. */
-XModifierKeymap *XInsertModifiermapEntry(XModifierKeymap *modmap,
-                                         KeyCode keycode_entry, int modifier)
-{__unsafe { 
+XModifierKeymap *_Nullable XInsertModifiermapEntry(XModifierKeymap *_Nullable modmap,
+                                                   KeyCode keycode_entry, int modifier)
+{
     if (!modmap || modifier < 0 || modifier >= 8) return modmap;
     int per = modmap->max_keypermod;
-    KeyCode *row = ((KeyCode *)mw_forge((( (KeyCode *__unsafe_indexable)(modmap->modifiermap)) + (modifier * per))));
     for (int i = 0; i < per; i++) {
-        if (((KeyCode *__unsafe_indexable)(row))[i] == keycode_entry) return modmap;
+        if (*modmap_at(modmap, (size_t)modifier * (size_t)per + (size_t)i) == keycode_entry)
+            return modmap;
     }
     for (int i = 0; i < per; i++) {
-        if (((KeyCode *__unsafe_indexable)(row))[i] == 0) {
-            ((KeyCode *__unsafe_indexable)(row))[i] = keycode_entry;
+        KeyCode *slot = modmap_at(modmap, (size_t)modifier * (size_t)per + (size_t)i);
+        if (*slot == 0) {
+            *slot = keycode_entry;
             return modmap;
         }
     }
     int new_per = per + 1;
-    XModifierKeymap *__single nm = ((XModifierKeymap *__single)(XNewModifiermap(new_per)));
-    if (!nm) return NULL;
+    XModifierKeymap *_Nullable nm = XNewModifiermap(new_per);
+    if (!nm || !nm->modifiermap) return NULL;
     for (int m = 0; m < 8; m++) {
-        if (per > 0 && modmap->modifiermap)
-            mw_memcpy(((KeyCode *)mw_forge((( (KeyCode *__unsafe_indexable)(nm->modifiermap)) + (m * new_per)))),
-                   ((KeyCode *)mw_forge((( (KeyCode *__unsafe_indexable)(modmap->modifiermap)) + (m * per)))),
-                   (size_t)per * sizeof(KeyCode));
+        if (per > 0 && modmap->modifiermap) {
+            for (int i = 0; i < per; i++)
+                *modmap_at(nm, (size_t)m * (size_t)new_per + (size_t)i) =
+                    *modmap_at(modmap, (size_t)m * (size_t)per + (size_t)i);
+        }
     }
-    ((KeyCode *__unsafe_indexable)(nm->modifiermap))[modifier * new_per + per] = keycode_entry;
+    *modmap_at(nm, (size_t)modifier * (size_t)new_per + (size_t)per) = keycode_entry;
     XFreeModifiermap(modmap);
     return nm;
- }}
+ }
 
 /* Clears an entry in Xlib's raw contiguous XModifierKeymap row array. */
-XModifierKeymap *XDeleteModifiermapEntry(XModifierKeymap *modmap,
-                                         KeyCode keycode_entry, int modifier)
-{__unsafe { 
+XModifierKeymap *_Nullable XDeleteModifiermapEntry(XModifierKeymap *_Nullable modmap,
+                                                   KeyCode keycode_entry, int modifier)
+{
     if (!modmap || modifier < 0 || modifier >= 8 || !modmap->modifiermap)
         return modmap;
     int per = modmap->max_keypermod;
-    KeyCode *row = ((KeyCode *)mw_forge((( (KeyCode *__unsafe_indexable)(modmap->modifiermap)) + (modifier * per))));
     for (int i = 0; i < per; i++) {
-        if (((KeyCode *__unsafe_indexable)(row))[i] == keycode_entry) ((KeyCode *__unsafe_indexable)(row))[i] = 0;
+        KeyCode *slot = modmap_at(modmap, (size_t)modifier * (size_t)per + (size_t)i);
+        if (*slot == keycode_entry) *slot = 0;
     }
     return modmap;
- }}
+ }
