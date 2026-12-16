@@ -110,15 +110,15 @@ __unsafe static void xb_append_cstr(struct xibuf *b, const char *s, size_t n)
 }
 
 /* Releases a partially built growable wire payload. */
-__unsafe static void xb_discard(struct xibuf *b)
+static void xb_discard(struct xibuf *b)
 {
     free(b->p);
     b->p = NULL;
     b->len = b->cap = 0;
-}
+ }
 
 /* Moves a completed wire payload into the display's raw reply slot. */
-__unsafe static void xi2_take_payload(XDisplayImpl *dp, struct xibuf *b)
+static void xi2_take_payload(XDisplayImpl *dp, struct xibuf *b)
 {
     free(dp->xi2_data);
     dp->xi2_data = b->p;
@@ -126,12 +126,12 @@ __unsafe static void xi2_take_payload(XDisplayImpl *dp, struct xibuf *b)
     dp->xi2_data_off = 0;
     b->p = NULL;
     b->len = b->cap = 0;
-}
+ }
 
 /* Replaces the display's pending reply with a copy of the selected-event mask. */
-__unsafe static void xi2_set_payload(XDisplayImpl *dp,
-                                    const unsigned char *__counted_by(n) data,
-                                    size_t n)
+static void xi2_set_payload(XDisplayImpl *dp,
+                            const unsigned char *__counted_by(n) data,
+                            size_t n)
 {
     free(dp->xi2_data);
     dp->xi2_data = NULL;
@@ -143,15 +143,15 @@ __unsafe static void xi2_set_payload(XDisplayImpl *dp,
     dp->xi2_data = p;
     dp->xi2_data_len = n;
     dp->xi2_data_off = 0;
-}
+ }
 
 /* Frees and forgets the display's pending raw reply payload. */
-__unsafe static void xi2_clear_payload(XDisplayImpl *dp)
+static void xi2_clear_payload(XDisplayImpl *dp)
 {
     free(dp->xi2_data);
     dp->xi2_data = NULL;
     dp->xi2_data_len = dp->xi2_data_off = 0;
-}
+ }
 
 /* Serves the next slice of the raw reply payload and zero-pads the tail. */
 __unsafe static void xi2_payload_copy(XDisplayImpl *dp, char *data,
