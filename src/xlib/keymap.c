@@ -561,8 +561,9 @@ static int mw_to_control(int c)
 
 /* Reads the legacy XKeyEvent struct, runs xkb compose/UTF-8 conversion and
  * writes caller char buffers through raw pointer/length pairs. */
-int XLookupString(XKeyEvent *event, char *buffer, int nbytes, KeySym *keysym,
-                  XComposeStatus *status)
+int XLookupString(XKeyEvent *event,
+                  char *__counted_by_or_null(nbytes) buffer, int nbytes,
+                  KeySym *_Nullable keysym, XComposeStatus *_Nullable status)
 {__unsafe { 
     (void)status;
     Display *__single d = ((Display *__single)(event->display));

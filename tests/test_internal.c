@@ -32,7 +32,9 @@
 int _XRead32(Display *d, long *data, long len);
 
 static Bool any_event(Display *d, XEvent *e, XPointer a)
-{__unsafe {  (void)d; (void)e; (void)a; return True;  }}
+{
+ (void)d; (void)e; (void)a; return True;
+ }
 
 static void drain(Display *d)
 {__unsafe { 
@@ -276,33 +278,35 @@ static void check_read32(Display *d)
 
 /* XISelectEvents' window is a CARD32 on the wire. */
 static void check_xi2_select(Display *d, Window w)
-{__unsafe { 
+{
+
     unsigned char req[20];
-    mw_memset(req, 0xee, sizeof req);           /* garbage around the fields */
-    ((unsigned char *__unsafe_indexable)(req))[0] = 131;                            /* MW_XI_OPCODE */
-    ((unsigned char *__unsafe_indexable)(req))[1] = 46;                             /* X_XISelectEvents */
+    memset(req, 0xee, sizeof req);           /* garbage around the fields */
+    req[0] = 131;                            /* MW_XI_OPCODE */
+    req[1] = 46;                             /* X_XISelectEvents */
     uint32_t w32 = (uint32_t)w;
-    mw_memcpy(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(req)) + (4)))), &w32, 4);
+    memcpy(&req[4], &w32, 4);
     unsigned short num = 1, dev = 0, words = 1;
-    mw_memcpy(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(req)) + (8)))), &num, 2);
-    mw_memcpy(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(req)) + (12)))), &dev, 2);
-    mw_memcpy(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(req)) + (14)))), &words, 2);
-    mw_memset(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(req)) + (16)))), 0, 4);
-    ((unsigned char *__unsafe_indexable)(req))[16] = 1u << 4;                       /* XI_ButtonPress = 4 */
+    memcpy(&req[8], &num, 2);
+    memcpy(&req[12], &dev, 2);
+    memcpy(&req[14], &words, 2);
+    memset(&req[16], 0, 4);
+    req[16] = 1u << 4;                       /* XI_ButtonPress = 4 */
     mw_xi2_request(d, req, sizeof req);
     CHECK(mw_xi2_selected(d, w, 4));
     CHECK(!mw_xi2_selected(d, w, 5));
- }}
+ }
 
 static void check_buttons(void)
-{__unsafe { 
+{
+
     CHECK(mw_wl_button_to_x(0x110) == 1);    /* BTN_LEFT */
     CHECK(mw_wl_button_to_x(0x112) == 2);    /* BTN_MIDDLE */
     CHECK(mw_wl_button_to_x(0x111) == 3);    /* BTN_RIGHT */
     CHECK(mw_wl_button_to_x(0x113) == 8);    /* BTN_SIDE: past the wheel */
     CHECK(mw_wl_button_to_x(0x114) == 9);    /* BTN_EXTRA */
     CHECK(mw_wl_button_to_x(0x100) == 0);    /* BTN_0: not a mouse button */
- }}
+ }
 
 static int keymap_fd(const char *layout)
 {__unsafe { 
@@ -362,7 +366,7 @@ static void check_keymap(Display *d, Window w)
     CHECK(kc != 0);
     if (kc) {
         XKeyEvent ke;
-        mw_memset(&ke, 0, sizeof ke);
+        memset(&ke, 0, sizeof ke);
         ke.type = KeyPress; ke.display = d; ke.window = w; ke.keycode = kc;
         char buf[8]; KeySym ks; Status st;
         /* XLookupString is Latin-1 ... */
@@ -688,20 +692,22 @@ static void check_scale_change(Display *d, Window root)
 /* Writing to a Wayland peer's pipe: a closed reader must not kill the
  * client with SIGPIPE, and a reader that never reads must not hang it. */
 static void check_write_all(void)
-{__unsafe { 
+{
+
     int p[2];
     CHECK(pipe(p) == 0);
-    close(((int *__unsafe_indexable)(p))[0]);
+    close(p[0]);
     char buf[16] = "hello";
     CHECK(mw_write_all(p[1], buf, sizeof buf, 1000) == -1);   /* still alive */
     sigset_t pend;
     sigpending(&pend);
     CHECK(!sigismember(&pend, SIGPIPE));     /* consumed, not left pending */
-    close(((int *__unsafe_indexable)(p))[1]);
+    close(p[1]);
 
     CHECK(pipe(p) == 0);
     size_t big = 1 << 20;                    /* far more than a pipe holds */
-    char *__single data = mw_v(calloc(1, big));
+    char *__single data = calloc(1, big);
+    if (!data) return;
     struct timespec t0, t1;
     clock_gettime(CLOCK_MONOTONIC, &t0);
     CHECK(mw_write_all(p[1], data, big, 200) == -1);
@@ -710,15 +716,15 @@ static void check_write_all(void)
     CHECK(ms < 2000);
     /* The descriptor's blocking mode is left as it was. */
     CHECK(!(fcntl(p[1], F_GETFL) & O_NONBLOCK));
-    close(((int *__unsafe_indexable)(p))[0]); close(((int *__unsafe_indexable)(p))[1]);
+    close(p[0]); close(p[1]);
 
     CHECK(pipe(p) == 0);
     CHECK(mw_write_all(p[1], "abc", 3, 1000) == 0);
     char r[4] = { 0 };
     CHECK(read(p[0], r, 3) == 3 && !strcmp(r, "abc"));
-    close(((int *__unsafe_indexable)(p))[0]); close(((int *__unsafe_indexable)(p))[1]);
+    close(p[0]); close(p[1]);
     free(data);
- }}
+ }
 
 static bool conn_ready(Display *d, int ms)
 {__unsafe { 
@@ -747,7 +753,7 @@ static void check_wakeup(Display *d)
     CHECK(dp->fd == dp->wake.epfd);
     int p[2];
     CHECK(pipe(p) == 0);
-    mw_wakeup_watch(dp, ((int *__unsafe_indexable)(p))[0], -1, 0);
+    mw_wakeup_watch(dp, p[0], -1, 0);
     CHECK(settle(d));
     CHECK(write(p[1], "x", 1) == 1);
     CHECK(conn_ready(d, 1000));
@@ -763,8 +769,8 @@ static void check_wakeup(Display *d)
     CHECK(!conn_ready(d, 30));
 
     /* Closing a watched fd before unwatching must remain clean. */
-    mw_wakeup_watch(dp, ((int *__unsafe_indexable)(p))[0], -1, 0);
-    close(((int *__unsafe_indexable)(p))[0]); close(((int *__unsafe_indexable)(p))[1]);
+    mw_wakeup_watch(dp, p[0], -1, 0);
+    close(p[0]); close(p[1]);
     CHECK(!conn_ready(d, 30));
     mw_wakeup_watch(dp, -1, -1, 0);
  }}
@@ -777,14 +783,14 @@ static void check_async_serve(Display *d)
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     int p[2];
     CHECK(pipe(p) == 0);
-    fcntl(((int *__unsafe_indexable)(p))[0], F_SETFL, O_NONBLOCK);
+    fcntl(p[0], F_SETFL, O_NONBLOCK);
     size_t total = 1 << 20;
     unsigned char *__single data = ((unsigned char *__single)(malloc(total)));
     for (size_t i = 0; i < total; i++) ((unsigned char *__unsafe_indexable)(data))[i] = (unsigned char)(i * 7);
     MwClipServe *__single sv = ((MwClipServe *__single)(&dp->clip_serve));
     CHECK(!sv->active);
     sv->active = true;
-    sv->fd = ((int *__unsafe_indexable)(p))[1];
+    sv->fd = p[1];
     sv->pend = data, sv->pend_cap = total;
     sv->pend_len = total;
     sv->pend_off = 0;
@@ -796,7 +802,7 @@ static void check_async_serve(Display *d)
     while (got < total && mw_now() - t0 < 3000) {
         mw_clipboard_handle_ready(d);              /* writes what fits */
         ssize_t n;
-        while ((n = read(((int *__unsafe_indexable)(p))[0], buf, sizeof buf)) > 0) {
+        while ((n = read(p[0], buf, sizeof buf)) > 0) {
             for (ssize_t i = 0; i < n; i++)
                 if (((unsigned char *__unsafe_indexable)(buf))[i] != (unsigned char)((got + (size_t)i) * 7)) same = false;
             got += (size_t)n;
@@ -805,35 +811,37 @@ static void check_async_serve(Display *d)
     CHECK(got == total && same);
     CHECK(mw_now() - t0 < 2000);
     CHECK(!sv->active && sv->pend == NULL);       /* finished, fd closed */
-    close(((int *__unsafe_indexable)(p))[0]);
+    close(p[0]);
  }}
 
 /* With SIGPIPE blocked by the application, the EPIPE's SIGPIPE stays
  * pending for it, as a plain write would leave it. */
 static void check_sigpipe_blocked(void)
-{__unsafe { 
+{
+
     sigset_t set, old;
     sigemptyset(&set);
     sigaddset(&set, SIGPIPE);
     pthread_sigmask(SIG_BLOCK, &set, &old);
     int p[2];
     CHECK(pipe(p) == 0);
-    close(((int *__unsafe_indexable)(p))[0]);
+    close(p[0]);
     CHECK(mw_write_some(p[1], "x", 1) == -1);
     sigset_t pend;
     sigpending(&pend);
     CHECK(sigismember(&pend, SIGPIPE));
     struct timespec zero = { 0, 0 };
     sigtimedwait(&set, NULL, &zero);
-    close(((int *__unsafe_indexable)(p))[1]);
+    close(p[1]);
     pthread_sigmask(SIG_SETMASK, &old, NULL);
- }}
+ }
 
 static void write_text(const char *path, const char *text)
-{__unsafe { 
+{
+
     FILE *__single f = ((FILE *__single)(fopen(path, "w")));
     if (f) { fputs(text, f); fclose(f); }
- }}
+ }
 
 /* The shared property store is input from other processes: malformed
  * records are rejected (a wrapped size used to overflow the reader), values
@@ -900,43 +908,48 @@ static void check_shared_store(Display *d, Window w)
 /* Extension event numbers are distinct and below 128 (bit 7 of a type is
  * the send_event flag). */
 static void check_extension_numbers(void)
-{__unsafe { 
+{
+
     int ev[] = { MW_XFIXES_EVENT_BASE, MW_XFIXES_EVENT_BASE + 1,
                  MW_XDAMAGE_EVENT_BASE, MW_XSHM_EVENT_BASE,
                  MW_XSYNC_EVENT_BASE, MW_XSYNC_EVENT_BASE + 1,
                  64 /* SHAPE */, 90, 91 /* RANDR */ };
-    int n = (int)(sizeof ev / sizeof ((int *__unsafe_indexable)(ev))[0]);
+    int n = (int)(sizeof ev / sizeof ev[0]);
     for (int i = 0; i < n; i++) {
         CHECK(ev[i] >= LASTEvent && ev[i] < 128);
         for (int j = i + 1; j < n; j++) CHECK(ev[i] != ev[j]);
         CHECK(ev[i] < 70 || ev[i] > 86);      /* XInput's range */
     }
     CHECK(MW_XDAMAGE_ERROR_BASE != MW_XSYNC_ERROR_BASE);
- }}
+ }
 
-static bool dp_compose(Display *d) {__unsafe {  return MWD(d)->xkb_compose_state != NULL;  }}
+static bool dp_compose(Display *d) {
+ return MWD(d)->xkb_compose_state != NULL;
+ }
 
 static void load_layout(Display *d, const char *layout)
-{__unsafe { 
+{
+
     int fd = keymap_fd(layout);
     if (fd < 0) return;
     off_t size = lseek(fd, 0, SEEK_END);
     mw_keymap_init_fd(d, fd, (uint32_t)size, WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1);
     close(fd);
- }}
+ }
 
 static int lookup(Display *d, Window w, KeyCode kc, unsigned int state, int type,
-                  char *buf, int n, KeySym *ks)
-{__unsafe { 
+                  char *__counted_by(n) buf, int n, KeySym *ks)
+{
+
     XKeyEvent ke;
-    mw_memset(&ke, 0, sizeof ke);
+    memset(&ke, 0, sizeof ke);
     ke.type = type; ke.display = d; ke.window = w; ke.keycode = kc;
     ke.state = state;
     ke.serial = ++MWD(d)->serial;
     int r = XLookupString(&ke, buf, n, ks, NULL);
-    if (r >= 0 && r < n) ((char *__unsafe_indexable)(buf))[r] = 0;
+    if (r >= 0 && r < n) buf[r] = 0;
     return r;
- }}
+ }
 
 /* The keysym comes from the key's type and the full modifier state, as on
  * X: Caps Lock, Num Lock and AltGr choose levels too (only Shift did). */
@@ -1064,7 +1077,9 @@ static void check_rop_bands(Display *d, Window root)
  }}
 
 static int last_error;
-static int on_error(Display *d, XErrorEvent *e) {__unsafe {  (void)d; last_error = e->error_code; return 0;  }}
+static int on_error(Display *d, XErrorEvent *e) {
+ (void)d; last_error = e->error_code; return 0;
+ }
 
 static void check_core_odds(Display *d, Window root)
 {__unsafe { 
@@ -1302,7 +1317,9 @@ static void check_expose_on_viewable(Display *d, Window root)
  }}
 
 static Bool key_event(Display *d, XEvent *e, XPointer a)
-{__unsafe {  (void)d; (void)a; return e->type == KeyPress;  }}
+{
+ (void)d; (void)a; return e->type == KeyPress;
+ }
 
 /* A passive key grab activates on the focus window or an ancestor of it --
  * or on a descendant of the focus window that contains the pointer, which is

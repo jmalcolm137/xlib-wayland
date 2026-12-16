@@ -13,6 +13,7 @@ int XConfigureWindow(Display *dpy, Window w, unsigned int value_mask,
                      XWindowChanges *values);
 int XFreeFontNames(char **__null_terminated list);
 int XFreeFontPath(char **__null_terminated list);
+int XSync(Display *dpy, Bool discard);
 int XChangeProperty(Display *dpy, Window w, Atom property, Atom type,
                     int format, int mode, const unsigned char *data,
                     int nelements);

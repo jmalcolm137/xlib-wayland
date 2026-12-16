@@ -5,6 +5,11 @@
 void XwcFreeStringList(wchar_t **__null_terminated _Nullable list);
 Status XGetWMSizeHints(Display *dpy, Window w, XSizeHints *hints_return,
                        long *_Nullable supplied_return, Atom property);
+void XConvertCase(KeySym sym, KeySym *lower, KeySym *upper);
+int XLookupString(XKeyEvent *event_struct,
+                  char *__counted_by_or_null(bytes_buffer) buffer_return,
+                  int bytes_buffer, KeySym *_Nullable keysym_return,
+                  XComposeStatus *_Nullable status_in_out);
 XImage *_Nullable (XSubImage)(XImage *ximage, int x, int y,
                               unsigned int width, unsigned int height);
 XImage *_Nullable XGetSubImage(Display *dpy, Drawable d, int x, int y,

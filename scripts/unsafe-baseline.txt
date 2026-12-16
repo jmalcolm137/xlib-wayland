@@ -70,7 +70,7 @@
    3 tests/test_draw.c
    6 tests/test_ext.c
    2 tests/test_global_pointer.c
-  52 tests/test_internal.c
+  40 tests/test_internal.c
   10 tests/test_popup.c
    1 tests/test_props.c
   13 tests/test_render.c
