@@ -1097,7 +1097,7 @@ MwPixmap   *mw_pixmap(Display *d, Pixmap p);
 MwXFont    *mw_font(Display *d, Font f);
 void        mw_font_unref(Display *d, MwXFont *xf);
 void        mw_gc_set_xfont(Display *d, GC gc, MwXFont *_Nullable xf);
-MwXFont    *mw_default_font(Display *d);
+MwXFont    *_Nullable mw_default_font(Display *d);
 MwColormap *mw_colormap(Display *d, Colormap c);
 MwCursor   *mw_cursor(Display *d, Cursor c);
 int         mw_display_scale(Display *d);   /* HiDPI device scale, >= 1 */

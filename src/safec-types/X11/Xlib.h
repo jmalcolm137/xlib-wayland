@@ -32,6 +32,13 @@ int XInternalConnectionNumbers(Display *dpy,
                                int *_Nullable *_Nullable fd, int *_Nullable n);
 int XNextEvent(Display *dpy, XEvent *event_return);
 int XGetErrorText(Display *dpy, int code, char *buffer, int length);
+XFontStruct *_Nullable XLoadQueryFont(Display *dpy,
+                                      _Xconst char *__null_terminated _Nullable name);
+XFontStruct *_Nullable XQueryFont(Display *dpy, XID font_ID);
+int XFontsOfFontSet(XFontSet fs, XFontStruct **_Nullable *font_struct_list,
+                    char **_Nullable *font_name_list);
+char *_Nullable XBaseFontNameListOfFontSet(XFontSet fs);
+XFontSetExtents *_Nullable XExtentsOfFontSet(XFontSet fs);
 int XConvertSelection(Display *dpy, Atom selection, Atom target, Atom property,
                       Window requestor, Time time);
 

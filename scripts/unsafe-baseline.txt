@@ -21,7 +21,7 @@
   17 src/xlib/event.c
    3 src/xlib/extension.c
    5 src/xlib/fdio.c
-  43 src/xlib/font.c
+  19 src/xlib/font.c
   28 src/xlib/image.c
   71 src/xlib/input.c
    4 src/xlib/keyboard.c
