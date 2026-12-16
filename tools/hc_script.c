@@ -3,21 +3,29 @@
 #include "hc.h"
 #include "mw_parse.h"
 
+/* libwayland-server resource calls are an audited legacy C boundary. */
+#define HC_WL_EXPR(type, expr) ({ type __r; __unsafe { __r = (expr); } __r; })
+
+__unsafe static struct mw_compositor *script_comp(void *data)
+{
+	return (struct mw_compositor *)data;
+}
+
 /* ------------------------------------------------------------------ */
 /* Scripted input                                                      */
 /* ------------------------------------------------------------------ */
 
-static uint32_t parse_press_state(const char *s)
-{__unsafe { 
+static uint32_t parse_press_state(const char *__null_terminated _Nullable s)
+{
 	if (!s)
 		return 0;
 	if (!strcasecmp(s, "press") || !strcmp(s, "1") || !strcasecmp(s, "pressed"))
 		return WL_POINTER_BUTTON_STATE_PRESSED;
 	return WL_POINTER_BUTTON_STATE_RELEASED;
- }}
+ }
 
-static uint32_t parse_button_code(const char *s)
-{__unsafe { 
+static uint32_t parse_button_code(const char *__null_terminated _Nullable s)
+{
 	if (!s)
 		return 0;
 	if (!strcasecmp(s, "left") || !strcasecmp(s, "btn_left"))
@@ -31,7 +39,7 @@ static uint32_t parse_button_code(const char *s)
 	if (!strcasecmp(s, "forward") || !strcasecmp(s, "btn_extra"))
 		return 0x115;
 	return (uint32_t)strtoul(s, NULL, 0);
- }}
+ }
 
 /* Parse the --input script.  Returns 0, or -1 after reporting the first
  * unreadable file, unknown command or malformed line: a script that silently
@@ -226,90 +234,96 @@ int parse_script(struct mw_compositor *comp, const char *path)
  }}
 
 static struct mw_device *pointer_for_surface(struct mw_compositor *comp,
-					     struct mw_surface *surface)
-{__unsafe { 
-	struct mw_device *__single dev;
+					     struct mw_surface *_Nullable surface)
+{
+	struct mw_device *__single dev = NULL;
 
-	if (surface)
+	if (surface && surface->resource)
 		dev = device_for_client(&comp->pointers,
-					wl_resource_get_client(surface->resource));
-	else
-		dev = NULL;
+			HC_WL_EXPR(struct wl_client *,
+				   wl_resource_get_client(surface->resource)));
 	return dev ? dev : first_device(&comp->pointers);
- }}
+ }
 
 static struct mw_device *touch_for_surface(struct mw_compositor *comp,
-					   struct mw_surface *surface)
-{__unsafe { 
-	struct mw_device *__single dev;
+					   struct mw_surface *_Nullable surface)
+{
+	struct mw_device *__single dev = NULL;
 
-	if (surface)
+	if (surface && surface->resource)
 		dev = device_for_client(&comp->touches,
-					wl_resource_get_client(surface->resource));
-	else
-		dev = NULL;
+			HC_WL_EXPR(struct wl_client *,
+				   wl_resource_get_client(surface->resource)));
 	return dev ? dev : first_device(&comp->touches);
- }}
+ }
 
 static struct mw_device *keyboard_for_surface(struct mw_compositor *comp,
-					      struct mw_surface *surface)
-{__unsafe { 
-	struct mw_device *__single dev;
+					      struct mw_surface *_Nullable surface)
+{
+	struct mw_device *__single dev = NULL;
 
-	if (surface)
+	if (surface && surface->resource)
 		dev = device_for_client(&comp->keyboards,
-					wl_resource_get_client(surface->resource));
-	else
-		dev = NULL;
+			HC_WL_EXPR(struct wl_client *,
+				   wl_resource_get_client(surface->resource)));
 	return dev ? dev : first_device(&comp->keyboards);
- }}
+ }
 
 static void pointer_enter(struct mw_device *dev, struct mw_surface *surface,
 			  int x, int y)
-{__unsafe { 
-	uint32_t serial = wl_display_next_serial(surface->comp->display);
+{
+	struct mw_compositor *__single comp =
+		((struct mw_compositor *__single)(surface->comp));
+	if (!dev || !surface || !comp) return;
+	uint32_t serial = wl_display_next_serial(comp->display);
 	wl_pointer_send_enter(dev->resource, serial, surface->resource,
 			      wl_fixed_from_int(x), wl_fixed_from_int(y));
 	dev->entered = 1;
 	dev->enter_serial = serial;
- }}
+ }
 
 void pointer_leave(struct mw_device *dev, struct mw_surface *surface)
-{__unsafe { 
+{
 	if (!dev || !surface) return;
+	struct mw_compositor *__single comp =
+		((struct mw_compositor *__single)(surface->comp));
+	if (!comp) return;
 	wl_pointer_send_leave(dev->resource,
-			      wl_display_next_serial(surface->comp->display),
+			      wl_display_next_serial(comp->display),
 			      surface->resource);
 	dev->entered = 0;
 	dev->entered_surface = NULL;
 	dev->enter_serial = 0;
- }}
+ }
 
 /* Move pointer focus to `surface`, sending leave/enter as a compositor does
  * when the pointer crosses between surfaces (e.g. into an open popup). */
 static void pointer_focus(struct mw_device *dev, struct mw_surface *surface,
 			  int x, int y)
-{__unsafe { 
+{
 	if (!dev || !surface) return;
 	if (dev->entered_surface == surface) return;
 	if (dev->entered_surface) pointer_leave(dev, dev->entered_surface);
 	pointer_enter(dev, surface, x, y);
 	dev->entered_surface = surface;
- }}
+ }
 
 static void keyboard_enter(struct mw_device *dev, struct mw_surface *surface)
-{__unsafe { 
+{
+	struct mw_compositor *__single comp =
+		((struct mw_compositor *__single)(surface->comp));
+	if (!dev || !surface || !comp) return;
 	struct wl_array keys;
-	uint32_t serial = wl_display_next_serial(surface->comp->display);
+	uint32_t serial = wl_display_next_serial(comp->display);
 
 	wl_array_init(&keys);
 	wl_keyboard_send_enter(dev->resource, serial, surface->resource, &keys);
 	wl_array_release(&keys);
 	wl_keyboard_send_modifiers(dev->resource,
-				   wl_display_next_serial(surface->comp->display),
+				   wl_display_next_serial(comp->display),
 				   0, 0, 0, 0);
 	dev->entered = 1;
- }}
+ }
 
 void execute_action(struct mw_compositor *comp, struct mw_action *a)
 {__unsafe { 
@@ -516,6 +530,7 @@ void execute_action(struct mw_compositor *comp, struct mw_action *a)
 	}
  }}
 
+/* Walks the compositor surfaces list through Wayland's unchecked list macro. */
 static int popup_mapped(struct mw_compositor *comp)
 {__unsafe { 
 	struct mw_surface *__single s;
@@ -526,7 +541,7 @@ static int popup_mapped(struct mw_compositor *comp)
  }}
 
 static int wait_met(struct mw_compositor *comp, const struct mw_action *a)
-{__unsafe { 
+{
 	switch (a->code) {
 	case WAIT_POPUP:     return popup_mapped(comp);
 	case WAIT_NOPOPUP:   return !popup_mapped(comp);
@@ -536,24 +551,26 @@ static int wait_met(struct mw_compositor *comp, const struct mw_action *a)
 	case WAIT_COMMIT:    return comp->n_commits > comp->snap_commits;
 	}
 	return 1;
- }}
+ }
 
 static const char *wait_name(uint32_t code)
-{__unsafe { 
+{
 	static const char *const names[] = {
 		"mapped", "unmapped", "configure", "commit", "popup", "nopopup"
 	};
-	return code < sizeof names / sizeof ((const char *const *__unsafe_indexable)(names))[0] ? ((const char *const *__unsafe_indexable)(names))[code] : "?";
- }}
+	return code < sizeof names / sizeof names[0] ? names[code] : "?";
+ }
 
 static void snapshot_counters(struct mw_compositor *comp)
-{__unsafe { 
+{
 	comp->snap_mapped = comp->n_mapped;
 	comp->snap_unmapped = comp->n_unmapped;
 	comp->snap_configured = comp->n_configured;
 	comp->snap_commits = comp->n_commits;
- }}
+ }
 
+/* Timer callback indexes the raw action array and works with XDG/Wayland
+ * callback data; action pointer/step ownership stays in this audited block. */
 int script_timer_func(void *data)
 {__unsafe { 
 	struct mw_compositor *__single comp = ((struct mw_compositor *__single)(data));
@@ -603,6 +620,7 @@ int script_timer_func(void *data)
 	return 0;
  }}
 
+/* Starts the timer from the raw action array's first step delay. */
 static void start_script(struct mw_compositor *comp)
 {__unsafe { 
 	int delay;
@@ -628,6 +646,8 @@ static void start_script(struct mw_compositor *comp)
  * exactly like a client that ignored the input.  A slow starter (XForms spends
  * its first few hundred milliseconds in Xrm, the font list and the colormap
  * before it maps anything) needs the script to wait for the window. */
+/* Queries fallback_toplevel with a NULL exclusion marker and depending on
+ * the legacy raw surface list state. */
 static int script_has_target(struct mw_compositor *comp)
 {__unsafe { 
 	return comp->popup_surface != NULL ||
@@ -635,8 +655,8 @@ static int script_has_target(struct mw_compositor *comp)
  }}
 
 int script_gate_func(void *data)
-{__unsafe { 
-	struct mw_compositor *__single comp = ((struct mw_compositor *__single)(data));
+{
+	struct mw_compositor *__single comp = script_comp(data);
 
 	/* Wait for a window to exist before delivering input, but not forever:
 	 * a client that maps late still gets its script, and one that never
@@ -648,13 +668,13 @@ int script_gate_func(void *data)
 		wl_event_source_timer_update(comp->script_gate,
 					     SCRIPT_GATE_POLL_MS);
 	return 0;
- }}
+ }
 
 /* Called when a surface becomes visible: start the script right away instead of
  * waiting for the next poll, so the first action lands as soon as possible. */
 void script_gate_kick(struct mw_compositor *comp)
-{__unsafe { 
+{
 	if (!comp->script_started && comp->script_gate)
-		script_gate_func(comp);
- }}
+		__unsafe { (void)script_gate_func(comp); }
+ }
 
