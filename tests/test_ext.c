@@ -21,7 +21,8 @@ typedef struct _MwXextError xError;
 #include "harness.h"
 
 static void check_sync_values(void)
-{__unsafe { 
+{
+
     XSyncValue a, b, r, max, min;
     int ovf = -1;
     XSyncMaxValue(&max);
@@ -39,7 +40,7 @@ static void check_sync_values(void)
     XSyncIntsToValue(&a, 0xffffffffu, 0);
     XSyncValueAdd(&r, a, b, &ovf);
     CHECK(ovf == 0 && XSyncValueHigh32(r) == 1 && XSyncValueLow32(r) == 0);
- }}
+ }
 
 static void check_regions(Display *d)
 {__unsafe { 
@@ -185,7 +186,9 @@ static void check_damage(Display *d, Window root)
  }}
 
 static int closed;
-static int on_close(Display *d, XExtCodes *codes) {__unsafe {  (void)d; (void)codes; closed++; return 0;  }}
+static int on_close(Display *d, XExtCodes *codes) {
+ (void)d; (void)codes; closed++; return 0;
+ }
 
 int main(void)
 {__unsafe { 

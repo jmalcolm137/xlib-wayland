@@ -67,10 +67,10 @@
    4 tests/test_conformance_xkb_misc.c
   15 tests/test_core.c
    3 tests/test_draw.c
-   6 tests/test_ext.c
+   4 tests/test_ext.c
    2 tests/test_global_pointer.c
   37 tests/test_internal.c
-  10 tests/test_popup.c
+   1 tests/test_popup.c
    1 tests/test_props.c
   13 tests/test_render.c
    6 tests/test_render_extra.c
@@ -87,7 +87,7 @@
    1 tests/test_xftrender.c
    1 tests/test_xi2_events.c
    1 tests/test_xi2_touch.c
-   8 tests/test_xim.c
+   4 tests/test_xim.c
    1 tests/test_xinerama.c
    1 tests/test_xrandr.c
    8 tests/test_xutil.c

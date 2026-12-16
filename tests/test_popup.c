@@ -51,14 +51,16 @@ static int cycles;                 /* selections to make before exiting */
 static int selections;             /* selections made so far */
 
 static double now_ms(void)
-{__unsafe { 
+{
+
     struct timeval tv;
     gettimeofday(&tv, NULL);
     return tv.tv_sec * 1000.0 + tv.tv_usec / 1000.0;
- }}
+ }
 
 static const char *type_name(int t)
-{__unsafe { 
+{
+
     switch (t) {
     case Expose:          return "Expose";
     case EnterNotify:     return "EnterNotify";
@@ -72,20 +74,22 @@ static const char *type_name(int t)
     case FocusIn:         return "FocusIn";
     default:              return "other";
     }
- }}
+ }
 
 /* Which item window is this XID? */
 static int item_index(Window w)
-{__unsafe { 
+{
+
     for (int i = 0; i < NITEMS; i++)
-        if (((Window *__unsafe_indexable)(item))[i] == w) return i;
+        if (item[i] == w) return i;
     return -1;
- }}
+ }
 
 /* Cross-check: which item *should* have been hit, given coordinates that are
  * relative to the popup shell?  Used only to explain a failure. */
 static int item_index_at_shell(int x, int y)
-{__unsafe { 
+{
+
     for (int i = 0; i < NITEMS; i++) {
         int iy = ITEM_Y + i * ITEM_PITCH;
         if (x >= ITEM_X && x < ITEM_X + ITEM_W &&
@@ -93,36 +97,39 @@ static int item_index_at_shell(int x, int y)
             return i;
     }
     return -1;
- }}
+ }
 
 static void draw_item(int i, int armed)
-{__unsafe { 
+{
+
     XSetForeground(dpy, gc, armed ? 0x3060a0 : 0xd8d8d0);
-    XFillRectangle(dpy, ((Window *__unsafe_indexable)(item))[i], gc, 0, 0, ITEM_W, ITEM_H);
+    XFillRectangle(dpy, item[i], gc, 0, 0, ITEM_W, ITEM_H);
     XSetForeground(dpy, gc, 0x101010);
-    XDrawRectangle(dpy, ((Window *__unsafe_indexable)(item))[i], gc, 0, 0, ITEM_W - 1, ITEM_H - 1);
-    const char *item_name = ((const char * *__unsafe_indexable)(names))[i];
-    XDrawString(dpy, ((Window *__unsafe_indexable)(item))[i], gc, 8, 18,
+    XDrawRectangle(dpy, item[i], gc, 0, 0, ITEM_W - 1, ITEM_H - 1);
+    const char *item_name = names[i];
+    XDrawString(dpy, item[i], gc, 8, 18,
                 __null_terminated_to_indexable(item_name), (int)strlen(item_name));
     XFlush(dpy);
- }}
+ }
 
 static void draw_popup(void)
-{__unsafe { 
+{
+
     XSetForeground(dpy, gc, 0xf0f0e8);
     XFillRectangle(dpy, popup_w, gc, 0, 0, POPUP_W, POPUP_H);
     XSetForeground(dpy, gc, 0x606060);
     XDrawRectangle(dpy, popup_w, gc, 0, 0, POPUP_W - 1, POPUP_H - 1);
     XFlush(dpy);
- }}
+ }
 
 /* Build the popup shell and its item children once.  Motif does exactly this:
  * the menu shell is created with the cascade widget and reused for every
  * posting, dismissed with XUnmapWindow and re-posted with XMapWindow. */
 static void create_menu(void)
-{__unsafe { 
+{
+
     XSetWindowAttributes attr;
-    mw_memset(&attr, 0, sizeof attr);
+    memset(&attr, 0, sizeof attr);
     attr.override_redirect = True;
     attr.background_pixel = 0xf0f0e8;
 
@@ -139,25 +146,26 @@ static void create_menu(void)
 
     for (int i = 0; i < NITEMS; i++) {
         XSetWindowAttributes ia;
-        mw_memset(&ia, 0, sizeof ia);
+        memset(&ia, 0, sizeof ia);
         ia.background_pixel = 0xd8d8d0;
-        ((Window *__unsafe_indexable)(item))[i] = XCreateWindow(dpy, popup_w, ITEM_X, ITEM_Y + i * ITEM_PITCH,
+        item[i] = XCreateWindow(dpy, popup_w, ITEM_X, ITEM_Y + i * ITEM_PITCH,
                                 ITEM_W, ITEM_H, 0, CopyFromParent,
                                 InputOutput, CopyFromParent,
                                 CWBackPixel, &ia);
         /* Motif arms an item on EnterNotify and disarms on LeaveNotify, and
          * selects it on ButtonRelease inside it. */
-        XSelectInput(dpy, ((Window *__unsafe_indexable)(item))[i],
+        XSelectInput(dpy, item[i],
                      ExposureMask | ButtonPressMask | ButtonReleaseMask |
                      EnterWindowMask | LeaveWindowMask);
-        XMapWindow(dpy, ((Window *__unsafe_indexable)(item))[i]);
+        XMapWindow(dpy, item[i]);
     }
- }}
+ }
 
 /* Post the menu: map the shell, grab the pointer.  This is the Xlib-level
  * equivalent of XmMenuShell posting an XmPopupMenu. */
 static void post_menu(void)
-{__unsafe { 
+{
+
     XMapRaised(dpy, popup_w);
 
     /* owner_events=True: presses that land on an item must be delivered to
@@ -172,12 +180,13 @@ static void post_menu(void)
     posted = 1;
     printf("MENU:POSTED\n");
     fflush(stdout);
- }}
+ }
 
 /* Dismiss the menu, reusing the same shell window -- what Motif does on a
  * selection: ungrab, XUnmapWindow, and later XMapWindow again. */
 static void unpost_menu(void)
-{__unsafe { 
+{
+
     XUngrabPointer(dpy, CurrentTime);
     XUngrabKeyboard(dpy, CurrentTime);
     XUnmapWindow(dpy, popup_w);
@@ -185,7 +194,7 @@ static void unpost_menu(void)
     posted = 0;
     printf("MENU:UNPOSTED\n");
     fflush(stdout);
- }}
+ }
 
 int main(int argc, char **argv)
 {__unsafe { 

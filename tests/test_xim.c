@@ -25,20 +25,22 @@ static XIC _Nullable ic;
 static int got_start, got_draw, got_done, got_caret;
 
 static void preedit_start(XIM im, XPointer cd, XPointer call)
-{__unsafe { 
+{
+
     (void)im; (void)cd; (void)call;
     got_start = 1;
     printf("XIM:PREEDIT-START\n");
     fflush(stdout);
- }}
+ }
 
 static void preedit_done(XIM im, XPointer cd, XPointer call)
-{__unsafe { 
+{
+
     (void)im; (void)cd; (void)call;
     got_done = 1;
     printf("XIM:PREEDIT-DONE\n");
     fflush(stdout);
- }}
+ }
 
 static void preedit_draw(XIM im, XPointer cd, XPointer call)
 {__unsafe { 
@@ -53,13 +55,15 @@ static void preedit_draw(XIM im, XPointer cd, XPointer call)
  }}
 
 static void preedit_caret(XIM im, XPointer cd, XPointer call)
-{__unsafe { 
+{
+
     (void)im; (void)cd; (void)call;
     got_caret = 1;
- }}
+ }
 
 static Window make_window(Display *d)
-{__unsafe { 
+{
+
     int scr = XDefaultScreen(d);
     Window w = XCreateSimpleWindow(d, XRootWindow(d, scr), 0, 0, 200, 80, 0,
                                    XBlackPixel(d, scr), XWhitePixel(d, scr));
@@ -70,7 +74,7 @@ static Window make_window(Display *d)
     XClearWindow(d, w);
     XSync(d, False);
     return w;
- }}
+ }
 
 static int run_position(Display *d)
 {__unsafe { 
