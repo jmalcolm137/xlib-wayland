@@ -93,7 +93,7 @@
    8 tests/test_xutil.c
    2 tests/xdnd_source_x.c
    2 tests/xdnd_target_x.c
-  11 tools/hc_capture.c
+   8 tools/hc_capture.c
    8 tools/hc_data_device.c
    6 tools/hc_extras.c
    9 tools/hc_script.c

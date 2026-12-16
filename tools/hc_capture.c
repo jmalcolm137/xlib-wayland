@@ -60,7 +60,7 @@ out_fp:
  }}
 
 static uint8_t unpremultiply(uint8_t c, uint8_t a)
-{__unsafe { 
+{
 	unsigned v;
 	if (a == 0)
 		return 0;
@@ -68,7 +68,7 @@ static uint8_t unpremultiply(uint8_t c, uint8_t a)
 		return c;
 	v = ((unsigned)c * 255u + (unsigned)a / 2u) / (unsigned)a;
 	return v > 255u ? 255u : (uint8_t)v;
- }}
+ }
 
 /*
  * Convert a wl_shm buffer to tightly packed RGBA8888 for PNG.  Returns 0 on
@@ -249,11 +249,11 @@ static struct mw_surface *surface_of_xdg(struct mw_compositor *comp,
  * direct child), or 0 when the chain does not lead to base. */
 static int popup_origin(struct mw_compositor *comp, struct mw_surface *p,
 			struct mw_surface *base, int *x, int *y)
-{__unsafe { 
+{
 	int depth, ox = 0, oy = 0;
 
 	for (depth = 1; depth <= 8; depth++) {
-		struct mw_popup *__single pop = ((struct mw_popup *__single)(p->xdg_surface ? p->xdg_surface->popup : NULL));
+		struct mw_popup *_Nullable pop = p->xdg_surface ? p->xdg_surface->popup : NULL;
 		struct mw_surface *__single parent;
 		if (!pop)
 			return 0;
@@ -280,7 +280,7 @@ static int popup_origin(struct mw_compositor *comp, struct mw_surface *p,
 		p = parent;
 	}
 	return 0;
- }}
+ }
 
 /* Draw the open popups (menus) over the captured toplevel, parents before
  * their submenus, so a screenshot shows what a user would see. */
@@ -377,9 +377,10 @@ void save_screenshot_path(struct mw_compositor *comp, const char *path)
  }}
 
 static void save_screenshot(struct mw_compositor *comp)
-{__unsafe { 
+{
+	if (!comp->output_path) return;
 	save_screenshot_path(comp, comp->output_path);
- }}
+ }
 
 void capture_and_exit(struct mw_compositor *comp)
 {__unsafe { 
