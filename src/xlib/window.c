@@ -856,7 +856,8 @@ MwWindow *_Nullable mw_deepest_at(MwWindow *top, int x, int y,
 
 /* ------------------------------------------------------ drawable helpers */
 
-MwSurface *_Nullable mw_drawable_surface(Display *d, Drawable dr, int *w, int *h, int *depth)
+MwSurface *_Nullable mw_drawable_surface(Display *d, Drawable dr, int *_Nullable w,
+                                         int *_Nullable h, int *_Nullable depth)
 { 
     MwWindow *__single win = ((MwWindow *__single)(mw_window(d, dr)));
     if (win) {

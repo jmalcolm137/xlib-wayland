@@ -1231,7 +1231,8 @@ void        mw_load_resources(Display *d);
 /* --------------------------------------------------------------- drawables */
 
 /* Resolve a drawable XID to its backing MwSurface + geometry. */
-MwSurface *_Nullable mw_drawable_surface(Display *d, Drawable dr, int *w, int *h, int *depth);
+MwSurface *_Nullable mw_drawable_surface(Display *d, Drawable dr, int *_Nullable w,
+                                         int *_Nullable h, int *_Nullable depth);
 
 /* --------------------------------------------------------------------- GCs */
 
