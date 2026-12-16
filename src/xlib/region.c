@@ -52,6 +52,16 @@ struct _XRegion {
 #define MW_MIN(a, b) ((a) < (b) ? (a) : (b))
 #define MW_MAX(a, b) ((a) > (b) ? (a) : (b))
 
+/* Raw box/rectangle/scanline array accessors used by checked Region paths. */
+__unsafe static pixman_box32_t *box_at(pixman_box32_t *boxes, int i)
+{
+    return __unsafe_forge_single(pixman_box32_t *, &((pixman_box32_t *__unsafe_indexable)boxes)[i]);
+}
+__unsafe static MwRegionBox *region_box_at(MwRegionBox *r, int i)
+{
+    return __unsafe_forge_single(MwRegionBox *, &((MwRegionBox *__unsafe_indexable)r)[i]);
+}
+
 /* ---------------------------------------------------------- pixman bridge */
 
 /*
@@ -71,7 +81,7 @@ static void mw_store(Region r, pixman_region32_t *res)
  */
 /* Clips/rebuilds raw pixman rectangle boxes to signed 16-bit bounds. */
 static void mw_clamp16(Region r)
-{__unsafe { 
+{
     int n = 0;
     pixman_box32_t *__single boxes;
     pixman_box32_t *__single tmp;
@@ -85,10 +95,11 @@ static void mw_clamp16(Region r)
         return;
 
     for (i = 0; i < n; i++) {
-        if (((pixman_box32_t *__unsafe_indexable)(boxes))[i].x1 < MW_INT16_MIN || ((pixman_box32_t *__unsafe_indexable)(boxes))[i].x1 > MW_INT16_MAX ||
-            ((pixman_box32_t *__unsafe_indexable)(boxes))[i].y1 < MW_INT16_MIN || ((pixman_box32_t *__unsafe_indexable)(boxes))[i].y1 > MW_INT16_MAX ||
-            ((pixman_box32_t *__unsafe_indexable)(boxes))[i].x2 < MW_INT16_MIN || ((pixman_box32_t *__unsafe_indexable)(boxes))[i].x2 > MW_INT16_MAX ||
-            ((pixman_box32_t *__unsafe_indexable)(boxes))[i].y2 < MW_INT16_MIN || ((pixman_box32_t *__unsafe_indexable)(boxes))[i].y2 > MW_INT16_MAX) {
+        pixman_box32_t *box = box_at(boxes, i);
+        if (box->x1 < MW_INT16_MIN || box->x1 > MW_INT16_MAX ||
+            box->y1 < MW_INT16_MIN || box->y1 > MW_INT16_MAX ||
+            box->x2 < MW_INT16_MIN || box->x2 > MW_INT16_MAX ||
+            box->y2 < MW_INT16_MIN || box->y2 > MW_INT16_MAX) {
             changed = 1;
             break;
         }
@@ -102,10 +113,11 @@ static void mw_clamp16(Region r)
 
     m = 0;
     for (i = 0; i < n; i++) {
-        int x1 = ((pixman_box32_t *__unsafe_indexable)(boxes))[i].x1;
-        int y1 = ((pixman_box32_t *__unsafe_indexable)(boxes))[i].y1;
-        int x2 = ((pixman_box32_t *__unsafe_indexable)(boxes))[i].x2;
-        int y2 = ((pixman_box32_t *__unsafe_indexable)(boxes))[i].y2;
+        pixman_box32_t *box = box_at(boxes, i);
+        int x1 = box->x1;
+        int y1 = box->y1;
+        int x2 = box->x2;
+        int y2 = box->y2;
 
         if (x1 < MW_INT16_MIN) x1 = MW_INT16_MIN;
         if (x1 > MW_INT16_MAX) x1 = MW_INT16_MAX;
@@ -117,10 +129,11 @@ static void mw_clamp16(Region r)
         if (y2 > MW_INT16_MAX) y2 = MW_INT16_MAX;
 
         if (x1 < x2 && y1 < y2) {
-            ((pixman_box32_t *__unsafe_indexable)(tmp))[m].x1 = x1;
-            ((pixman_box32_t *__unsafe_indexable)(tmp))[m].y1 = y1;
-            ((pixman_box32_t *__unsafe_indexable)(tmp))[m].x2 = x2;
-            ((pixman_box32_t *__unsafe_indexable)(tmp))[m].y2 = y2;
+            pixman_box32_t *slot = box_at(tmp, m);
+            slot->x1 = x1;
+            slot->y1 = y1;
+            slot->x2 = x2;
+            slot->y2 = y2;
             m++;
         }
     }
@@ -130,12 +143,12 @@ static void mw_clamp16(Region r)
         (void)pixman_region32_init_rects(&res, tmp, m);
     free(tmp);
     mw_store(r, &res);
- }}
+ }
 
 /* Refresh the Xlib-visible rectangle cache from the pixman region. */
 /* Mirrors raw pixman boxes into the Xlib-visible raw rectangle array. */
 static void mw_sync_rects(Region r)
-{__unsafe { 
+{
     int n = 0;
     pixman_box32_t *__single boxes;
     int i;
@@ -157,11 +170,15 @@ static void mw_sync_rects(Region r)
         r->size = nsz;
     }
 
+    MwRegionBox *__single rects = ((MwRegionBox *__single)(r->rects));
+    if (!rects) { r->numRects = 0; return; }
     for (i = 0; i < n; i++) {
-        ((MwRegionBox *__unsafe_indexable)(r->rects))[i].x1 = (short)((pixman_box32_t *__unsafe_indexable)(boxes))[i].x1;
-        ((MwRegionBox *__unsafe_indexable)(r->rects))[i].x2 = (short)((pixman_box32_t *__unsafe_indexable)(boxes))[i].x2;
-        ((MwRegionBox *__unsafe_indexable)(r->rects))[i].y1 = (short)((pixman_box32_t *__unsafe_indexable)(boxes))[i].y1;
-        ((MwRegionBox *__unsafe_indexable)(r->rects))[i].y2 = (short)((pixman_box32_t *__unsafe_indexable)(boxes))[i].y2;
+        pixman_box32_t *box = box_at(boxes, i);
+        MwRegionBox *slot = region_box_at(rects, i);
+        slot->x1 = (short)box->x1;
+        slot->x2 = (short)box->x2;
+        slot->y1 = (short)box->y1;
+        slot->y2 = (short)box->y2;
     }
     r->numRects = n;
     {
@@ -171,7 +188,7 @@ static void mw_sync_rects(Region r)
         r->extents.y1 = (short)ext->y1;
         r->extents.y2 = (short)ext->y2;
     }
- }}
+ }
 
 /* Install a computed region, clip it and refresh the cache. */
 static int mw_commit(Region r, pixman_region32_t *res)
@@ -268,7 +285,7 @@ static int mw_clamp16_i32(long long v)
 /* Classic Xlib interval sweep over raw pixman box arrays. */
 int XRectInRegion(Region region, int rx, int ry, unsigned int rwidth,
                   unsigned int rheight)
-{__unsafe { 
+{
     pixman_box32_t *__single pbox;
     pixman_box32_t *__single extents;
     int n;
@@ -301,28 +318,29 @@ int XRectInRegion(Region region, int rx, int ry, unsigned int rwidth,
     cy = y1;
 
     for (i = 0; i < n; i++) {
-        if (((pixman_box32_t *__unsafe_indexable)(pbox))[i].y2 <= cy)
+        pixman_box32_t *box = box_at(pbox, i);
+        if (box->y2 <= cy)
             continue;
-        if (((pixman_box32_t *__unsafe_indexable)(pbox))[i].y1 > cy) {
+        if (box->y1 > cy) {
             partOut = 1;
-            if (partIn || (((pixman_box32_t *__unsafe_indexable)(pbox))[i].y1 >= y2))
+            if (partIn || (box->y1 >= y2))
                 break;
-            cy = ((pixman_box32_t *__unsafe_indexable)(pbox))[i].y1;
+            cy = box->y1;
         }
-        if (((pixman_box32_t *__unsafe_indexable)(pbox))[i].x2 <= cx)
+        if (box->x2 <= cx)
             continue;
-        if (((pixman_box32_t *__unsafe_indexable)(pbox))[i].x1 > cx) {
+        if (box->x1 > cx) {
             partOut = 1;
             if (partIn)
                 break;
         }
-        if (((pixman_box32_t *__unsafe_indexable)(pbox))[i].x1 < x2) {
+        if (box->x1 < x2) {
             partIn = 1;
             if (partOut)
                 break;
         }
-        if (((pixman_box32_t *__unsafe_indexable)(pbox))[i].x2 >= x2) {
-            cy = ((pixman_box32_t *__unsafe_indexable)(pbox))[i].y2;
+        if (box->x2 >= x2) {
+            cy = box->y2;
             if (cy >= y2)
                 break;
             cx = x1;
@@ -332,7 +350,7 @@ int XRectInRegion(Region region, int rx, int ry, unsigned int rwidth,
     }
 
     return partIn ? (cy < y2 ? RectanglePart : RectangleIn) : RectangleOut;
- }}
+ }
 
 /* --------------------------------------------------------------- set math */
 
@@ -552,16 +570,16 @@ typedef struct {
 typedef struct MwEdge {
     int ymax;
     MwBresInfo bres;
-    struct MwEdge *_Unchecked _Nullable next;
-    struct MwEdge *_Unchecked _Nullable back;
-    struct MwEdge *_Unchecked _Nullable nextWETE;
+    struct MwEdge *_Nullable next;
+    struct MwEdge *_Nullable back;
+    struct MwEdge *_Nullable nextWETE;
     int ClockWise;
 } MwEdge;
 
 typedef struct MwScanLine {
     int scanline;
-    MwEdge *_Unchecked _Nullable edgelist;
-    struct MwScanLine *_Unchecked _Nullable next;
+    MwEdge *_Nullable edgelist;
+    struct MwScanLine *_Nullable next;
 } MwScanLine;
 
 typedef struct {
@@ -572,7 +590,7 @@ typedef struct {
 
 typedef struct MwScanLineBlock {
     MwScanLine SLLs[MW_SLLSPERBLOCK];
-    struct MwScanLineBlock *_Unchecked _Nullable next;
+    struct MwScanLineBlock *_Nullable next;
 } MwScanLineBlock;
 
 /* Bresenham edge setup, after Xlib's poly.h. */
@@ -658,13 +676,13 @@ typedef struct MwScanLineBlock {
 
 /* Frees raw scanline-list edge blocks. */
 static void mw_free_sll(MwScanLineBlock *b)
-{__unsafe { 
+{
     while (b) {
-        MwScanLineBlock *__single next = b->next;
+        MwScanLineBlock *next = b->next;
         free(b);
         b = next;
     }
- }}
+ }
 
 /* Inserts a raw edge into scanline-list block arrays. */
 static int mw_insert_edge(MwEdgeTable *et, MwEdge *ete, int scanline,
@@ -774,9 +792,9 @@ static int mw_create_et(int count, XPoint *pts, MwEdgeTable *et, MwEdge *aet,
 
 /* Loads active edges from raw edge arrays. */
 static void mw_load_aet(MwEdge *aet, MwEdge *etes)
-{__unsafe { 
-    MwEdge *__single prev = ((MwEdge *__single)(aet));
-    MwEdge *__single tmp;
+{
+    MwEdge *prev = aet;
+    MwEdge *tmp;
 
     aet = aet->next;
     while (etes) {
@@ -793,16 +811,16 @@ static void mw_load_aet(MwEdge *aet, MwEdge *etes)
         prev = etes;
         etes = tmp;
     }
- }}
+ }
 
 /* Computes winding counts across raw active-edge arrays. */
 static void mw_compute_waet(MwEdge *aet)
-{__unsafe { 
-    MwEdge *__single pwete;
+{
+    MwEdge *pwete;
     int inside = 1;
     int isinside = 0;
 
-    aet->nextWETE = (MwEdge *)NULL;
+    aet->nextWETE = NULL;
     pwete = aet;
     aet = aet->next;
     while (aet) {
@@ -818,40 +836,41 @@ static void mw_compute_waet(MwEdge *aet)
         }
         aet = aet->next;
     }
-    pwete->nextWETE = (MwEdge *)NULL;
- }}
+    pwete->nextWETE = NULL;
+ }
 
 /* Sorts raw active-edge arrays in place. */
 static int mw_insertion_sort(MwEdge *aet)
-{__unsafe { 
-    MwEdge *__single pchase;
-    MwEdge *__single pinsert;
-    MwEdge *__single backup;
+{
+    MwEdge *pchase;
+    MwEdge *pinsert;
+    MwEdge *backup;
     int changed = 0;
 
     aet = aet->next;
     while (aet) {
-        pinsert = aet;
-        pchase = aet;
-        while (pchase->back->bres.minor_axis > aet->bres.minor_axis)
+        MwEdge *pcur = aet;
+        pinsert = pcur;
+        pchase = pcur;
+        while (pchase->back && pchase->back->bres.minor_axis > pcur->bres.minor_axis)
             pchase = pchase->back;
 
-        aet = aet->next;
+        aet = pcur->next;
         if (pchase != pinsert) {
             backup = pchase->back;
+            if (!backup || !pinsert->back) return changed;
             pinsert->back->next = aet;
             if (aet)
                 aet->back = pinsert->back;
             pinsert->next = pchase;
-            pchase->back->next = pinsert;
+            backup->next = pinsert;
             pchase->back = pinsert;
             pinsert->back = backup;
             changed = 1;
         }
     }
     return changed;
- }}
-
+ }
 typedef struct {
     int x;
     int y;
@@ -1066,19 +1085,20 @@ Region XPolygonRegion(XPoint *points, int n, int fill_rule)
 __attribute__((visibility("default")))
 /* Allocates/copies raw rectangles from pixman box arrays. */
 int mw_region_rectangles(Region r, XRectangle *_Nullable *out)
-{__unsafe { 
+{
     *out = NULL;
     int n = 0;
     pixman_box32_t *__single b = ((pixman_box32_t *__single)(pixman_region32_rectangles(&r->pix, &n)));
     if (n <= 0) return 0;
-    XRectangle *__single v = ((XRectangle *__single)(malloc(sizeof *v * (size_t)n)));
+    XRectangle *__bidi_indexable v = malloc(sizeof *v * (size_t)n);
     if (!v) return -1;
     for (int i = 0; i < n; i++) {
-        ((XRectangle *__unsafe_indexable)(v))[i].x = (short)((pixman_box32_t *__unsafe_indexable)(b))[i].x1;
-        ((XRectangle *__unsafe_indexable)(v))[i].y = (short)((pixman_box32_t *__unsafe_indexable)(b))[i].y1;
-        ((XRectangle *__unsafe_indexable)(v))[i].width = (unsigned short)(((pixman_box32_t *__unsafe_indexable)(b))[i].x2 - ((pixman_box32_t *__unsafe_indexable)(b))[i].x1);
-        ((XRectangle *__unsafe_indexable)(v))[i].height = (unsigned short)(((pixman_box32_t *__unsafe_indexable)(b))[i].y2 - ((pixman_box32_t *__unsafe_indexable)(b))[i].y1);
+        pixman_box32_t *box = box_at(b, i);
+        v[i].x = (short)box->x1;
+        v[i].y = (short)box->y1;
+        v[i].width = (unsigned short)(box->x2 - box->x1);
+        v[i].height = (unsigned short)(box->y2 - box->y1);
     }
     *out = v;
     return n;
- }}
+ }
