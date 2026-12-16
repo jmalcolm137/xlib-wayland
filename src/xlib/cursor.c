@@ -376,7 +376,7 @@ Cursor mw_cursor_from_image(Display *d, int w, int h, int xhot, int yhot,
  }
 
 /* The theme name, owned by the display (NULL when none is set). */
-const char *_Nullable mw_cursor_theme_peek(Display *d)
+char *__null_terminated _Nullable mw_cursor_theme_peek(Display *d)
 {
     return MWD(d)->xcursor_theme;
  }
@@ -393,7 +393,7 @@ int mw_cursor_size_get(Display *d)
     return dp->xcursor_size > 0 ? dp->xcursor_size : 24;
  }
 
-void mw_cursor_theme_set(Display *d, const char *theme)
+void mw_cursor_theme_set(Display *d, const char *__null_terminated _Nullable theme)
 { 
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     free(dp->xcursor_theme);
