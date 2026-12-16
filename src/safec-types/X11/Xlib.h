@@ -47,6 +47,18 @@ int XReadBitmapFileData(_Xconst char *__null_terminated filename,
 Pixmap XCreateBitmapFromData(Display *dpy, Drawable d,
                              _Xconst char *data _Noescape,
                              unsigned int width, unsigned int height);
+Status XInternAtoms(Display *dpy,
+                    char *__null_terminated _Nullable *__counted_by(count) names,
+                    int count, Bool only_if_exists,
+                    Atom *__counted_by(count) atoms_return);
+Status XGetAtomNames(Display *dpy, Atom *__counted_by(count) atoms, int count,
+                     char *__null_terminated _Nullable *__counted_by(count) names_return);
+int XSetCommand(Display *dpy, Window w,
+                char *__null_terminated _Nullable *__counted_by_or_null(argc) argv,
+                int argc);
+int XRotateWindowProperties(Display *dpy, Window w,
+                            Atom *__counted_by(num_prop) properties,
+                            int num_prop, int npositions);
 Status XSetWMProtocols(Display *dpy, Window w, Atom *protocols, int count);
 Status XGetWMProtocols(Display *dpy, Window w, Atom *_Nullable *protocols_return,
                        int *count_return);

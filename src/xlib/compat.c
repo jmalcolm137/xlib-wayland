@@ -127,8 +127,9 @@ void XFreeStringList(char **list)
  }}
 
 void XmbSetWMProperties(Display *d, Window w, _Xconst char *window_name,
-                          _Xconst char *icon_name, char **argv, int argc,
-                          XSizeHints *normal_hints, XWMHints *wm_hints,
+                          _Xconst char *icon_name,
+                          char *__null_terminated _Nullable *__counted_by_or_null(argc) argv,
+                          int argc, XSizeHints *normal_hints, XWMHints *wm_hints,
                           XClassHint *class_hints)
 { 
     if (window_name) {
@@ -143,8 +144,9 @@ void XmbSetWMProperties(Display *d, Window w, _Xconst char *window_name,
  }
 
 void Xutf8SetWMProperties(Display *d, Window w, _Xconst char *wn,
-                            _Xconst char *in, char **argv, int argc,
-                            XSizeHints *nh, XWMHints *wh, XClassHint *ch)
+                            _Xconst char *in,
+                            char *__null_terminated _Nullable *__counted_by_or_null(argc) argv,
+                            int argc, XSizeHints *nh, XWMHints *wh, XClassHint *ch)
 {  XmbSetWMProperties(d, w, wn, in, argv, argc, nh, wh, ch);  }
 
 /* --------------------------------------------------------------- names */
