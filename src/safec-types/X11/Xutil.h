@@ -4,6 +4,10 @@
 #pragma clang safe_c types
 Status XGetWMSizeHints(Display *dpy, Window w, XSizeHints *hints_return,
                        long *_Nullable supplied_return, Atom property);
+XImage *_Nullable XGetSubImage(Display *dpy, Drawable d, int x, int y,
+                               unsigned int width, unsigned int height,
+                               unsigned long plane_mask, int format,
+                               XImage *dest_image, int dest_x, int dest_y);
 Status XGetTextProperty(Display *dpy, Window window,
                         XTextProperty *text_prop_return, Atom property);
 void XSetTextProperty(Display *dpy, Window w, XTextProperty *text_prop,

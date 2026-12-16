@@ -13,26 +13,27 @@
 /* As the server lays images out: XY formats are one bit per pixel per
  * plane, a depth-1 ZPixmap is one bit, deeper ones 8/16/32. */
 static int img_bpp(int depth, int format)
-{__unsafe { 
+{
     if (format == XYBitmap || format == XYPixmap || depth == 1) return 1;
     if (depth <= 8) return 8;
     if (depth <= 16) return 16;
     return 32;
- }}
+ }
 
 /* An XYPixmap holds `depth` bit planes of bytes_per_line * height bytes each,
  * most significant plane first. */
 static bool img_planar(const XImage *img)
-{__unsafe { 
+{
     return img->format == XYPixmap && img->depth > 1;
- }}
+ }
 
 static bool img_in_bounds(const XImage *img, int x, int y)
-{__unsafe { 
+{
     return img && img->data && x >= 0 && y >= 0 &&
            x < img->width && y < img->height;
- }}
+ }
 
+/* Reads raw XImage pixel/planar memory at byte/word offsets. */
 static unsigned long img_get_pixel(XImage *img, int x, int y)
 {__unsafe { 
     if (!img_in_bounds(img, x, y)) return 0;
@@ -55,6 +56,7 @@ static unsigned long img_get_pixel(XImage *img, int x, int y)
     }
  }}
 
+/* Writes raw XImage pixel/planar memory at byte/word offsets. */
 static int img_put_pixel(XImage *img, int x, int y, unsigned long v)
 {__unsafe { 
     if (!img_in_bounds(img, x, y)) return 0;
@@ -82,40 +84,43 @@ static int img_put_pixel(XImage *img, int x, int y, unsigned long v)
  }}
 
 static int img_add_pixel(XImage *img, long v)
-{__unsafe { 
+{
     if (!img || !img->data) return 0;
     for (int y = 0; y < img->height; y++)
         for (int x = 0; x < img->width; x++)
             img_put_pixel(img, x, y,
                           (unsigned long)((long)img_get_pixel(img, x, y) + v));
     return 1;
- }}
+ }
 
 static int img_destroy(XImage *img)
-{__unsafe { 
+{
     if (!img) return 0;
     free(img->data);
     free(img);
     return 1;
- }}
+ }
 
+/* Copies sub-image pixels through raw XImage pixel accessors. */
 static XImage *img_sub_image(XImage *img, int x, int y, unsigned int w,
                              unsigned int h);
+/* Legacy create_image callback forwarding raw display/image arguments. */
 static XImage *img_create_image(struct _XDisplay *d, Visual *v, unsigned int depth,
                                 int format, int offset, char *data,
                                 unsigned int width, unsigned int height,
                                 int bitmap_pad, int bytes_per_line);
 
 static void set_funcs(XImage *img)
-{__unsafe { 
+{
     img->f.create_image = img_create_image;
     img->f.destroy_image = img_destroy;
     img->f.get_pixel = img_get_pixel;
     img->f.put_pixel = img_put_pixel;
     img->f.sub_image = img_sub_image;
     img->f.add_pixel = img_add_pixel;
- }}
+ }
 
+/* Allocates/fills the legacy XImage struct and installs raw callbacks. */
 XImage *XCreateImage(Display *d, Visual *visual, unsigned int depth, int format,
                      int offset, char *data, unsigned int width,
                      unsigned int height, int bitmap_pad, int bytes_per_line)
@@ -168,6 +173,7 @@ XImage *XCreateImage(Display *d, Visual *visual, unsigned int depth, int format,
  }}
 
 /* An image with its own zeroed pixels (XGetImage, XSubImage, MIT-SHM). */
+/* Allocates caller-zeroed raw XImage pixel memory. */
 XImage *mw_create_image_alloc(Display *d, Visual *visual, unsigned int depth,
                               int format, unsigned int width,
                               unsigned int height, int bitmap_pad)
@@ -215,6 +221,7 @@ static XImage *img_sub_image(XImage *img, int x, int y, unsigned int w,
 
 /* ---------------------------------------------------------- get/put image */
 
+/* Copies raster surface pixels into a raw temporary/XImage buffer. */
 XImage *XGetImage(Display *d, Drawable dr, int x, int y,
                   unsigned int width, unsigned int height,
                   unsigned long plane_mask, int format)
@@ -250,11 +257,11 @@ XImage *XGetImage(Display *d, Drawable dr, int x, int y,
 /* XGetSubImage is XGetImage blitted into a caller-supplied XImage at
  * (dest_x,dest_y): any part that falls outside the destination is clipped, and
  * the destination image is returned.  GDK reaches it through its image path. */
-XImage *XGetSubImage(Display *d, Drawable dr, int x, int y,
-                     unsigned int width, unsigned int height,
-                     unsigned long plane_mask, int format,
-                     XImage *dest_image, int dest_x, int dest_y)
-{__unsafe { 
+XImage *_Nullable XGetSubImage(Display *d, Drawable dr, int x, int y,
+                               unsigned int width, unsigned int height,
+                               unsigned long plane_mask, int format,
+                               XImage *dest_image, int dest_x, int dest_y)
+{
     if (!dest_image) return NULL;
     XImage *__single src = ((XImage *__single)(XGetImage(d, dr, x, y, width, height, plane_mask, format)));
     if (!src) return NULL;
@@ -270,8 +277,9 @@ XImage *XGetSubImage(Display *d, Drawable dr, int x, int y,
     }
     XDestroyImage(src);
     return dest_image;
- }}
+ }
 
+/* Uploads raw XImage pixel/planar rows into a surface/canvas. */
 int XPutImage(Display *d, Drawable dr, GC gc, XImage *img,
               int src_x, int src_y, int dest_x, int dest_y,
               unsigned int width, unsigned int height)
@@ -375,6 +383,7 @@ int XPutImage(Display *d, Drawable dr, GC gc, XImage *img,
 
 /* ---------------------------------------------------------------- pixmaps */
 
+/* Allocates/registers a pixmap object and its raster surface. */
 Pixmap XCreatePixmap(Display *d, Drawable dr, unsigned int width,
                      unsigned int height, unsigned int depth)
 {__unsafe { 
@@ -397,9 +406,7 @@ Pixmap XCreatePixmap(Display *d, Drawable dr, unsigned int width,
  }}
 
 int XFreePixmap(Display *d, Pixmap p)
-{__unsafe { 
-    /* Dispatch buffered Render requests that may still target this pixmap
-     * while its surface is alive. */
+{
     mw_render_drain(d);
     MwPixmap *__single pm = ((MwPixmap *__single)(mw_pixmap(d, p)));
     if (pm) {
@@ -409,8 +416,9 @@ int XFreePixmap(Display *d, Pixmap p)
         free(pm);
     }
     return 1;
- }}
+ }
 
+/* Expands packed bitmap bytes into raw surface pixels. */
 Pixmap XCreateBitmapFromData(Display *d, Drawable dr, _Xconst char *data,
                              unsigned int width, unsigned int height)
 {__unsafe { 
@@ -431,6 +439,7 @@ Pixmap XCreateBitmapFromData(Display *d, Drawable dr, _Xconst char *data,
     return p;
  }}
 
+/* Expands packed bitmap bytes into raw colored surface pixels. */
 Pixmap XCreatePixmapFromBitmapData(Display *d, Drawable dr, char *data,
                                    unsigned int width, unsigned int height,
                                    unsigned long fg, unsigned long bg,
@@ -457,6 +466,7 @@ Pixmap XCreatePixmapFromBitmapData(Display *d, Drawable dr, char *data,
 
 /* -------------------------------------------------------- XBM file I/O */
 
+/* Parses legacy XBM text with raw string/pointer scans and hex conversion. */
 static int parse_xbm(_Xconst char *data, int *w, int *h, char **bits_out,
                      int *xhot, int *yhot)
 {__unsafe { 
@@ -511,9 +521,10 @@ static int parse_xbm(_Xconst char *data, int *w, int *h, char **bits_out,
     return 0;
  }}
 
-int XReadBitmapFileData(_Xconst char *filename, unsigned int *width,
-                        unsigned int *height, unsigned char **data,
-                        int *x_hot, int *y_hot)
+/* Reads a bounded XBM file into a raw byte buffer and parses it. */
+int XReadBitmapFileData(_Xconst char *__null_terminated filename, unsigned int *width,
+                        unsigned int *height, unsigned char *_Nullable *data,
+                        int *_Nullable x_hot, int *_Nullable y_hot)
 {__unsafe { 
     FILE *__single f = ((FILE *__single)(fopen(filename, "rb")));
     if (!f) return BitmapOpenFailed;
@@ -542,15 +553,16 @@ int XReadBitmapFileData(_Xconst char *filename, unsigned int *width,
 int XReadBitmapFile(Display *d, Drawable dr, _Xconst char *filename,
                     unsigned int *width, unsigned int *height, Pixmap *bitmap,
                     int *x_hot, int *y_hot)
-{__unsafe { 
+{
     unsigned char *__single data = ((unsigned char *__single)(NULL));
     int r = XReadBitmapFileData(filename, width, height, &data, x_hot, y_hot);
     if (r != BitmapSuccess) return r;
     *bitmap = XCreateBitmapFromData(d, dr, (char *)data, *width, *height);
     free(data);
     return BitmapSuccess;
- }}
+ }
 
+/* Writes raw bitmap pixels as legacy XBM text. */
 int XWriteBitmapFile(Display *d, _Xconst char *filename, Pixmap bitmap,
                      unsigned int width, unsigned int height, int x_hot, int y_hot)
 {__unsafe { 
@@ -591,35 +603,36 @@ int XWriteBitmapFile(Display *d, _Xconst char *filename, Pixmap bitmap,
  * exports both the macros and these functions; binaries built with -z now or
  * language bindings that look up the symbols bind to them directly. */
 MW_EXPORT int (XDestroyImage)(XImage *ximage)
-{__unsafe { 
+{
     if (!ximage) return 0;
     if (ximage->f.destroy_image) return ximage->f.destroy_image(ximage);
     free(ximage->data);
     free(ximage);
     return 1;
- }}
+ }
 
 MW_EXPORT unsigned long (XGetPixel)(XImage *ximage, int x, int y)
-{__unsafe { 
+{
     if (!ximage || !ximage->f.get_pixel) return 0;
     return ximage->f.get_pixel(ximage, x, y);
- }}
+ }
 
 MW_EXPORT int (XPutPixel)(XImage *ximage, int x, int y, unsigned long pixel)
-{__unsafe { 
+{
     if (!ximage || !ximage->f.put_pixel) return 0;
     return ximage->f.put_pixel(ximage, x, y, pixel);
- }}
+ }
 
+/* Sub-image entry point forwarding through the legacy XImage callback table. */
 MW_EXPORT XImage *(XSubImage)(XImage *ximage, int x, int y,
                             unsigned int width, unsigned int height)
-{__unsafe { 
+{__unsafe {
     if (!ximage || !ximage->f.sub_image) return NULL;
     return ximage->f.sub_image(ximage, x, y, width, height);
  }}
 
 MW_EXPORT int (XAddPixel)(XImage *ximage, long value)
-{__unsafe { 
+{
     if (!ximage || !ximage->f.add_pixel) return 0;
     return ximage->f.add_pixel(ximage, value);
- }}
+ }
