@@ -152,6 +152,73 @@ typedef struct {
     int       refs;                  /* IDs naming this set (ReferenceGlyphSet) */
 } MwGlyphSet;
 
+/* Raw pixel/object array accessors used by checked Render paths after their
+ * own bounds checks. */
+__unsafe static uint32_t *px_at(uint32_t *base, size_t i)
+{
+    return __unsafe_forge_single(uint32_t *, &((uint32_t *__unsafe_indexable)base)[i]);
+}
+__unsafe static const XRectangle *rect_at(const XRectangle *r, int i)
+{
+    return __unsafe_forge_single(const XRectangle *, &((const XRectangle *__unsafe_indexable)r)[i]);
+}
+__unsafe static MwStop *stop_at(MwStop *stops, int i)
+{
+    return __unsafe_forge_single(MwStop *, &((MwStop *__unsafe_indexable)stops)[i]);
+}
+__unsafe static MwGlyph *glyph_at(MwGlyph *tab, int i)
+{
+    return __unsafe_forge_single(MwGlyph *, &((MwGlyph *__unsafe_indexable)tab)[i]);
+}
+static void glyph_assign(MwGlyph *dst, const MwGlyph *src)
+{
+    dst->gid = src->gid;
+    dst->surface = src->surface;
+    dst->w = src->w;
+    dst->h = src->h;
+    dst->gx = src->gx;
+    dst->gy = src->gy;
+    dst->gox = src->gox;
+    dst->goy = src->goy;
+    dst->used = src->used;
+}
+static void glyph_clear(MwGlyph *g)
+{
+    g->gid = 0;
+    g->surface = NULL;
+    g->w = 0; g->h = 0;
+    g->gx = 0; g->gy = 0;
+    g->gox = 0; g->goy = 0;
+    g->used = 0;
+}
+
+/* pixman's rectangle list is returned as a raw pointer with a count out-param;
+ * access its boxes through this audited indexed accessor. */
+__unsafe static const pixman_box32_t *box_at(const pixman_box32_t *boxes, int i)
+{
+    return __unsafe_forge_single(const pixman_box32_t *,
+        &((const pixman_box32_t *__unsafe_indexable)boxes)[i]);
+}
+
+/* Typed surface backend handle and pixel-buffer accessors. */
+__unsafe static cairo_surface_t *_Nullable surface_native(MwSurface *s)
+{
+    void *__single _Nullable p = mw_surface_native(s);
+    return p ? (cairo_surface_t *)p : NULL;
+}
+__unsafe static uint32_t *_Nullable surface_pixels(MwSurface *s)
+{
+    void *__single _Nullable p = mw_surface_data(s);
+    return p ? (uint32_t *)p : NULL;
+}
+/* mw_register takes a type-erased void *; isolate the pointer-carrying
+ * Render picture at this registration boundary. */
+__unsafe static void render_register_picture(Display *d, XID id, MwRenderPicture *p)
+{
+    mw_register(d, id, MW_OBJ_PICTURE, p);
+}
+
+
 int mw_render_opcode(void) {  return 138;  }
 
 /* Type-erased object-table lookup cast boundary. */
@@ -187,7 +254,7 @@ int mw_render_picture_solid(Display *d, XID picture, unsigned short rgba[4])
  * rectangle-array indexing. */
 void mw_xfixes_set_picture_clip(Display *d, unsigned long picture, int x_origin,
                                 int y_origin, Region _Nullable region)
-{__unsafe { 
+{
     MwRenderPicture *__single p = ((MwRenderPicture *__single)(pic(d, picture)));
     if (!p) return;
     if (p->has_clip) { pixman_region32_fini(&p->clip); p->has_clip = 0; }
@@ -198,31 +265,33 @@ void mw_xfixes_set_picture_clip(Display *d, unsigned long picture, int x_origin,
     int n = mw_region_rectangles(region, &rects);
     pixman_region32_init(&p->clip);
     p->has_clip = 1;
-    for (int i = 0; i < n; i++)
-        pixman_region32_union_rect(&p->clip, &p->clip, ((XRectangle *__unsafe_indexable)(rects))[i].x + x_origin,
-                                   ((XRectangle *__unsafe_indexable)(rects))[i].y + y_origin, ((XRectangle *__unsafe_indexable)(rects))[i].width,
-                                   ((XRectangle *__unsafe_indexable)(rects))[i].height);
+    for (int i = 0; i < n; i++) {
+        const XRectangle *r = rect_at(rects, i);
+        pixman_region32_union_rect(&p->clip, &p->clip, r->x + x_origin,
+                                   r->y + y_origin, r->width, r->height);
+    }
     free(rects);
- }}
+ }
 
 /* XFixesCreateRegionFromPicture: the picture's rectangle clip, added to
  * `out`.  Returns 0 for an unknown picture. */
 /* Reads pixman clip boxes through the raw box-array accessor. */
 int mw_xfixes_picture_clip(Display *d, unsigned long picture, Region out)
-{__unsafe { 
+{
     MwRenderPicture *__single p = ((MwRenderPicture *__single)(pic(d, picture)));
     if (!p) return 0;
     if (!p->has_clip) return 1;
     int n = 0;
     pixman_box32_t *__single b = ((pixman_box32_t *__single)(pixman_region32_rectangles(&p->clip, &n)));
     for (int i = 0; i < n; i++) {
-        XRectangle r = { (short)((pixman_box32_t *__unsafe_indexable)(b))[i].x1, (short)((pixman_box32_t *__unsafe_indexable)(b))[i].y1,
-                         (unsigned short)(((pixman_box32_t *__unsafe_indexable)(b))[i].x2 - ((pixman_box32_t *__unsafe_indexable)(b))[i].x1),
-                         (unsigned short)(((pixman_box32_t *__unsafe_indexable)(b))[i].y2 - ((pixman_box32_t *__unsafe_indexable)(b))[i].y1) };
+        const pixman_box32_t *box = box_at(b, i);
+        XRectangle r = { (short)box->x1, (short)box->y1,
+                         (unsigned short)(box->x2 - box->x1),
+                         (unsigned short)(box->y2 - box->y1) };
         XUnionRectWithRegion(&r, out, out);
     }
     return 1;
- }}
+ }
 
 /* Type-erased object-table lookup cast boundary. */
 static MwGlyphSet *glyphset(Display *d, XID id)
@@ -255,39 +324,41 @@ static MwWindow *_Nullable pic_window(Display *d, MwRenderPicture *p)
  * which is exactly what dropping the alpha channel on a real depth-24 drawable
  * does. */
 /* Forces destination alpha on raw scaled surface pixel rows. */
-static void force_opaque(MwSurface *s, int x, int y, int w, int h)
-{__unsafe { 
+static void force_opaque(MwSurface *_Nullable s, int x, int y, int w, int h)
+{
     if (!s || w <= 0 || h <= 0) return;
     int sw = mw_surface_width(s), sh = mw_surface_height(s);
     int stride = mw_surface_stride(s) / 4;
-    uint32_t *__single px = ((uint32_t *__single)(mw_surface_data(s)));
+    uint32_t *_Nullable px = surface_pixels(s);
     if (!px || stride <= 0) return;
     if (x < 0) { w += x; x = 0; }
     if (y < 0) { h += y; y = 0; }
     if (x + w > sw) w = sw - x;
     if (y + h > sh) h = sh - y;
     if (w <= 0 || h <= 0) return;
-    cairo_surface_t *__single cs = ((cairo_surface_t *__single)(mw_surface_native(s)));
+    cairo_surface_t *_Nullable cs = surface_native(s);
     if (cs) cairo_surface_flush(cs);
     /* x/y/w/h are logical; a HiDPI window surface is `scale` times larger. */
     int sc = mw_surface_scale(s);
     for (int j = 0; j < h * sc; j++) {
-        uint32_t *__single row = ((uint32_t *__single)(((uint32_t *)mw_forge((( (uint32_t *__unsafe_indexable)(((uint32_t *)mw_forge((( (uint32_t *__unsafe_indexable)(px)) + ((size_t)(y * sc + j) * stride)))))) + ((size_t)x * sc))))));
-        for (int i = 0; i < w * sc; i++) ((uint32_t *__unsafe_indexable)(row))[i] |= 0xff000000u;
+        for (int i = 0; i < w * sc; i++) {
+            uint32_t *p = px_at(px, (size_t)(y * sc + j) * stride + (size_t)x * sc + (size_t)i);
+            *p |= 0xff000000u;
+        }
     }
     if (cs) cairo_surface_mark_dirty(cs);
- }}
+ }
 
 /* Store a computed pixel at logical (x,y) of a possibly device-scaled
  * surface: the whole scale x scale block of physical pixels. */
 /* Stores a logical pixel over a scaled raw destination pixel buffer. */
 static inline void put_logical(uint32_t *dp, int dstride, int sc, int x, int y,
                                uint32_t v)
-{__unsafe { 
+{
     for (int j = 0; j < sc; j++)
         for (int i = 0; i < sc; i++)
-            ((uint32_t *__unsafe_indexable)(dp))[(size_t)(y * sc + j) * dstride + (size_t)(x * sc + i)] = v;
- }}
+            *px_at(dp, (size_t)(y * sc + j) * dstride + (size_t)(x * sc + i)) = v;
+ }
 
 /* ------------------------------------------------------------- operators */
 
@@ -374,7 +445,7 @@ static void xf_matrix(cairo_matrix_t *m, const xRenderTransform *t)
  * surface handles. */
 static void set_source(Display *d, cairo_t *cr, MwRenderPicture *src,
                        double dx, double dy, double xs, double ys)
-{__unsafe { 
+{
     if (!src) { cairo_set_source_rgba(cr, 0, 0, 0, 0); return; }
 
     if (src->kind == PK_SOLID) {
@@ -394,14 +465,16 @@ static void set_source(Display *d, cairo_t *cr, MwRenderPicture *src,
         else
             pat = cairo_pattern_create_linear(0, 0, 1, 0);   /* conical approx */
         if (!pat) { cairo_set_source_rgba(cr, 0, 0, 0, 0); return; }
-        for (int i = 0; i < src->nstops; i++) {
-            double off = frac(((MwStop *__unsafe_indexable)(src->stops))[i].pos);
+        MwStop *__single stops = ((MwStop *__single)(src->stops));
+        for (int i = 0; i < src->nstops && stops; i++) {
+            const MwStop *st = stop_at(stops, i);
+            double off = frac(st->pos);
             if (off < 0) off = 0;
             if (off > 1) off = 1;
-            double a = ((MwStop *__unsafe_indexable)(src->stops))[i].color.alpha / 65535.0;
-            double r = ((MwStop *__unsafe_indexable)(src->stops))[i].color.red   / 65535.0;
-            double g = ((MwStop *__unsafe_indexable)(src->stops))[i].color.green / 65535.0;
-            double b = ((MwStop *__unsafe_indexable)(src->stops))[i].color.blue  / 65535.0;
+            double a = st->color.alpha / 65535.0;
+            double r = st->color.red   / 65535.0;
+            double g = st->color.green / 65535.0;
+            double b = st->color.blue  / 65535.0;
             if (a > 0) { r /= a; g /= a; b /= a; }
             cairo_pattern_add_color_stop_rgba(pat, off, r, g, b, a);
         }
@@ -423,7 +496,7 @@ static void set_source(Display *d, cairo_t *cr, MwRenderPicture *src,
 
     /* Drawable source. */
     MwSurface *__single s = ((MwSurface *__single)(pic_surface(d, src)));
-    cairo_surface_t *__single cs = ((cairo_surface_t *__single)(s ? mw_surface_native(s) : NULL));
+    cairo_surface_t *_Nullable cs = s ? surface_native(s) : NULL;
     if (!cs) { cairo_set_source_rgba(cr, 0, 0, 0, 0); return; }
     cairo_pattern_t *__single pat = ((cairo_pattern_t *__single)(cairo_pattern_create_for_surface(cs)));
     if (!pat) return;
@@ -448,7 +521,7 @@ static void set_source(Display *d, cairo_t *cr, MwRenderPicture *src,
     cairo_pattern_set_filter(pat, picture_filter(src));
     cairo_set_source(cr, pat);
     cairo_pattern_destroy(pat);
- }}
+ }
 
 /* A picture transform on the destination maps picture coordinates to the
  * drawable (cairo-rotate'd text and scaled drawing rely on it). */
@@ -464,14 +537,6 @@ static void apply_dst_transform(cairo_t *cr, MwRenderPicture *dst)
 __unsafe static void render_register_glyphset(Display *d, XID id, MwGlyphSet *gs)
 {
     mw_register(d, id, MW_OBJ_GLYPHSET, gs);
-}
-
-/* pixman's rectangle list is returned as a raw pointer with a count out-param;
- * access its boxes through this audited indexed accessor. */
-__unsafe static const pixman_box32_t *box_at(const pixman_box32_t *boxes, int i)
-{
-    return __unsafe_forge_single(const pixman_box32_t *,
-        &((const pixman_box32_t *__unsafe_indexable)boxes)[i]);
 }
 
 static void apply_dst_clip(cairo_t *cr, MwRenderPicture *dst)
@@ -647,16 +712,20 @@ static int fmt_legacy(int fmt) {  return fmt == FMT_XRGB32 || fmt == FMT_XBGR32;
 
 /* Converts raw legacy pixel arrays in place between ARGB/xRGB/xBGR layouts. */
 static void fmt_to_argb(uint32_t *px, size_t n, int fmt)
-{__unsafe { 
+{
     if (fmt == FMT_XRGB32) {
-        for (size_t i = 0; i < n; i++) ((uint32_t *__unsafe_indexable)(px))[i] = 0xff000000u | (((uint32_t *__unsafe_indexable)(px))[i] & 0x00ffffffu);
+        for (size_t i = 0; i < n; i++) {
+            uint32_t *p = px_at(px, i);
+            *p = 0xff000000u | (*p & 0x00ffffffu);
+        }
     } else if (fmt == FMT_XBGR32) {
         for (size_t i = 0; i < n; i++) {
-            uint32_t v = ((uint32_t *__unsafe_indexable)(px))[i];
-            ((uint32_t *__unsafe_indexable)(px))[i] = 0xff000000u | ((v & 0xff) << 16) | (v & 0xff00) | ((v >> 16) & 0xff);
+            uint32_t *p = px_at(px, i);
+            uint32_t v = *p;
+            *p = 0xff000000u | ((v & 0xff) << 16) | (v & 0xff00) | ((v >> 16) & 0xff);
         }
     }
- }}
+ }
 
 static uint32_t fmt_from_argb(uint32_t v, int fmt)
 { 
@@ -1024,8 +1093,8 @@ static void composite_manual_xform(Display *d, MwRenderPicture *dst,
  * coverage the same way -- set pixels all ones, clear ones zero -- so a
  * mask drawn either way reads the same (as a clip mask, a stipple ...). */
 /* Normalizes/masks raw A1 pixel words in place. */
-static void a1_normalize(MwSurface *s, int x, int y, int w, int h)
-{__unsafe { 
+static void a1_normalize(MwSurface *_Nullable s, int x, int y, int w, int h)
+{
     if (!s || w <= 0 || h <= 0) return;
     int sw = mw_surface_width(s), sh = mw_surface_height(s);
     if (x < 0) { w += x; x = 0; }
@@ -1033,17 +1102,19 @@ static void a1_normalize(MwSurface *s, int x, int y, int w, int h)
     if (x + w > sw) w = sw - x;
     if (y + h > sh) h = sh - y;
     if (w <= 0 || h <= 0) return;
-    cairo_surface_t *__single cs = ((cairo_surface_t *__single)(mw_surface_native(s)));
+    cairo_surface_t *_Nullable cs = surface_native(s);
+    if (!cs) return;
     cairo_surface_flush(cs);
-    uint32_t *__single px = ((uint32_t *__single)(mw_surface_data(s)));
+    uint32_t *_Nullable px = surface_pixels(s);
     int stride = mw_surface_stride(s) / 4, sc = mw_surface_scale(s);
+    if (!px || stride <= 0) return;
     for (int j = y * sc; j < (y + h) * sc; j++)
         for (int i = x * sc; i < (x + w) * sc; i++) {
-            uint32_t *p = ((uint32_t *)mw_forge(&((uint32_t *__unsafe_indexable)(px))[(size_t)j * stride + i]));
+            uint32_t *p = px_at(px, (size_t)j * stride + (size_t)i);
             *p = (*p >> 24) >= 0x80 ? 0xffffffffu : 0;
         }
     cairo_surface_mark_dirty(cs);
- }}
+ }
 
 /* Rasterizes Render composite requests across Cairo/manual pixel paths. */
 static void do_composite_inner(Display *d, MwRenderPicture *dst,
@@ -1058,17 +1129,18 @@ static void do_composite(Display *d, MwRenderPicture *dst,
                          MwRenderPicture *_Nullable mask, int op,
                          int xs, int ys, int xm, int ym,
                          int xd, int yd, int w, int h)
-{__unsafe { 
+{
     do_composite_inner(d, dst, src, mask, op, xs, ys, xm, ym, xd, yd, w, h);
     if (dst && dst->format == FMT_A1 && dst->kind == PK_DRAWABLE && !dst->have_transform)
         a1_normalize(pic_surface(d, dst), xd, yd, w, h);
- }}
+ }
 
-static void do_composite_inner(Display *d, MwRenderPicture *dst, MwRenderPicture *src,
-                               MwRenderPicture *mask, int op,
+static void do_composite_inner(Display *d, MwRenderPicture *dst,
+                               MwRenderPicture *_Nullable src,
+                               MwRenderPicture *_Nullable mask, int op,
                                int xs, int ys, int xm, int ym,
                                int xd, int yd, int w, int h)
-{__unsafe { 
+{ 
     if (!dst || w <= 0 || h <= 0) return;
     /* Rendering *to* a gradient/solid picture is a BadDrawable, as on a real
      * server; rendercheck checks for the error. */
@@ -1105,7 +1177,8 @@ static void do_composite_inner(Display *d, MwRenderPicture *dst, MwRenderPicture
         return;
     }
     MwSurface *__single ds = ((MwSurface *__single)(pic_surface(d, dst)));
-    cairo_surface_t *__single dcs = ((cairo_surface_t *__single)(ds ? mw_surface_native(ds) : NULL));
+    if (!ds) return;
+    cairo_surface_t *_Nullable dcs = surface_native(ds);
     if (!dcs) return;
 
     /* Make an alpha-less destination read as opaque for this composite. */
@@ -1125,7 +1198,7 @@ static void do_composite_inner(Display *d, MwRenderPicture *dst, MwRenderPicture
 
     if (mask) {
         MwSurface *__single ms = ((MwSurface *__single)(pic_surface(d, mask)));
-        cairo_surface_t *__single mcs = ((cairo_surface_t *__single)(ms ? mw_surface_native(ms) : NULL));
+        cairo_surface_t *_Nullable mcs = ms ? surface_native(ms) : NULL;
         if (mcs) {
             cairo_pattern_t *__single mp = ((cairo_pattern_t *__single)(cairo_pattern_create_for_surface(mcs)));
             if (mp) {
@@ -1153,13 +1226,13 @@ static void do_composite_inner(Display *d, MwRenderPicture *dst, MwRenderPicture
     mw_surface_mark_dirty(ds);
     MwWindow *__single win = ((MwWindow *__single)(pic_window(d, dst)));
     if (win) mw_window_damage_rect(win, xd, yd, w, h);
- }}
+ }
 
 /* ---------------------------------------------------- picture construction */
 
 /* Allocates/registers a Render picture in the type-erased display object table. */
-static MwRenderPicture *new_picture(Display *d, XID id, int format, int kind)
-{__unsafe { 
+static MwRenderPicture *_Nullable new_picture(Display *d, XID id, int format, int kind)
+{
     MwRenderPicture *__single p = ((MwRenderPicture *__single)(calloc(1, sizeof *p)));
     if (!p) return NULL;
     p->id = id;
@@ -1168,19 +1241,19 @@ static MwRenderPicture *new_picture(Display *d, XID id, int format, int kind)
     p->repeat = RepeatNone;
     p->filter = -1;
     p->subwindow_mode = ClipByChildren;
-    mw_register(d, id, MW_OBJ_PICTURE, p);
+    render_register_picture(d, id, p);
     if (MW_TRACE_RENDER())
         fprintf(stderr, "MW: RenderCreatePicture id=0x%lx fmt=%d kind=%d\n",
                 (unsigned long)id, format, kind);
     return p;
- }}
+ }
 
 /* `avail` is the number of request bytes after the fixed header; a stop
  * count the request cannot hold is truncated to what it does carry. */
 /* Decodes packed gradient stop positions/colors from raw wire request bytes. */
 static void parse_stops(MwRenderPicture *p, const unsigned char *base,
                         size_t n, size_t avail)
-{__unsafe { 
+{
     if (n > avail / 12) n = avail / 12;
     p->stops = calloc(n ? n : 1, sizeof(MwStop));
     if (!p->stops) return;
@@ -1188,11 +1261,16 @@ static void parse_stops(MwRenderPicture *p, const unsigned char *base,
     /* libXrender sends all n stop positions (CARD32 each) followed by all n
      * xRenderColors (8 bytes each), not interleaved. */
     for (size_t i = 0; i < n; i++) {
-        mw_memcpy(&((MwStop *__unsafe_indexable)(p->stops))[i].pos, ((const unsigned char *)mw_forge((( (const unsigned char *__unsafe_indexable)(base)) + (i * 4)))), 4);
-        mw_memcpy(&((MwStop *__unsafe_indexable)(p->stops))[i].color, ((const unsigned char *)mw_forge((( (const unsigned char *__unsafe_indexable)(((const unsigned char *)mw_forge((( (const unsigned char *__unsafe_indexable)(base)) + (n * 4)))))) + (i * 8)))), 8);
+        MwStop *st = stop_at(p->stops, (int)i);
+        st->pos = (INT32)req_u32_at(base, avail, i * 4);
+        size_t co = n * 4 + i * 8;
+        st->color.red = (unsigned short)req_i16_at(base, avail, co);
+        st->color.green = (unsigned short)req_i16_at(base, avail, co + 2);
+        st->color.blue = (unsigned short)req_i16_at(base, avail, co + 4);
+        st->color.alpha = (unsigned short)req_i16_at(base, avail, co + 6);
         p->nstops++;
     }
- }}
+ }
 
 /* Apply a ChangePicture/CreatePicture value list to a picture.  `vals` points
  * at the CARD32 values; returns the number consumed. */
@@ -1200,15 +1278,14 @@ static void parse_stops(MwRenderPicture *p, const unsigned char *base,
  * mutates pixman clip regions. */
 static void apply_values(MwRenderPicture *p, CARD32 mask, const unsigned char *vb,
                          size_t avail)
-{__unsafe { 
+{
     /* Every set bit consumes one CARD32; refuse a mask the request does not
      * carry values for rather than reading past it. */
     mask &= (1u << (CPLastBit + 1)) - 1;
-    if ((size_t)__builtin_popcount(mask) > avail / 4) return;
-    CARD32 v[32];
-    mw_memcpy(v, vb, (size_t)__builtin_popcount(mask) * 4);
-    int i = 0;
-#define NEXT() (v[i++])
+    unsigned nval = (unsigned)__builtin_popcount(mask);
+    if ((size_t)nval > avail / 4) return;
+    unsigned pos = 0;
+#define NEXT() req_u32_at(vb, avail, (size_t)(pos++) * 4)
     if (mask & CPRepeat)          p->repeat = (int)NEXT();
     if (mask & CPAlphaMap)        (void)NEXT();
     if (mask & CPAlphaXOrigin)    (void)NEXT();
@@ -1236,7 +1313,7 @@ static void apply_values(MwRenderPicture *p, CARD32 mask, const unsigned char *v
     if (mask & CPDither)          (void)NEXT();
     if (mask & CPComponentAlpha)  p->component_alpha = (int)NEXT();
 #undef NEXT
- }}
+ }
 
 static void free_picture(Display *d, MwRenderPicture *p)
 { 
@@ -1251,27 +1328,29 @@ static void free_picture(Display *d, MwRenderPicture *p)
 
 /* Rehashes the raw open-addressing glyph lookup table. */
 static bool glyph_rehash(MwGlyphSet *gs, int ncap)
-{__unsafe { 
+{
     MwGlyph *__single nt = ((MwGlyph *__single)(calloc((size_t)ncap, sizeof *nt)));
     if (!nt) return false;
-    MwGlyph *__single old = ((MwGlyph *__single)(gs->tab));
+    MwGlyph *_Nullable old = ((MwGlyph *__single)(gs->tab));
     int oldcap = gs->cap;
     gs->tab = nt;
     gs->cap = ncap;
+    if (!old) return true;
     int mask = ncap - 1;
     for (int i = 0; i < oldcap; i++) {
-        if (!((MwGlyph *__unsafe_indexable)(old))[i].used) continue;
-        int j = (int)((((MwGlyph *__unsafe_indexable)(old))[i].gid * 2654435761u) & (unsigned)mask);
-        while (((MwGlyph *__unsafe_indexable)(gs->tab))[j].used) j = (j + 1) & mask;
-        ((MwGlyph *__unsafe_indexable)(gs->tab))[j] = ((MwGlyph *__unsafe_indexable)(old))[i];
+        const MwGlyph *src = glyph_at(old, i);
+        if (!src->used) continue;
+        int j = (int)((src->gid * 2654435761u) & (unsigned)mask);
+        while (glyph_at(nt, j)->used) j = (j + 1) & mask;
+        glyph_assign(glyph_at(nt, j), src);
     }
     free(old);
     return true;
- }}
+ }
 
 /* Looks up/allocs a slot in the raw open-addressing glyph table. */
-static MwGlyph *glyph_slot(MwGlyphSet *gs, CARD32 gid, int create)
-{__unsafe { 
+static MwGlyph *_Nullable glyph_slot(MwGlyphSet *gs, CARD32 gid, int create)
+{
     if (gs->cap == 0) {
         if (!create) return NULL;
         if (!glyph_rehash(gs, 256)) return NULL;
@@ -1280,14 +1359,15 @@ static MwGlyph *glyph_slot(MwGlyphSet *gs, CARD32 gid, int create)
         if (!glyph_rehash(gs, gs->cap * 2) && gs->used + 1 >= gs->cap)
             return NULL;
     }
-    if (!gs->tab) return NULL;
+    MwGlyph *_Nullable tab = gs->tab;
+    if (!tab) return NULL;
     int mask = gs->cap - 1;
     int i = (int)((gid * 2654435761u) & (unsigned)mask);
     for (;;) {
-        MwGlyph *g = ((MwGlyph *)mw_forge(&((MwGlyph *__unsafe_indexable)(gs->tab))[i]));
+        MwGlyph *g = glyph_at(tab, i);
         if (!g->used) {
             if (!create) return NULL;
-            mw_memset(g, 0, sizeof *g);
+            glyph_clear(g);
             g->used = 1; g->gid = gid;
             gs->used++;
             return g;
@@ -1295,32 +1375,35 @@ static MwGlyph *glyph_slot(MwGlyphSet *gs, CARD32 gid, int create)
         if (g->gid == gid) return g;
         i = (i + 1) & mask;
     }
- }}
+ }
 
 /* Removes a glyph from the raw hash table with backward-shift deletion. */
 static void glyph_remove(MwGlyphSet *gs, CARD32 gid)
-{__unsafe { 
+{
     if (!gs || !gs->tab || gs->cap == 0) return;
+    MwGlyph *_Nullable tab = gs->tab;
+    if (!tab) return;
     int mask = gs->cap - 1;
     int j = (int)((gid * 2654435761u) & (unsigned)mask);
-    while (((MwGlyph *__unsafe_indexable)(gs->tab))[j].used && ((MwGlyph *__unsafe_indexable)(gs->tab))[j].gid != gid)
+    while (glyph_at(tab, j)->used && glyph_at(tab, j)->gid != gid)
         j = (j + 1) & mask;
-    if (!((MwGlyph *__unsafe_indexable)(gs->tab))[j].used) return;
-    if (((MwGlyph *__unsafe_indexable)(gs->tab))[j].surface) mw_surface_destroy(((MwGlyph *__unsafe_indexable)(gs->tab))[j].surface);
+    if (!glyph_at(tab, j)->used) return;
+    MwSurface *_Nullable surf = glyph_at(tab, j)->surface;
+    if (surf) mw_surface_destroy(surf);
     gs->used--;
     /* O(1) amortized backward-shift deletion. */
     int hole = j;
     int cur = (hole + 1) & mask;
-    while (((MwGlyph *__unsafe_indexable)(gs->tab))[cur].used) {
-        int home = (int)((((MwGlyph *__unsafe_indexable)(gs->tab))[cur].gid * 2654435761u) & (unsigned)mask);
+    while (glyph_at(tab, cur)->used) {
+        int home = (int)((glyph_at(tab, cur)->gid * 2654435761u) & (unsigned)mask);
         if (((hole - home) & mask) < ((cur - home) & mask)) {
-            ((MwGlyph *__unsafe_indexable)(gs->tab))[hole] = ((MwGlyph *__unsafe_indexable)(gs->tab))[cur];
+            glyph_assign(glyph_at(tab, hole), glyph_at(tab, cur));
             hole = cur;
         }
         cur = (cur + 1) & mask;
     }
-    mw_memset(((MwGlyph *)mw_forge(&((MwGlyph *__unsafe_indexable)(gs->tab))[hole])), 0, sizeof ((MwGlyph *__unsafe_indexable)(gs->tab))[hole]);
- }}
+    glyph_clear(glyph_at(tab, hole));
+ }
 
 /* Bytes per row of a glyph image, as the server lays it out: A1 rows are
  * padded to the 32-bit bitmap scanline pad, A8 rows to 4 bytes, and ARGB32
@@ -1335,49 +1418,54 @@ static size_t glyph_stride(int format, int w)
 /* Build an ARGB32 mask surface from a glyph image: A1/A8 become
  * premultiplied white of that coverage, ARGB32 is taken as it is. */
 /* Converts raw A1/A8/ARGB glyph image bytes into a raster surface. */
-static MwSurface *glyph_surface(const unsigned char *data, size_t avail,
-                                int w, int h, int format)
-{__unsafe { 
+static MwSurface *_Nullable glyph_surface(const unsigned char *data, size_t avail,
+                                          int w, int h, int format)
+{
     if (w <= 0 || h <= 0) return NULL;
     size_t stride = glyph_stride(format, w);
     if (stride == 0 || stride > avail / (size_t)h) return NULL;
     MwSurface *__single s = ((MwSurface *__single)(mw_surface_create(w, h)));
     if (!s) return NULL;
-    uint32_t *__single px = ((uint32_t *__single)(mw_surface_data(s)));
+    uint32_t *_Nullable px = surface_pixels(s);
     int ds = mw_surface_stride(s) / 4;
+    if (!px || ds <= 0) { mw_surface_destroy(s); return NULL; }
     for (int y = 0; y < h; y++) {
-        const unsigned char *row = ((const unsigned char *)mw_forge((( (const unsigned char *__unsafe_indexable)(data)) + ((size_t)y * stride))));
+        size_t rowoff = (size_t)y * stride;
         for (int x = 0; x < w; x++) {
             uint32_t v;
             if (format == FMT_A1) {
-                unsigned a = (((const unsigned char *__unsafe_indexable)(row))[x >> 3] >> (x & 7)) & 1 ? 255 : 0;
+                unsigned a = (req_byte_at(data, avail, rowoff + (size_t)(x >> 3)) >> (x & 7)) & 1 ? 255 : 0;
                 v = a * 0x01010101u;
             } else if (format == FMT_A8) {
-                v = ((const unsigned char *__unsafe_indexable)(row))[x] * 0x01010101u;
+                v = req_byte_at(data, avail, rowoff + (size_t)x) * 0x01010101u;
             } else {
-                mw_memcpy(&v, ((const unsigned char *)mw_forge((( (const unsigned char *__unsafe_indexable)(row)) + ((size_t)x * 4)))), 4);
+                v = req_u32_at(data, avail, rowoff + (size_t)x * 4);
             }
-            ((uint32_t *__unsafe_indexable)(px))[(size_t)y * ds + x] = v;
+            *px_at(px, (size_t)y * ds + x) = v;
         }
     }
     mw_surface_mark_dirty(s);
     return s;
- }}
+ }
 
 /* Drop one ID's reference; the glyphs go with the last one. */
 /* Scans/frees raw glyph hash-table entries on the last glyph-set reference. */
 static void release_glyphset(Display *d, XID id)
-{__unsafe { 
+{
     MwGlyphSet *__single gs = ((MwGlyphSet *__single)(glyphset(d, id)));
     if (!gs) return;
     mw_unregister(d, id);
     if (--gs->refs > 0) return;
-    for (int i = 0; i < gs->cap; i++)
-        if (((MwGlyph *__unsafe_indexable)(gs->tab))[i].used && ((MwGlyph *__unsafe_indexable)(gs->tab))[i].surface)
-            mw_surface_destroy(((MwGlyph *__unsafe_indexable)(gs->tab))[i].surface);
+    MwGlyph *_Nullable tab = gs->tab;
+    if (tab)
+        for (int i = 0; i < gs->cap; i++) {
+            MwSurface *_Nullable surf = glyph_at(tab, i)->surface;
+            if (glyph_at(tab, i)->used && surf)
+                mw_surface_destroy(surf);
+        }
     free(gs->tab);
     free(gs);
- }}
+ }
 
 /* ----------------------------------------------------------- requests */
 
