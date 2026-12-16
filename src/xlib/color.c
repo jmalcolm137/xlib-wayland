@@ -10,13 +10,6 @@
 
 /* ------------------------------------------------------------- colormaps */
 
-/* Object-table registration is type-erased through void *; keep the cast
- * from MwColormap * at this audited boundary. */
-__unsafe static void color_register(Display *d, XID id, MwColormap *cm)
-{
-    mw_register(d, id, MW_OBJ_COLORMAP, cm);
-}
-
 Colormap XCreateColormap(Display *d, Window w, Visual *visual, int alloc)
 { 
     (void)w; (void)alloc;
@@ -25,7 +18,7 @@ Colormap XCreateColormap(Display *d, Window w, Visual *visual, int alloc)
     cm->id = mw_alloc_id(d);
     cm->screen = MWSCR(d);
     cm->visual = visual ? visual : &MWD(d)->visual;
-    color_register(d, cm->id, cm);
+    mw_register(d, cm->id, MW_OBJ_COLORMAP, cm);
     return cm->id;
  }
 

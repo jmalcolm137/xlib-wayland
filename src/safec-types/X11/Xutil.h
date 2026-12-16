@@ -5,6 +5,8 @@
 void XwcFreeStringList(wchar_t **__null_terminated _Nullable list);
 Status XGetWMSizeHints(Display *dpy, Window w, XSizeHints *hints_return,
                        long *_Nullable supplied_return, Atom property);
+XImage *_Nullable (XSubImage)(XImage *ximage, int x, int y,
+                              unsigned int width, unsigned int height);
 XImage *_Nullable XGetSubImage(Display *dpy, Drawable d, int x, int y,
                                unsigned int width, unsigned int height,
                                unsigned long plane_mask, int format,

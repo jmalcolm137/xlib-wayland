@@ -389,7 +389,8 @@ int XPutImage(Display *d, Drawable dr, GC gc, XImage *img,
 /* Allocates/registers a pixmap object and its raster surface. */
 Pixmap XCreatePixmap(Display *d, Drawable dr, unsigned int width,
                      unsigned int height, unsigned int depth)
-{__unsafe { 
+{
+
     (void)dr;
     MwPixmap *__single pm = ((MwPixmap *__single)(calloc(1, sizeof *pm)));
     if (!pm) { mw_bad_alloc(d, X_CreatePixmap); return None; }
@@ -406,7 +407,7 @@ Pixmap XCreatePixmap(Display *d, Drawable dr, unsigned int width,
                 (unsigned long)pm->id, width, height, depth,
                 (void *)mw_pixmap(d, pm->id));
     return pm->id;
- }}
+ }
 
 int XFreePixmap(Display *d, Pixmap p)
 {
@@ -629,10 +630,11 @@ MW_EXPORT int (XPutPixel)(XImage *ximage, int x, int y, unsigned long pixel)
 /* Sub-image entry point forwarding through the legacy XImage callback table. */
 MW_EXPORT XImage *(XSubImage)(XImage *ximage, int x, int y,
                             unsigned int width, unsigned int height)
-{__unsafe {
+{
+
     if (!ximage || !ximage->f.sub_image) return NULL;
     return ximage->f.sub_image(ximage, x, y, width, height);
- }}
+ }
 
 MW_EXPORT int (XAddPixel)(XImage *ximage, long value)
 {

@@ -21,40 +21,63 @@ static size_t hash_id(XID id, size_t cap)
     return (size_t)((id * 2654435761u) & (cap - 1));
  }
 
+/* Typed view of the display's raw unchecked registry table entries. */
+__unsafe static MwEntry *__single _Nullable table_slot(MwEntry *_Nullable tbl, size_t i)
+{
+    if (!tbl) return NULL;
+    return __unsafe_forge_single(MwEntry *, ((MwEntry *__unsafe_indexable)tbl) + i);
+}
+
 static void table_grow(Display *d)
-{__unsafe { 
+{
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     size_t ncap = dp->table_cap ? dp->table_cap * 2 : 256;
     MwEntry *__single nt = ((MwEntry *__single)(calloc(ncap, sizeof *nt)));
     if (!nt) return;
     for (size_t i = 0; i < dp->table_cap; i++) {
-        if (((MwEntry *__unsafe_indexable)(dp->table))[i].id) {
-            size_t j = hash_id(((MwEntry *__unsafe_indexable)(dp->table))[i].id, ncap);
-            while (((MwEntry *__unsafe_indexable)(nt))[j].id) j = (j + 1) & (ncap - 1);
-            ((MwEntry *__unsafe_indexable)(nt))[j] = ((MwEntry *__unsafe_indexable)(dp->table))[i];
+        MwEntry *__single e = table_slot(dp->table, i);
+        if (!e) continue;
+        if (e->id) {
+            size_t j = hash_id(e->id, ncap);
+            MwEntry *__single dst = table_slot(nt, j);
+            if (!dst) return;
+            while (dst->id) {
+                j = (j + 1) & (ncap - 1);
+                dst = table_slot(nt, j);
+                if (!dst) return;
+            }
+            dst->id = e->id;
+            dst->kind = e->kind;
+            dst->obj = e->obj;
         }
     }
     free(dp->table);
     dp->table = nt;
     dp->table_cap = ncap;
- }}
+ }
 
-void mw_register(Display *d, XID id, MwObjKind kind, void *obj)
-{__unsafe { 
+void mw_register(Display *d, XID id, MwObjKind kind, const void *obj)
+{
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (!dp->table) table_grow(d);
     if ((dp->table_used + 1) * 4 >= dp->table_cap * 3) table_grow(d);
     if (!dp->table) return;
     size_t j = hash_id(id, dp->table_cap);
-    while (((MwEntry *__unsafe_indexable)(dp->table))[j].id && ((MwEntry *__unsafe_indexable)(dp->table))[j].id != id) j = (j + 1) & (dp->table_cap - 1);
-    if (!((MwEntry *__unsafe_indexable)(dp->table))[j].id) dp->table_used++;
-    ((MwEntry *__unsafe_indexable)(dp->table))[j].id = id;
-    ((MwEntry *__unsafe_indexable)(dp->table))[j].kind = kind;
-    ((MwEntry *__unsafe_indexable)(dp->table))[j].obj = obj;
- }}
+    MwEntry *__single slot = table_slot(dp->table, j);
+    if (!slot) return;
+    while (slot->id && slot->id != id) {
+        j = (j + 1) & (dp->table_cap - 1);
+        slot = table_slot(dp->table, j);
+        if (!slot) return;
+    }
+    if (!slot->id) dp->table_used++;
+    slot->id = id;
+    slot->kind = kind;
+    slot->obj = obj;
+ }
 
 void mw_unregister(Display *d, XID id)
-{__unsafe { 
+{
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (!dp->table || id == 0) return;
     /* A buffered Render request may still reference this object (cairo creates
@@ -63,42 +86,61 @@ void mw_unregister(Display *d, XID id)
     if (!dp->render_draining) mw_render_drain(d);
     size_t mask = dp->table_cap - 1;
     size_t j = hash_id(id, dp->table_cap);
-    while (((MwEntry *__unsafe_indexable)(dp->table))[j].id && ((MwEntry *__unsafe_indexable)(dp->table))[j].id != id)
+    MwEntry *__single slot = table_slot(dp->table, j);
+    if (!slot) return;
+    while (slot->id && slot->id != id) {
         j = (j + 1) & mask;
-    if (((MwEntry *__unsafe_indexable)(dp->table))[j].id != id) return;
+        slot = table_slot(dp->table, j);
+        if (!slot) return;
+    }
+    if (slot->id != id) return;
     dp->table_used--;
     /* O(1) amortized backward-shift deletion: pull subsequent displaced entries
      * back into the hole without allocating or rehashing the whole table. */
     size_t hole = j;
     size_t cur = (hole + 1) & mask;
-    while (((MwEntry *__unsafe_indexable)(dp->table))[cur].id) {
-        size_t home = hash_id(((MwEntry *__unsafe_indexable)(dp->table))[cur].id, dp->table_cap);
+    MwEntry *__single ce = table_slot(dp->table, cur);
+    if (!ce) return;
+    while (ce->id) {
+        size_t home = hash_id(ce->id, dp->table_cap);
         if (((hole - home) & mask) < ((cur - home) & mask)) {
-            ((MwEntry *__unsafe_indexable)(dp->table))[hole] = ((MwEntry *__unsafe_indexable)(dp->table))[cur];
+            MwEntry *__single he = table_slot(dp->table, hole);
+            if (!he) return;
+            he->id = ce->id;
+            he->kind = ce->kind;
+            he->obj = ce->obj;
             hole = cur;
         }
         cur = (cur + 1) & mask;
+        ce = table_slot(dp->table, cur);
+        if (!ce) return;
     }
-    ((MwEntry *__unsafe_indexable)(dp->table))[hole].id = 0;
-    ((MwEntry *__unsafe_indexable)(dp->table))[hole].kind = MW_OBJ_FREE;
-    ((MwEntry *__unsafe_indexable)(dp->table))[hole].obj = NULL;
- }}
+    MwEntry *__single he = table_slot(dp->table, hole);
+    if (!he) return;
+    he->id = 0;
+    he->kind = MW_OBJ_FREE;
+    he->obj = NULL;
+ }
 
-void *mw_lookup(Display *d, XID id, MwObjKind kind)
-{__unsafe { 
+const void *_Nullable mw_lookup(Display *d, XID id, MwObjKind kind)
+{
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (!dp->table || id == 0) return NULL;
     size_t j = hash_id(id, dp->table_cap);
-    while (((MwEntry *__unsafe_indexable)(dp->table))[j].id) {
-        if (((MwEntry *__unsafe_indexable)(dp->table))[j].id == id) {
-            if (kind == MW_OBJ_FREE || ((MwEntry *__unsafe_indexable)(dp->table))[j].kind == kind)
-                return ((MwEntry *__unsafe_indexable)(dp->table))[j].obj;
+    MwEntry *__single slot = table_slot(dp->table, j);
+    if (!slot) return NULL;
+    while (slot->id) {
+        if (slot->id == id) {
+            if (kind == MW_OBJ_FREE || slot->kind == kind)
+                return slot->obj;
             return NULL;
         }
         j = (j + 1) & (dp->table_cap - 1);
+        slot = table_slot(dp->table, j);
+        if (!slot) return NULL;
     }
     return NULL;
- }}
+ }
 
 XID mw_alloc_id(Display *d)
 {

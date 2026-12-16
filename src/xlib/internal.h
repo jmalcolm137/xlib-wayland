@@ -123,7 +123,7 @@ typedef enum {
 typedef struct {
     XID       id;     /* 0 == empty slot */
     MwObjKind kind;
-    void     *_Unchecked _Nullable obj;
+    const void *_Unchecked _Nullable obj;
 } MwEntry;
 
 typedef struct MwProp {
@@ -1089,8 +1089,8 @@ void  mw_init_atoms(Display *d);
 
 /* -------------------------------------------------------------- object table */
 
-void *mw_lookup(Display *d, XID id, MwObjKind kind);   /* kind MW_OBJ_FREE = any */
-void  mw_register(Display *d, XID id, MwObjKind kind, void *obj);
+const void *_Nullable mw_lookup(Display *d, XID id, MwObjKind kind);   /* kind MW_OBJ_FREE = any */
+void  mw_register(Display *d, XID id, MwObjKind kind, const void *obj);
 void  mw_unregister(Display *d, XID id);
 XID   mw_alloc_id(Display *d);
 MwWindow   *mw_window(Display *d, Window w);

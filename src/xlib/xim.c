@@ -833,23 +833,34 @@ static XIMStyles *_Nullable query_styles(void)
     return &buf->s;
  }
 
-/* Packs XIMValuesList and its raw string array into one caller-freed block. */
-static XIMValuesList *query_values_list(void)
-{__unsafe { 
-    static const char *names[] = {
+/* Packs XIMValuesList and its inline string data into one caller-freed block. */
+static XIMValuesList *_Nullable query_values_list(void)
+{
+    static const char *const names[] = {
         XNInputStyle, XNClientWindow, XNFocusWindow, XNFilterEvents,
         XNStatusAttributes, XNPreeditAttributes, XNSpotLocation,
         XNFontSet, XNForeground, XNBackground, XNLineSpace,
         XNPreeditState, XNResetState,
     };
-    enum { N = (int)(sizeof names / sizeof ((const char * *__unsafe_indexable)(names))[0]) };
-    struct { XIMValuesList vl; char *_Unchecked _Nullable vals[N]; } *buf = malloc(sizeof *buf);
+    enum { N = (int)(sizeof names / sizeof names[0]) };
+    size_t total = 0;
+    for (int i = 0; i < N; i++) total += strlen(names[i]) + 1;
+    struct { XIMValuesList vl; char *vals[N]; char storage[256]; } *buf =
+        malloc(sizeof *buf);
     if (!buf) return NULL;
-    for (int i = 0; i < N; i++) ((char * *__unsafe_indexable)(buf->vals))[i] = __unsafe_forge_single(char *, ((const char * *__unsafe_indexable)(names))[i]);
+    if (total > sizeof buf->storage) { free(buf); return NULL; }
+    size_t off = 0;
+    for (int i = 0; i < N; i++) {
+        size_t len = strlen(names[i]) + 1;
+        memcpy(&buf->storage[off],
+               __null_terminated_to_indexable(names[i]), len);
+        buf->vals[i] = &buf->storage[off];
+        off += len;
+    }
     buf->vl.count_values = (unsigned short)N;
     buf->vl.supported_values = buf->vals;
     return &buf->vl;
- }}
+ }
 
 /* Legacy varargs XIM getter; va_list pointer extraction and XIM pointer
  * forging stay in this audited ABI boundary. */
@@ -1229,10 +1240,11 @@ Bool XFilterEvent(XEvent *event, Window w)
  * multibyte entry points must hand those back in the locale's encoding. */
 /* Reads nl_langinfo(CODESET) through the legacy C-string helper. */
 static bool locale_is_utf8(void)
-{__unsafe { 
-    const char *__single cs = mw_cstr(nl_langinfo(CODESET));
+{
+
+    const char *cs = nl_langinfo(CODESET);
     return cs && (strcasecmp(cs, "UTF-8") == 0 || strcasecmp(cs, "utf8") == 0);
- }}
+ }
 /* Legacy key-event bytes and commit FIFO conversion; indexes raw commit and
  * retry buffers and reads XKeyEvent fields directly. */
 static int im_lookup(struct _XIC *ic, XKeyEvent *event, char *_Nullable buffer,
@@ -1433,7 +1445,7 @@ char *Xutf8ResetIC(XIC ic) { return XmbResetIC(ic); }
 /* Converts the reset multibyte string to a caller-owned wide string using
  * raw mb/wchar allocation and mbstowcs. */
 wchar_t *XwcResetIC(XIC ic)
-{__unsafe { 
+{__unsafe {
     char *__single mb = mw_cstr(XmbResetIC(ic));
     if (!mb) return NULL;
     size_t n = mbstowcs(NULL, mb, 0);

@@ -19,7 +19,7 @@ extern unsigned int KeySymToUcs4(KeySym keysym);
 extern int (XDestroyImage)(XImage *);
 extern unsigned long (XGetPixel)(XImage *, int, int);
 extern int (XPutPixel)(XImage *, int, int, unsigned long);
-extern XImage *(XSubImage)(XImage *, int, int, unsigned int, unsigned int);
+extern XImage *_Nullable (XSubImage)(XImage *, int, int, unsigned int, unsigned int);
 extern int (XAddPixel)(XImage *, long);
 
 /* ------------------------------------------------------ Xrm and keysyms */

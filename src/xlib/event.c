@@ -55,11 +55,20 @@ int mw_io_error(Display *d, const char *__null_terminated _Nullable reason)
     exit(1);
  }
 
+/* Typed view of the display's raw unchecked error-ring storage. */
+__unsafe static XErrorEvent *__single _Nullable errq_at(XDisplayImpl *dp, int i)
+{
+    if (!dp->errq || dp->errq_cap <= 0) return NULL;
+    int idx = (i % dp->errq_cap + dp->errq_cap) % dp->errq_cap;
+    return __unsafe_forge_single(XErrorEvent *, ((XErrorEvent *__unsafe_indexable)dp->errq) + idx);
+}
+
 /* Error delivery stores XErrorEvent records in the display's raw unchecked
  * error ring; filling the next slot and wrapping head/count stays audited. */
 void mw_deliver_error(Display *d, int code, int request, int minor,
                       XID resource, int type)
-{__unsafe { 
+{
+
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     /* Advance the request sequence number so NextRequest(d) captured before a
      * failing call (e.g. GDK's gdk_x11_display_error_trap_push) matches
@@ -80,8 +89,9 @@ void mw_deliver_error(Display *d, int code, int request, int minor,
         if (!dp->errq) return;
         dp->errq_cap = 16;
     }
-    XErrorEvent *e = ((XErrorEvent *)mw_forge(&((XErrorEvent *__unsafe_indexable)(dp->errq))[(dp->errq_head + dp->errq_count) % dp->errq_cap]));
-    mw_memset(e, 0, sizeof *e);
+    XErrorEvent *__single e = errq_at(dp, dp->errq_head + dp->errq_count);
+    if (!e) return;
+    memset(e, 0, sizeof *e);
     e->type = type ? type : 0;
     e->display = d;
     e->resourceid = resource;
@@ -92,7 +102,7 @@ void mw_deliver_error(Display *d, int code, int request, int minor,
     if (dp->errq_count < dp->errq_cap) dp->errq_count++;
     else dp->errq_head = (dp->errq_head + 1) % dp->errq_cap;
     if (dp->syncing) mw_dispatch_errors(d);
- }}
+ }
 
 void mw_bad_resource(Display *d, int code, int request, XID resource)
 {
@@ -353,28 +363,29 @@ int XEventsQueued(Display *d, int mode)
 {  return mw_events_queued(d, mode);  }
 
 /* Pop the next entry from the display's raw XErrorEvent error ring. */
-static XErrorEvent *pop_error(Display *d)
-{__unsafe { 
+static XErrorEvent *__single _Nullable pop_error(Display *d)
+{
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (dp->errq_count <= 0) return NULL;
-    XErrorEvent *e = ((XErrorEvent *)mw_forge(&((XErrorEvent *__unsafe_indexable)(dp->errq))[dp->errq_head]));
+    XErrorEvent *__single e = errq_at(dp, dp->errq_head);
+    if (!e) return NULL;
     dp->errq_head = (dp->errq_head + 1) % dp->errq_cap;
     dp->errq_count--;
     return e;
- }}
+ }
 
 /* Deliver any queued X errors to the error handler, as a synchronous Xlib call
  * (XSync) does. */
 void mw_dispatch_errors(Display *d)
-{__unsafe { 
+{
+
     XErrorHandler h = mw_error_handler();
     if (!h) return;
-    XErrorEvent *__single ee;
-    while ((ee = pop_error(d))) {
+    for (XErrorEvent *_Nullable ee = pop_error(d); ee; ee = pop_error(d)) {
         XErrorEvent copy = *ee;
         h(d, &copy);
     }
- }}
+ }
 
 static bool pop_event(Display *d, XEvent *out)
 {
