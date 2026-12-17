@@ -61,11 +61,14 @@ __unsafe static char *__null_terminated clip_str_ret(char *__bidi_indexable p)
 }
 
 /* Copy the suffix of a validated MIME prefix match. */
-__unsafe static char *__null_terminated clip_strdup_suffix(
+static char *__null_terminated clip_strdup_suffix(
     const char *__null_terminated s, size_t off)
 {
-    const char *__unsafe_indexable p = (const char *__unsafe_indexable)s;
-    return __unsafe_forge_null_terminated(char *, strdup((const char *)mw_forge((void *)__unsafe_forge_single(const void *, p + off))));
+    const char *__bidi_indexable si = __null_terminated_to_indexable(s);
+    size_t len = strlen(s);
+    if (off > len) return strdup("");
+    const char *__bidi_indexable tail = si + off;
+    return strndup(tail, len - off);
 }
 
 /* View a NUL-terminated text result as the byte buffer with known length
@@ -100,8 +103,8 @@ __unsafe static void clip_prop_copy(unsigned char *__bidi_indexable dst,
 
 /* read(2) takes a raw pointer and separate length; this audited wrapper
  * carries the checked destination bounds. */
-__unsafe static ssize_t clip_read_fd(int fd, unsigned char *__bidi_indexable buf,
-                                     size_t len)
+static ssize_t clip_read_fd(int fd, unsigned char *__bidi_indexable buf,
+                            size_t len)
 {
     return read(fd, buf, len);
 }

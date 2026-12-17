@@ -28,13 +28,13 @@ static inline uint32_t mw_xcur_rd32(const unsigned char *p)
          | ((uint32_t)((const unsigned char *__unsafe_indexable)(p))[3] << 24);
  }}
 
-static inline const char *mw_xcur_default_path(void)
-{__unsafe { 
-    const char *__single env = mw_cstr(mw_getenv("XCURSOR_PATH"));
-    return (env && *env)
+static inline const char *__null_terminated _Nullable mw_xcur_default_path(void)
+{
+    const char *__null_terminated _Nullable env = getenv("XCURSOR_PATH");
+    return (env && env[0])
         ? env
         : "~/.local/share/icons:~/.icons:/usr/share/icons:/usr/share/pixmaps";
- }}
+ }
 
 /* Join dir (len bytes, "~" expanded) + "/" + a + b + c, or NULL. */
 static inline char *mw_xcur_path_join(const char *dir, size_t len,
