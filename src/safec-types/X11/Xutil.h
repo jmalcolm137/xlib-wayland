@@ -81,4 +81,7 @@ Region _Nullable XPolygonRegion(XPoint *__counted_by(n) points, int n,
                                 int fill_rule);
 int XSetRegion(Display *dpy, GC gc, Region r);
 int XXorRegion(Region sra, Region srb, Region dr);
+void XFreeStringList(char **__null_terminated _Nullable list);
+Status XStringListToTextProperty(char *__null_terminated _Nullable *__counted_by(count) list,
+                                 int count, XTextProperty *text_prop_return);
 #endif

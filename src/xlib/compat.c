@@ -98,33 +98,39 @@ Status XTextPropertyToStringList(XTextProperty *tp, char ***list_rtrn,
     return 1;
  }}
 
-Status XStringListToTextProperty(char **list, int count, XTextProperty *tp)
-{__unsafe { 
+Status XStringListToTextProperty(char *__null_terminated _Nullable *__counted_by(count) list,
+                                 int count, XTextProperty *tp)
+{
     size_t total = 0;
-    for (int i = 0; i < count; i++)
-        total += (((char * *__unsafe_indexable)(list))[i] ? strlen(((char * *__unsafe_indexable)(list))[i]) : 0) + 1;
-    unsigned char *__single buf = ((unsigned char *__single)(calloc(total + 1, 1)));
+    for (int i = 0; i < count; i++) {
+        const char *__null_terminated _Nullable s = list[i];
+        total += (s ? strlen(s) : 0) + 1;
+    }
+    unsigned char *__bidi_indexable buf = calloc(total + 1, 1);
     if (!buf) return 0;
     size_t o = 0;
     for (int i = 0; i < count; i++) {
-        size_t n = ((char * *__unsafe_indexable)(list))[i] ? strlen(((char * *__unsafe_indexable)(list))[i]) : 0;
-        if (n) mw_memcpy(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(buf)) + (o)))), ((char * *__unsafe_indexable)(list))[i], n);
-        o += n;
-        ((unsigned char *__unsafe_indexable)(buf))[o++] = 0;
+        const char *__null_terminated _Nullable s = list[i];
+        if (s) {
+            size_t n = strlen(s);
+            if (n) memcpy(&buf[o], __null_terminated_to_indexable(s), n);
+            o += n;
+        }
+        buf[o++] = 0;
     }
     tp->value = buf;
     tp->encoding = XA_STRING;
     tp->format = 8;
     tp->nitems = o;
     return 1;
- }}
+ }
 
-void XFreeStringList(char **list)
-{__unsafe { 
+void XFreeStringList(char **__null_terminated _Nullable list)
+{
     if (!list) return;
-    for (char **__single p = ((char **__single)(list)); *p; ({ char ** __mw_old = (p); (p) = ((char **)mw_forge((( (char * *__unsafe_indexable)(p)) + (1)))); __mw_old; })) free(*p);
+    for (char **__bidi_indexable p = __null_terminated_to_indexable(list); *p; p++) free(*p);
     free(list);
- }}
+ }
 
 void XmbSetWMProperties(Display *d, Window w, _Xconst char *window_name,
                           _Xconst char *icon_name,
