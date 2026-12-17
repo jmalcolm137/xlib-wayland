@@ -17,11 +17,12 @@
 #include "mw_wait.h"
 
 static double now_ms(void)
-{__unsafe { 
+{
+
     struct timeval tv;
     gettimeofday(&tv, NULL);
     return tv.tv_sec * 1000.0 + tv.tv_usec / 1000.0;
- }}
+ }
 
 static void draw(Display *d, Window w, GC gc, int W, int H)
 {__unsafe { 

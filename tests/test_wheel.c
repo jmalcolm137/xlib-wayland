@@ -15,11 +15,12 @@
 #include "mw_wait.h"
 
 static long now_ms(void)
-{__unsafe { 
+{
+
     struct timeval tv;
     gettimeofday(&tv, NULL);
     return tv.tv_sec * 1000L + tv.tv_usec / 1000;
- }}
+ }
 
 int main(void)
 {__unsafe { 

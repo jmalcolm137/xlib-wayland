@@ -23,14 +23,15 @@
 
 static int region_is(Display *d, XserverRegion r, short x, short y,
                      unsigned short w, unsigned short h)
-{__unsafe { 
+{
     int n = -1;
     XRectangle *__single rects = ((XRectangle *__single)(XFixesFetchRegion(d, r, &n)));
-    int ok = n == 1 && ((XRectangle *__unsafe_indexable)(rects))[0].x == x && ((XRectangle *__unsafe_indexable)(rects))[0].y == y &&
-             ((XRectangle *__unsafe_indexable)(rects))[0].width == w && ((XRectangle *__unsafe_indexable)(rects))[0].height == h;
+    if (!rects) return 0;
+    int ok = n == 1 && rects[0].x == x && rects[0].y == y &&
+             rects[0].width == w && rects[0].height == h;
     XFree(rects);
     return ok;
- }}
+ }
 
 int main(void)
 {__unsafe { 

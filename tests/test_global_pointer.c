@@ -11,13 +11,15 @@
 #include <time.h>
 
 static void sleep_ms(int ms)
-{__unsafe { 
+{
+
     struct timespec ts = { ms / 1000, (ms % 1000) * 1000000L };
     nanosleep(&ts, NULL);
- }}
+ }
 
 int main(void)
-{__unsafe { 
+{
+
     Display *__single d = ((Display *__single)(XOpenDisplay(NULL)));
     if (!d) {
         fprintf(stderr, "cannot open display\n");
@@ -56,4 +58,4 @@ int main(void)
     XDestroyWindow(d, w);
     XCloseDisplay(d);
     return (seen_inside && seen_outside_pos && seen_outside_neg) ? 0 : 1;
- }}
+ }
