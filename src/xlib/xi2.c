@@ -79,33 +79,48 @@ struct xi_dev {
 };
 
 /* A growable wire buffer for one XIQueryDevice reply. */
-struct xibuf { unsigned char *_Unchecked _Nullable p; size_t len, cap; bool oom; };
+struct xibuf { unsigned char *__counted_by_or_null(cap) _Nullable p; size_t len, cap; bool oom; };
 
-/* Appending raw wire bytes needs explicit reallocation and a store through
- * the legacy _Unchecked payload pointer; keep only that allocation boundary
- * audited, with every fixed-width encoder below bounds-checked. */
-__unsafe static void xb_append(struct xibuf *b, const unsigned char *__counted_by(n) src, size_t n)
+/* Appending raw wire bytes with checked capacity growth. */
+static void xb_append(struct xibuf *b, const unsigned char *__counted_by(n) src, size_t n)
 {
     if (b->oom) return;
-    if (n > SIZE_MAX - b->len || !MW_GROW(b->p, b->cap, b->len + n)) {
-        b->oom = true;
-        return;
+    if (n > SIZE_MAX - b->len) { b->oom = true; return; }
+    size_t need = b->len + n;
+    if (need > b->cap) {
+        size_t c = b->cap ? b->cap : 64;
+        while (c < need) c *= 2;
+        unsigned char *__single np = ((unsigned char *__single)(realloc(b->p, c)));
+        if (!np) { b->oom = true; return; }
+        b->p = np;
+        b->cap = c;
     }
-    if (n && b->p)
-        mw_memcpy((unsigned char *__unsafe_indexable)b->p + b->len, src, n);
+    if (n) {
+        if (!b->p) { b->oom = true; return; }
+        memcpy(&b->p[b->len], src, n);
+    }
     b->len += n;
 }
 
 /* String form of the growable-buffer append for null-terminated device names. */
-__unsafe static void xb_append_cstr(struct xibuf *b, const char *s, size_t n)
+static void xb_append_cstr(struct xibuf *b, const char *__null_terminated s, size_t n)
 {
     if (b->oom) return;
-    if (n > SIZE_MAX - b->len || !MW_GROW(b->p, b->cap, b->len + n)) {
-        b->oom = true;
-        return;
+    if (n > SIZE_MAX - b->len) { b->oom = true; return; }
+    size_t need = b->len + n;
+    if (need > b->cap) {
+        size_t c = b->cap ? b->cap : 64;
+        while (c < need) c *= 2;
+        unsigned char *__single np = ((unsigned char *__single)(realloc(b->p, c)));
+        if (!np) { b->oom = true; return; }
+        b->p = np;
+        b->cap = c;
     }
-    if (n && b->p)
-        mw_memcpy((unsigned char *__unsafe_indexable)b->p + b->len, s, n);
+    if (n) {
+        if (!b->p) { b->oom = true; return; }
+        const char *__bidi_indexable si = __null_terminated_to_indexable(s);
+        memcpy(&b->p[b->len], si, n);
+    }
     b->len += n;
 }
 
@@ -154,29 +169,30 @@ static void xi2_clear_payload(XDisplayImpl *dp)
  }
 
 /* Serves the next slice of the raw reply payload and zero-pads the tail. */
-__unsafe static void xi2_payload_copy(XDisplayImpl *dp, char *data,
-                                      size_t size, size_t n)
+static void xi2_payload_copy(XDisplayImpl *dp, char *__sized_by(size) data,
+                             size_t size, size_t n)
 {
-    if (n && dp->xi2_data)
-        mw_memcpy(data, ((unsigned char *__unsafe_indexable)dp->xi2_data) + dp->xi2_data_off, n);
+    if (n && dp->xi2_data && dp->xi2_data_off + n <= dp->xi2_data_len)
+        memcpy(data, &dp->xi2_data[dp->xi2_data_off], n);
     if (n < size)
-        mw_memset(((char *__unsafe_indexable)data) + n, 0, size - n);
+        memset(&data[n], 0, size - n);
 }
 
 /* Captured request bytes live in XDisplayImpl as an unannotated _Unchecked
  * pointer with a separate length; read through this bounds-checked accessor. */
-__unsafe static unsigned xi_req_u8(XDisplayImpl *dp, int off)
+static unsigned xi_req_u8(XDisplayImpl *dp, int off)
 {
     if (!dp->xi2_req || off < 0 || off >= dp->xi2_req_len) return 0;
-    return ((const unsigned char *__unsafe_indexable)dp->xi2_req)[off];
+    return dp->xi2_req[off];
 }
 
 /* Wire request bytes arrive through the unannotated MwExtOps callback
  * signature; this accessor checks the explicit length before indexing. */
-__unsafe static unsigned xi_wire_u8(const unsigned char *req, size_t len, size_t off)
+static unsigned xi_wire_u8(const unsigned char *__counted_by_or_null(len) req,
+                           size_t len, size_t off)
 {
     if (!req || off >= len) return 0;
-    return ((const unsigned char *__unsafe_indexable)req)[off];
+    return req[off];
 }
 
 static void xb_u8(struct xibuf *b, unsigned v)
@@ -329,6 +345,7 @@ int mw_xi2_reply(Display *d, void *repbuf)
                   ((uint32_t)xi_req_u8(dp, 7) << 24);
     rep->b[0] = 1;              /* X_Reply */
     rep->b[1] = (unsigned char)minor;
+    dp->xi2_req_len = dp->xi2_req_len;
     dp->xi2_req = NULL;      /* answered */
     if (MW_TRACE())
         fprintf(stderr, "MW: XI2 request minor=%u -> reply\n", minor);
@@ -392,13 +409,13 @@ int mw_xi2_reply(Display *d, void *repbuf)
 
 /* Serve the variable-length payload of a synthesised reply.  Returns -1 when
  * the pending data is not ours, so the caller can fall back. */
-int mw_xi2_read(Display *d, char *data, size_t size)
+int mw_xi2_read(Display *d, char *__sized_by_or_null(size) data, size_t size)
 {
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (!dp->xi2_data) return -1;
     size_t avail = dp->xi2_data_len - dp->xi2_data_off;
     size_t n = size < avail ? size : avail;
-    xi2_payload_copy(dp, data, size, n);
+    if (data) xi2_payload_copy(dp, data, size, n);
     dp->xi2_data_off += n;
     if (dp->xi2_data_off >= dp->xi2_data_len)
         xi2_clear_payload(dp);
@@ -408,6 +425,7 @@ int mw_xi2_read(Display *d, char *data, size_t size)
 void mw_xi2_forget_request(Display *d)
 {
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
+    dp->xi2_req_len = dp->xi2_req_len;
     dp->xi2_req = NULL;
     xi2_clear_payload(dp);
 }
@@ -465,7 +483,7 @@ static MwXiSelect *_Nullable xi_select_find(Display *d, Window win, bool create)
 
 /* XISelectEvents (minor 46): store the union of the requested event masks.  We
  * do not distinguish devices; touch is what matters here. */
-void mw_xi2_request(Display *d, const unsigned char *req, size_t len)
+void mw_xi2_request(Display *d, const unsigned char *__counted_by(len) req, size_t len)
 {
     if (len < 4 || xi_wire_u8(req, len, 0) != MW_XI_OPCODE) return;
     if (xi_wire_u8(req, len, 1) != 46 /* X_XISelectEvents */) return;

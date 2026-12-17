@@ -76,7 +76,7 @@ __unsafe static char *outbuf_grow(Display *d, XDisplayImpl *dp, size_t need)
         dp->buffer = nb;
         dp->bufptr = nb + used;
         dp->bufmax = nb + ncap;
-        if (xi2_off >= 0) dp->xi2_req = (unsigned char *)(nb + xi2_off);
+        if (xi2_off >= 0) { dp->xi2_req_len = dp->xi2_req_len; dp->xi2_req = (unsigned char *)(nb + xi2_off); }
         bufptr = nb + used;
     }
     return bufptr;

@@ -2681,7 +2681,7 @@ void mw_render_dispatch_async(Display *d)
  }}
 
 /* Serves raw variable-length reply payload bytes into the caller buffer. */
-int mw_render_read(Display *d, char *data, size_t size)
+int mw_render_read(Display *d, char *__sized_by_or_null(size) data, size_t size)
 {__unsafe { 
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (!dp->render_reply_data || dp->render_reply_off >= dp->render_reply_len)

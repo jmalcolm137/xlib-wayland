@@ -658,9 +658,9 @@ typedef struct _XDisplay {
     /* XInput2 emulation: the last request built through _XGetRequest (so
      * _XReply can answer it) and any variable-length reply payload waiting to
      * be served by _XRead. */
-    unsigned char              *_Unchecked _Nullable xi2_req;
+    unsigned char              *__counted_by_or_null(xi2_req_len) _Nullable xi2_req;
     int                         xi2_req_len;
-    unsigned char              *_Unchecked _Nullable xi2_data;
+    unsigned char              *__counted_by_or_null(xi2_data_len) _Nullable xi2_data;
     size_t                      xi2_data_len;
     size_t                      xi2_data_off;
 
@@ -1201,10 +1201,10 @@ void      mw_flush_damage_deferred(Display *d);
 
 /* xi2.c — minimal XInput2 reply surface for libXi clients. */
 int         mw_xi2_reply(Display *d, void *repbuf);
-int        mw_xi2_read(Display *d, char *data, size_t size);
+int        mw_xi2_read(Display *d, char *__sized_by_or_null(size) data, size_t size);
 void       mw_xi2_forget_request(Display *d);
 /* Process a no-reply XI request (XISelectEvents) as it is drained. */
-void       mw_xi2_request(Display *d, const unsigned char *req, size_t len);
+void       mw_xi2_request(Display *d, const unsigned char *__counted_by(len) req, size_t len);
 /* Whether `win` selected XI event `evtype`. */
 bool       mw_xi2_selected(Display *d, Window win, int evtype);
 /* Deliver an XI2 touch event (XIDeviceEvent cookie) to `win`. */

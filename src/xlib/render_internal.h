@@ -13,7 +13,7 @@ typedef struct {
     void      (*request)(Display *d, const unsigned char *req, size_t len,
                          unsigned long seq);
     int       (*reply)(Display *d, void *rep);
-    int       (*read)(Display *d, char *data, size_t size);
+    int       (*read)(Display *d, char *__sized_by_or_null(size) data, size_t size);
     void      (*dispatch_async)(Display *d);
 } MwExtOps;
 
@@ -30,7 +30,7 @@ void mw_render_request(Display *d, const unsigned char *req, size_t len,
 MW_EXPORT void mw_render_finish(Display *d);
 void mw_render_fini(Display *d);
 int  mw_render_reply(Display *d, void *rep);
-int  mw_render_read(Display *d, char *data, size_t size);
+int  mw_render_read(Display *d, char *__sized_by_or_null(size) data, size_t size);
 void mw_render_drain(Display *d);
 void mw_render_dispatch_async(Display *d);
 MW_EXPORT int  mw_render_picture_drawable(Display *d, XID picture,

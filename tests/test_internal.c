@@ -266,9 +266,11 @@ static void check_read32(Display *d)
 {__unsafe { 
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     uint32_t wire[3] = { 1, 0xfffffffeu, 0x12345678 };
-    dp->xi2_data = malloc(sizeof wire);
-    mw_memcpy(dp->xi2_data, wire, sizeof wire);
+    unsigned char *__bidi_indexable wirebuf = malloc(sizeof wire);
+    if (!wirebuf) return;
+    memcpy(wirebuf, wire, sizeof wire);
     dp->xi2_data_len = sizeof wire;
+    dp->xi2_data = wirebuf;
     dp->xi2_data_off = 0;
     long out[5] = { 0, 0, 0, 0x5a5a, 0x5a5a };
     _XRead32(d, out, 12);
@@ -1735,10 +1737,11 @@ static void check_xlibint_and_dnd(Display *d, Window root)
         'H', 'I', 'J', 'K',    /* 4 bytes to eat via _XEatData(4) */
         'Z', 'Z', 'Z', 'Z'     /* trailing sentinel */
     };
-    unsigned char *__single fake_reply = ((unsigned char *__single)(malloc(sizeof fake_src)));
-    mw_memcpy(fake_reply, fake_src, sizeof fake_src);
-    dp->xi2_data = fake_reply;
+    unsigned char *__bidi_indexable fake_reply = malloc(sizeof fake_src);
+    if (!fake_reply) return;
+    memcpy(fake_reply, fake_src, sizeof fake_src);
     dp->xi2_data_len = sizeof fake_src;
+    dp->xi2_data = fake_reply;
     dp->xi2_data_off = 0;
     char out3[4] = { 0 };
     _XReadPad(d, out3, 3);
