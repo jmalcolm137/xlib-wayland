@@ -34,7 +34,7 @@
    5 src/xlib/session.c
    2 src/xlib/smprops.c
    3 src/xlib/utf8.h
-   3 src/xlib/util.c
+   2 src/xlib/util.c
    7 src/xlib/window.c
    6 src/xlib/xcursor_io.h
    1 src/xlib/xdamage.c
@@ -78,13 +78,13 @@
    3 tests/test_xcursor_xft.c
    2 tests/test_xembed.c
    1 tests/test_xext.c
-   5 tests/test_xext_compat.c
+   4 tests/test_xext_compat.c
    1 tests/test_xfixes.c
    1 tests/test_xft.c
    1 tests/test_xftrender.c
    1 tests/test_xi2_events.c
    1 tests/test_xi2_touch.c
-   4 tests/test_xim.c
+   2 tests/test_xim.c
    1 tests/test_xinerama.c
    1 tests/test_xrandr.c
    6 tests/test_xutil.c

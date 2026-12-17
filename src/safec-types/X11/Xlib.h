@@ -375,4 +375,8 @@ int XAllocColorCells(Display *dpy, Colormap cmap, Bool contig,
                      unsigned int nplanes,
                      unsigned long *__counted_by_or_null(npixels) pixels_return,
                      unsigned int npixels);
+XIC _Nullable XCreateIC(XIM im, ...);
+char *_Nullable XSetICValues(XIC ic, ...);
+char *_Nullable XGetICValues(XIC ic, ...);
+XVaNestedList _Nullable XVaCreateNestedList(int dummy, ...);
 #endif

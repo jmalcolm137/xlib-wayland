@@ -77,7 +77,8 @@ static Window make_window(Display *d)
  }
 
 static int run_position(Display *d)
-{__unsafe { 
+{
+
     Window w = make_window(d);
     XIM im = XOpenIM(d, NULL, NULL, NULL);
     if (!im) { printf("XIM:NO-IM\n"); return 1; }
@@ -102,7 +103,7 @@ static int run_position(Display *d)
         usleep(20000);
     }
     return 0;
- }}
+ }
 
 static int run_callbacks(Display *d)
 {__unsafe { 
@@ -160,11 +161,12 @@ static int run_callbacks(Display *d)
     return (got_start && got_draw && got_done && commits > 0) ? 0 : 1;
  }}
 
-int main(int argc, char **argv)
-{__unsafe { 
+int main(int argc, const char *__null_terminated _Static const *__counted_by(argc) argv)
+{
+
     Display *__single d = ((Display *__single)(XOpenDisplay(NULL)));
     if (!d) { printf("XIM:NO-DISPLAY\n"); return 77;  /* skipped: no display */ }
-    if (argc > 1 && strcmp(((char * *__unsafe_indexable)(argv))[1], "position") == 0)
+    if (argc > 1 && strcmp(argv[1], "position") == 0)
         return run_position(d);
     return run_callbacks(d);
- }}
+ }

@@ -131,7 +131,8 @@ static void check_obsolete(Display *d, Window w)
  }}
 
 int main(void)
-{__unsafe { 
+{
+
     Display *__single d = ((Display *__single)(XOpenDisplay(NULL)));
     if (!d)
         return mw_no_display();
@@ -144,4 +145,4 @@ int main(void)
     XDestroyWindow(d, w);
     XCloseDisplay(d);
     return mw_test_done();
- }}
+ }
