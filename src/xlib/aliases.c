@@ -155,7 +155,8 @@ void XSetStandardColormap(Display *d, Window w, XStandardColormap *cmap, Atom pr
                     (int)(sizeof(XStandardColormap) / sizeof(long)));
 }
 Status XGetStandardColormap(Display *d, Window w, XStandardColormap *cmap, Atom property)
-{__unsafe {
+{
+
     Atom at; int af; unsigned long ni, ba; unsigned char *__single data = ((unsigned char *__single)(NULL));
     const unsigned long full = sizeof(XStandardColormap) / sizeof(long);
     if (XGetWindowProperty(d, w, property, 0, (long)full,
@@ -165,11 +166,11 @@ Status XGetStandardColormap(Display *d, Window w, XStandardColormap *cmap, Atom 
     /* ICCCM allows the older 8- and 9-element forms (no visualid/killid):
      * copy what is there and zero the rest, rather than read past it. */
     if (af != 32 || ni < 8) { free(data); return 0; }
-    mw_memset(cmap, 0, sizeof *cmap);
-    mw_memcpy(cmap, data, (ni < full ? ni : full) * sizeof(long));
+    memset(cmap, 0, sizeof *cmap);
+    memcpy(cmap, data, (ni < full ? ni : full) * sizeof(long));
     free(data);
     return 1;
-}}
+ }
 Status XGetSizeHints(Display *d, Window w, XSizeHints *hints, Atom property)
 {
     long s;

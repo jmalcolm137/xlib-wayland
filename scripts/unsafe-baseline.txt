@@ -6,7 +6,6 @@
    3 src/xext/xext.c
    4 src/xfixes/xfixes.c
    8 src/xft/xft.c
-   1 src/xlib/aliases.c
   14 src/xlib/atom.c
   14 src/xlib/broker.c
    4 src/xlib/cde.c
@@ -51,7 +50,7 @@
    2 src/xlib/xsettings.c
    3 src/xlib/xshape.c
    1 src/xlib/xtcompat.c
-   4 src/xrandr/xrandr.c
+   3 src/xrandr/xrandr.c
    6 tests/clip_wl.c
    8 tests/clip_x.c
    3 tests/dnd_target_wl.c
@@ -59,7 +58,7 @@
    1 tests/mw_wait.h
    5 tests/test_broker.c
    1 tests/test_composite.c
-   6 tests/test_conformance_core.c
+   4 tests/test_conformance_core.c
    5 tests/test_conformance_ext.c
    6 tests/test_conformance_input_draw.c
    3 tests/test_conformance_render_xim.c
@@ -77,7 +76,7 @@
    7 tests/test_security.c
    1 tests/test_session.c
    2 tests/test_wheel.c
-   4 tests/test_xcursor_xft.c
+   3 tests/test_xcursor_xft.c
    2 tests/test_xembed.c
    1 tests/test_xext.c
    5 tests/test_xext_compat.c

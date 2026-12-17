@@ -74,4 +74,11 @@ int XSetStandardProperties(Display *d, Window w,
 XIconSize *_Nullable XAllocIconSize(void);
 XVisualInfo *_Nullable XGetVisualInfo(Display *d, long vinfo_mask,
                                       XVisualInfo *vinfo, int *nitems);
+Bool XEqualRegion(Region r1, Region r2);
+Bool XPointInRegion(Region r, int x, int y);
+int XShrinkRegion(Region r, int dx, int dy);
+Region _Nullable XPolygonRegion(XPoint *__counted_by(n) points, int n,
+                                int fill_rule);
+int XSetRegion(Display *dpy, GC gc, Region r);
+int XXorRegion(Region sra, Region srb, Region dr);
 #endif

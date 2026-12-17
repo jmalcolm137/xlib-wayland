@@ -17,8 +17,8 @@
 /* ------------------------------------------------------------------ Region */
 
 static void check_regions(Display *d, Window w)
-{__unsafe { 
-    /* Empty region & basic predicates */
+{
+/* Empty region & basic predicates */
     Region r1 = XCreateRegion();
     Region r2 = XCreateRegion();
     Region out = XCreateRegion();
@@ -122,7 +122,7 @@ static void check_regions(Display *d, Window w)
     XDestroyRegion(r1);
     XDestroyRegion(r2);
     XDestroyRegion(out);
- }}
+ }
 
 /* ---------------------------------------------------------------- XContext */
 
@@ -368,8 +368,8 @@ static void check_compat_and_accessors(Display *d)
 /* --------------------------------------------------------- Geometry & Color */
 
 static void check_geometry_and_color(Display *d)
-{__unsafe { 
-    int x = 0, y = 0;
+{
+int x = 0, y = 0;
     unsigned int w = 0, h = 0;
     int m = XParseGeometry("640x480+10-20", &x, &y, &w, &h);
     CHECK((m & (WidthValue | HeightValue | XValue | YValue | YNegative)) ==
@@ -381,7 +381,7 @@ static void check_geometry_and_color(Display *d)
     CHECK(x == -30 && y == 40);
 
     XSizeHints hints;
-    mw_memset(&hints, 0, sizeof hints);
+    memset(&hints, 0, sizeof hints);
     hints.flags = PResizeInc | PBaseSize;
     hints.width_inc = 8; hints.height_inc = 16;
     hints.base_width = 4; hints.base_height = 4;
@@ -408,14 +408,14 @@ static void check_geometry_and_color(Display *d)
     CHECK(!XParseColor(d, cmap, "not_a_real_color_xyz", &c));
 
     XColor q[2];
-    ((XColor *__unsafe_indexable)(q))[0].pixel = c.pixel;
-    ((XColor *__unsafe_indexable)(q))[1].pixel = 0x00112233UL;
+    q[0].pixel = c.pixel;
+    q[1].pixel = 0x00112233UL;
     CHECK(XQueryColors(d, cmap, q, 2) != 0);
     CHECK((q[1].red >> 8) == 0x11 && (q[1].green >> 8) == 0x22 && (q[1].blue >> 8) == 0x33);
 
     unsigned long planes[1], pixels[1];
     CHECK(XAllocColorCells(d, cmap, False, planes, 0, pixels, 1) == 0);
- }}
+ }
 
 /* ----------------------------------------------------------- ICCCM & Props */
 

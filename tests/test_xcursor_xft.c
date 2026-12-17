@@ -49,11 +49,13 @@ static unsigned char *__counted_by_or_null(*n) _Nullable read_file(const char *p
     return buf;
  }
 
-static void put32(unsigned char *p, unsigned v)
-{__unsafe { 
-    ((unsigned char *__unsafe_indexable)(p))[0] = (unsigned char)v; ((unsigned char *__unsafe_indexable)(p))[1] = (unsigned char)(v >> 8);
-    ((unsigned char *__unsafe_indexable)(p))[2] = (unsigned char)(v >> 16); ((unsigned char *__unsafe_indexable)(p))[3] = (unsigned char)(v >> 24);
- }}
+static void put32(unsigned char *__bidi_indexable p, unsigned v)
+{
+    p[0] = (unsigned char)v;
+    p[1] = (unsigned char)(v >> 8);
+    p[2] = (unsigned char)(v >> 16);
+    p[3] = (unsigned char)(v >> 24);
+ }
 
 static void xcursor_files(const char *dir, char *cursor_path, size_t cplen)
 {__unsafe { 

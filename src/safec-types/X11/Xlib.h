@@ -370,4 +370,9 @@ Status XReadBitmapFile(Display *dpy, Drawable d,
                        unsigned int *width_return, unsigned int *height_return,
                        Pixmap *bitmap_return,
                        int *_Nullable x_hot_return, int *_Nullable y_hot_return);
+int XAllocColorCells(Display *dpy, Colormap cmap, Bool contig,
+                     unsigned long *__counted_by_or_null(nplanes) plane_masks_return,
+                     unsigned int nplanes,
+                     unsigned long *__counted_by_or_null(npixels) pixels_return,
+                     unsigned int npixels);
 #endif

@@ -901,7 +901,7 @@ static int mw_ptbuf_push(MwPtBuf *b, int x, int y)
  }}
 
 /* Scan-converts a raw polygon point array into a pixman region. */
-Region XPolygonRegion(XPoint *points, int n, int fill_rule)
+Region XPolygonRegion(XPoint *__counted_by(n) points, int n, int fill_rule)
 {__unsafe { 
     Region region;
     MwEdgeTable et;

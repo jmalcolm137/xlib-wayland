@@ -223,7 +223,8 @@ void XRRSetScreenSize(Display *d, Window w, int width, int height,
  * symbols, and so advertising 1.5 later is a one-line change. */
 XRRMonitorInfo * _Nullable XRRGetMonitors(Display *d, Window w, Bool get_active,
                                int *nmonitors)
-{__unsafe {
+{
+
     (void)w; (void)get_active;
     int ow = 0, oh = 0, mm_w = 0, mm_h = 0;
     mw_output_metrics(d, &ow, &oh, &mm_w, &mm_h, NULL, NULL, NULL);
@@ -238,10 +239,10 @@ XRRMonitorInfo * _Nullable XRRGetMonitors(Display *d, Window w, Bool get_active,
     m->height  = oh;
     m->mwidth  = mm_w;
     m->mheight = mm_h;
-    ((RROutput *__unsafe_indexable)(m->outputs))[0] = 3;
+    m->outputs[0] = 3;
     if (nmonitors) *nmonitors = 1;
     return m;
-}}
+ }
 
 /* As in Xorg, a monitor and its outputs are one allocation, so either
  * XRRFreeMonitors or XFree releases it. */

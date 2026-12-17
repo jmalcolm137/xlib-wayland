@@ -85,15 +85,17 @@ int XAllocColor(Display *d, Colormap cmap, XColor *def)
  }
 
 int XAllocColorCells(Display *d, Colormap cmap, Bool contig,
-                     unsigned long *planes, unsigned int nplanes,
-                     unsigned long *pixels, unsigned int ncolors)
+                     unsigned long *__counted_by_or_null(nplanes) plane_masks_return,
+                     unsigned int nplanes,
+                     unsigned long *__counted_by_or_null(npixels) pixels_return,
+                     unsigned int npixels)
 { 
     /* The only visuals are TrueColor, whose colormaps are read-only: a real
      * server fails this, and clients fall back to XAllocColor.  Claiming
      * success handed out pixels 0, 1, 2 ... that XStoreColor cannot change,
      * so everything came out black. */
-    (void)d; (void)cmap; (void)contig; (void)planes; (void)nplanes;
-    (void)pixels; (void)ncolors;
+    (void)d; (void)cmap; (void)contig; (void)plane_masks_return; (void)nplanes;
+    (void)pixels_return; (void)npixels;
     return 0;
  }
 
