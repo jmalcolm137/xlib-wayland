@@ -315,24 +315,33 @@ static void draw_string(XftDraw *draw, _Xconst XftColor *color, XftFont *pub,
  }
 
 void XftDrawString8(XftDraw *draw, _Xconst XftColor *color, XftFont *pub,
-                    int x, int y, _Xconst XftChar8 *string, int len)
+                    int x, int y,
+                    _Xconst XftChar8 *__counted_by_or_null(len) string,
+                    int len)
 {  draw_string(draw, color, pub, x, y, string, len, 8);  }
 
 void XftDrawString16(XftDraw *draw, _Xconst XftColor *color, XftFont *pub,
-                     int x, int y, _Xconst XftChar16 *string, int len)
+                     int x, int y,
+                     _Xconst XftChar16 *__counted_by_or_null(len) string,
+                     int len)
 {  draw_string(draw, color, pub, x, y, string, len, 16);  }
 
 void XftDrawString32(XftDraw *draw, _Xconst XftColor *color, XftFont *pub,
-                     int x, int y, _Xconst XftChar32 *string, int len)
+                     int x, int y,
+                     _Xconst XftChar32 *__counted_by_or_null(len) string,
+                     int len)
 {  draw_string(draw, color, pub, x, y, string, len, 32);  }
 
 void XftDrawStringUtf8(XftDraw *draw, _Xconst XftColor *color, XftFont *pub,
-                       int x, int y, _Xconst FcChar8 *string, int len)
+                       int x, int y,
+                       _Xconst FcChar8 *__counted_by_or_null(len) string,
+                       int len)
 {  draw_string(draw, color, pub, x, y, string, len, 0);  }
 
 void XftDrawStringUtf16(XftDraw *draw, _Xconst XftColor *color, XftFont *pub,
-                        int x, int y, _Xconst FcChar8 *string, FcEndian endian,
-                        int len)
+                        int x, int y,
+                        _Xconst FcChar8 *__counted_by_or_null(len) string,
+                        FcEndian endian, int len)
 { 
     int n = 0;
     char *__single _Nullable u = utf16_to_utf8(string, endian, len, &n);
@@ -483,23 +492,28 @@ static void text_extents(Display *dpy, XftFont *pub, const void *s, int len,
     free(u);
  }
 
-void XftTextExtents8(Display *dpy, XftFont *pub, _Xconst FcChar8 *string,
+void XftTextExtents8(Display *dpy, XftFont *pub,
+                     _Xconst FcChar8 *__counted_by_or_null(len) string,
                      int len, XGlyphInfo *extents)
 {  text_extents(dpy, pub, string, len, 8, extents);  }
 
-void XftTextExtents16(Display *dpy, XftFont *pub, _Xconst XftChar16 *string,
+void XftTextExtents16(Display *dpy, XftFont *pub,
+                      _Xconst XftChar16 *__counted_by_or_null(len) string,
                       int len, XGlyphInfo *extents)
 {  text_extents(dpy, pub, string, len, 16, extents);  }
 
-void XftTextExtents32(Display *dpy, XftFont *pub, _Xconst XftChar32 *string,
+void XftTextExtents32(Display *dpy, XftFont *pub,
+                      _Xconst XftChar32 *__counted_by_or_null(len) string,
                       int len, XGlyphInfo *extents)
 {  text_extents(dpy, pub, string, len, 32, extents);  }
 
-void XftTextExtentsUtf8(Display *dpy, XftFont *pub, _Xconst FcChar8 *string,
+void XftTextExtentsUtf8(Display *dpy, XftFont *pub,
+                        _Xconst FcChar8 *__counted_by_or_null(len) string,
                         int len, XGlyphInfo *extents)
 {  text_extents(dpy, pub, string, len, 0, extents);  }
 
-void XftTextExtentsUtf16(Display *dpy, XftFont *pub, _Xconst FcChar8 *string,
+void XftTextExtentsUtf16(Display *dpy, XftFont *pub,
+                         _Xconst FcChar8 *__counted_by_or_null(len) string,
                          FcEndian endian, int len, XGlyphInfo *extents)
 { 
     int n = 0;

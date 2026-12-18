@@ -286,8 +286,8 @@ Bool XShmPutImage(Display *dpy, Drawable d, GC gc, XImage *image,
     return ok;
 }}
 
-Bool XShmGetImage(Display *dpy, Drawable d, XImage *image, int x, int y,
-                  unsigned long plane_mask)
+Bool XShmGetImage(Display *dpy, Drawable d, XImage *_Nullable image,
+                  int x, int y, unsigned long plane_mask)
 {__unsafe {
     if (!dpy || !image || !image->data || image->width <= 0 || image->height <= 0 ||
         image->bytes_per_line <= 0)

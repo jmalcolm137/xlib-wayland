@@ -27,6 +27,49 @@ void XftDrawCharFontSpec(XftDraw *draw, _Xconst XftColor *color,
 void XftGlyphExtents(Display *dpy, XftFont *pub,
                      _Xconst FT_UInt *__counted_by_or_null(nglyphs) glyphs,
                      int nglyphs, XGlyphInfo *extents);
+void XftUnlockFace(XftFont *pub);
+Bool XftCharExists(Display *dpy, XftFont *pub, FcChar32 ucs4);
+void XftTextExtents8(Display *dpy, XftFont *pub,
+                     _Xconst FcChar8 *__counted_by_or_null(len) string,
+                     int len, XGlyphInfo *extents);
+void XftTextExtents16(Display *dpy, XftFont *pub,
+                      _Xconst XftChar16 *__counted_by_or_null(len) string,
+                      int len, XGlyphInfo *extents);
+void XftTextExtents32(Display *dpy, XftFont *pub,
+                      _Xconst XftChar32 *__counted_by_or_null(len) string,
+                      int len, XGlyphInfo *extents);
+void XftTextExtentsUtf8(Display *dpy, XftFont *pub,
+                        _Xconst FcChar8 *__counted_by_or_null(len) string,
+                        int len, XGlyphInfo *extents);
+void XftTextExtentsUtf16(Display *dpy, XftFont *pub,
+                         _Xconst FcChar8 *__counted_by_or_null(len) string,
+                         FcEndian endian, int len, XGlyphInfo *extents);
+Bool XftColorAllocValue(Display *dpy, Visual *visual, Colormap cmap,
+                        _Xconst XRenderColor *color, XftColor *result);
+Bool XftColorAllocName(Display *dpy, _Xconst Visual *visual, Colormap cmap,
+                       _Xconst char *__null_terminated name, XftColor *result);
+void XftColorFree(Display *dpy, Visual *visual, Colormap cmap, XftColor *color);
+void XftFontClose(Display *dpy, XftFont *pub);
+void XftDrawString8(XftDraw *draw, _Xconst XftColor *color, XftFont *pub,
+                    int x, int y,
+                    _Xconst XftChar8 *__counted_by_or_null(len) string,
+                    int len);
+void XftDrawString16(XftDraw *draw, _Xconst XftColor *color, XftFont *pub,
+                     int x, int y,
+                     _Xconst XftChar16 *__counted_by_or_null(len) string,
+                     int len);
+void XftDrawString32(XftDraw *draw, _Xconst XftColor *color, XftFont *pub,
+                     int x, int y,
+                     _Xconst XftChar32 *__counted_by_or_null(len) string,
+                     int len);
+void XftDrawStringUtf8(XftDraw *draw, _Xconst XftColor *color, XftFont *pub,
+                       int x, int y,
+                       _Xconst FcChar8 *__counted_by_or_null(len) string,
+                       int len);
+void XftDrawStringUtf16(XftDraw *draw, _Xconst XftColor *color, XftFont *pub,
+                        int x, int y,
+                        _Xconst FcChar8 *__counted_by_or_null(len) string,
+                        FcEndian endian, int len);
 FT_UInt XftCharIndex(Display *dpy, XftFont *pub, FcChar32 ucs4);
 void XftGlyphSpecRender(Display *dpy, int op, Picture src, XftFont *pub,
                         Picture dst, int srcx, int srcy,

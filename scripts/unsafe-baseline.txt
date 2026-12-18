@@ -33,7 +33,6 @@
    1 tests/mw_wait.h
    1 tests/test_composite.c
    4 tests/test_conformance_core.c
-   5 tests/test_conformance_ext.c
    6 tests/test_conformance_input_draw.c
    3 tests/test_conformance_render_xim.c
    5 tests/test_conformance_x11_core.c

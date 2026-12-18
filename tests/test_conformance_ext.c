@@ -20,7 +20,8 @@
 /* --------------------------------------------------------------------- Xft */
 
 static void check_xft(Display *d, Window w)
-{__unsafe { 
+{
+
     int s = XDefaultScreen(d);
     CHECK(XftGetVersion() >= 20000);
     CHECK(XftInit(NULL));
@@ -126,14 +127,17 @@ static void check_xft(Display *d, Window w)
     XFreePixmap(d, pm);
     XftFontClose(d, copy);
     XftFontClose(d, font);
- }}
+}
 
 /* ----------------------------------------------------------------- XRender */
 
 static void check_xrender(Display *d, Window w)
-{__unsafe { 
+{
+
     XRenderColor rc;
-    CHECK(XRenderParseColor(d, "rgb:ff/80/00", &rc) != 0);
+    char *color_spec = strdup("rgb:ff/80/00");
+    CHECK(color_spec && XRenderParseColor(d, color_spec, &rc) != 0);
+    free(color_spec);
     CHECK((rc.red >> 8) == 0xff && (rc.green >> 8) == 0x80 && (rc.blue >> 8) == 0x00);
 
     XRenderPictFormat *__single fmt24 = ((XRenderPictFormat *__single)(XRenderFindStandardFormat(d, PictStandardRGB24)));
@@ -150,7 +154,8 @@ static void check_xrender(Display *d, Window w)
     XRenderColor green = { 0, 0xffff, 0, 0xffff };
     XRectangle rfill[2] = { { 0, 0, 64, 64 }, { 2, 2, 10, 10 } };
     XRenderFillRectangle(d, PictOpSrc, dst, &black, 0, 0, 64, 64);
-    XRenderFillRectangles(d, PictOpSrc, dst, &green, ((XRectangle *)mw_forge(&((XRectangle *__unsafe_indexable)(rfill))[1])), 1);
+    XRenderFillRectangles(d, PictOpSrc, dst, &green,
+                          MW_AT(XRectangle, rfill, 1), 1);
 
     /* Linear, Radial, and Conical gradients */
     XFixed stops[2] = { XDoubleToFixed(0.0), XDoubleToFixed(1.0) };
@@ -176,7 +181,7 @@ static void check_xrender(Display *d, Window w)
     XRenderComposite(d, PictOpOver, p_con, None, dst, 0, 0, 0, 0, 48, 16, 16, 16);
 
     /* Trapezoids & Triangles with solid fill */
-    Picture solid = XRenderCreateSolidFill(d, ((XRenderColor *)mw_forge(&((XRenderColor *__unsafe_indexable)(cols))[0])));
+    Picture solid = XRenderCreateSolidFill(d, MW_AT(XRenderColor, cols, 0));
     CHECK(solid != None);
     XTrapezoid trap = {
         XDoubleToFixed(36), XDoubleToFixed(52),
@@ -205,7 +210,7 @@ static void check_xrender(Display *d, Window w)
     Glyph gid = 65;
     XGlyphInfo gi = { 4, 4, 0, 4, 5, 0 };
     unsigned char gbits[16];
-    mw_memset(gbits, 0xff, sizeof gbits);
+    memset(gbits, 0xff, sizeof gbits);
     XRenderAddGlyphs(d, gs, &gid, &gi, 1, (char *)gbits, sizeof gbits);
     const char str[] = { 65 };
     XRenderCompositeString8(d, PictOpOver, solid, dst, fmtA8, gs, 0, 0, 2, 60, str, 1);
@@ -232,12 +237,13 @@ static void check_xrender(Display *d, Window w)
     XRenderFreePicture(d, p_lin);
     XRenderFreePicture(d, dst);
     XFreePixmap(d, pm);
- }}
+}
 
 /* ----------------------------------------------------- XComposite & XFixes */
 
 static void check_xcomposite_and_xfixes(Display *d, Window w)
-{__unsafe { 
+{
+
     int ev = 0, err = 0, maj = 0, min = 0;
     CHECK(XCompositeQueryExtension(d, &ev, &err));
     CHECK(XCompositeQueryVersion(d, &maj, &min) && maj == 0 && min >= 4);
@@ -287,7 +293,7 @@ static void check_xcomposite_and_xfixes(Display *d, Window w)
     CHECK(rects && bounds.x == 5 && bounds.y == 7);
     XFree(rects);
 
-    XFixesInvertRegion(d, out, ((XRectangle *)mw_forge(&((XRectangle *__unsafe_indexable)(r1))[0])), out);
+    XFixesInvertRegion(d, out, MW_AT(XRectangle, r1, 0), out);
     XFixesRegionExtents(d, out, a);
     XFixesExpandRegion(d, out, a, 2, 2, 2, 2);
     XFixesSetRegion(d, out, r1, 1);
@@ -315,12 +321,13 @@ static void check_xcomposite_and_xfixes(Display *d, Window w)
     XFixesDestroyRegion(d, out);
     XFixesDestroyRegion(d, b);
     XFixesDestroyRegion(d, a);
- }}
+}
 
 /* ----------------------------------------------------- Xext (Shape/Sync) */
 
 static void check_xext(Display *d, Window w)
-{__unsafe { 
+{
+
     /* Shape all 5 ops + CombineShape from shaped window */
     Window w2 = XCreateSimpleWindow(d, XDefaultRootWindow(d), 0, 0, 50, 50, 0, 0, 0);
     XRectangle r1 = { 0, 0, 20, 20 };
@@ -360,7 +367,7 @@ static void check_xext(Display *d, Window w)
     CHECK(XSyncQueryCounter(d, ctr, &got) && XSyncValueLow32(got) == 42);
 
     XSyncAlarmAttributes aa;
-    mw_memset(&aa, 0, sizeof aa);
+    memset(&aa, 0, sizeof aa);
     aa.trigger.counter = ctr;
     aa.trigger.value_type = XSyncAbsolute;
     XSyncIntToValue(&aa.trigger.wait_value, 100);
@@ -391,7 +398,7 @@ static void check_xext(Display *d, Window w)
     Window shm_root = XDefaultRootWindow(d);
     CHECK(XShmGetImage(d, shm_root, NULL, 0, 0, AllPlanes) == False);
     XImage bad_shm;
-    mw_memset(&bad_shm, 0, sizeof bad_shm);
+    memset(&bad_shm, 0, sizeof bad_shm);
     bad_shm.width = 4; bad_shm.height = 4; bad_shm.bytes_per_line = -16;
     char dummy_buf[64];
     bad_shm.data = dummy_buf;
@@ -399,10 +406,11 @@ static void check_xext(Display *d, Window w)
     bad_shm.bytes_per_line = 16; bad_shm.width = 0;
     CHECK(XShmGetImage(d, shm_root, &bad_shm, 0, 0, AllPlanes) == False);
     CHECK(XShmGetEventBase(d) > 0);
- }}
+}
 
 int main(void)
-{__unsafe { 
+{
+
     Display *__single d = ((Display *__single)(XOpenDisplay(NULL)));
     if (!d) return mw_no_display();
     Window w = XCreateSimpleWindow(d, XDefaultRootWindow(d), 0, 0, 128, 128, 0, 0, 0);
@@ -415,4 +423,4 @@ int main(void)
     XDestroyWindow(d, w);
     XCloseDisplay(d);
     return mw_test_done();
- }}
+}

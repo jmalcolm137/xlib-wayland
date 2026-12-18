@@ -40,6 +40,27 @@ Picture XRenderCreateLinearGradient(Display *dpy,
                                     const XFixed *__counted_by_or_null(nstops) stops,
                                     const XRenderColor *__counted_by_or_null(nstops) colors,
                                     int nstops);
+Status XRenderParseColor(Display *dpy, char *__null_terminated spec,
+                         XRenderColor *def);
+void XRenderFillRectangles(Display *dpy, int op, Picture dst,
+                           _Xconst XRenderColor *color,
+                           _Xconst XRectangle *__counted_by_or_null(n) rectangles,
+                           int n);
+Picture XRenderCreateRadialGradient(Display *dpy,
+                                    _Xconst XRadialGradient *gradient,
+                                    _Xconst XFixed *__counted_by(nstops) stops,
+                                    _Xconst XRenderColor *__counted_by(nstops) colors,
+                                    int nstops);
+Picture XRenderCreateConicalGradient(Display *dpy,
+                                     _Xconst XConicalGradient *gradient,
+                                     _Xconst XFixed *__counted_by(nstops) stops,
+                                     _Xconst XRenderColor *__counted_by(nstops) colors,
+                                     int nstops);
+void XRenderCompositeTriangles(Display *dpy, int op, Picture src, Picture dst,
+                               _Xconst XRenderPictFormat *_Nullable maskFormat,
+                               int xSrc, int ySrc,
+                               _Xconst XTriangle *__counted_by(ntriangles) triangles,
+                               int ntriangles);
 void XRenderSetPictureClipRectangles(Display *dpy, Picture picture, int xOrigin,
                                      int yOrigin,
                                      _Xconst XRectangle *__counted_by_or_null(n) rects,

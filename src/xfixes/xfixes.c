@@ -45,8 +45,10 @@ void XFixesSelectSelectionInput(Display *dpy, Window win, Atom selection,
 void XFixesSelectCursorInput(Display *dpy, Window win, unsigned long eventMask)
 { (void)dpy; (void)win; (void)eventMask; }
 
-XserverRegion XFixesCreateRegion(Display *dpy, XRectangle *rectangles,
-                                 int nrectangles)
+XserverRegion XFixesCreateRegion(
+    Display *dpy,
+    XRectangle *__counted_by_or_null(nrectangles) _Nullable rectangles,
+    int nrectangles)
 { return (XserverRegion)mw_xfixes_new_region(dpy, rectangles, nrectangles); }
 
 /* The region operations work on the Xlib regions behind the XIDs; an
