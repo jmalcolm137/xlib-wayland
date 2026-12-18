@@ -56,17 +56,20 @@ static XCrossingEvent *ev_crossing(XEvent *e)
     return MW_FORGE_PTR(XCrossingEvent *, e);
 }
 static bool contains_raw(const char *__single _Nullable s,
-                         const char *__null_terminated needle)
+                         const char *__null_terminated _Nullable needle)
 {
-    if (!s) return false;
-    const char *__bidi_indexable np = __null_terminated_to_indexable(needle);
-    size_t nlen = strlen(needle);
+    if (!s || !needle) return false;
+    size_t nlen = 0;
+    while (*MW_AT(const char, needle, nlen) != 0) nlen++;
     for (size_t i = 0;; i++) {
         char c = *MW_AT(const char, s, i);
         if (c == 0) return false;
         bool match = true;
         for (size_t j = 0; j < nlen; j++)
-            if (*MW_AT(const char, s, i + j) != np[j]) { match = false; break; }
+            if (*MW_AT(const char, s, i + j) != *MW_AT(const char, needle, j)) {
+                match = false;
+                break;
+            }
         if (match) return true;
     }
 }
@@ -1284,24 +1287,28 @@ static void check_round6(Display *d)
 /* The helper runs as separate processes that append to `path`: read it until
  * every string in `want` is there (or 2 s pass), rather than sleeping a fixed
  * time and hoping they have all run. */
-static void read_log_until(const char *path, char *buf, size_t n,
+static void read_log_until(const char *__null_terminated path _Noescape,
+                           char *__counted_by(n) buf, size_t n,
                            const char *const *want)
-{__unsafe { 
+{
     for (int tries = 0; tries < 200; tries++) {
-        ((char *__unsafe_indexable)(buf))[0] = 0;
-        FILE *__single f = ((FILE *__single)(fopen(path, "r")));
+        *MW_AT(char, buf, 0) = 0;
+        FILE *__single _Nullable f = fopen(path, "r");
         if (f) {
             size_t got = fread(buf, 1, n - 1, f);
-            ((char *__unsafe_indexable)(buf))[got] = 0;
+            *MW_AT(char, buf, got) = 0;
             fclose(f);
         }
         bool all = true;
-        for (const char *const *__single w = ((const char *const *__single)(want)); *w; ({ const char *const * __mw_old = (w); (w) = ((const char *const *)mw_forge((( (const char *const *__unsafe_indexable)(w)) + (1)))); __mw_old; }))
-            if (!strstr(buf, *w)) { all = false; break; }
+        for (size_t i = 0;; i++) {
+            const char *__null_terminated _Nullable w = *MW_AT(const char *, want, i);
+            if (!w) break;
+            if (!contains_raw(buf, w)) { all = false; break; }
+        }
         if (all) return;
         usleep(10 * 1000);
     }
- }}
+}
 
 static void check_motif_hints(Display *d, Window root)
 {__unsafe { 
