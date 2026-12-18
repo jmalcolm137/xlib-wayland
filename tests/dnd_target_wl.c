@@ -77,19 +77,25 @@ static struct wl_display *_Nullable g_disp;
 
 static void reg_global(void *data, struct wl_registry *reg, uint32_t name,
                        const char *iface, uint32_t ver)
-{__unsafe { 
+{
+
     (void)data;
     if (!strcmp(iface, wl_compositor_interface.name))
-        compositor = wl_registry_bind(reg, name, &wl_compositor_interface, ver < 4 ? ver : 4);
+        compositor = MW_FORGE_PTR(struct wl_compositor *,
+            wl_registry_bind(reg, name, &wl_compositor_interface, ver < 4 ? ver : 4));
     else if (!strcmp(iface, wl_shm_interface.name))
-        shm = wl_registry_bind(reg, name, &wl_shm_interface, 1);
+        shm = MW_FORGE_PTR(struct wl_shm *,
+            wl_registry_bind(reg, name, &wl_shm_interface, 1));
     else if (!strcmp(iface, wl_seat_interface.name))
-        seat = wl_registry_bind(reg, name, &wl_seat_interface, ver < 7 ? ver : 7);
+        seat = MW_FORGE_PTR(struct wl_seat *,
+            wl_registry_bind(reg, name, &wl_seat_interface, ver < 7 ? ver : 7));
     else if (!strcmp(iface, wl_data_device_manager_interface.name))
-        dd_mgr = wl_registry_bind(reg, name, &wl_data_device_manager_interface, ver < 3 ? ver : 3);
+        dd_mgr = MW_FORGE_PTR(struct wl_data_device_manager *,
+            wl_registry_bind(reg, name, &wl_data_device_manager_interface, ver < 3 ? ver : 3));
     else if (!strcmp(iface, xdg_wm_base_interface.name))
-        wm_base = wl_registry_bind(reg, name, &xdg_wm_base_interface, ver < 6 ? ver : 6);
- }}
+        wm_base = MW_FORGE_PTR(struct xdg_wm_base *,
+            wl_registry_bind(reg, name, &xdg_wm_base_interface, ver < 6 ? ver : 6));
+}
 static void reg_global_remove(void *d, struct wl_registry *r, uint32_t n)
 {
  (void)d; (void)r; (void)n;
@@ -188,14 +194,15 @@ static void xs_configure(void *data, struct xdg_surface *xs, uint32_t serial)
 static const struct xdg_surface_listener xs_listener = { .configure = xs_configure };
 
 static int make_shm_file(int size)
-{__unsafe { 
+{
+
     char name[] = "/wl-drag-XXXXXX";
     int fd = shm_open(name, O_RDWR | O_CREAT | O_EXCL, 0600);
     if (fd < 0) return -1;
     shm_unlink(name);
     if (ftruncate(fd, size) < 0) { close(fd); return -1; }
     return fd;
- }}
+}
 
 int main(void)
 {__unsafe { 
