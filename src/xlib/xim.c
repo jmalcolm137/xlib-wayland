@@ -1349,11 +1349,39 @@ static int utf8_decode(const unsigned char *__sized_by(len) s, int len, uint32_t
     return (int)(p - s);
  }
 
+/* Decode one UTF-8 scalar from a raw byte buffer at an offset. */
+static int utf8_next_at(const char *__single _Nullable s, int off, int len,
+                        uint32_t *cp)
+{
+    if (!s || off < 0 || off >= len) { *cp = 0; return 0; }
+    unsigned char c = (unsigned char)*MW_AT(const char, s, off);
+    if (c < 0x80) { *cp = c; return 1; }
+    int n;
+    uint32_t v;
+    if (c >= 0xC2 && c <= 0xDF) { n = 2; v = c & 0x1Fu; }
+    else if (c >= 0xE0 && c <= 0xEF) { n = 3; v = c & 0x0Fu; }
+    else if (c >= 0xF0 && c <= 0xF4) { n = 4; v = c & 0x07u; }
+    else { *cp = 0xFFFDu; return 1; }
+    if (off + n > len) { *cp = 0xFFFDu; return 1; }
+    for (int j = 1; j < n; j++) {
+        unsigned char b = (unsigned char)*MW_AT(const char, s, off + j);
+        if ((b & 0xC0u) != 0x80u) { *cp = 0xFFFDu; return 1; }
+        v = (v << 6) | (b & 0x3Fu);
+    }
+    if ((n == 3 && (v < 0x800u || (v >= 0xD800u && v <= 0xDFFFu))) ||
+        (n == 4 && (v < 0x10000u || v > 0x10FFFFu))) {
+        *cp = 0xFFFDu;
+        return 1;
+    }
+    *cp = v;
+    return n;
+}
+
 /* Legacy wide-character lookup converts commits through raw UTF-8 buffers
  * and raw pointer offsets. */
 int XwcLookupString(XIC ic, XKeyEvent *event, wchar_t *buffer, int nchars,
                     KeySym *keysym, Status *status)
-{__unsafe { 
+{
     /* Commits can be arbitrarily long: size the UTF-8 buffer from what the
      * lookup reports rather than truncating (or overrunning) a fixed one. */
     struct _XIC *__single xic = ((struct _XIC *__single)(ic));
@@ -1361,11 +1389,16 @@ int XwcLookupString(XIC ic, XKeyEvent *event, wchar_t *buffer, int nchars,
         xic && xic->ncommits > 0) {
         /* Check the size before the commit is dequeued, so the caller can
          * retry with a larger buffer. */
-        const char *s = ((char * *__unsafe_indexable)(xic->commits))[0];
+        char *__null_terminated _Nullable s =
+            MW_FORGE_PTR(char *__null_terminated, *MW_AT(char *, xic->commits, 0));
+        if (!s) return 0;
         int len = (int)strlen(s), count = 0;
+        const char *__single sb = MW_FORGE_PTR(const char *, s);
         for (int i = 0; i < len; count++) {
             uint32_t cp;
-            i += utf8_decode(((const unsigned char *)mw_forge((( (const unsigned char *__unsafe_indexable)((const unsigned char *)s)) + (i)))), len - i, &cp);
+            int adv = utf8_next_at(sb, i, len, &cp);
+            if (adv <= 0) break;
+            i += adv;
         }
         if (!buffer || count > nchars) {
             if (keysym) *keysym = NoSymbol;
@@ -1374,7 +1407,8 @@ int XwcLookupString(XIC ic, XKeyEvent *event, wchar_t *buffer, int nchars,
         }
     }
 
-    char stackbuf[256], *mb = stackbuf;
+    char stackbuf[256];
+    char *__single _Nullable mb = stackbuf;
     Status st = XLookupNone;
     int n = Xutf8LookupString(ic, event, mb, (int)sizeof stackbuf, keysym, &st);
     if (st == XBufferOverflow) {
@@ -1383,30 +1417,34 @@ int XwcLookupString(XIC ic, XKeyEvent *event, wchar_t *buffer, int nchars,
         n = Xutf8LookupString(ic, event, mb, n, keysym, &st);
     }
     if (st != XLookupChars && st != XLookupBoth) {
-        if (mb != stackbuf) free(mb);
+        if (mb && mb != stackbuf) free(mb);
         if (status) *status = st;
         return 0;
     }
     int count = 0;
     for (int i = 0; i < n; count++) {
         uint32_t cp;
-        i += utf8_decode(((const unsigned char *)mw_forge((( (const unsigned char *__unsafe_indexable)((const unsigned char *)mb)) + (i)))), n - i, &cp);
+        int adv = utf8_next_at(mb, i, n, &cp);
+        if (adv <= 0) break;
+        i += adv;
     }
     if (!buffer || count > nchars) {
-        if (mb != stackbuf) free(mb);
+        if (mb && mb != stackbuf) free(mb);
         if (status) *status = XBufferOverflow;
         return count;
     }
     int k = 0;
     for (int i = 0; i < n; k++) {
         uint32_t cp;
-        i += utf8_decode(((const unsigned char *)mw_forge((( (const unsigned char *__unsafe_indexable)((const unsigned char *)mb)) + (i)))), n - i, &cp);
-        ((wchar_t *__unsafe_indexable)(buffer))[k] = (wchar_t)cp;
+        int adv = utf8_next_at(mb, i, n, &cp);
+        if (adv <= 0) break;
+        i += adv;
+        *MW_AT(wchar_t, buffer, k) = (wchar_t)cp;
     }
-    if (mb != stackbuf) free(mb);
+    if (mb && mb != stackbuf) free(mb);
     if (status) *status = st;
     return count;
- }}
+}
 
 /* Xlib's contract: reset the IC and return the string it had preedited (which
  * the caller frees with XFree).  The preedit becomes committed text; the
