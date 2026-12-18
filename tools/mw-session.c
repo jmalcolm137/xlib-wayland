@@ -17,15 +17,23 @@
 #include <sys/un.h>
 #include <unistd.h>
 
-int main(int argc, char **argv)
-{__unsafe { 
-    if (argc < 2 || (strcmp(((char * *__unsafe_indexable)(argv))[1], "save") && strcmp(((char * *__unsafe_indexable)(argv))[1], "close"))) {
+int main(int argc, const char *__null_terminated _Static const *__counted_by(argc) argv)
+{
+
+    if (argc < 2) {
         fprintf(stderr, "usage: mw-session save|close\n");
         return 2;
     }
-    const char *__single cmd = (const char *)mw_forge((void *__unsafe_indexable)((char * *__unsafe_indexable)(argv))[1]);
+    const char *__null_terminated arg = *MW_AT(const char *__null_terminated, argv, 1);
+    if (strcmp(arg, "save") && strcmp(arg, "close")) {
+        fprintf(stderr, "usage: mw-session save|close\n");
+        return 2;
+    }
+    const char *__null_terminated cmd = arg;
     /* The same directory the shim uses (see mw_runtime_dir). */
-    const char *rt = mw_getenv("XDG_RUNTIME_DIR");
+    const char *__single _Nullable rt_raw = mw_getenv("XDG_RUNTIME_DIR");
+    const char *__null_terminated _Nullable rt =
+        rt_raw ? MW_FORGE_PTR(const char *__null_terminated, rt_raw) : NULL;
     char base[220], dir[256];
     if (rt && *rt) snprintf(base, sizeof base, "%s/xlib-wayland", rt);
     else snprintf(base, sizeof base, "/tmp/xlib-wayland-%u", (unsigned)getuid());
@@ -48,22 +56,38 @@ int main(int argc, char **argv)
         printf("MW-SESSION:%s sent=0 (no session dir)\n", cmd);
         return 1;
     }
+    char cmd_buf[16];
+    snprintf(cmd_buf, sizeof cmd_buf, "%s", cmd);
     int sent = 0;
     struct dirent *e;
     while ((e = readdir(dd))) {
-        if (((char *__unsafe_indexable)(e->d_name))[0] == '.') continue;
+        if (*MW_AT(char, e->d_name, 0) == '.') continue;
         struct sockaddr_un sa;
-        mw_memset(&sa, 0, sizeof sa);
+        memset(&sa, 0, sizeof sa);
         sa.sun_family = AF_UNIX;
-        int w = snprintf(sa.sun_path, sizeof sa.sun_path, "%s/%s", dir, e->d_name);
-        if (w < 0 || (size_t)w >= sizeof sa.sun_path) continue;
+        char entry[256];
+        size_t el = 0;
+        for (; el + 1 < sizeof entry; el++) {
+            char ch = *MW_AT(const char, e->d_name, el);
+            entry[el] = ch;
+            if (ch == 0) break;
+        }
+        entry[el] = 0;
+        size_t dl = 0;
+        while (dl < sizeof dir && *MW_AT(const char, dir, dl) != 0) dl++;
+        if (dl + 1 + el + 1 > sizeof sa.sun_path) continue;
+        for (size_t i = 0; i < dl; i++)
+            *MW_AT(char, sa.sun_path, i) = *MW_AT(const char, dir, i);
+        *MW_AT(char, sa.sun_path, dl) = '/';
+        for (size_t i = 0; i <= el; i++)
+            *MW_AT(char, sa.sun_path, dl + 1 + i) = entry[i];
         int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
         if (fd < 0) continue;
         if (connect(fd, (struct sockaddr *)&sa, sizeof sa) == 0) {
             /* MSG_NOSIGNAL: a shim that went away must not kill us before
              * the rest have been told. */
-            size_t cl = strlen(cmd);
-            if (send(fd, cmd, cl, MSG_NOSIGNAL) == (ssize_t)cl &&
+            size_t cl = strlen(cmd_buf);
+            if (send(fd, cmd_buf, cl, MSG_NOSIGNAL) == (ssize_t)cl &&
                 send(fd, "\n", 1, MSG_NOSIGNAL) == 1)
                 sent++;
         }
@@ -72,4 +96,4 @@ int main(int argc, char **argv)
     closedir(dd);
     printf("MW-SESSION:%s sent=%d\n", cmd, sent);
     return sent > 0 ? 0 : 1;
- }}
+}

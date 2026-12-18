@@ -237,6 +237,13 @@ int XSetForeground(Display *dpy, GC gc, unsigned long foreground);
 int XSetFunction(Display *dpy, GC gc, int function);
 int XDrawLine(Display *dpy, Drawable d, GC gc, int x1, int y1,
               int x2, int y2);
+Colormap XCreateColormap(Display *dpy, Window w, Visual *visual, int alloc);
+Window XCreateWindow(Display *dpy, Window parent, int x, int y,
+                     unsigned int width, unsigned int height,
+                     unsigned int border_width, int depth,
+                     unsigned int class, Visual *visual,
+                     unsigned long valuemask,
+                     XSetWindowAttributes *attributes);
 Pixmap XCreatePixmap(Display *dpy, Drawable d, unsigned int width,
                      unsigned int height, unsigned int depth);
 int XFreePixmap(Display *dpy, Pixmap pixmap);

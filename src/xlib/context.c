@@ -11,19 +11,11 @@ struct MwContext {
     struct MwContext *_Nullable next;
 };
 
-/* Xlib's API is const-incorrect: XSaveContext takes `_Xconst char *data`
- * (an opaque XPointer in reality) while XFindContext returns XPointer.
- * Keep the unavoidable const cast in one audited helper. */
-static XPointer _Nullable mw_context_pointer(const char *_Nullable data)
-{__unsafe {
-    return __unsafe_forge_single(XPointer, (void *)data);
- }}
-
 int XSaveContext(Display *d, XID rid, XContext context,
                  _Xconst char *_Nullable data)
 {
     XDisplayImpl *dp = MWD(d);
-    XPointer ptr = mw_context_pointer(data);
+    XPointer ptr = data ? MW_FORGE_PTR(XPointer, data) : NULL;
     for (struct MwContext *c = dp->contexts; c; c = c->next)
         if (c->rid == rid && c->ctx == context) {
             c->data = ptr;

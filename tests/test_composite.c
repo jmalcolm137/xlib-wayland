@@ -15,21 +15,26 @@
 #include <unistd.h>
 
 int main(void)
-{__unsafe { 
-    setbuf(stdout, NULL);
+{
+
     Display *__single d = ((Display *__single)(XOpenDisplay(NULL)));
     if (!d) { fprintf(stderr, "test_composite: no display\n"); return 77;  /* skipped: no display */ }
 
     /* The ARGB visual GTK needs (depth 32, RGB masks 0xff0000/0xff00/0xff). */
     XVisualInfo tmpl;
-    mw_memset(&tmpl, 0, sizeof tmpl);
+    memset(&tmpl, 0, sizeof tmpl);
     tmpl.depth = 32;
     int n = 0;
-    XVisualInfo *__single list = ((XVisualInfo *__single)(XGetVisualInfo(d, VisualDepthMask, &tmpl, &n)));
-    int rgba_ok = list && n >= 1 &&
-                  ((XVisualInfo *__unsafe_indexable)(list))[0].red_mask == 0xff0000 &&
-                  ((XVisualInfo *__unsafe_indexable)(list))[0].green_mask == 0x00ff00 &&
-                  ((XVisualInfo *__unsafe_indexable)(list))[0].blue_mask == 0x0000ff;
+    XVisualInfo *__single _Nullable list_raw =
+        XGetVisualInfo(d, VisualDepthMask, &tmpl, &n);
+    XVisualInfo *list = list_raw ? MW_FORGE_PTR(XVisualInfo *, list_raw) : NULL;
+    XVisualInfo *vi = (list && n >= 1) ? MW_AT(XVisualInfo, list, 0) : NULL;
+    int rgba_ok = vi &&
+                  vi->red_mask == 0xff0000 &&
+                  vi->green_mask == 0x00ff00 &&
+                  vi->blue_mask == 0x0000ff;
+
+    if (!vi) { fprintf(stderr, "test_composite: no depth-32 visual\n"); return 1; }
 
     /* The shim owns _NET_WM_CM_S0, so gdk_screen_is_composited() is true. */
     Atom cm = XInternAtom(d, "_NET_WM_CM_S0", False);
@@ -44,17 +49,17 @@ int main(void)
 
     /* libXrender resolves visual ids through Xlib's _XVIDtoVisual and matches
      * the pointer, so the 32-bit visual must be recognised there too. */
-    int renderfmt = list && XRenderFindVisualFormat(d, ((XVisualInfo *__unsafe_indexable)(list))[0].visual) != NULL;
+    int renderfmt = list && XRenderFindVisualFormat(d, vi->visual) != NULL;
 
     Window root = XDefaultRootWindow(d);
-    Colormap cmap = XCreateColormap(d, root, ((XVisualInfo *__unsafe_indexable)(list))[0].visual, AllocNone);
+    Colormap cmap = XCreateColormap(d, root, vi->visual, AllocNone);
     XSetWindowAttributes a;
-    mw_memset(&a, 0, sizeof a);
+    memset(&a, 0, sizeof a);
     a.colormap = cmap;
     a.background_pixel = 0;
     a.event_mask = ExposureMask;
     Window w = XCreateWindow(d, root, 0, 0, 32, 32, 0, 32, InputOutput,
-                             ((XVisualInfo *__unsafe_indexable)(list))[0].visual, CWColormap | CWBackPixel | CWEventMask,
+                             vi->visual, CWColormap | CWBackPixel | CWEventMask,
                              &a);
     XMapWindow(d, w);
     for (;;) {
@@ -68,16 +73,20 @@ int main(void)
     Damage dm = damage ? XDamageCreate(d, w, XDamageReportBoundingBox) : None;
     (void)dm;
 
-    XImage *img = XCreateImage(d, ((XVisualInfo *__unsafe_indexable)(list))[0].visual, 32, ZPixmap, 0,
+    XImage *img = XCreateImage(d, vi->visual, 32, ZPixmap, 0,
                                calloc(32 * 32, 4), 32, 32, 32, 0);
-    for (int i = 0; i < 32 * 32; i++)
-        ((unsigned int *__unsafe_indexable)(((unsigned int *)img->data)))[i] = 0x80ff0000u;   /* half-alpha red */
+    if (img) {
+        unsigned int *mpix = MW_FORGE_PTR(unsigned int *, img->data);
+        for (int i = 0; i < 32 * 32; i++)
+            *MW_AT(unsigned int, mpix, (size_t)i) = 0x80ff0000u;   /* half-alpha red */
+    }
     GC gc = XCreateGC(d, w, 0, NULL);
     XPutImage(d, w, gc, img, 0, 0, 0, 0, 32, 32);
     XFlush(d);
 
     XImage *__single back = ((XImage *__single)(XGetImage(d, w, 0, 0, 32, 32, AllPlanes, ZPixmap)));
-    int alpha = back ? (int)(((unsigned int *__unsafe_indexable)(((unsigned int *)back->data)))[0] >> 24) : 0xff;
+    unsigned int *bpix = back ? MW_FORGE_PTR(unsigned int *, back->data) : NULL;
+    int alpha = bpix ? (int)(*MW_AT(unsigned int, bpix, 0) >> 24) : 0xff;
 
     int got = 0;
     for (int i = 0; i < 100 && !got; i++) {
@@ -94,4 +103,4 @@ int main(void)
 
     return (rgba_ok && comp_ok && composite && damage && renderfmt &&
             alpha < 0xff && got) ? 0 : 1;
- }}
+}

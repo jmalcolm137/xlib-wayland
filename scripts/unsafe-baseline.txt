@@ -5,7 +5,6 @@
    3 src/xext/xext.c
    3 src/xlib/cde.c
    1 src/xlib/compat.c
-   1 src/xlib/context.c
    2 src/xlib/cursor.c
    3 src/xlib/display.c
    2 src/xlib/fdio.c
@@ -30,7 +29,6 @@
    3 tests/dnd_target_wl.c
    2 tests/harness.h
    1 tests/mw_wait.h
-   1 tests/test_composite.c
    4 tests/test_conformance_core.c
    6 tests/test_conformance_input_draw.c
    3 tests/test_conformance_render_xim.c
@@ -38,7 +36,6 @@
    1 tests/test_popup.c
    7 tests/test_security.c
    3 tests/test_xcursor_xft.c
-   1 tests/test_xext.c
    1 tests/test_xfixes.c
    1 tests/test_xrandr.c
    1 tests/test_xutil.c
@@ -46,4 +43,3 @@
    4 tools/hc_capture.c
    3 tools/hc_script.c
    2 tools/headless-compositor.c
-   1 tools/mw-session.c

@@ -18,8 +18,8 @@
 #include <sys/shm.h>
 
 int main(void)
-{__unsafe { 
-    setbuf(stdout, NULL);
+{
+
     Display *__single d = ((Display *__single)(XOpenDisplay(NULL)));
     if (!d) { fprintf(stderr, "test_xext: no display\n"); return 77;  /* skipped: no display */ }
     int scr = XDefaultScreen(d);
@@ -45,19 +45,20 @@ int main(void)
     int put_ok = 0;
     if (shm) {
         XShmSegmentInfo info;
-        mw_memset(&info, 0, sizeof info);
+        memset(&info, 0, sizeof info);
         XImage *__single img = ((XImage *__single)(XShmCreateImage(d, XDefaultVisual(d, scr), 24, ZPixmap,
                                       NULL, &info, 16, 16)));
         if (img) {
             info.shmid = shmget(IPC_PRIVATE,
                                 (size_t)img->bytes_per_line * img->height,
                                 IPC_CREAT | 0600);
+            char *bad_addr = MW_FORGE_PTR(char *, (uintptr_t)-1);
             info.shmaddr = info.shmid >= 0 ? mw_v(shmat(info.shmid, NULL, 0))
-                                           : mw_v(__unsafe_forge_single(void *, (void *)(uintptr_t)-1));
-            if (info.shmaddr != (char *)-1) {
+                                           : bad_addr;
+            if (info.shmaddr != bad_addr) {
                 info.readOnly = False;
                 img->data = info.shmaddr;
-                mw_memset(img->data, 0x7f, (size_t)img->bytes_per_line * img->height);
+                memset(img->data, 0x7f, (size_t)img->bytes_per_line * img->height);
                 XShmAttach(d, &info);
                 /* send_event: a ShmCompletion must follow (clients wait for
                  * it before reusing the segment). */
@@ -65,7 +66,7 @@ int main(void)
                 XFlush(d);
                 XEvent ce;
                 put_ok = XCheckTypedEvent(d, XShmGetEventBase(d) + ShmCompletion, &ce) &&
-                         ((XShmCompletionEvent *)&ce)->drawable == w;
+                         MW_FORGE_PTR(XShmCompletionEvent *, &ce)->drawable == w;
                 XShmDetach(d, &info);
                 shmdt(info.shmaddr);
                 shmctl(info.shmid, IPC_RMID, NULL);
@@ -80,4 +81,4 @@ int main(void)
     XFreeGC(d, gc);
     XCloseDisplay(d);
     return (shm && put_ok && sync && shaped) ? 0 : 1;
- }}
+}
