@@ -562,19 +562,21 @@ static void snapshot_counters(struct mw_compositor *comp)
 	comp->snap_commits = comp->n_commits;
  }
 
-/* Timer callback indexes the raw action array and works with XDG/Wayland
- * callback data; action pointer/step ownership stays in this audited block. */
+/* Timer callback indexes the action array; action ownership stays with the
+ * compositor. */
 int script_timer_func(void *data)
-{__unsafe { 
-	struct mw_compositor *__single comp = ((struct mw_compositor *__single)(data));
-	struct mw_action *__single a;
+{
+	struct mw_compositor *__single comp =
+		MW_FORGE_PTR(struct mw_compositor *, data);
+	struct mw_action *a;
 
 	if (comp->captured)
 		return 0;
 	if (comp->action_index >= comp->action_count)
 		return 0;
 
-	a = ((struct mw_action *)mw_forge(&((struct mw_action *__unsafe_indexable)(comp->actions))[comp->action_index]));
+	a = MW_AT(struct mw_action, comp->actions,
+		  (size_t)comp->action_index);
 	if (a->kind == ACT_WAIT) {
 		if (!comp->wait_start_ms)
 			comp->wait_start_ms = now_ms();
@@ -597,7 +599,8 @@ int script_timer_func(void *data)
 		comp->wait_start_ms = 0;
 		comp->action_index++;
 	} else {
-		execute_action(comp, __unsafe_forge_single(struct mw_action *, &((struct mw_action *__unsafe_indexable)(comp->actions))[comp->action_index++]));
+		execute_action(comp, MW_AT(struct mw_action, comp->actions,
+					   (size_t)comp->action_index++));
 	}
 	/* A following wait counts only what the client does from here on. */
 	snapshot_counters(comp);
@@ -605,13 +608,14 @@ int script_timer_func(void *data)
 	if (comp->captured)
 		return 0;
 	if (comp->action_index < comp->action_count) {
-		int delay = ((struct mw_action *__unsafe_indexable)(comp->actions))[comp->action_index].delay_ms;
+		int delay = MW_AT(struct mw_action, comp->actions,
+				  (size_t)comp->action_index)->delay_ms;
 		if (delay <= 0)
 			delay = SCRIPT_STEP_MS;
 		wl_event_source_timer_update(comp->script_timer, delay);
 	}
 	return 0;
- }}
+}
 
 /* Starts the timer from the raw action array's first step delay. */
 static void start_script(struct mw_compositor *comp)

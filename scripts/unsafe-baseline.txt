@@ -4,5 +4,5 @@
    1 src/xlib/xtcompat.c
    2 tools/hc.h
    1 tools/hc_capture.c
-   3 tools/hc_script.c
+   2 tools/hc_script.c
    2 tools/headless-compositor.c
