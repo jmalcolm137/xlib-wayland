@@ -47,15 +47,6 @@ static unsigned int utf8_next(const char *__bidi_indexable s, size_t *pos,
     return cp;
 }
 
-/* Checked reader used by the property-conversion loops. */
-static unsigned int utf8_next_ptr(const char **sp, const char *end)
-{
-    const unsigned char *__single p = MW_FORGE_PTR(const unsigned char *, *sp);
-    const unsigned char *__single e = MW_FORGE_PTR(const unsigned char *, end);
-    uint32_t cp = mw_utf8_next(&p, e);
-    *sp = MW_FORGE_PTR(const char *__null_terminated, p);
-    return cp;
-}
 
 static int utf8_width_n(XFontSet fs, const char *__sized_by_or_null(n) s, int n)
 {
@@ -501,29 +492,46 @@ static bool locale_is_utf8(void)
     return cs && (!strcmp(cs, "UTF-8") || !strcmp(cs, "utf8"));
  }
 
-/* Decode one character of `p` in the given input encoding. */
-static unsigned int text_next(const char **p, const char *end, bool utf8)
+/* Decode one character at byte offset *off in base[0..limit). */
+static unsigned int text_next_at(const unsigned char *__single base,
+                                 size_t limit, size_t *off, bool utf8)
 {
-    if (utf8) return utf8_next_ptr(p, end);
-    const char *__null_terminated cur = *p;
-    unsigned char c = (unsigned char)*MW_AT(const char, cur, 0);
-    *p = MW_FORGE_PTR(const char *__null_terminated, (uintptr_t)cur + 1);
+    if (*off >= limit) return 0;
+    if (utf8) {
+        const unsigned char *__single p =
+            MW_FORGE_PTR(const unsigned char *, (uintptr_t)base + *off);
+        const unsigned char *__single e =
+            MW_FORGE_PTR(const unsigned char *, (uintptr_t)base + limit);
+        uint32_t cp = mw_utf8_next(&p, e);
+        size_t next = (size_t)((uintptr_t)p - (uintptr_t)base);
+        if (next <= *off) next = *off + 1;
+        *off = next;
+        return cp;
+    }
+    unsigned char c = *MW_AT(const unsigned char, base, *off);
+    (*off)++;
     return c;
 }
 
 static int text_list_to_property(Display *d, char **list, int count,
                                  XICCEncodingStyle style, XTextProperty *tp,
                                  bool utf8_in)
-{__unsafe { 
+{
     if (!tp) return XNoMemory;
     bool all_latin1 = true;
     size_t total = 1;
     for (int i = 0; i < count; i++) {
-        const char *p = ((char * *__unsafe_indexable)(list))[i] ? ((char * *__unsafe_indexable)(list))[i] : "";
-        const char *end = ((const char *)mw_forge((( (const char *__unsafe_indexable)(p)) + (strlen(p)))));
-        total += (size_t)(end - p) * 4 + 1;
-        while (p < end)
-            if (text_next(&p, end, utf8_in) > 0xFF) all_latin1 = false;
+        char *__single _Nullable si = *MW_AT(char *, list, i);
+        const char *__null_terminated p = si ?
+            MW_FORGE_PTR(const char *__null_terminated, si) : "";
+        size_t len = strlen(p);
+        total += len * 4 + 1;
+        const unsigned char *__single base =
+            MW_FORGE_PTR(const unsigned char *, p);
+        size_t off = 0;
+        while (off < len)
+            if (text_next_at(base, len, &off, utf8_in) > 0xFF)
+                all_latin1 = false;
     }
     bool latin1_out;
     Atom enc;
@@ -545,34 +553,40 @@ static int text_list_to_property(Display *d, char **list, int count,
     default:                  /* XUTF8StringStyle */
         latin1_out = false; enc = XInternAtom(d, "UTF8_STRING", False); break;
     }
-    unsigned char *__single buf = ((unsigned char *__single)(calloc(total, 1)));
+    unsigned char *__single _Nullable buf = calloc(total, 1);
     if (!buf) return XNoMemory;
     int unconvertible = 0;
     size_t o = 0;
     for (int i = 0; i < count; i++) {
-        const char *p = ((char * *__unsafe_indexable)(list))[i] ? ((char * *__unsafe_indexable)(list))[i] : "";
-        const char *end = ((const char *)mw_forge((( (const char *__unsafe_indexable)(p)) + (strlen(p)))));
-        while (p < end) {
-            unsigned int c = text_next(&p, end, utf8_in);
+        char *__single _Nullable si = *MW_AT(char *, list, i);
+        const char *__null_terminated p = si ?
+            MW_FORGE_PTR(const char *__null_terminated, si) : "";
+        size_t len = strlen(p);
+        const unsigned char *__single base =
+            MW_FORGE_PTR(const unsigned char *, p);
+        size_t off = 0;
+        while (off < len) {
+            unsigned int c = text_next_at(base, len, &off, utf8_in);
             if (latin1_out) {
                 if (c > 0xFF) { c = '?'; unconvertible++; }
-                ((unsigned char *__unsafe_indexable)(buf))[o++] = (unsigned char)c;
+                *MW_AT(unsigned char, buf, o++) = (unsigned char)c;
             } else {
-                o += mw_utf8_put(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(buf)) + (o)))), c);
+                o += mw_utf8_put(MW_AT(unsigned char, buf, o), c);
             }
         }
-        if (i + 1 < count) ((unsigned char *__unsafe_indexable)(buf))[o++] = 0;
+        if (i + 1 < count) *MW_AT(unsigned char, buf, o++) = 0;
     }
     tp->value = buf;
     tp->encoding = enc;
     tp->format = 8;
     tp->nitems = o;
     return unconvertible;
- }}
+}
 
 static int text_property_to_list(Display *d, const XTextProperty *tp,
-                                 char ***list, int *count, bool utf8_out)
-{__unsafe { 
+                                 char **_Nullable *list, int *count,
+                                 bool utf8_out)
+{
     if (!tp || !list || !count) return XConverterNotFound;
     *list = NULL;
     *count = 0;
@@ -593,37 +607,46 @@ static int text_property_to_list(Display *d, const XTextProperty *tp,
      * property need not be NUL-terminated at all (a Motif drop's property is
      * exactly the served bytes). */
     int n = 1;
-    for (unsigned long i = 0; i < tp->nitems; i++) if (((unsigned char *__unsafe_indexable)(tp->value))[i] == 0) n++;
-    char **__single v = ((char **__single)(calloc((size_t)n + 1, sizeof(char *))));
+    for (unsigned long i = 0; i < tp->nitems; i++)
+        if (*MW_AT(const unsigned char, tp->value, i) == 0) n++;
+    char *_Nullable *__single _Nullable v =
+        calloc((size_t)n + 1, sizeof(char *));
     if (!v) return XNoMemory;
     int i = 0, unconvertible = 0;
     unsigned long start = 0;
     for (unsigned long k = 0; k <= tp->nitems; k++) {
-        if (k < tp->nitems && ((unsigned char *__unsafe_indexable)(tp->value))[k] != 0) continue;
+        if (k < tp->nitems &&
+            *MW_AT(const unsigned char, tp->value, k) != 0) continue;
         if (k == tp->nitems && start == k && k != 0) break;   /* ended in NUL */
-        const char *p = ((const char *)mw_forge((( (const char *__unsafe_indexable)((const char *)tp->value)) + (start))));
-        const char *end = ((const char *)mw_forge((( (const char *__unsafe_indexable)((const char *)tp->value)) + (k))));
-        unsigned char *__single s = ((unsigned char *__single)(malloc((size_t)(k - start) * 4 + 1)));
-        if (!s) { XFreeStringList(v); return XNoMemory; }
+        char *__single _Nullable s = malloc((size_t)(k - start) * 4 + 1);
+        if (!s) {
+            for (int q = 0; q < i; q++)
+                free(*MW_AT(char *, v, (size_t)q));
+            free(v);
+            return XNoMemory;
+        }
         size_t o = 0;
-        while (p < end) {
-            unsigned int c = text_next(&p, end, utf8_in);
+        size_t off = start;
+        const unsigned char *__single base =
+            MW_FORGE_PTR(const unsigned char *, tp->value);
+        while (off < k) {
+            unsigned int c = text_next_at(base, k, &off, utf8_in);
             if (utf8_out) {
-                o += mw_utf8_put(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(s)) + (o)))), c);
+                o += mw_utf8_put(MW_AT(unsigned char, s, o), c);
             } else {
                 if (c > 0xFF) { c = '?'; unconvertible++; }
-                ((unsigned char *__unsafe_indexable)(s))[o++] = (unsigned char)c;
+                *MW_AT(unsigned char, s, o++) = (unsigned char)c;
             }
         }
-        ((unsigned char *__unsafe_indexable)(s))[o] = 0;
-        ((char * *__unsafe_indexable)(v))[i++] = (char *)s;
+        *MW_AT(unsigned char, s, o) = 0;
+        *MW_AT(char *, v, (size_t)i++) = s;
         start = k + 1;
     }
-    ((char * *__unsafe_indexable)(v))[i] = NULL;
+    *MW_AT(char *_Nullable, v, (size_t)i) = NULL;
     *list = v;
     *count = i;
     return unconvertible;
- }}
+}
 
 int XmbTextListToTextProperty(Display *d, char **list, int count,
                               XICCEncodingStyle style, XTextProperty *tp)
