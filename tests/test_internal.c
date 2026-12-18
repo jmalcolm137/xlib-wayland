@@ -55,6 +55,21 @@ static XCrossingEvent *ev_crossing(XEvent *e)
 {
     return MW_FORGE_PTR(XCrossingEvent *, e);
 }
+static bool contains_raw(const char *__single _Nullable s,
+                         const char *__null_terminated needle)
+{
+    if (!s) return false;
+    const char *__bidi_indexable np = __null_terminated_to_indexable(needle);
+    size_t nlen = strlen(needle);
+    for (size_t i = 0;; i++) {
+        char c = *MW_AT(const char, s, i);
+        if (c == 0) return false;
+        bool match = true;
+        for (size_t j = 0; j < nlen; j++)
+            if (*MW_AT(const char, s, i + j) != np[j]) { match = false; break; }
+        if (match) return true;
+    }
+}
 
 static void drain(Display *d)
 {
@@ -1082,7 +1097,7 @@ char buf[16];
 }
 
 static void check_case_and_modifiers(void)
-{__unsafe { 
+{
     KeySym lo, up;
     XConvertCase(XK_agrave, &lo, &up);
     CHECK(lo == XK_agrave && up == XK_Agrave);
@@ -1091,17 +1106,18 @@ static void check_case_and_modifiers(void)
     XConvertCase(0x1000101, &lo, &up);            /* U+0101 a-macron */
     CHECK(up == 0x1000100);
     /* XSetLocaleModifiers: NULL queries, "" takes $XMODIFIERS. */
-    setenv("XMODIFIERS", "@im=test", 1);
-    char *__single m = mw_cstr(XSetLocaleModifiers(""));
-    CHECK(m && strstr(m, "im=test"));
+    MwSavedEnv env;
+    mw_env_set(&env, "XMODIFIERS", "@im=test");
+    char *__single _Nullable m = XSetLocaleModifiers("");
+    CHECK(m && contains_raw(m, "im=test"));
     m = XSetLocaleModifiers(NULL);
-    CHECK(m && strstr(m, "im=test"));
+    CHECK(m && contains_raw(m, "im=test"));
     m = XSetLocaleModifiers("@im=other");
-    CHECK(m && strstr(m, "im=other"));
+    CHECK(m && contains_raw(m, "im=other"));
     m = XSetLocaleModifiers(NULL);
-    CHECK(m && strstr(m, "im=other"));
-    unsetenv("XMODIFIERS");
- }}
+    CHECK(m && contains_raw(m, "im=other"));
+    mw_env_restore(&env);
+}
 
 /* A raster-op shape is rasterised a band at a time: a line across a huge
  * (HiDPI) drawable used to allocate a coverage mask of its whole bounding

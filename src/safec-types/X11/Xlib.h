@@ -116,6 +116,7 @@ Status XGetWMColormapWindows(Display *dpy, Window w,
 Window XGetSelectionOwner(Display *dpy, Atom selection);
 char *_Nullable XDisplayName(_Xconst char *__null_terminated _Nullable string);
 char *_Nullable XResourceManagerString(Display *dpy);
+char *_Nullable XSetLocaleModifiers(_Xconst char *__null_terminated _Nullable mods);
 char *_Nullable XScreenResourceString(Screen *screen);
 int XInternalConnectionNumbers(Display *dpy,
                                int *_Nullable *_Nullable fd, int *_Nullable n);
