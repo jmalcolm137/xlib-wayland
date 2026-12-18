@@ -91,28 +91,40 @@ bool mw_smprop_is_shared(Display *d, Atom prop)
 
 void mw_smprop_publish(Display *d, Atom prop, Atom type, int format,
                        const unsigned char *_Nullable data, unsigned long nitems)
-{__unsafe { 
+{
     if (!data || !mw_smprop_is_shared(d, prop)) return;
     if (format != 8 && format != 16 && format != 32) return;
-    const char *__single pname = mw_cstr(XGetAtomName(d, prop));
-    const char *__single tname = mw_cstr(XGetAtomName(d, type));
+    char *__single _Nullable pn_raw = XGetAtomName(d, prop);
+    char *__single _Nullable tn_raw = XGetAtomName(d, type);
+    const char *__null_terminated _Nullable pname = pn_raw ?
+        MW_FORGE_PTR(const char *__null_terminated, pn_raw) : NULL;
+    const char *__null_terminated _Nullable tname = tn_raw ?
+        MW_FORGE_PTR(const char *__null_terminated, tn_raw) : NULL;
     if (!pname || strpbrk(pname, "\t\r\n") ||
         (tname && strpbrk(tname, "\t\r\n"))) {
-        if (pname) XFree((char *)pname);
-        if (tname) XFree((char *)tname);
+        if (pn_raw) XFree(pn_raw);
+        if (tn_raw) XFree(tn_raw);
         return;
     }
     size_t unit = (size_t)format / 8;
-    if (nitems > (SMP_MAX / 2) / unit) { XFree((char *)pname); if (tname) XFree((char *)tname); return; }
+    if (nitems > (SMP_MAX / 2) / unit) {
+        XFree(pn_raw);
+        if (tn_raw) XFree(tn_raw);
+        return;
+    }
     size_t bytes = unit * nitems;
 
-    char  *__single hex = mw_v(malloc(bytes * 2 + 1));
+    char *__bidi_indexable hex = malloc(bytes * 2 + 1);
     size_t line_cap = strlen(pname) + strlen(tname ? tname : "") + bytes * 2 + 64;
-    char  *__single line = mw_v(malloc(line_cap));
-    if (!hex || !line) { free(hex); free(line); XFree((char *)pname); if (tname) XFree((char *)tname); return; }
+    char *__bidi_indexable line = malloc(line_cap);
+    if (!hex || !line) {
+        free(hex); free(line);
+        XFree(pn_raw); if (tn_raw) XFree(tn_raw);
+        return;
+    }
     mw_hex_encode(data, bytes, hex);
-    int ll = snprintf(line, line_cap, "%s\t%s\t%d\t%lu\t%s\n", pname, tname ? tname : "",
-                      format, nitems, hex);
+    int ll = snprintf(line, line_cap, "%s\t%s\t%d\t%lu\t%s\n", pname,
+                      tname ? tname : "", format, nitems, hex);
     if (ll < 0 || (size_t)ll >= line_cap) ll = 0;
 
     char path[256];
@@ -120,59 +132,74 @@ void mw_smprop_publish(Display *d, Atom prop, Atom type, int format,
              ? open(path, O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0600) : -1;
     if (fd >= 0) {
         flock(fd, LOCK_EX);
-        char  *__single text = mw_cstr(NULL);
+        char *__bidi_indexable _Nullable text = malloc(1);
+        if (!text) {
+            (void)flock(fd, LOCK_UN);
+            close(fd);
+            free(hex); free(line);
+            XFree(pn_raw); if (tn_raw) XFree(tn_raw);
+            return;
+        }
+        text[0] = 0;
         size_t cap = 0, len = 0;
-        char   chunk[512];
+        char chunk[512];
         ssize_t n;
         bool oom = false;
         while ((n = read(fd, chunk, sizeof chunk)) > 0) {
             if (len + (size_t)n + 1 > SMP_FILE_MAX) { oom = true; break; }
             if (len + (size_t)n + 1 > cap) {
-                cap = (len + (size_t)n + 1) * 2;
-                char *__single t = mw_v(realloc(text, cap));
-                if (!t) { oom = true; break; }
-                text = t;
+                size_t ncap = (len + (size_t)n + 1) * 2;
+                char *__bidi_indexable nt = malloc(ncap);
+                if (!nt) { oom = true; break; }
+                for (size_t k = 0; k < len; k++) nt[k] = text[k];
+                free(text);
+                text = nt;
+                cap = ncap;
             }
-            mw_memcpy(((char *)mw_forge((( (char *__unsafe_indexable)(text)) + (len)))), chunk, (size_t)n);
+            for (ssize_t k = 0; k < n; k++)
+                text[len + (size_t)k] = *MW_AT(const char, chunk, (size_t)k);
             len += (size_t)n;
         }
         if (oom) { free(text); text = NULL; }
-        else if (!text) { text = malloc(1); }
         if (text) {
-            ((char *__unsafe_indexable)(text))[len] = 0;
+            text[len] = 0;
             size_t pn = strlen(pname);
-            char  *__single out = mw_v(malloc(len + (size_t)ll + 1));
+            char *__bidi_indexable out = malloc(len + (size_t)ll + 1);
             size_t olen = 0;
             if (out) {
-                char *__single p = mw_cstr(text);
-                while (*p) {
-                    char *__single nl = mw_cstr(strchr(p, '\n'));
-                    size_t sl = nl ? (size_t)(nl - p) : strlen(p);
-                    if (!(sl > pn && ((char *__unsafe_indexable)(p))[pn] == '\t' && strncmp(p, pname, pn) == 0)) {
-                        mw_memcpy(((char *)mw_forge((( (char *__unsafe_indexable)(out)) + (olen)))), p, sl);
-                        olen += sl;
-                        ((char *__unsafe_indexable)(out))[olen++] = '\n';
+                size_t poff = 0;
+                while (poff < len && text[poff]) {
+                    size_t nl = poff;
+                    while (nl < len && text[nl] != '\n') nl++;
+                    size_t sl = nl - poff;
+                    int match = sl > pn;
+                    for (size_t j = 0; match && j < pn; j++)
+                        if (text[poff + j] != *MW_AT(const char, pname, j)) match = 0;
+                    if (match && text[poff + pn] != '\t') match = 0;
+                    if (!match) {
+                        for (size_t k = 0; k < sl; k++)
+                            out[olen++] = text[poff + k];
+                        out[olen++] = '\n';
                     }
-                    p = nl ? ((char *)mw_forge((( (char *__unsafe_indexable)(nl)) + (1)))) : ((char *)mw_forge((( (char *__unsafe_indexable)(p)) + (sl))));
+                    poff = (nl < len) ? nl + 1 : nl;
                 }
-                mw_memcpy(((char *)mw_forge((( (char *__unsafe_indexable)(out)) + (olen)))), line, (size_t)ll);
-                olen += (size_t)ll;
-                ftruncate(fd, 0);
-                lseek(fd, 0, SEEK_SET);
+                for (int k = 0; k < ll; k++) out[olen++] = line[k];
+                (void)ftruncate(fd, 0);
+                (void)lseek(fd, 0, SEEK_SET);
                 ssize_t wn = write(fd, out, olen);
                 (void)wn;
                 free(out);
             }
             free(text);
         }
-        flock(fd, LOCK_UN);
+        (void)flock(fd, LOCK_UN);
         close(fd);
     }
     free(hex);
     free(line);
-    XFree((char *)pname);
-    if (tname) XFree((char *)tname);
- }}
+    XFree(pn_raw);
+    if (tn_raw) XFree(tn_raw);
+}
 
 /* Does the store text hold a value for this property name? */
 static bool smp_has(const char *__null_terminated text,
@@ -201,56 +228,116 @@ static bool smp_has(const char *__null_terminated text,
 bool mw_smprop_lookup(Display *d, Atom prop, Atom *type, int *format,
                       unsigned long *nitems,
                       unsigned char *_Unchecked _Nullable *data)
-{__unsafe { 
+{
     if (!mw_smprop_is_shared(d, prop)) return false;
-    const char *__single pname = mw_cstr(XGetAtomName(d, prop));
-    if (!pname) return false;
-    char *__single buf = mw_cstr(smp_read_all());
+    char *__single _Nullable pn_raw = XGetAtomName(d, prop);
+    if (!pn_raw) return false;
+    const char *__null_terminated pname =
+        MW_FORGE_PTR(const char *__null_terminated, pn_raw);
+    char *__null_terminated _Nullable buf = smp_read_all();
     bool found = false;
     size_t pn = strlen(pname);
-    for (char *__single p = mw_cstr(buf); p && *p; ) {
-        char *__single nl = mw_cstr(strchr(p, '\n'));
-        size_t sl = nl ? (size_t)(nl - p) : strlen(p);
-        if (!(sl > pn && ((char *__unsafe_indexable)(p))[pn] == '\t' && strncmp(p, pname, pn) == 0)) {
-            p = nl ? ((char *)mw_forge((( (char *__unsafe_indexable)(nl)) + (1)))) : ((char *)mw_forge((( (char *__unsafe_indexable)(p)) + (sl))));
-            continue;
-        }
-        ((char *__unsafe_indexable)(p))[sl] = 0;
-        char *__single f = mw_cstr(((char *)mw_forge((( (char *__unsafe_indexable)(((char *)mw_forge((( (char *__unsafe_indexable)(p)) + (pn)))))) + (1)))));
-        char *__single tn = mw_cstr(strsep(&f, "\t"));
-        char *__single fm = mw_cstr(strsep(&f, "\t"));
-        char *__single ni = mw_cstr(strsep(&f, "\t"));
-        char *__single hx = mw_cstr(f);
-        if (!tn || !fm || !ni || !hx) break;
-        /* The file is input: the format must be a real one and the item
-         * count must describe exactly the hex that follows (a wrapped size
-         * computation used to be accepted and overflowed the reader). */
-        int fmt = mw_parse_int(fm);
-        char *__single end;
-        unsigned long nit = strtoul(ni, &end, 10);
-        if ((fmt != 8 && fmt != 16 && fmt != 32) || *end || nit > SMP_MAX)
+    if (buf) {
+        const char *__bidi_indexable bi = __null_terminated_to_indexable(buf);
+        size_t blen = strlen(buf);
+        size_t pos = 0;
+        while (pos < blen) {
+            size_t nl = pos;
+            while (nl < blen && bi[nl] != '\n') nl++;
+            size_t sl = nl - pos;
+            int match = sl > pn;
+            for (size_t j = 0; match && j < pn; j++)
+                if (bi[pos + j] != *MW_AT(const char, pname, j)) match = 0;
+            if (match && bi[pos + pn] != '\t') match = 0;
+            if (!match) {
+                pos = (nl < blen) ? nl + 1 : nl;
+                continue;
+            }
+            size_t fstart = pos + pn + 1;
+            size_t tn_s = fstart, tn_e = tn_s;
+            while (tn_e < nl && bi[tn_e] != '\t') tn_e++;
+            if (tn_e >= nl) break;
+            size_t fm_s = tn_e + 1, fm_e = fm_s;
+            while (fm_e < nl && bi[fm_e] != '\t') fm_e++;
+            if (fm_e >= nl) break;
+            size_t ni_s = fm_e + 1, ni_e = ni_s;
+            while (ni_e < nl && bi[ni_e] != '\t') ni_e++;
+            if (ni_e >= nl) break;
+            size_t hx_s = ni_e + 1, hx_e = nl;
+
+            int fmt = 0;
+            int valid = fm_e > fm_s;
+            for (size_t k = fm_s; valid && k < fm_e; k++) {
+                char c = bi[k];
+                if (c < '0' || c > '9') valid = 0;
+                else {
+                    fmt = fmt * 10 + (c - '0');
+                    if (fmt > 1000) valid = 0;
+                }
+            }
+            if (!valid || (fmt != 8 && fmt != 16 && fmt != 32)) break;
+            unsigned long nit = 0;
+            valid = ni_e > ni_s;
+            for (size_t k = ni_s; valid && k < ni_e; k++) {
+                char c = bi[k];
+                if (c < '0' || c > '9') { valid = 0; break; }
+                unsigned long digit = (unsigned long)(c - '0');
+                if (nit > (SMP_MAX - digit) / 10) { valid = 0; break; }
+                nit = nit * 10 + digit;
+            }
+            if (!valid || nit > SMP_MAX) break;
+            size_t bytes = (size_t)fmt / 8 * (size_t)nit;
+            size_t hlen = hx_e - hx_s;
+            if (bytes > SMP_MAX || hlen != bytes * 2) break;
+            char *__bidi_indexable hx = malloc(hlen + 1);
+            if (!hx) break;
+            for (size_t k = 0; k < hlen; k++)
+                hx[k] = (char)bi[hx_s + k];
+            hx[hlen] = 0;
+            unsigned char *__single _Nullable out_raw =
+                malloc(bytes ? bytes : 1);
+            if (!out_raw) { free(hx); break; }
+            unsigned char *out = MW_FORGE_PTR(unsigned char *, out_raw);
+            char *__null_terminated hx_term =
+                MW_FORGE_PTR(char *__null_terminated, hx);
+            size_t got = mw_hex_decode(hx_term, out, bytes);
+            free(hx);
+            if (got != bytes) { free(out); break; }
+            if (type) {
+                if (tn_e > tn_s) {
+                    size_t tlen = tn_e - tn_s;
+                    char *__bidi_indexable tstr = malloc(tlen + 1);
+                    if (!tstr) { free(out); break; }
+                    for (size_t k = 0; k < tlen; k++)
+                        tstr[k] = (char)bi[tn_s + k];
+                    tstr[tlen] = 0;
+                    char *__null_terminated tstr_term =
+                        MW_FORGE_PTR(char *__null_terminated, tstr);
+                    *type = XInternAtom(d, tstr_term, False);
+                    free(tstr);
+                } else {
+                    *type = None;
+                }
+            }
+            if (format) *format = fmt;
+            if (nitems) *nitems = nit;
+            *data = MW_FORGE_PTR(unsigned char *, out);
+            found = true;
             break;
-        size_t bytes = (size_t)fmt / 8 * nit;
-        if (bytes > SMP_MAX || strlen(hx) != bytes * 2) break;
-        unsigned char *__single out = (unsigned char *)mw_v(malloc(bytes ? bytes : 1));
-        if (!out) break;
-        if (mw_hex_decode(hx, out, bytes) != bytes) { free(out); break; }
-        if (type) *type = ((char *__unsafe_indexable)(tn))[0] ? XInternAtom(d, tn, False) : None;
-        if (format) *format = fmt;
-        if (nitems) *nitems = nit;
-        *data = out;
-        found = true;
-        break;
+        }
     }
-    if (found && !mw_cde_smprop_ready(pname, buf, smp_has)) {
-        free(*data);
-        *data = NULL;
-        found = false;
+    if (found) {
+        if (!buf || !mw_cde_smprop_ready(pname, buf, smp_has)) {
+            unsigned char *out = *data;
+            if (out) free(out);
+            *data = NULL;
+            found = false;
+        }
     }
     free(buf);
-    XFree((char *)pname);
+    XFree(pn_raw);
     return found;
- }}
+}
 
 /* A hidden local window to stand in for the session manager's window. */
 Window mw_smprop_proxy_window(Display *d)
