@@ -1140,7 +1140,8 @@ void      mw_contexts_fini(Display *d);
 void      mw_map_window(Display *d, MwWindow *win, bool raised);
 void      mw_unmap_window(Display *d, MwWindow *win);
 void      mw_set_focus(Display *d, MwWindow *win);
-int       mw_write_all(int fd, const void *buf, size_t len, int timeout_ms);
+int       mw_write_all(int fd, const void *__sized_by(len) buf, size_t len,
+                       int timeout_ms);
 ssize_t   mw_write_some(int fd, const void *buf, size_t len);
 bool      mw_runtime_dir(char *__counted_by(n) buf, size_t n);
 /* True when fd is a regular file owned by this user (shared state files). */

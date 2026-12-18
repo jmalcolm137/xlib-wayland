@@ -9,7 +9,7 @@
    1 src/xlib/context.c
    2 src/xlib/cursor.c
    3 src/xlib/display.c
-   4 src/xlib/fdio.c
+   2 src/xlib/fdio.c
    3 src/xlib/image.c
    3 src/xlib/internal.h
   16 src/xlib/mw_safe.h

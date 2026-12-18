@@ -28,15 +28,15 @@ __unsafe static int fd_mkdir(char *__counted_by(n) path, size_t n, mode_t mode)
 
 /* poll(2) is a POSIX syscall boundary whose libc declaration has no Safe C
  * access contract; keep the call in this small audited wrapper. */
-__unsafe static int fd_poll_readable(int fd, int timeout_ms)
+__unsafe static int fd_poll(int fd, short events, int timeout_ms)
 {
-    struct pollfd pfd = { .fd = fd, .events = POLLIN };
+    struct pollfd pfd = { .fd = fd, .events = events };
     return poll(&pfd, 1, timeout_ms);
 }
 
 bool mw_wait_readable(int fd, int timeout_ms)
 {
-    return fd_poll_readable(fd, timeout_ms) == 1;
+    return fd_poll(fd, POLLIN, timeout_ms) == 1;
 }
 
 static uint64_t mono_ms(void)
@@ -57,10 +57,12 @@ static uint64_t mono_ms(void)
 /* Nonblocking write loop with SIGPIPE masking and timeout polling; this raw
  * POSIX I/O boundary keeps the original checked-at-call / unchecked-inside
  * pointer walk. */
-int mw_write_all(int fd, const void *buf, size_t len, int timeout_ms)
-{__unsafe { 
+int mw_write_all(int fd, const void *__sized_by(len) buf, size_t len,
+                 int timeout_ms)
+{
     if (fd < 0) return -1;
-    const char *__single p = mw_cstr(buf);
+    const unsigned char *base = MW_FORGE_PTR(const unsigned char *, buf);
+    size_t off = 0, rem = len;
     int fl = fcntl(fd, F_GETFL);
     if (fl >= 0 && !(fl & O_NONBLOCK)) fcntl(fd, F_SETFL, fl | O_NONBLOCK);
 
@@ -72,17 +74,17 @@ int mw_write_all(int fd, const void *buf, size_t len, int timeout_ms)
     uint64_t deadline = mono_ms() + (uint64_t)(timeout_ms > 0 ? timeout_ms : 0);
     int rc = 0;
     bool epipe = false;
-    while (len > 0) {
-        ssize_t n = write(fd, p, len);
-        if (n > 0) { (p = ((const char *)mw_forge((( (const char *__unsafe_indexable)(p)) + (n))))); len -= (size_t)n; continue; }
+    while (rem > 0) {
+        const unsigned char *p = MW_AT(const unsigned char, base, off);
+        ssize_t n = write(fd, p, rem);
+        if (n > 0) { off += (size_t)n; rem -= (size_t)n; continue; }
         if (n < 0 && errno == EINTR) continue;
         if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
             uint64_t now = mono_ms();
             if (now >= deadline) { rc = -1; break; }
-            struct pollfd pfd = { .fd = fd, .events = POLLOUT };
-            int pr = poll(&pfd, 1, (int)(deadline - now));
+            int pr = fd_poll(fd, POLLOUT, (int)(deadline - now));
             if (pr < 0 && errno == EINTR) continue;
-            if (pr <= 0 || (pfd.revents & (POLLERR | POLLNVAL))) { rc = -1; break; }
+            if (pr <= 0) { rc = -1; break; }
             continue;
         }
         if (n < 0 && errno == EPIPE) epipe = true;
@@ -100,7 +102,7 @@ int mw_write_all(int fd, const void *buf, size_t len, int timeout_ms)
     pthread_sigmask(SIG_SETMASK, &old, NULL);
     if (fl >= 0 && !(fl & O_NONBLOCK)) fcntl(fd, F_SETFL, fl);
     return rc;
- }}
+}
 
 /* One non-blocking write attempt, with the same SIGPIPE handling: the number
  * of bytes written (0 when the peer is not ready), or -1 on an error such as
@@ -181,38 +183,40 @@ int mw_state_open(const char *__null_terminated path _Noescape, int flags,
 /* Reads an arbitrary-sized shared-state file into a growing NUL-terminated
  * heap buffer; the raw buffer offsets stay in this audited I/O helper. */
 char *__null_terminated _Nullable mw_state_read(int fd, size_t max_bytes, size_t *_Nullable out_len)
-{__unsafe { 
+{
     if (out_len) *out_len = 0;
     if (fd < 0) return NULL;
     size_t cap = 4096;
     if (max_bytes && cap > max_bytes) cap = max_bytes;
-    char *__single buf = mw_v(malloc(cap + 1));
-    if (!buf) return NULL;
+    char *__single _Nullable buf_raw = malloc(cap + 1);
+    if (!buf_raw) return NULL;
+    char *buf = MW_FORGE_PTR(char *, buf_raw);
     size_t n = 0;
     for (;;) {
         if (max_bytes && n >= max_bytes) break;
         if (n == cap) {
             size_t ncap = cap * 2;
             if (max_bytes && ncap > max_bytes) ncap = max_bytes;
-            char *__single nb = mw_v(malloc(ncap + 1));
-            if (!nb) { free(buf); return NULL; }
-            mw_memcpy(nb, buf, n);
+            char *__single _Nullable nb_raw = malloc(ncap + 1);
+            if (!nb_raw) { free(buf); return NULL; }
+            for (size_t i = 0; i < n; i++)
+                *MW_AT(char, nb_raw, i) = *MW_AT(const char, buf, i);
             free(buf);
-            buf = nb;
+            buf = MW_FORGE_PTR(char *, nb_raw);
             cap = ncap;
         }
         size_t want = cap - n;
-        ssize_t r = read(fd, ((char *)mw_forge((( (char *__unsafe_indexable)(buf)) + (n)))), want);
+        ssize_t r = read(fd, MW_AT(char, buf, n), want);
         if (r > 0) { n += (size_t)r; continue; }
         if (r == 0) break;
         if (errno == EINTR) continue;
         free(buf);
         return NULL;
     }
-    ((char *__unsafe_indexable)(buf))[n] = '\0';
+    *MW_AT(char, buf, n) = '\0';
     if (out_len) *out_len = n;
-    return buf;
- }}
+    return MW_FORGE_PTR(char *__null_terminated, buf);
+}
 
 /* The runtime directory is 0700, but a socket path is still reachable by
  * anyone who can traverse to it (a misconfigured or shared XDG_RUNTIME_DIR,
