@@ -13,7 +13,6 @@
   16 src/xlib/mw_safe.h
    3 src/xlib/region.c
   17 src/xlib/safec.h
-   1 src/xlib/selection.c
    2 src/xlib/smprops.c
    3 src/xlib/utf8.h
    1 src/xlib/util.c
@@ -35,7 +34,6 @@
    1 tests/test_popup.c
    7 tests/test_security.c
    3 tests/test_xcursor_xft.c
-   1 tests/test_xfixes.c
    1 tests/test_xrandr.c
    1 tests/test_xutil.c
    2 tools/hc.h

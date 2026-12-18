@@ -207,7 +207,9 @@ char *_Nullable XFetchBuffer(Display *d, int *_Nullable nbytes, int buffer)
     char *__single _Nullable out = malloc(dp->cutbuf_len[buffer] + 1);
     if (!out) { if (nbytes) *nbytes = 0; return NULL; }
     /* Cut buffers are raw unchecked byte storage with a separate length. */
-    __unsafe { memcpy(out, src, dp->cutbuf_len[buffer] + 1); }
+    size_t n = dp->cutbuf_len[buffer] + 1;
+    for (size_t i = 0; i < n; i++)
+        *MW_AT(char, out, i) = (char)*MW_AT(const unsigned char, src, i);
     return out;
  }
 
