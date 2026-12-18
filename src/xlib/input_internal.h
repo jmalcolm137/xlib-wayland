@@ -39,7 +39,7 @@ bool      mw_grab_mods_match(unsigned int grab_mods, unsigned int state);
 bool      mw_motion_selected(long mask, unsigned int state);
 MwWindow *_Nullable mw_propagate(MwWindow *from, long mask, unsigned int state,
                                  Window *subwindow);
-void      mw_pointer_move_to(Display *d, MwWindow *w);
+void      mw_pointer_move_to(Display *d, MwWindow *_Nullable w);
 void      mw_global_xy(MwWindow *w, int x, int y, int *gx, int *gy);
 unsigned int mw_all_mods(Display *d);
 

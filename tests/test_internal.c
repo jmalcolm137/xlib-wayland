@@ -51,6 +51,10 @@ static XConfigureEvent *ev_configure(XEvent *e)
 {
     return MW_FORGE_PTR(XConfigureEvent *, e);
 }
+static XCrossingEvent *ev_crossing(XEvent *e)
+{
+    return MW_FORGE_PTR(XCrossingEvent *, e);
+}
 
 static void drain(Display *d)
 {
@@ -502,24 +506,27 @@ static void check_propagation(Display *d, Window root)
 typedef struct { int type; Window w; int detail; Window sub; } Cross;
 
 static int collect_crossings(Display *d, Cross *out, int max)
-{__unsafe { 
+{
     int n = 0;
     XEvent ev;
     while (n < max && XCheckIfEvent(d, &ev, any_event, NULL)) {
-        if (ev.type != EnterNotify && ev.type != LeaveNotify) continue;
-        ((Cross *__unsafe_indexable)(out))[n].type = ev.type;
-        ((Cross *__unsafe_indexable)(out))[n].w = ev.xcrossing.window;
-        ((Cross *__unsafe_indexable)(out))[n].detail = ev.xcrossing.detail;
-        ((Cross *__unsafe_indexable)(out))[n].sub = ev.xcrossing.subwindow;
+        int type = ev_any(&ev)->type;
+        if (type != EnterNotify && type != LeaveNotify) continue;
+        XCrossingEvent *ce = ev_crossing(&ev);
+        Cross *dst = MW_AT(Cross, out, n);
+        dst->type = type;
+        dst->w = ce->window;
+        dst->detail = ce->detail;
+        dst->sub = ce->subwindow;
         n++;
     }
     return n;
- }}
+}
 
 /* Crossing events go to the windows that selected them, never to an
  * ancestor by propagation, with X's details for the windows in between. */
 static void check_crossings(Display *d, Window root)
-{__unsafe { 
+{
     Window top = XCreateSimpleWindow(d, root, 0, 0, 100, 100, 0, 0, 0);
     Window a = XCreateSimpleWindow(d, top, 0, 0, 40, 40, 0, 0, 0);
     Window a1 = XCreateSimpleWindow(d, a, 5, 5, 10, 10, 0, 0, 0);
@@ -568,14 +575,18 @@ static void check_crossings(Display *d, Window root)
      * virtual crossing of the windows in between (an XI2-selecting ancestor
      * used to receive them all). */
     unsigned char req[20];
-    mw_memset(req, 0, sizeof req);
-    ((unsigned char *__unsafe_indexable)(req))[0] = 131; ((unsigned char *__unsafe_indexable)(req))[1] = 46;
+    memset(req, 0, sizeof req);
+    *MW_AT(unsigned char, req, 0) = 131;
+    *MW_AT(unsigned char, req, 1) = 46;
     uint32_t w32 = (uint32_t)top;
-    mw_memcpy(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(req)) + (4)))), &w32, 4);
+    for (size_t i = 0; i < 4; i++)
+        *MW_AT(unsigned char, req, 4 + i) = (unsigned char)(w32 >> (8 * i));
     unsigned short one = 1;
-    mw_memcpy(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(req)) + (8)))), &one, 2);
-    mw_memcpy(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(req)) + (14)))), &one, 2);
-    ((unsigned char *__unsafe_indexable)(req))[16] = 1u << 7;                        /* XI_Enter */
+    for (size_t i = 0; i < 2; i++) {
+        *MW_AT(unsigned char, req, 8 + i) = (unsigned char)(one >> (8 * i));
+        *MW_AT(unsigned char, req, 14 + i) = (unsigned char)(one >> (8 * i));
+    }
+    *MW_AT(unsigned char, req, 16) = 1u << 7;                        /* XI_Enter */
     mw_xi2_request(d, req, sizeof req);
     mw_pointer_move_to(d, NULL);
     drain(d);
@@ -584,14 +595,15 @@ static void check_crossings(Display *d, Window root)
     XEvent ev;
     while (XCheckTypedEvent(d, GenericEvent, &ev)) {
         xi_enters++;
-        if (xi_enters == 1 && XGetEventData(d, &ev.xcookie))
-            XFreeEventData(d, &ev.xcookie);   /* the others are freed for us */
+        XGenericEventCookie *cookie = MW_FORGE_PTR(XGenericEventCookie *, &ev);
+        if (xi_enters == 1 && XGetEventData(d, cookie))
+            XFreeEventData(d, cookie);   /* the others are freed for us */
     }
     CHECK(xi_enters == 1);
     mw_pointer_move_to(d, NULL);
     XDestroyWindow(d, top);
     drain(d);
- }}
+}
 
 static void check_xim(Display *d, Window w)
 {__unsafe { 
@@ -1325,13 +1337,18 @@ static void check_motif_hints(Display *d, Window root)
  }}
 
 static Bool expose_for(Display *d, XEvent *e, XPointer a)
-{__unsafe {  (void)d; return e->type == Expose && e->xexpose.window == *(Window *)a;  }}
+{
+    (void)d;
+    return ev_any(e)->type == Expose &&
+           MW_FORGE_PTR(const XExposeEvent *, e)->window ==
+               *MW_FORGE_PTR(const Window *, a);
+}
 
 /* As on X: a window mapped inside an unmapped parent is not viewable and gets
  * no Expose; mapping the parent exposes it.  (Exposing it at its own map, and
  * not at the parent's, left Motif-style menu items unpainted.) */
 static void check_expose_on_viewable(Display *d, Window root)
-{__unsafe { 
+{
     Window top = XCreateSimpleWindow(d, root, 0, 0, 120, 120, 0, 0, 0xffffff);
     XMapWindow(d, top);
     Window parent = XCreateSimpleWindow(d, top, 10, 10, 80, 80, 0, 0, 0xffffff);
@@ -1341,13 +1358,13 @@ static void check_expose_on_viewable(Display *d, Window root)
     XEvent ev;
     XMapWindow(d, child);
     XSync(d, False);
-    CHECK(!XCheckIfEvent(d, &ev, expose_for, (XPointer)&child));
+    CHECK(!XCheckIfEvent(d, &ev, expose_for, MW_FORGE_PTR(XPointer, &child)));
     XMapWindow(d, parent);
     XSync(d, False);
-    CHECK(XCheckIfEvent(d, &ev, expose_for, (XPointer)&child));
+    CHECK(XCheckIfEvent(d, &ev, expose_for, MW_FORGE_PTR(XPointer, &child)));
     XDestroyWindow(d, top);
     drain(d);
- }}
+}
 
 static Bool key_event(Display *d, XEvent *e, XPointer a)
 {

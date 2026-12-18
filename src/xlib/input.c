@@ -289,7 +289,7 @@ static void ptr_set_focus(Display *d, MwWindow *_Nullable deep, int rx, int ry)
 
 /* Move the pointer to `w` as if it had been entered (crossing events and
  * all); used by the unit tests. */
-void mw_pointer_move_to(Display *d, MwWindow *w)
+void mw_pointer_move_to(Display *d, MwWindow *_Nullable w)
 {
     int x = 0, y = 0;
     if (w) ptr_in_win_space(d, w, &x, &y);
