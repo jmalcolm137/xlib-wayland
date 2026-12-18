@@ -874,11 +874,18 @@ char *_Nullable XSetIMValues(XIM im, ...)
     return NULL;
 }
 
+/* va_arg(long) advances the caller's va_list; keep the variadic ABI read in
+ * this small audited helper. */
+__unsafe static long xim_va_long(va_list *ap)
+{
+    return va_arg(*ap, long);
+}
+
 /* Legacy varargs IC constructor; va_list attribute extraction and raw
  * pointer ABI stay in this audited boundary. */
 XIC XCreateIC(XIM im, ...)
-{__unsafe { 
-    struct _XIC *__single ic = ((struct _XIC *__single)(calloc(1, sizeof *ic)));
+{
+    struct _XIC *__single ic = calloc(1, sizeof *ic);
     if (!ic) return NULL;
     ic->im = im ? im : NULL;
     ic->input_style = XIMPreeditCallbacks | XIMStatusNothing;
@@ -887,9 +894,9 @@ XIC XCreateIC(XIM im, ...)
 
     va_list ap;
     va_start(ap, im);
-    const char *__single key;
-    while ((key = __unsafe_forge_single(const char *, va_arg(ap, const char *))) != NULL) {
-        long value = va_arg(ap, long);
+    const char *__null_terminated key;
+    while ((key = MW_FORGE_PTR(const char *__null_terminated, va_arg(ap, const char *))) != NULL) {
+        long value = xim_va_long(&ap);
         ic_apply(ic, key, value, 0);
     }
     va_end(ap);
@@ -900,7 +907,7 @@ XIC XCreateIC(XIM im, ...)
         ic->im->ics = ic;
     }
     return ic;
- }}
+}
 
 static void ic_clear_preedit(struct _XIC *ic)
 {
@@ -994,30 +1001,31 @@ char *XGetICValues(XIC xic, ...)
 
 /* Legacy varargs IC setter; va_list attribute extraction stays audited. */
 char *XSetICValues(XIC xic, ...)
-{__unsafe { 
-    if (!xic) return (char *)"no input context";
+{
+    if (!xic) return MW_FORGE_PTR(char *, "no input context");
     struct _XIC *__single ic = ((struct _XIC *__single)(xic));
     va_list ap;
     va_start(ap, xic);
-    const char *__single key;
-    char *__single bad = mw_cstr(NULL);
-    while ((key = __unsafe_forge_single(const char *, va_arg(ap, const char *))) != NULL) {
-        long value = va_arg(ap, long);
+    const char *__null_terminated key;
+    char *__null_terminated _Nullable bad = NULL;
+    while ((key = MW_FORGE_PTR(const char *__null_terminated, va_arg(ap, const char *))) != NULL) {
+        long value = xim_va_long(&ap);
         /* As libX11: stop at the first attribute that is not understood and
          * return its name; NULL means every one was applied. */
-        if (!ic_key_known(key)) { bad = (char *)key; break; }
+        if (!ic_key_known(key)) { bad = MW_FORGE_PTR(char *__null_terminated, key); break; }
         ic_apply(ic, key, value, 0);
     }
     va_end(ap);
     /* The spot may have moved: refresh the IME's cursor rectangle. */
-    if (ic->im && xim_display_ic(ic->im->display) == ic) {
-        text_input_ensure(ic->im->display);
-        send_cursor_rect(ic->im->display);
-        if (MWD(ic->im->display)->text_input)
-            zwp_text_input_v3_commit(MWD(ic->im->display)->text_input);
+    Display *__single _Nullable d = ic->im ? ic->im->display : NULL;
+    if (d && xim_display_ic(d) == ic) {
+        text_input_ensure(d);
+        send_cursor_rect(d);
+        if (MWD(d)->text_input)
+            zwp_text_input_v3_commit(MWD(d)->text_input);
     }
-    return bad;
- }}
+    return MW_FORGE_PTR(char *, bad);
+}
 
 void XSetICFocus(XIC xic)
 {
