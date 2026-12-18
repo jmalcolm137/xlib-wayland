@@ -79,7 +79,8 @@ static void check_wl_string(void)
  }
 
 static void check_owned_files(void)
-{__unsafe { 
+{
+
     char path[] = "/tmp/opencode-sec-XXXXXX";
     int fd = mkstemp(path);
     CHECK(fd >= 0 && mw_fd_owned_regular(fd));
@@ -89,10 +90,12 @@ static void check_owned_files(void)
     if (dn >= 0) close(dn);
     CHECK(!mw_fd_owned_regular(-1));
 
-    setenv("MW_SEC_TEST", "x", 1);                   /* not setuid: visible */
-    CHECK(mw_secure_getenv("MW_SEC_TEST") &&
-          strcmp(mw_secure_getenv("MW_SEC_TEST"), "x") == 0);
- }}
+    MwSavedEnv env = {0};
+    mw_env_set(&env, "MW_SEC_TEST", "x");            /* not setuid: visible */
+    const char *__null_terminated _Nullable sec = mw_secure_getenv("MW_SEC_TEST");
+    CHECK(sec && strcmp(sec, "x") == 0);
+    mw_env_restore(&env);
+}
 
 static void check_create_image(Display *d)
 {
@@ -137,7 +140,8 @@ static void write_file(const char *path, const char *text)
  }
 
 static void check_xrm_files(void)
-{__unsafe { 
+{
+
     XrmInitialize();
 
     /* A file including itself twice used to expand 2^100 times. */
@@ -147,23 +151,31 @@ static void check_xrm_files(void)
     snprintf(path, sizeof path, "%s/self.ad", dir);
     write_file(path, "#include \"self.ad\"\n#include \"self.ad\"\nsec.value: ok\n");
     double t0 = now_s();
-    XrmDatabase db = XrmGetFileDatabase(path);
+    char *__null_terminated _Nullable fpath = strdup(path);
+    XrmDatabase db = fpath ? XrmGetFileDatabase(fpath) : NULL;
+    free(fpath);
     CHECK(now_s() - t0 < 5.0);
     CHECK(db != NULL);
-    char *__single type = mw_cstr(NULL);
+    char *__single _Nullable type = NULL;
     XrmValue v = { 0, NULL };
     CHECK(db && XrmGetResource(db, "sec.value", "Sec.Value", &type, &v) &&
-          v.addr && strcmp(v.addr, "ok") == 0);
+          v.addr &&
+          strcmp(MW_FORGE_PTR(const char *__null_terminated, v.addr), "ok") == 0);
     if (db) XrmDestroyDatabase(db);
 
     /* A FIFO (here, or named by an #include) must not block the client. */
     snprintf(fifo, sizeof fifo, "%s/fifo", dir);
     CHECK(mkfifo(fifo, 0600) == 0);
     t0 = now_s();
-    CHECK(XrmGetFileDatabase(fifo) == NULL);
+    fpath = strdup(fifo);
+    XrmDatabase fdb = fpath ? XrmGetFileDatabase(fpath) : NULL;
+    free(fpath);
+    CHECK(fdb == NULL);
     snprintf(path, sizeof path, "%s/inc.ad", dir);
     write_file(path, "#include \"fifo\"\nsec.after: yes\n");
-    db = XrmGetFileDatabase(path);
+    fpath = strdup(path);
+    db = fpath ? XrmGetFileDatabase(fpath) : NULL;
+    free(fpath);
     CHECK(now_s() - t0 < 5.0);
     CHECK(db && XrmGetResource(db, "sec.after", "Sec.After", &type, &v));
     if (db) XrmDestroyDatabase(db);
@@ -173,7 +185,7 @@ static void check_xrm_files(void)
     snprintf(path, sizeof path, "%s/self.ad", dir);
     unlink(path);
     rmdir(dir);
- }}
+}
 
 /* -------------------------------------------------------- display-backed */
 
@@ -229,71 +241,85 @@ unsigned char three[3] = { 1, 2, 3 };
  * cookie data exactly once (it used to be freed, then claimed, then freed
  * again). */
 static void check_cookie_put_back(Display *d, Window w)
-{__unsafe { 
+{
+
     XSync(d, False);
     XEvent ev;
     while (XPending(d)) XNextEvent(d, &ev);
 
-    mw_memset(&ev, 0, sizeof ev);
-    ev.xcookie.type = GenericEvent;
-    ev.xcookie.display = d;
-    ev.xcookie.extension = 131;
-    ev.xcookie.evtype = 1;
+    memset(&ev, 0, sizeof ev);
+    XGenericEventCookie *ce = MW_FORGE_PTR(XGenericEventCookie *, &ev);
+    ce->type = GenericEvent;
+    ce->display = d;
+    ce->extension = 131;
+    ce->evtype = 1;
     void *__single data = ((void *__single)(calloc(1, 64)));
-    ev.xcookie.data = data;
+    ce->data = data;
     (void)w;
     mw_put_event(d, &ev);
 
     XEvent a, b;
     XNextEvent(d, &a);
-    CHECK(a.type == GenericEvent && a.xcookie.data == data);
+    XGenericEventCookie *ca = MW_FORGE_PTR(XGenericEventCookie *, &a);
+    CHECK(a.type == GenericEvent && ca->data == data);
     XPutBackEvent(d, &a);
     XNextEvent(d, &b);
-    CHECK(b.type == GenericEvent && b.xcookie.data == data);
-    CHECK(XGetEventData(d, &b.xcookie));
-    CHECK(b.xcookie.data == data);
-    XFreeEventData(d, &b.xcookie);                   /* the only free */
+    XGenericEventCookie *cb = MW_FORGE_PTR(XGenericEventCookie *, &b);
+    CHECK(b.type == GenericEvent && cb->data == data);
+    CHECK(XGetEventData(d, cb));
+    CHECK(cb->data == data);
+    XFreeEventData(d, cb);                   /* the only free */
     /* Taking another event must not free it again. */
     {
         XEvent cm;
-        mw_memset(&cm, 0, sizeof cm);
-        cm.xclient.type = ClientMessage;
-        cm.xclient.window = w;
-        cm.xclient.format = 32;
+        memset(&cm, 0, sizeof cm);
+        XClientMessageEvent *cc = MW_FORGE_PTR(XClientMessageEvent *, &cm);
+        cc->type = ClientMessage;
+        cc->window = w;
+        cc->format = 32;
         mw_put_event(d, &cm);
         XNextEvent(d, &cm);
         CHECK(cm.type == ClientMessage);
     }
- }}
+}
 
 /* XSendEvent must not queue the sender's cookie pointer (the queue would free
  * it), nor read past a struct smaller than XEvent (ASan). */
 static void check_send_event(Display *d, Window w)
-{__unsafe { 
+{
+
     XEvent ev;
-    mw_memset(&ev, 0, sizeof ev);
-    ev.xcookie.type = GenericEvent;
-    ev.xcookie.extension = 131;
-    ev.xcookie.evtype = 1;
-    char not_heap[8];
-    ev.xcookie.data = not_heap;
+    memset(&ev, 0, sizeof ev);
+    XGenericEventCookie *ce = MW_FORGE_PTR(XGenericEventCookie *, &ev);
+    ce->type = GenericEvent;
+    ce->extension = 131;
+    ce->evtype = 1;
+    char *not_heap = malloc(8);
+    if (!not_heap) return;
+    ce->data = not_heap;
     XSendEvent(d, w, False, 0, &ev);
     XSync(d, False);
     XEvent out;
-    while (XCheckTypedEvent(d, GenericEvent, &out))
-        CHECK(out.xcookie.data == NULL);
+    while (XCheckTypedEvent(d, GenericEvent, &out)) {
+        XGenericEventCookie *co = MW_FORGE_PTR(XGenericEventCookie *, &out);
+        CHECK(co->data == NULL);
+    }
     XEvent drop;
     while (XPending(d)) XNextEvent(d, &drop);          /* would free not_heap */
+    free(not_heap);
 
-    XAnyEvent *__single small = ((XAnyEvent *__single)(malloc(sizeof *small)));
-    mw_memset(small, 0, sizeof *small);
+    XAnyEvent *__single _Nullable small_raw =
+        ((XAnyEvent *__single)(malloc(sizeof *small_raw)));
+    if (!small_raw) return;
+    XAnyEvent *small = MW_FORGE_PTR(XAnyEvent *, small_raw);
+    memset(small, 0, sizeof *small);
     small->type = 120;                                 /* unknown extension */
     small->window = w;
-    XSendEvent(d, w, False, 0, (XEvent *)small);
+    XSendEvent(d, w, False, 0, MW_FORGE_PTR(XEvent *, small));
     free(small);
     XSync(d, False);
     while (XPending(d)) XNextEvent(d, &drop);
- }}
+}
 
 /* Offsets near INT_MAX used to wrap the self-copy clamps into a write far
  * outside the pixmap, and the CopyPlane clip into an out-of-bounds read. */
@@ -358,14 +384,18 @@ static void check_clip_rects(Display *d, Window root)
 
 /* XkbAlloc* used to report Success without the room asked for. */
 static void check_xkb_alloc(Display *d)
-{__unsafe { 
+{
+
     XkbDescPtr xkb = XkbGetMap(d, XkbAllClientInfoMask, XkbUseCoreKbd);
     CHECK(xkb != NULL);
     if (!xkb) return;
     CHECK(XkbAllocClientMap(xkb, XkbKeyTypesMask, 8) == Success);
     CHECK(xkb->map && xkb->map->size_types >= 8);
-    if (xkb->map && xkb->map->size_types >= 8)
-        mw_memset(((struct _XkbKeyType *)mw_forge(&((struct _XkbKeyType *__unsafe_indexable)(xkb->map->types))[7])), 0, sizeof ((struct _XkbKeyType *__unsafe_indexable)(xkb->map->types))[7]);   /* ASan */
+    if (xkb->map && xkb->map->size_types >= 8) {
+        struct _XkbKeyType *kt =
+            MW_AT(struct _XkbKeyType, xkb->map->types, 7);
+        memset(kt, 0, sizeof *kt);   /* ASan */
+    }
     CHECK(xkb->map->num_types == 2);      /* existing types kept */
 
     CHECK(XkbAllocServerMap(xkb, XkbKeyActionsMask, 4) == Success);
@@ -374,8 +404,11 @@ static void check_xkb_alloc(Display *d)
 
     CHECK(XkbGetNames(d, XkbKeyNamesMask, xkb) == Success);
     CHECK(xkb->names && xkb->names->keys);
-    if (xkb->names && xkb->names->keys)
-        ((char *__unsafe_indexable)(((struct _XkbKeyNameRec *__unsafe_indexable)(xkb->names->keys))[255].name))[0] = 'A';
+    if (xkb->names && xkb->names->keys) {
+        struct _XkbKeyNameRec *kr =
+            MW_AT(struct _XkbKeyNameRec, xkb->names->keys, 255);
+        *MW_AT(char, kr->name, 0) = 'A';
+    }
 
     CHECK(XkbAllocCompatMap(xkb, XkbSymInterpMask, 3) == Success);
     CHECK(xkb->compat && xkb->compat->sym_interpret &&
@@ -388,44 +421,51 @@ static void check_xkb_alloc(Display *d)
     CHECK(fresh && fresh->map && fresh->map->key_sym_map &&
           fresh->map->syms && fresh->map->modmap);
     if (fresh) XkbFreeKeyboard(fresh, 0, True);
- }}
+}
 
 /* Malformed Render requests: a stop count the request cannot hold used to be
  * read straight past the end of it. */
 static void check_render_requests(Display *d, Window root)
-{__unsafe { 
+{
+
     int op = mw_render_opcode();
     Pixmap pm = XCreatePixmap(d, root, 8, 8, 32);
     Picture pic = XRenderCreatePicture(d, pm,
                       XRenderFindStandardFormat(d, PictStandardARGB32), 0, NULL);
     XSync(d, False);
 
-    xRenderCreateLinearGradientReq *__single lg = ((xRenderCreateLinearGradientReq *__single)((void *)_XGetRequest(d, (unsigned char)op,
-                                            sz_xRenderCreateLinearGradientReq)));
+    char *__single _Nullable rq = _XGetRequest(d, (unsigned char)op,
+                                               sz_xRenderCreateLinearGradientReq);
+    xRenderCreateLinearGradientReq *__single lg = rq ?
+        MW_FORGE_PTR(xRenderCreateLinearGradientReq *, rq) : NULL;
     CHECK(lg != NULL);
     if (lg) {
         lg->renderReqType = X_RenderCreateLinearGradient;
         lg->pid = (CARD32)mw_alloc_id(d);
         lg->nStops = 1u << 20;              /* 12 MiB of stops, none sent */
     }
-    xRenderCreateRadialGradientReq *__single rg = ((xRenderCreateRadialGradientReq *__single)((void *)_XGetRequest(d, (unsigned char)op,
-                                            sz_xRenderCreateRadialGradientReq)));
+    rq = _XGetRequest(d, (unsigned char)op,
+                      sz_xRenderCreateRadialGradientReq);
+    xRenderCreateRadialGradientReq *__single rg = rq ?
+        MW_FORGE_PTR(xRenderCreateRadialGradientReq *, rq) : NULL;
     if (rg) {
         rg->renderReqType = X_RenderCreateRadialGradient;
         rg->pid = (CARD32)mw_alloc_id(d);
         rg->nStops = 0xffffffffu;
     }
     /* Every value bit set, no values carried. */
-    xRenderChangePictureReq *__single cp = ((xRenderChangePictureReq *__single)((void *)_XGetRequest(d, (unsigned char)op,
-                                     sz_xRenderChangePictureReq)));
+    rq = _XGetRequest(d, (unsigned char)op, sz_xRenderChangePictureReq);
+    xRenderChangePictureReq *__single cp = rq ?
+        MW_FORGE_PTR(xRenderChangePictureReq *, rq) : NULL;
     if (cp) {
         cp->renderReqType = X_RenderChangePicture;
         cp->picture = (CARD32)pic;
         cp->mask = 0xffffffffu;
     }
     /* A filter name longer than the request. */
-    xRenderSetPictureFilterReq *__single sf = ((xRenderSetPictureFilterReq *__single)((void *)_XGetRequest(d, (unsigned char)op,
-                                        sz_xRenderSetPictureFilterReq)));
+    rq = _XGetRequest(d, (unsigned char)op, sz_xRenderSetPictureFilterReq);
+    xRenderSetPictureFilterReq *__single sf = rq ?
+        MW_FORGE_PTR(xRenderSetPictureFilterReq *, rq) : NULL;
     if (sf) {
         sf->renderReqType = X_RenderSetPictureFilter;
         sf->picture = (CARD32)pic;
@@ -440,7 +480,7 @@ static void check_render_requests(Display *d, Window root)
     CHECK(pixel_at(d, pm, 4, 4) == 0x00ff00);
     XRenderFreePicture(d, pic);
     XFreePixmap(d, pm);
- }}
+}
 
 /* A title larger than libwayland's message buffer used to abort the whole
  * connection (xterm titles are settable by remote output). */
@@ -472,7 +512,8 @@ static void check_long_title(Display *d, Window root)
 /* XReparentWindow into a child used to leave popups anchored to the old
  * toplevel pointing at it once it was destroyed. */
 static void check_reparent_popup(Display *d, Window root)
-{__unsafe { 
+{
+
     Window top = XCreateSimpleWindow(d, root, 0, 0, 100, 100, 0, 0, 0xffffff);
     XMapWindow(d, top);
     XSync(d, False);
@@ -502,7 +543,7 @@ static void check_reparent_popup(Display *d, Window root)
     XDestroyWindow(d, pop);
     XDestroyWindow(d, holder);
     XSync(d, False);
- }}
+}
 
 /* The XCB connection is a dead one: no display name is resolved (the old
  * "mw-invalid:0" went to DNS and could reach a remote X server) and no socket

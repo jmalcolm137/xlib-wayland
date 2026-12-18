@@ -31,7 +31,6 @@
    3 tests/test_conformance_render_xim.c
    5 tests/test_conformance_x11_core.c
    1 tests/test_popup.c
-   7 tests/test_security.c
    3 tests/test_xcursor_xft.c
    1 tests/test_xutil.c
    2 tools/hc.h

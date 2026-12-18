@@ -10,6 +10,13 @@ XkbDescPtr _Nullable XkbGetMap(Display *dpy, unsigned int which, unsigned int de
 Bool XkbTranslateKeyCode(XkbDescPtr xkb, KeyCode keycode, unsigned int mods,
                          unsigned int *mods_rtrn, KeySym *keysym_rtrn);
 
+Status XkbAllocClientMap(XkbDescPtr xkb, unsigned int which,
+                         unsigned int nTypes);
+Status XkbAllocServerMap(XkbDescPtr xkb, unsigned int which,
+                         unsigned int nActions);
+Status XkbGetNames(Display *dpy, unsigned int which, XkbDescPtr desc);
+Status XkbAllocCompatMap(XkbDescPtr xkb, unsigned int which,
+                         unsigned int nInterpret);
 Status XkbAllocControls(XkbDescPtr xkb, unsigned int which);
 Status XkbAllocNames(XkbDescPtr xkb, unsigned int which, int nTotalRG,
                      int nTotalAliases);

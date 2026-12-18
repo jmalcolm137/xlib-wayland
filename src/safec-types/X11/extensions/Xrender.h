@@ -2,6 +2,11 @@
 #include_next <X11/extensions/Xrender.h>
 #ifdef __SAFE_C__
 #pragma clang safe_c types
+XRenderPictFormat *_Nullable XRenderFindStandardFormat(Display *dpy,
+                                                       int format);
+void XRenderFillRectangle(Display *dpy, int op, Picture dst,
+                          _Xconst XRenderColor *color, int x, int y,
+                          unsigned int width, unsigned int height);
 XRenderPictFormat *_Nullable XRenderFindVisualFormat(Display *dpy,
                                                      _Xconst Visual *visual);
 Picture XRenderCreatePicture(Display *dpy, Drawable drawable,
