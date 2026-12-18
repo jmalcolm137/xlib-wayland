@@ -1350,7 +1350,7 @@ bool      mw_broker_convert(Display *d, Atom selection, Atom target,
 /* Capture the property an owner writes while servicing a broker request.
  * Returns true when the write was ours (the serve proxy window). */
 bool      mw_broker_capture_prop(Display *d, Window w, Atom property, Atom type,
-                                 int format, const unsigned char *data,
+                                 int format, const unsigned char *_Nullable data,
                                  unsigned long nitems);
 /* Complete a serve when the owner's SelectionNotify arrives.  Returns true when
  * the event was ours and should not be queued. */
@@ -1361,9 +1361,10 @@ bool      mw_broker_serve_notify(Display *d, XSelectionEvent *se);
  * top-level window (and that dtstyle's Style Manager reads) are invisible to the
  * rest.  Enabled with XLIB_WAYLAND_SHARE_PROPERTIES (comma-separated prefixes). */
 void      mw_smprop_publish(Display *d, Atom prop, Atom type, int format,
-                            const unsigned char *data, unsigned long nitems);
+                            const unsigned char *_Nullable data, unsigned long nitems);
 bool      mw_smprop_lookup(Display *d, Atom prop, Atom *type, int *format,
-                           unsigned long *nitems, unsigned char *_Unchecked *data);
+                           unsigned long *nitems,
+                           unsigned char *_Unchecked _Nullable *data);
 bool      mw_smprop_is_shared(Display *d, Atom prop);
 /* Hidden local window standing in for the session manager's window. */
 Window    mw_smprop_proxy_window(Display *d);

@@ -136,7 +136,7 @@ void mw_cde_before_prop_get(Display *d, MwWindow *win, Atom property)
  }
 
 void mw_cde_patch_smprop(Display *d, Atom property, int format,
-                         unsigned long nitems, unsigned char *data)
+                         unsigned long nitems, unsigned char *_Nullable data)
 {
 #if MW_ENABLE_CDE
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));

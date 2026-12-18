@@ -23,7 +23,7 @@ void mw_cde_before_prop_get(Display *d, MwWindow *win, Atom property);
 
 /* Hook called after reading a shared SM property (patches _DT_SM_WINDOW_INFO). */
 void mw_cde_patch_smprop(Display *d, Atom property, int format,
-                         unsigned long nitems, unsigned char *data);
+                         unsigned long nitems, unsigned char *_Nullable data);
 
 /* Hook deciding whether a shared SM property is complete enough to expose. */
 bool mw_cde_smprop_ready(const char *__null_terminated pname,

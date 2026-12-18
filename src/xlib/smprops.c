@@ -90,7 +90,7 @@ bool mw_smprop_is_shared(Display *d, Atom prop)
 
 
 void mw_smprop_publish(Display *d, Atom prop, Atom type, int format,
-                       const unsigned char *data, unsigned long nitems)
+                       const unsigned char *_Nullable data, unsigned long nitems)
 {__unsafe { 
     if (!data || !mw_smprop_is_shared(d, prop)) return;
     if (format != 8 && format != 16 && format != 32) return;
@@ -199,7 +199,8 @@ static bool smp_has(const char *__null_terminated text,
 
 /* Look up a shared property.  On success the caller owns *data (XFree it). */
 bool mw_smprop_lookup(Display *d, Atom prop, Atom *type, int *format,
-                      unsigned long *nitems, unsigned char *_Unchecked *data)
+                      unsigned long *nitems,
+                      unsigned char *_Unchecked _Nullable *data)
 {__unsafe { 
     if (!mw_smprop_is_shared(d, prop)) return false;
     const char *__single pname = mw_cstr(XGetAtomName(d, prop));

@@ -732,7 +732,7 @@ static void serve_read(Display *d)
 /* The owner's converter wrote the property: capture it. */
 /* Copies raw property payload bytes into the pending broker reply. */
 bool mw_broker_capture_prop(Display *d, Window w, Atom property, Atom type,
-                            int format, const unsigned char *data,
+                            int format, const unsigned char *_Nullable data,
                             unsigned long nitems)
 {
     MwBroker *__single b = ((MwBroker *__single)(MWD(d)->broker));

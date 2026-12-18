@@ -48,6 +48,12 @@ static void atom_name_set(XDisplayImpl *dp, int i,
 
 /* Format-32 Xlib property data is a legacy long array carried behind the
  * ABI's unsigned char* data pointer; recover the typed view here. */
+#if defined(__BYTE_ORDER__) && defined(__ORDER_BIG_ENDIAN__)
+#define ATOM_HOST_BIG_ENDIAN (__BYTE_ORDER__ == __ORDER_BIG_ENDIAN__)
+#else
+#define ATOM_HOST_BIG_ENDIAN 0
+#endif
+
 static const long *__counted_by(n) prop_long_view(const unsigned char *data,
                                                   unsigned long n)
 {
@@ -526,7 +532,7 @@ static void prop_notify(Display *d, MwWindow *win, Atom a, int state)
  * prepend/append buffers and forwards raw property bytes; audited boundary. */
 int XChangeProperty(Display *d, Window w, Atom property, Atom type, int format,
                     int mode, _Xconst unsigned char *data, int nelements)
-{__unsafe { 
+{
     MwWindow *__single win = ((MwWindow *__single)(mw_window(d, w)));
     if (!win) {
         mw_bad_resource(d, BadWindow, X_ChangeProperty, w);
@@ -541,7 +547,7 @@ int XChangeProperty(Display *d, Window w, Atom property, Atom type, int format,
      * server leaves the property alone (and the old data has a different
      * unit size, so merging would read past it). */
     if (mode == PropModePrepend || mode == PropModeAppend) {
-        MwProp *__single old = ((MwProp *__single)(mw_get_prop(d, win, property)));
+        MwProp *__single _Nullable old = mw_get_prop(d, win, property);
         if (old && (old->type != type || old->format != format)) {
             mw_deliver_error(d, BadMatch, X_ChangeProperty, 0, w, 0);
             return 1;
@@ -558,7 +564,7 @@ int XChangeProperty(Display *d, Window w, Atom property, Atom type, int format,
      * {Window windowId; long lockLevel;} was stored as [windowId_low,
      * windowId_high], so the locked window looked like window 0 and Cut could
      * never take the clipboard lock. */
-    unsigned char *__single packed = ((unsigned char *__single)(NULL));
+    unsigned char *__single _Nullable packed = NULL;
     if (format == 32 && data && nelements > 0) {
         if ((size_t)nelements > SIZE_MAX / 4) {
             mw_bad_alloc(d, X_ChangeProperty);
@@ -569,10 +575,14 @@ int XChangeProperty(Display *d, Window w, Atom property, Atom type, int format,
             mw_bad_alloc(d, X_ChangeProperty);
             return 0;
         }
-        const long *__single src = ((const long *__single)((const long *)data));
+        const long *src = prop_long_view(data, (unsigned long)nelements);
         for (int i = 0; i < nelements; i++) {
-            uint32_t v = (uint32_t)(unsigned long)((const long *__unsafe_indexable)(src))[i];
-            mw_memcpy(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(packed)) + ((size_t)i * 4)))), &v, 4);
+            uint32_t v = (uint32_t)(unsigned long)src[i];
+            for (size_t j = 0; j < 4; j++) {
+                size_t bj = (size_t)i * 4 + (ATOM_HOST_BIG_ENDIAN ? 3 - j : j);
+                *MW_AT(unsigned char, packed, bj) =
+                    (unsigned char)(v >> (8 * j));
+            }
         }
         data = packed;
     }
@@ -580,7 +590,7 @@ int XChangeProperty(Display *d, Window w, Atom property, Atom type, int format,
     if (mode == PropModeReplace) {
         mw_set_prop(d, win, property, type, format, data, nelements);
     } else if (mode == PropModePrepend || mode == PropModeAppend) {
-        MwProp *__single old = ((MwProp *__single)(mw_get_prop(d, win, property)));
+        MwProp *__single _Nullable old = mw_get_prop(d, win, property);
         size_t unit = format == 8 ? 1 : format == 16 ? 2 : 4;
         unsigned long oldn = old ? old->nitems : 0;
         unsigned long addn = (unsigned long)nelements;
@@ -590,21 +600,33 @@ int XChangeProperty(Display *d, Window w, Atom property, Atom type, int format,
             return 0;
         }
         size_t total_bytes = (size_t)(oldn + addn) * unit;
-        unsigned char *__single buf = ((unsigned char *__single)(total_bytes ? malloc(total_bytes) : NULL));
+        unsigned char *__single _Nullable buf = NULL;
+        if (total_bytes) buf = malloc(total_bytes);
         if (total_bytes && !buf) {
             free(packed);
             mw_bad_alloc(d, X_ChangeProperty);
             return 0;
         }
+        size_t add_bytes = (size_t)addn * unit;
+        size_t old_bytes = (size_t)oldn * unit;
         if (mode == PropModePrepend) {
-            if (data && addn) mw_memcpy(buf, data, (size_t)addn * unit);
+            if (data && addn)
+                for (size_t i = 0; i < add_bytes; i++)
+                    *MW_AT(unsigned char, buf, i) =
+                        *MW_AT(const unsigned char, data, i);
             if (old && old->data && oldn)
-                mw_memcpy(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(buf)) + ((size_t)addn * unit)))), old->data, (size_t)oldn * unit);
+                for (size_t i = 0; i < old_bytes; i++)
+                    *MW_AT(unsigned char, buf, add_bytes + i) =
+                        *MW_AT(const unsigned char, old->data, i);
         } else {
             if (old && old->data && oldn)
-                mw_memcpy(buf, old->data, (size_t)oldn * unit);
+                for (size_t i = 0; i < old_bytes; i++)
+                    *MW_AT(unsigned char, buf, i) =
+                        *MW_AT(const unsigned char, old->data, i);
             if (data && addn)
-                mw_memcpy(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(buf)) + ((size_t)oldn * unit)))), data, (size_t)addn * unit);
+                for (size_t i = 0; i < add_bytes; i++)
+                    *MW_AT(unsigned char, buf, old_bytes + i) =
+                        *MW_AT(const unsigned char, data, i);
         }
         mw_set_prop(d, win, property, type, format, buf, oldn + addn);
         free(buf);
@@ -614,7 +636,7 @@ int XChangeProperty(Display *d, Window w, Atom property, Atom type, int format,
      * (packed is still live here). */
     /* With Append/Prepend the value is the merged property, not the piece
      * just added (the other processes would otherwise see only that). */
-    MwProp *__single now = ((MwProp *__single)(mw_get_prop(d, win, property)));
+    MwProp *__single _Nullable now = mw_get_prop(d, win, property);
     const unsigned char *__single val = ((const unsigned char *__single)(now ? now->data : data));
     unsigned long nval = now ? now->nitems : (unsigned long)nelements;
     mw_broker_capture_prop(d, w, property, type, format, val, nval);
@@ -631,7 +653,7 @@ int XChangeProperty(Display *d, Window w, Atom property, Atom type, int format,
     prop_notify(d, win, property, PropertyNewValue);
     mw_window_props_changed(d, win, property);
     return 1;
- }}
+}
 
 /* Legacy property response codec: walks offsets/counts, widens format-32
  * words into caller-owned long arrays and returns raw property bytes. */
@@ -640,7 +662,7 @@ int XGetWindowProperty(Display *d, Window w, Atom property, long long_offset,
                        Atom *actual_type_return, int *actual_format_return,
                        unsigned long *nitems_return, unsigned long *bytes_after_return,
                        unsigned char *_Nullable *prop_return)
-{__unsafe { 
+{
     MwWindow *__single win = ((MwWindow *__single)(mw_window(d, w)));
     if (!win) {
         mw_bad_resource(d, BadWindow, X_GetProperty, w);
@@ -652,14 +674,15 @@ int XGetWindowProperty(Display *d, Window w, Atom property, long long_offset,
      * the root and on the stand-in for the manager's window only, and through
      * the same offset/length/type logic as a local property (below). */
     MwProp shared;
-    MwProp *__single p = ((MwProp *__single)(mw_get_prop(d, win, property)));
+    memset(&shared, 0, sizeof shared);
+    MwProp *__single _Nullable p = mw_get_prop(d, win, property);
     bool from_store = false;
     if (!p && (!win->parent || (MWD(d)->sm_window != None &&
                                 win->id == MWD(d)->sm_window))) {
-        Atom st = None; int sf = 0; unsigned long sn = 0; unsigned char *__single sd = ((unsigned char *__single)(NULL));
+        Atom st = None; int sf = 0; unsigned long sn = 0;
+        unsigned char *__single _Nullable sd = NULL;
         if (mw_smprop_lookup(d, property, &st, &sf, &sn, &sd)) {
             mw_cde_patch_smprop(d, property, sf, sn, sd);
-            mw_memset(&shared, 0, sizeof shared);
             shared.atom = property;
             shared.type = st;
             shared.format = sf;
@@ -717,22 +740,31 @@ int XGetWindowProperty(Display *d, Window w, Atom property, long long_offset,
         max_items = (ll >= avail) ? avail : (ll * 4 / unit);
     }
     unsigned long nret = avail < max_items ? avail : max_items;
-    unsigned char *__single out = ((unsigned char *__single)(NULL));
+    unsigned char *__single _Nullable out = NULL;
     if (prop_return) {
         if (nret > 0) {
             if (p->format == 32) {
-                long *__single lout = ((long *__single)(malloc((size_t)nret * sizeof(long))));
+                long *__single lout = malloc((size_t)nret * sizeof(long));
                 if (!lout) { rc = BadAlloc; goto done; }
                 for (unsigned long i = 0; i < nret; i++) {
-                    uint32_t v;
-                    mw_memcpy(&v, ((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(p->data)) + ((start + i) * 4)))), 4);
-                    ((long *__unsafe_indexable)(lout))[i] = (long)v;
+                    size_t off = (start + i) * 4;
+                    uint32_t v = 0;
+                    for (size_t j = 0; j < 4; j++) {
+                        size_t bj = off + (ATOM_HOST_BIG_ENDIAN ? j : 3 - j);
+                        v = (v << 8) |
+                            (uint32_t)*MW_AT(const unsigned char, p->data, bj);
+                    }
+                    *MW_AT(long, lout, i) = (long)v;
                 }
                 out = (unsigned char *)lout;
             } else {
                 out = calloc(1, nret * unit + unit);
                 if (!out) { rc = BadAlloc; goto done; }
-                mw_memcpy(out, ((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(p->data)) + (start * unit)))), nret * unit);
+                size_t off = start * unit;
+                size_t len = (size_t)nret * unit;
+                for (size_t i = 0; i < len; i++)
+                    *MW_AT(unsigned char, out, i) =
+                        *MW_AT(const unsigned char, p->data, off + i);
             }
         } else {
             /* Real libX11 allocates at least 1 NUL byte for an existing
@@ -755,7 +787,7 @@ int XGetWindowProperty(Display *d, Window w, Atom property, long long_offset,
 done:
     if (from_store) free(shared.data);
     return rc;
- }}
+}
 
 int XDeleteProperty(Display *d, Window w, Atom property)
 {
