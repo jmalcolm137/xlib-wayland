@@ -120,6 +120,19 @@ char *_Nullable XScreenResourceString(Screen *screen);
 int XInternalConnectionNumbers(Display *dpy,
                                int *_Nullable *_Nullable fd, int *_Nullable n);
 int XNextEvent(Display *dpy, XEvent *event_return);
+int XCheckIfEvent(Display *dpy, XEvent *event_return,
+                  Bool (*pred)(Display *, XEvent *, XPointer), XPointer arg);
+int XIfEvent(Display *dpy, XEvent *event_return,
+             Bool (*pred)(Display *, XEvent *, XPointer), XPointer arg);
+int XCheckTypedEvent(Display *dpy, int type, XEvent *event_return);
+int XCheckMaskEvent(Display *dpy, long mask, XEvent *event_return);
+int XPutBackEvent(Display *dpy, XEvent *event);
+int XMoveResizeWindow(Display *dpy, Window w, int x, int y,
+                      unsigned int width, unsigned int height);
+int XMapSubwindows(Display *dpy, Window w);
+int XSetInputFocus(Display *dpy, Window focus, int revert_to, Time time);
+int XGetInputFocus(Display *dpy, Window *focus_return, int *revert_to_return);
+
 int XSendEvent(Display *dpy, Window w, Bool propagate, long event_mask,
                XEvent *event_send);
 int XGetErrorText(Display *dpy, int code, char *buffer, int length);

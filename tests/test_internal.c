@@ -35,112 +35,135 @@ static Bool any_event(Display *d, XEvent *e, XPointer a)
 {
  (void)d; (void)e; (void)a; return True;
  }
+static const XAnyEvent *ev_any(const XEvent *e)
+{
+    return MW_FORGE_PTR(const XAnyEvent *, e);
+}
+static XClientMessageEvent *ev_client(XEvent *e)
+{
+    return MW_FORGE_PTR(XClientMessageEvent *, e);
+}
+static XExposeEvent *ev_expose(XEvent *e)
+{
+    return MW_FORGE_PTR(XExposeEvent *, e);
+}
+static XConfigureEvent *ev_configure(XEvent *e)
+{
+    return MW_FORGE_PTR(XConfigureEvent *, e);
+}
 
 static void drain(Display *d)
-{__unsafe { 
+{
     XEvent ev;
     XSync(d, False);
     while (XCheckIfEvent(d, &ev, any_event, NULL)) {}
- }}
+}
 
 static void put_client_message(Display *d, Window w, long tag)
-{__unsafe { 
-    XEvent ev;
-    mw_memset(&ev, 0, sizeof ev);
-    ev.xclient.type = ClientMessage;
-    ev.xclient.window = w;
-    ev.xclient.format = 32;
-    ((long *__unsafe_indexable)(ev.xclient.data.l))[0] = tag;
-    mw_put_event(d, &ev);
- }}
+{
+    XClientMessageEvent ev;
+    memset(&ev, 0, sizeof ev);
+    ev.type = ClientMessage;
+    ev.window = w;
+    ev.format = 32;
+    ev.data.l[0] = tag;
+    mw_put_event(d, MW_FORGE_PTR(XEvent *, &ev));
+}
 
 static void put_expose(Display *d, Window w, int x, int y, int wd, int ht,
                        int count, Bool send)
-{__unsafe { 
-    XEvent ev;
-    mw_memset(&ev, 0, sizeof ev);
-    ev.xexpose.type = Expose;
-    ev.xexpose.window = w;
-    ev.xexpose.x = x; ev.xexpose.y = y;
-    ev.xexpose.width = wd; ev.xexpose.height = ht;
-    ev.xexpose.count = count;
-    ev.xexpose.send_event = send;
-    mw_put_event(d, &ev);
- }}
+{
+    XExposeEvent ev;
+    memset(&ev, 0, sizeof ev);
+    ev.type = Expose;
+    ev.window = w;
+    ev.x = x; ev.y = y;
+    ev.width = wd; ev.height = ht;
+    ev.count = count;
+    ev.send_event = send;
+    mw_put_event(d, MW_FORGE_PTR(XEvent *, &ev));
+}
 
 static Bool is_tag(Display *d, XEvent *e, XPointer a)
-{__unsafe { 
+{
     (void)d;
-    return e->type == ClientMessage && ((long *__unsafe_indexable)(e->xclient.data.l))[0] == (long)a;
- }}
+    return ev_any(e)->type == ClientMessage &&
+           MW_FORGE_PTR(const XClientMessageEvent *, e)->data.l[0] == (long)a;
+}
 
 /* QLength() reads dp->qlen directly; every way of taking an event out of the
  * queue has to keep it equal to the real count. */
 static void check_queue_length(Display *d, Window w)
-{__unsafe { 
+{
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     drain(d);
     for (long i = 0; i < 6; i++) put_client_message(d, w, i);
-    CHECK(QLength(d) == 6);
+    CHECK(dp->qlen == 6);
     XEvent ev;
-    CHECK(XCheckIfEvent(d, &ev, is_tag, (XPointer)3) && ev.xclient.data.l[0] == 3);
-    CHECK(QLength(d) == 5 && dp->qcount == 5);
-    CHECK(XCheckTypedEvent(d, ClientMessage, &ev) && ev.xclient.data.l[0] == 0);
-    CHECK(QLength(d) == 4);
+    CHECK(XCheckIfEvent(d, &ev, is_tag, MW_FORGE_PTR(XPointer, 3)) &&
+          ev_client(&ev)->data.l[0] == 3);
+    CHECK(dp->qlen == 5 && dp->qcount == 5);
+    CHECK(XCheckTypedEvent(d, ClientMessage, &ev) &&
+          ev_client(&ev)->data.l[0] == 0);
+    CHECK(dp->qlen == 4);
     CHECK(XCheckTypedWindowEvent(d, w, ClientMessage, &ev));
-    CHECK(QLength(d) == 3);
-    CHECK(XIfEvent(d, &ev, is_tag, (XPointer)5) && ev.xclient.data.l[0] == 5);
-    CHECK(QLength(d) == 2);
+    CHECK(dp->qlen == 3);
+    CHECK(XIfEvent(d, &ev, is_tag, MW_FORGE_PTR(XPointer, 5)) &&
+          ev_client(&ev)->data.l[0] == 5);
+    CHECK(dp->qlen == 2);
     /* The remaining order is preserved: 2, 4. */
     XNextEvent(d, &ev);
-    CHECK(ev.xclient.data.l[0] == 2 && QLength(d) == 1);
+    CHECK(ev_client(&ev)->data.l[0] == 2 && dp->qlen == 1);
     XNextEvent(d, &ev);
-    CHECK(ev.xclient.data.l[0] == 4 && QLength(d) == 0);
+    CHECK(ev_client(&ev)->data.l[0] == 4 && dp->qlen == 0);
 
     /* A mask of 0 matches nothing (libX11), so it must not take events. */
     put_client_message(d, w, 9);
     put_expose(d, w, 0, 0, 1, 1, 0, False);
     CHECK(!XCheckMaskEvent(d, 0, &ev));
-    CHECK(XCheckMaskEvent(d, ExposureMask, &ev) && ev.type == Expose);
-    CHECK(QLength(d) == 1);
+    CHECK(XCheckMaskEvent(d, ExposureMask, &ev) &&
+          ev_any(&ev)->type == Expose);
+    CHECK(dp->qlen == 1);
     drain(d);
- }}
+}
 
 /* XPutBackEvent on a full queue: the event goes to the head exactly once. */
 static void check_put_back(Display *d, Window w)
-{__unsafe { 
+{
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     drain(d);
     int cap = dp->qcap;
     for (long i = 0; i < cap; i++) put_client_message(d, w, i);
     CHECK(dp->qcount == cap);
     XEvent ev;
-    mw_memset(&ev, 0, sizeof ev);
-    ev.xclient.type = ClientMessage;
-    ev.xclient.window = w;
-    ((long *__unsafe_indexable)(ev.xclient.data.l))[0] = -1;
+    memset(&ev, 0, sizeof ev);
+    XClientMessageEvent *cm = ev_client(&ev);
+    cm->type = ClientMessage;
+    cm->window = w;
+    cm->data.l[0] = -1;
     XPutBackEvent(d, &ev);
-    CHECK(dp->qcount == cap + 1 && QLength(d) == cap + 1);
+    CHECK(dp->qcount == cap + 1 && dp->qlen == cap + 1);
     XNextEvent(d, &ev);
-    CHECK(ev.xclient.data.l[0] == -1);
+    CHECK(ev_client(&ev)->data.l[0] == -1);
     int dup = 0, n = 0;
     long last = -1;
     bool ordered = true;
     while (XCheckIfEvent(d, &ev, any_event, NULL)) {
-        if (ev.type != ClientMessage) continue;
-        if (((long *__unsafe_indexable)(ev.xclient.data.l))[0] == -1) dup++;
-        if (((long *__unsafe_indexable)(ev.xclient.data.l))[0] != last + 1) ordered = false;
-        last = ((long *__unsafe_indexable)(ev.xclient.data.l))[0];
+        if (ev_any(&ev)->type != ClientMessage) continue;
+        long tag = ev_client(&ev)->data.l[0];
+        if (tag == -1) dup++;
+        if (tag != last + 1) ordered = false;
+        last = tag;
         n++;
     }
     CHECK(dup == 0 && n == cap && ordered);
- }}
+}
 
 /* Expose coalescing must keep every area: the merged event covers the union
  * (bounding box) of what was queued.  Exposes sent by a client are not
  * merged. */
 static void check_expose_coalescing(Display *d, Window w)
-{__unsafe { 
+{
     drain(d);
     put_expose(d, w, 0, 0, 10, 10, 1, False);
     put_expose(d, w, 50, 60, 10, 10, 0, False);   /* disjoint, same size */
@@ -149,9 +172,10 @@ static void check_expose_coalescing(Display *d, Window w)
     int n = 0;
     while (XCheckTypedWindowEvent(d, w, Expose, &ev)) {
         n++;
-        CHECK(ev.xexpose.x == 0 && ev.xexpose.y == 0);
-        CHECK(ev.xexpose.width == 60 && ev.xexpose.height == 70);
-        CHECK(ev.xexpose.count == 0);
+        XExposeEvent *xe = ev_expose(&ev);
+        CHECK(xe->x == 0 && xe->y == 0);
+        CHECK(xe->width == 60 && xe->height == 70);
+        CHECK(xe->count == 0);
     }
     CHECK(n == 1);
 
@@ -160,12 +184,12 @@ static void check_expose_coalescing(Display *d, Window w)
     n = 0;
     while (XCheckTypedWindowEvent(d, w, Expose, &ev)) n++;
     CHECK(n == 2);
- }}
+}
 
 /* A parent selecting SubstructureNotify gets its own copy of a child's
  * ConfigureNotify (event = parent); it must not be merged into the child's. */
 static void check_configure_notify(Display *d, Window root)
-{__unsafe { 
+{
     Window p = XCreateSimpleWindow(d, root, 0, 0, 100, 100, 0, 0, 0);
     Window c = XCreateSimpleWindow(d, p, 0, 0, 10, 10, 0, 0, 0);
     XSelectInput(d, p, SubstructureNotifyMask);
@@ -176,15 +200,16 @@ static void check_configure_notify(Display *d, Window root)
     XEvent ev;
     int to_parent = 0, to_child = 0;
     while (XCheckTypedEvent(d, ConfigureNotify, &ev)) {
-        CHECK(ev.xconfigure.window == c);
-        if (ev.xconfigure.event == p) to_parent++;
-        if (ev.xconfigure.event == c) to_child++;
-        CHECK(ev.xconfigure.width == 25 && ev.xconfigure.x == 5);
+        XConfigureEvent *xc = ev_configure(&ev);
+        CHECK(xc->window == c);
+        if (xc->event == p) to_parent++;
+        if (xc->event == c) to_child++;
+        CHECK(xc->width == 25 && xc->x == 5);
     }
     CHECK(to_parent == 1 && to_child == 1);
     XDestroyWindow(d, p);
     drain(d);
- }}
+}
 
 static void check_window_tree(Display *d, Window root)
 {
@@ -239,7 +264,7 @@ static void check_window_tree(Display *d, Window root)
 
 /* XSetInputFocus reports the change with FocusOut / FocusIn. */
 static void check_focus_events(Display *d, Window root)
-{__unsafe { 
+{
     Window top = XCreateSimpleWindow(d, root, 0, 0, 100, 100, 0, 0, 0);
     Window a = XCreateSimpleWindow(d, top, 0, 0, 10, 10, 0, 0, 0);
     Window b = XCreateSimpleWindow(d, top, 20, 0, 10, 10, 0, 0, 0);
@@ -258,7 +283,7 @@ static void check_focus_events(Display *d, Window root)
     CHECK(f == b);
     XDestroyWindow(d, top);
     drain(d);
- }}
+}
 
 /* _XRead32's length is in wire bytes (libXi/libXrandr pass nCrtcs << 2); the
  * buffer holds len/4 longs.  It used to write len longs. */
