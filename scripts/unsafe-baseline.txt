@@ -9,7 +9,7 @@
   13 src/xlib/atom.c
   11 src/xlib/broker.c
    4 src/xlib/cde.c
-   6 src/xlib/compat.c
+   1 src/xlib/compat.c
    1 src/xlib/context.c
    2 src/xlib/cursor.c
    4 src/xlib/display.c

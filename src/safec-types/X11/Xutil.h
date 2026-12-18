@@ -72,6 +72,17 @@ int XSetStandardProperties(Display *d, Window w,
                            char *__null_terminated _Nullable *__counted_by_or_null(argc) argv,
                            int argc, XSizeHints *hints);
 XIconSize *_Nullable XAllocIconSize(void);
+Status XGetIconSizes(Display *dpy, Window w,
+                      XIconSize *_Nullable *size_list_return, int *count_return);
+Status XGetRGBColormaps(Display *dpy, Window w,
+                        XStandardColormap *_Nullable *stdcmap_return,
+                        int *count_return, Atom property);
+int XSetIconSizes(Display *dpy, Window w,
+                  XIconSize *__counted_by_or_null(count) size_list, int count);
+void XSetRGBColormaps(Display *dpy, Window w,
+                      XStandardColormap *__counted_by_or_null(count) stdcmaps,
+                      int count, Atom property);
+
 XVisualInfo *_Nullable XGetVisualInfo(Display *d, long vinfo_mask,
                                       XVisualInfo *vinfo, int *nitems);
 Bool XEqualRegion(Region r1, Region r2);
@@ -84,4 +95,6 @@ int XXorRegion(Region sra, Region srb, Region dr);
 void XFreeStringList(char **__null_terminated _Nullable list);
 Status XStringListToTextProperty(char *__null_terminated _Nullable *__counted_by(count) list,
                                  int count, XTextProperty *text_prop_return);
+Status XTextPropertyToStringList(XTextProperty *tp, char **_Nullable *list_rtrn,
+                                     int *count_rtrn);
 #endif

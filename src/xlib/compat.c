@@ -26,26 +26,29 @@ int XSelectInput(Display *d, Window w, long event_mask)
 int XSetNormalHints(Display *d, Window w, XSizeHints *hints)
 {  XSetWMNormalHints(d, w, hints); return 1;  }
 
-void XSetRGBColormaps(Display *d, Window w, XStandardColormap *cmaps, int count,
+void XSetRGBColormaps(Display *d, Window w, XStandardColormap *__counted_by_or_null(count) cmaps, int count,
                       Atom property)
-{__unsafe {  XChangeProperty(d, w, property, XA_RGB_COLOR_MAP, 32, PropModeReplace,
-                         (unsigned char *)cmaps,
-                         count * (int)(sizeof(XStandardColormap) / sizeof(long)));  }}
+{
+    XChangeProperty(d, w, property, XA_RGB_COLOR_MAP, 32, PropModeReplace,
+                    MW_FORGE_PTR(const unsigned char *, cmaps),
+                    count * (int)(sizeof(XStandardColormap) / sizeof(long)));
+}
 
-Status XGetRGBColormaps(Display *d, Window w, XStandardColormap **cmaps,
+Status XGetRGBColormaps(Display *d, Window w, XStandardColormap *_Nullable *cmaps,
                         int *count, Atom property)
-{__unsafe { 
-    Atom at; int af; unsigned long ni, ba; unsigned char *__single data = ((unsigned char *__single)(NULL));
+{
+    Atom at; int af; unsigned long ni, ba;
+    unsigned char *__single _Nullable data = NULL;
     if (XGetWindowProperty(d, w, property, 0, 0x7fffffff, False, XA_RGB_COLOR_MAP,
                            &at, &af, &ni, &ba, &data) != Success || !data ||
         af != 32) {
         free(data);
         *cmaps = NULL; *count = 0; return 0;
     }
-    *cmaps = (XStandardColormap *)data;
+    *cmaps = MW_FORGE_PTR(XStandardColormap *, data);
     *count = (int)(ni / (sizeof(XStandardColormap) / sizeof(long)));
     return 1;
- }}
+}
 
 /* Text property conversion reads/writes the raw NUL-separated XTextProperty
  * value blob and its caller-supplied string list pointers; keep these
@@ -56,9 +59,9 @@ Status XGetRGBColormaps(Display *d, Window w, XStandardColormap **cmaps,
  * Display, so STRING is the only encoding they can recognise -- exactly the
  * limitation the reference implementation has.  xterm uses the pair to parse
  * text it has just read back off a property. */
-Status XTextPropertyToStringList(XTextProperty *tp, char ***list_rtrn,
+Status XTextPropertyToStringList(XTextProperty *tp, char **_Nullable *list_rtrn,
                                  int *count_rtrn)
-{__unsafe { 
+{
     if (!list_rtrn || !count_rtrn) return 0;
     *list_rtrn = NULL;
     *count_rtrn = 0;
@@ -75,28 +78,34 @@ Status XTextPropertyToStringList(XTextProperty *tp, char ***list_rtrn,
      * NULs + 1, so "foo" from XStoreName is one string, not none). */
     int count = 1;
     for (unsigned long i = 0; i < tp->nitems; i++)
-        if (((unsigned char *__unsafe_indexable)(tp->value))[i] == 0) count++;
+        if (*MW_AT(const unsigned char, tp->value, i) == 0) count++;
     char **__single v = ((char **__single)(calloc((size_t)count + 1, sizeof(char *))));
     if (!v) return 0;
     int n = 0;
     unsigned long start = 0;
     for (unsigned long i = 0; i <= tp->nitems; i++) {
-        if (i < tp->nitems && ((unsigned char *__unsafe_indexable)(tp->value))[i] != 0) continue;
+        if (i < tp->nitems && *MW_AT(const unsigned char, tp->value, i) != 0) continue;
         if (i == tp->nitems && start == i && i != 0) break;   /* ended in NUL */
         size_t len = i - start;
-        ((char * *__unsafe_indexable)(v))[n] = malloc(len + 1);
-        if (!((char * *__unsafe_indexable)(v))[n]) { XFreeStringList(v); return 0; }
-        mw_memcpy(((char * *__unsafe_indexable)(v))[n], ((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(tp->value)) + (start)))), len);
-        ((char *__unsafe_indexable)(((char * *__unsafe_indexable)(v))[n]))[len] = 0;
+        char *__single _Nullable s = malloc(len + 1);
+        if (!s) {
+            for (int j = 0; j < n; j++) free(*MW_AT(char *, v, j));
+            free(v);
+            return 0;
+        }
+        *MW_AT(char *, v, n) = s;
+        for (size_t k = 0; k < len; k++)
+            *MW_AT(char, s, k) = (char)*MW_AT(const unsigned char, tp->value, start + k);
+        *MW_AT(char, s, len) = 0;
         n++;
         start = i + 1;
     }
-    ((char * *__unsafe_indexable)(v))[n] = NULL;
+    *MW_AT(char *__null_terminated _Nullable, v, n) = NULL;
     *list_rtrn = v;
     *count_rtrn = n;
     /* Non-zero on success, as the reference implementation. */
     return 1;
- }}
+}
 
 Status XStringListToTextProperty(char *__null_terminated _Nullable *__counted_by(count) list,
                                  int count, XTextProperty *tp)
@@ -178,11 +187,14 @@ Status XFetchName(Display *d, Window w, char *_Nullable *name)
  * own, built from RESOURCE_MANAGER, not dpy->db, which Xt installs and frees
  * itself. */
 char *XGetDefault(Display *d, _Xconst char *prog, _Xconst char *name)
-{__unsafe { 
+{
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (!prog || !name) return NULL;
     if (!dp->defaults_db) {
-        dp->defaults_db = XrmGetStringDatabase(dp->xdefaults ? dp->xdefaults : "");
+        /* The legacy Xrm declaration has no noescape contract for the
+         * display's raw resource string; keep the one-time database setup
+         * in this small audited call boundary. */
+        __unsafe { dp->defaults_db = XrmGetStringDatabase(dp->xdefaults ? dp->xdefaults : ""); }
         if (!dp->defaults_db) return NULL;
     }
     const char *slash = strrchr(prog, '/');
@@ -197,9 +209,9 @@ char *XGetDefault(Display *d, _Xconst char *prog, _Xconst char *name)
     XrmRepresentation type;
     XrmValue v;
     if (XrmQGetResource(dp->defaults_db, names, classes, &type, &v) && v.addr)
-        return (char *)v.addr;
+        return MW_FORGE_PTR(char *, v.addr);
     return NULL;
- }}
+}
 
 /* ------------------------------------------------------- keyboard/pointer */
 
@@ -301,55 +313,65 @@ int XStoreNamedColor(Display *d, Colormap cmap, _Xconst char *color,
 
 XIconSize *XAllocIconSize(void) {  return calloc(1, sizeof(XIconSize));  }
 
-int XSetIconSizes(Display *d, Window w, XIconSize *size_list, int count)
-{__unsafe { 
+int XSetIconSizes(Display *d, Window w, XIconSize *__counted_by_or_null(count) size_list, int count)
+{
     if (count < 0 || (size_t)count > SIZE_MAX / (6 * sizeof(long)))
         return 0;
     /* XIconSize holds ints, but format-32 property data must be a long array,
      * so convert rather than passing the struct. */
-    long *__single prop = ((long *__single)(count ? malloc((size_t)count * 6 * sizeof(long)) : NULL));
-    if (count && !prop) {
-        mw_bad_alloc(d, 0);
-        return 0;
+    long *__single prop = NULL;
+    if (count) {
+        prop = malloc((size_t)count * 6 * sizeof(long));
+        if (!prop) {
+            mw_bad_alloc(d, 0);
+            return 0;
+        }
     }
     for (int i = 0; i < count; i++) {
-        ((long *__unsafe_indexable)(prop))[i * 6 + 0] = ((XIconSize *__unsafe_indexable)(size_list))[i].min_width;
-        ((long *__unsafe_indexable)(prop))[i * 6 + 1] = ((XIconSize *__unsafe_indexable)(size_list))[i].min_height;
-        ((long *__unsafe_indexable)(prop))[i * 6 + 2] = ((XIconSize *__unsafe_indexable)(size_list))[i].max_width;
-        ((long *__unsafe_indexable)(prop))[i * 6 + 3] = ((XIconSize *__unsafe_indexable)(size_list))[i].max_height;
-        ((long *__unsafe_indexable)(prop))[i * 6 + 4] = ((XIconSize *__unsafe_indexable)(size_list))[i].width_inc;
-        ((long *__unsafe_indexable)(prop))[i * 6 + 5] = ((XIconSize *__unsafe_indexable)(size_list))[i].height_inc;
+        const XIconSize *sz = MW_AT(const XIconSize, size_list, i);
+        long *p = MW_AT(long, prop, (size_t)i * 6);
+        p[0] = sz->min_width;
+        p[1] = sz->min_height;
+        p[2] = sz->max_width;
+        p[3] = sz->max_height;
+        p[4] = sz->width_inc;
+        p[5] = sz->height_inc;
     }
     int r = XChangeProperty(d, w, XA_WM_ICON_SIZE, XA_WM_ICON_SIZE, 32,
-                            PropModeReplace, (unsigned char *)prop, count * 6);
+                            PropModeReplace, MW_FORGE_PTR(const unsigned char *, prop), count * 6);
     free(prop);
     return r;
- }}
+}
 
-int XGetIconSizes(Display *d, Window w, XIconSize **size_list, int *count)
-{__unsafe { 
+int XGetIconSizes(Display *d, Window w, XIconSize *_Nullable *size_list, int *count)
+{
     unsigned long ni = 0;
-    unsigned char *__single data = ((unsigned char *__single)(mw_prop_get(d, w, XA_WM_ICON_SIZE, XA_WM_ICON_SIZE,
-                                      32, &ni)));
+    unsigned char *__single _Nullable data = mw_prop_get(d, w, XA_WM_ICON_SIZE, XA_WM_ICON_SIZE,
+                                                        32, &ni);
     if (!data) { *size_list = NULL; *count = 0; return 0; }
     /* Property data comes back as a long array; XIconSize holds ints. */
     int n = (int)(ni / 6);
-    XIconSize *__single out = ((XIconSize *__single)(n ? malloc((size_t)n * sizeof(XIconSize)) : NULL));
-    if (n && !out) { free(data); *size_list = NULL; *count = 0; return 0; }
-    const long *__single p = ((const long *__single)((const long *)data));
+    XIconSize *__single out = NULL;
+    if (n) {
+        out = malloc((size_t)n * sizeof(XIconSize));
+        if (!out) { free(data); *size_list = NULL; *count = 0; return 0; }
+    }
+    const long *__single p = MW_FORGE_PTR(const long *, data);
     for (int i = 0; i < n; i++) {
-        ((XIconSize *__unsafe_indexable)(out))[i].min_width  = (int)((const long *__unsafe_indexable)(p))[i * 6 + 0];
-        ((XIconSize *__unsafe_indexable)(out))[i].min_height = (int)((const long *__unsafe_indexable)(p))[i * 6 + 1];
-        ((XIconSize *__unsafe_indexable)(out))[i].max_width  = (int)((const long *__unsafe_indexable)(p))[i * 6 + 2];
-        ((XIconSize *__unsafe_indexable)(out))[i].max_height = (int)((const long *__unsafe_indexable)(p))[i * 6 + 3];
-        ((XIconSize *__unsafe_indexable)(out))[i].width_inc  = (int)((const long *__unsafe_indexable)(p))[i * 6 + 4];
-        ((XIconSize *__unsafe_indexable)(out))[i].height_inc = (int)((const long *__unsafe_indexable)(p))[i * 6 + 5];
+        XIconSize *sz = MW_AT(XIconSize, out, i);
+        const long *src = MW_AT(const long, p, (size_t)i * 6);
+        sz->min_width  = (int)src[0];
+        sz->min_height = (int)src[1];
+        sz->max_width  = (int)src[2];
+        sz->max_height = (int)src[3];
+        sz->width_inc  = (int)src[4];
+        sz->height_inc = (int)src[5];
     }
     free(data);
     *size_list = out;
     *count = n;
     return 1;
- }}
+}
 
 int XSetAccessControl(Display *d, int mode) {  (void)d; (void)mode; return 1;  }
 int XAddHost(Display *d, XHostAddress *h) {  (void)d; (void)h; return 1;  }
