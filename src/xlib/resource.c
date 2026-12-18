@@ -22,6 +22,7 @@
  */
 
 #include "mw_safe.h"
+#include "internal.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -1468,8 +1469,8 @@ dump_proc(XrmDatabase *db, XrmBindingList bindings, XrmQuarkList quarks,
 
 /* Opens the output file and enumerates raw entries through dump_proc. */
 void
-XrmPutFileDatabase(XrmDatabase db, const char *fileName)
-{__unsafe { 
+XrmPutFileDatabase(XrmDatabase db, const char *__null_terminated fileName _Noescape)
+{
     FILE *__single f;
     XrmQuark empty = NULLQUARK;
 
@@ -1480,16 +1481,17 @@ XrmPutFileDatabase(XrmDatabase db, const char *fileName)
         return;
     xrm_init_once();
     XrmEnumerateDatabase(db, &empty, &empty, XrmEnumAllLevels, dump_proc,
-                         (XPointer)f);
+                         MW_FORGE_PTR(XPointer, f));
     fclose(f);
- }}
+}
 /* ========================================================= display hooks */
 
 /* Access the Xlib display's private resource-database slot through the legacy
  * _XPrivDisplay ABI; the public Display type is opaque here. */
-__unsafe static XrmDatabase *xrm_db_slot(Display *display)
+static XrmDatabase *xrm_db_slot(Display *display)
 {
-    return &((_XPrivDisplay)display)->db;
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(display)));
+    return &dp->db;
 }
 
 
