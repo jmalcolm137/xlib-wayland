@@ -1249,46 +1249,54 @@ XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
 }
 
 static void check_round6(Display *d)
-{__unsafe { 
+{
     /* O(1) backward-shift mw_unregister stress test. */
     enum { N = 1024 };
     XID ids[N];
     int dummy[N];
     for (int i = 0; i < N; i++) {
-        ((XID *__unsafe_indexable)(ids))[i] = mw_alloc_id(d);
-        ((int *__unsafe_indexable)(dummy))[i] = i;
-        mw_register(d, ((XID *__unsafe_indexable)(ids))[i], MW_OBJ_COLORMAP, ((int *)mw_forge(&((int *__unsafe_indexable)(dummy))[i])));
+        *MW_AT(XID, ids, i) = mw_alloc_id(d);
+        *MW_AT(int, dummy, i) = i;
+        mw_register(d, *MW_AT(XID, ids, i), MW_OBJ_COLORMAP,
+                    MW_FORGE_PTR(const int *, MW_AT(int, dummy, i)));
     }
     for (int i = 0; i < N; i += 2)
-        mw_unregister(d, ((XID *__unsafe_indexable)(ids))[i]);
+        mw_unregister(d, *MW_AT(XID, ids, i));
     for (int i = 0; i < N; i++) {
-        void *__single p = mw_lookup(d, ((XID *__unsafe_indexable)(ids))[i], MW_OBJ_COLORMAP);
+        const int *__single _Nullable p =
+            MW_FORGE_PTR(const int *, mw_lookup(d, *MW_AT(XID, ids, i), MW_OBJ_COLORMAP));
         if ((i & 1) == 0) CHECK(p == NULL);
-        else              CHECK(p == &dummy[i]);
+        else              CHECK(p == MW_FORGE_PTR(const int *, MW_AT(int, dummy, i)));
     }
     for (int i = 1; i < N; i += 2)
-        mw_unregister(d, ((XID *__unsafe_indexable)(ids))[i]);
+        mw_unregister(d, *MW_AT(XID, ids, i));
 
     /* _XDeqAsyncHandler must unlink the node (prevents stack UAF). */
     extern int _XDeqAsyncHandler(Display *, void *);
-    struct { void *_Unchecked _Nullable next; void *_Unchecked _Nullable fn; void *_Unchecked _Nullable data; } h1 = { NULL, NULL, NULL };
-    struct { void *_Unchecked _Nullable next; void *_Unchecked _Nullable fn; void *_Unchecked _Nullable data; } h2 = { &h1, NULL, NULL };
-    MWD(d)->async_handlers = &h2;
-    CHECK(_XDeqAsyncHandler(d, &h1) == 1);
-    CHECK(MWD(d)->async_handlers == &h2 && h2.next == NULL);
-    CHECK(_XDeqAsyncHandler(d, &h2) == 1);
-    CHECK(MWD(d)->async_handlers == NULL);
+    struct AsyncNode { uintptr_t next, fn, data; };
+    struct AsyncNode *__single _Nullable h1 = calloc(1, sizeof *h1);
+    struct AsyncNode *__single _Nullable h2 = calloc(1, sizeof *h2);
+    if (h1 && h2) {
+        h2->next = (uintptr_t)h1;
+        MWD(d)->async_handlers = h2;
+        CHECK(_XDeqAsyncHandler(d, h1) == 1);
+        CHECK(MWD(d)->async_handlers == h2 && h2->next == 0);
+        CHECK(_XDeqAsyncHandler(d, h2) == 1);
+        CHECK(MWD(d)->async_handlers == NULL);
+    }
+    free(h1);
+    free(h2);
 
     /* XGetIMValues single-allocation packing (verified by LSan). */
     XIM im = XOpenIM(d, NULL, NULL, NULL);
     if (im) {
-        XIMStyles *__single st = ((XIMStyles *__single)(NULL));
+        XIMStyles *__single _Nullable st = NULL;
         CHECK(XGetIMValues(im, XNQueryInputStyle, &st, NULL) == NULL && st != NULL);
-        XFree(st);
+        free(st);
         CHECK(XLocaleOfIM(im) != NULL);
         XCloseIM(im);
     }
- }}
+}
 
 /* The helper runs as separate processes that append to `path`: read it until
  * every string in `want` is there (or 2 s pass), rather than sleeping a fixed
