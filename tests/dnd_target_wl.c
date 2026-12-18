@@ -7,6 +7,7 @@
  * XConvertSelection back to the X source.
  */
 #include "mw_safe.h"
+#include "mw_poll.h"
 #include <wayland-client.h>
 #include <xdg-shell-client-protocol.h>
 
@@ -205,8 +206,7 @@ static int make_shm_file(int size)
 }
 
 int main(void)
-{__unsafe { 
-    setbuf(stdout, NULL);
+{
     struct wl_display *__single disp = ((struct wl_display *__single)(wl_display_connect(NULL)));
     if (!disp) { fprintf(stderr, "dnd_target_wl: no display\n"); return 77;  /* skipped: no display */ }
     g_disp = disp;
@@ -226,13 +226,15 @@ int main(void)
     xdg_toplevel_set_title(tl, "drag target");
 
     int fd = make_shm_file(W * H * 4);
-    void *__single data = ((void *__single)(mmap(NULL, W * H * 4, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0)));
+    void *__single data = mw_shm_map(0, NULL, (size_t)W * H * 4, fd);
     struct wl_shm_pool *__single pool = ((struct wl_shm_pool *__single)(wl_shm_create_pool(shm, fd, W * H * 4)));
     g_buf = wl_shm_pool_create_buffer(pool, 0, W, H, W * 4,
                                       WL_SHM_FORMAT_XRGB8888);
     wl_shm_pool_destroy(pool);
     close(fd);
-    mw_memset(data, 0x40, W * H * 4);
+    unsigned char *__single fill = MW_FORGE_PTR(unsigned char *, data);
+    for (size_t i = 0; i < (size_t)W * H * 4; i++)
+        *MW_AT(unsigned char, fill, i) = 0x40;
     xdg_surface_set_window_geometry(xs, 0, 0, W, H);
 
     g_surf = surf;
@@ -247,10 +249,11 @@ int main(void)
     wl_pointer_add_listener(ptr, &ptr_listener, NULL);
     wl_display_flush(disp);
     printf("WLDRAG:READY\n");
+    fflush(stdout);
 
     for (int i = 0; i < 250; i++) {
         struct pollfd pfd = { wl_display_get_fd(disp), POLLIN, 0 };
-        int pr = poll(&pfd, 1, 40);
+        int pr = mw_poll(&pfd, 1, 40);
         if (pr > 0) {
             if (wl_display_dispatch(disp) < 0) break;
         } else {
@@ -258,11 +261,11 @@ int main(void)
         }
         if (drop_read_fd >= 0) {
             struct pollfd rp = { drop_read_fd, POLLIN, 0 };
-            if (poll(&rp, 1, 0) > 0) {
+            if (mw_poll(&rp, 1, 0) > 0) {
                 char buf2[4096];
                 ssize_t n = read(drop_read_fd, buf2, sizeof buf2 - 1);
                 if (n > 0) {
-                    ((char *__unsafe_indexable)(buf2))[n] = 0;
+                    *MW_AT(char, buf2, (size_t)n) = 0;
                     printf("WLDRAG:GOT %s\n", buf2);
                     fflush(stdout);
                     return 0;
@@ -272,4 +275,4 @@ int main(void)
     }
     printf("WLDRAG:TIMEOUT\n");
     return 1;
- }}
+ }
