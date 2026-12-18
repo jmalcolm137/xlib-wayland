@@ -10,6 +10,6 @@
    5 tests/test_conformance_x11_core.c
    1 tests/test_xutil.c
    2 tools/hc.h
-   4 tools/hc_capture.c
+   1 tools/hc_capture.c
    3 tools/hc_script.c
    2 tools/headless-compositor.c

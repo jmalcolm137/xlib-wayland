@@ -74,9 +74,9 @@ static uint8_t unpremultiply(uint8_t c, uint8_t a)
  * Convert a wl_shm buffer to tightly packed RGBA8888 for PNG.  Returns 0 on
  * success and hands ownership of *out to the caller.
  */
-static int buffer_to_rgba(struct mw_buffer *buf, uint8_t **out, int *out_w,
+static int buffer_to_rgba(struct mw_buffer *buf, uint8_t *_Nullable *out, int *out_w,
 			  int *out_h)
-{__unsafe { 
+{
 	int w, h, x, y;
 	int is_argb;
 	size_t need, maplen;
@@ -103,29 +103,37 @@ static int buffer_to_rgba(struct mw_buffer *buf, uint8_t **out, int *out_w,
 		return -1;
 	maplen = (size_t)st.st_size;
 
-	base = mmap(NULL, maplen, PROT_READ, MAP_SHARED, buf->fd, 0);
+	base = mw_shm_map(0, NULL, maplen, buf->fd);
 	if (base == MAP_FAILED)
 		return -1;
 
 	rgba = malloc((size_t)w * (size_t)h * 4u);
 	if (!rgba) {
-		munmap(base, maplen);
+		(void)mw_shm_map(1, base, maplen, -1);
 		return -1;
 	}
 
+	const uint8_t *__single src = MW_FORGE_PTR(const uint8_t *, base);
+	uint8_t *__single dst = MW_FORGE_PTR(uint8_t *, rgba);
 	is_argb = (buf->format == WL_SHM_FORMAT_ARGB8888);
 	for (y = 0; y < h; y++) {
-		const uint8_t *__single row = ((const uint8_t *__single)(((const uint8_t *)mw_forge((( (const uint8_t *__unsafe_indexable)(((const uint8_t *)mw_forge((( (const uint8_t *__unsafe_indexable)((const uint8_t *)base)) + (buf->offset)))))) + ((size_t)y * (size_t)buf->stride))))));
-		uint8_t *__single dst = ((uint8_t *__single)(((uint8_t *)mw_forge((( (uint8_t *__unsafe_indexable)(rgba)) + ((size_t)y * (size_t)w * 4u))))));
-
+		size_t rowoff = (size_t)buf->offset +
+				(size_t)y * (size_t)buf->stride;
+		size_t dstoff = (size_t)y * (size_t)w * 4u;
 		for (x = 0; x < w; x++) {
 			/* ARGB8888/XRGB8888 are 32-bit words in host byte order. */
-			const uint8_t *__single p = ((const uint8_t *__single)(((const uint8_t *)mw_forge((( (const uint8_t *__unsafe_indexable)(row)) + ((size_t)x * 4u))))));
+			size_t p = rowoff + (size_t)x * 4u;
 			uint8_t r, g, b, a;
 #if MW_LITTLE_ENDIAN
-			b = ((const uint8_t *__unsafe_indexable)(p))[0]; g = ((const uint8_t *__unsafe_indexable)(p))[1]; r = ((const uint8_t *__unsafe_indexable)(p))[2]; a = ((const uint8_t *__unsafe_indexable)(p))[3];
+			b = *MW_AT(const uint8_t, src, p);
+			g = *MW_AT(const uint8_t, src, p + 1);
+			r = *MW_AT(const uint8_t, src, p + 2);
+			a = *MW_AT(const uint8_t, src, p + 3);
 #else
-			a = p[0]; r = p[1]; g = p[2]; b = p[3];
+			a = *MW_AT(const uint8_t, src, p);
+			r = *MW_AT(const uint8_t, src, p + 1);
+			g = *MW_AT(const uint8_t, src, p + 2);
+			b = *MW_AT(const uint8_t, src, p + 3);
 #endif
 			if (is_argb) {
 				r = unpremultiply(r, a);
@@ -134,20 +142,20 @@ static int buffer_to_rgba(struct mw_buffer *buf, uint8_t **out, int *out_w,
 			} else {
 				a = 255;
 			}
-			((uint8_t *__unsafe_indexable)(dst))[0] = r;
-			((uint8_t *__unsafe_indexable)(dst))[1] = g;
-			((uint8_t *__unsafe_indexable)(dst))[2] = b;
-			((uint8_t *__unsafe_indexable)(dst))[3] = a;
-			(dst = ((uint8_t *)mw_forge((( (uint8_t *__unsafe_indexable)(dst)) + (4)))));
+			size_t d = dstoff + (size_t)x * 4u;
+			*MW_AT(uint8_t, dst, d) = r;
+			*MW_AT(uint8_t, dst, d + 1) = g;
+			*MW_AT(uint8_t, dst, d + 2) = b;
+			*MW_AT(uint8_t, dst, d + 3) = a;
 		}
 	}
 
-	munmap(base, maplen);
+	(void)mw_shm_map(1, base, maplen, -1);
 	*out = rgba;
 	*out_w = w;
 	*out_h = h;
 	return 0;
- }}
+}
 
 /*
  * "largest / last-mapped" toplevel: greatest buffer area, breaking ties (and
@@ -194,10 +202,11 @@ static struct mw_surface *_Nullable pick_screenshot_surface(struct mw_compositor
  * buffer pixels.  0 on success. */
 static int surface_to_rgba(struct mw_surface *s, uint8_t *_Nullable *out, int *ow,
 			   int *oh)
-{__unsafe { 
-	struct mw_buffer *__single buf = ((struct mw_buffer *__single)(s && s->buffer ?
-		wl_resource_get_user_data(s->buffer) : NULL));
-	uint8_t *__single rgba = ((uint8_t *__single)(NULL));
+{
+	struct mw_buffer *__single _Nullable buf = s && s->buffer ?
+		MW_FORGE_PTR(struct mw_buffer *,
+			     wl_resource_get_user_data(s->buffer)) : NULL;
+	uint8_t *__single _Nullable rgba = NULL;
 	int w = 0, h = 0;
 
 	if (!buf || buffer_to_rgba(buf, &rgba, &w, &h) != 0)
@@ -215,12 +224,17 @@ static int surface_to_rgba(struct mw_surface *s, uint8_t *_Nullable *out, int *o
 		int cw = (int)(vsw < w - vsx ? vsw : w - vsx);
 		int ch = (int)(vsh < h - vsy ? vsh : h - vsy);
 		int y;
-		uint8_t *__single crop = ((uint8_t *__single)(malloc((size_t)cw * (size_t)ch * 4u)));
+		uint8_t *__single _Nullable crop =
+			malloc((size_t)cw * (size_t)ch * 4u);
 		if (crop) {
-			for (y = 0; y < ch; y++)
-				mw_memcpy(((uint8_t *)mw_forge((( (uint8_t *__unsafe_indexable)(crop)) + ((size_t)y * cw * 4u)))),
-				       ((uint8_t *)mw_forge((( (uint8_t *__unsafe_indexable)(rgba)) + (((size_t)(y + vsy) * w + vsx) * 4u)))),
-				       (size_t)cw * 4u);
+			for (y = 0; y < ch; y++) {
+				size_t doff = (size_t)y * (size_t)cw * 4u;
+				size_t soff = ((size_t)(y + vsy) * (size_t)w +
+					       (size_t)vsx) * 4u;
+				for (size_t k = 0; k < (size_t)cw * 4u; k++)
+					*MW_AT(uint8_t, crop, doff + k) =
+						*MW_AT(const uint8_t, rgba, soff + k);
+			}
 			free(rgba);
 			rgba = crop;
 			w = cw;
@@ -231,7 +245,7 @@ static int surface_to_rgba(struct mw_surface *s, uint8_t *_Nullable *out, int *o
 	*ow = w;
 	*oh = h;
 	return 0;
- }}
+}
 
 static struct mw_surface *_Nullable surface_of_xdg(struct mw_compositor *comp,
 					 const struct mw_xdg_surface *xdg)
@@ -289,21 +303,21 @@ static int popup_origin(struct mw_compositor *comp, struct mw_surface *p,
 static void composite_popups(struct mw_compositor *comp,
 			     struct mw_surface *base, uint8_t *rgba, int w,
 			     int h)
-{__unsafe { 
+{
 	int64_t bfs = base->buffer_scale > 0 ? base->buffer_scale : 1;
 	int depth;
 
 	for (depth = 1; depth <= 8; depth++) {
 		struct mw_surface *__single p;
 		MW_WL_LIST_FOR_EACH(p, &comp->surfaces, link) {
-			uint8_t *__single src;
+			uint8_t *__single _Nullable src = NULL;
 			int px = 0, py = 0, pw, ph, x, y;
 
 			if (!p->is_popup || !p->mapped || !p->buffer)
 				continue;
 			if (popup_origin(comp, p, base, &px, &py) != depth)
 				continue;
-			if (surface_to_rgba(p, &src, &pw, &ph) != 0)
+			if (surface_to_rgba(p, &src, &pw, &ph) != 0 || !src)
 				continue;
 			px = (int)(px * bfs);
 			py = (int)(py * bfs);
@@ -311,16 +325,18 @@ static void composite_popups(struct mw_compositor *comp,
 				if (py + y < 0 || py + y >= h)
 					continue;
 				for (x = 0; x < pw; x++) {
-					const uint8_t *__single sp = ((const uint8_t *__single)(((uint8_t *)mw_forge((( (uint8_t *__unsafe_indexable)(src)) + (((size_t)y * pw + x) * 4u))))));
-					uint8_t *__single dp;
-					unsigned a = ((const uint8_t *__unsafe_indexable)(sp))[3], c;
+					size_t so = ((size_t)y * (size_t)pw +
+						     (size_t)x) * 4u;
+					unsigned a = *MW_AT(const uint8_t, src, so + 3), c;
 					if (px + x < 0 || px + x >= w || a == 0)
 						continue;
-					dp = ((uint8_t *)mw_forge((( (uint8_t *__unsafe_indexable)(rgba)) + (((size_t)(py + y) * w + px + x) * 4u))));
+					size_t d = ((size_t)(py + y) * (size_t)w +
+						    (size_t)(px + x)) * 4u;
 					for (c = 0; c < 3; c++)
-						((uint8_t *__unsafe_indexable)(dp))[c] = (uint8_t)((((const uint8_t *__unsafe_indexable)(sp))[c] * a +
-							((uint8_t *__unsafe_indexable)(dp))[c] * (255u - a)) / 255u);
-					((uint8_t *__unsafe_indexable)(dp))[3] = 255;
+						*MW_AT(uint8_t, rgba, d + c) =
+							(uint8_t)((*MW_AT(const uint8_t, src, so + c) * a +
+								  *MW_AT(uint8_t, rgba, d + c) * (255u - a)) / 255u);
+					*MW_AT(uint8_t, rgba, d + 3) = 255;
 				}
 			}
 			free(src);
@@ -329,7 +345,7 @@ static void composite_popups(struct mw_compositor *comp,
 					pw, ph, px, py);
 		}
 	}
- }}
+}
 
 void save_screenshot_path(struct mw_compositor *comp, const char *path _Noescape)
 {
