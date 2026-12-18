@@ -35,53 +35,62 @@ static bool img_in_bounds(const XImage *img, int x, int y)
 
 /* Reads raw XImage pixel/planar memory at byte/word offsets. */
 static unsigned long img_get_pixel(XImage *img, int x, int y)
-{__unsafe { 
+{
     if (!img_in_bounds(img, x, y)) return 0;
+    const unsigned char *data = MW_FORGE_PTR(const unsigned char *, img->data);
     long off = (long)y * img->bytes_per_line;
     if (img_planar(img)) {
         size_t plane = (size_t)img->bytes_per_line * img->height;
         unsigned long v = 0;
         for (int p = 0; p < img->depth; p++) {
-            unsigned char b = (unsigned char)((char *__unsafe_indexable)(img->data))[plane * p + off + (x >> 3)];
+            unsigned char b = *MW_AT(const unsigned char, data,
+                                     plane * (size_t)p + (size_t)off + (size_t)(x >> 3));
             v = (v << 1) | ((b >> (x & 7)) & 1);
         }
         return v;
     }
+    const unsigned char *row = MW_AT(const unsigned char, data, (size_t)off);
     switch (img->bits_per_pixel) {
-    case 32: return ((uint32_t *__unsafe_indexable)(((uint32_t *)(((char *)mw_forge((( (char *__unsafe_indexable)(img->data)) + (off))))))))[x];
-    case 16: return ((uint16_t *__unsafe_indexable)(((uint16_t *)(((char *)mw_forge((( (char *__unsafe_indexable)(img->data)) + (off))))))))[x];
-    case 8:  return ((uint8_t *__unsafe_indexable)(((uint8_t  *)(((char *)mw_forge((( (char *__unsafe_indexable)(img->data)) + (off))))))))[x];
-    case 1:  return (unsigned long)((((char *__unsafe_indexable)(img->data))[off + (x >> 3)] >> (x & 7)) & 1);
+    case 32: return *MW_AT(const uint32_t, row, (size_t)x);
+    case 16: return *MW_AT(const uint16_t, row, (size_t)x);
+    case 8:  return *MW_AT(const uint8_t, row, (size_t)x);
+    case 1:  return (unsigned long)((*MW_AT(const unsigned char, data,
+                                              (size_t)off + (size_t)(x >> 3)) >> (x & 7)) & 1);
     default: return 0;
     }
- }}
+}
 
 /* Writes raw XImage pixel/planar memory at byte/word offsets. */
 static int img_put_pixel(XImage *img, int x, int y, unsigned long v)
-{__unsafe { 
+{
     if (!img_in_bounds(img, x, y)) return 0;
+    unsigned char *data = MW_FORGE_PTR(unsigned char *, img->data);
     long off = (long)y * img->bytes_per_line;
     if (img_planar(img)) {
         size_t plane = (size_t)img->bytes_per_line * img->height;
         for (int p = 0; p < img->depth; p++) {
-            char *b = ((char *)mw_forge(&((char *__unsafe_indexable)(img->data))[plane * p + off + (x >> 3)]));
-            if ((v >> (img->depth - 1 - p)) & 1) *b |= (char)(1 << (x & 7));
-            else                                 *b &= (char)~(1 << (x & 7));
+            unsigned char *b = MW_AT(unsigned char, data,
+                                     plane * (size_t)p + (size_t)off + (size_t)(x >> 3));
+            if ((v >> (img->depth - 1 - p)) & 1) *b |= (unsigned char)(1 << (x & 7));
+            else                                 *b &= (unsigned char)~(1 << (x & 7));
         }
         return 1;
     }
+    unsigned char *row = MW_AT(unsigned char, data, (size_t)off);
     switch (img->bits_per_pixel) {
-    case 32: ((uint32_t *__unsafe_indexable)(((uint32_t *)(((char *)mw_forge((( (char *__unsafe_indexable)(img->data)) + (off))))))))[x] = (uint32_t)v; break;
-    case 16: ((uint16_t *__unsafe_indexable)(((uint16_t *)(((char *)mw_forge((( (char *__unsafe_indexable)(img->data)) + (off))))))))[x] = (uint16_t)v; break;
-    case 8:  ((uint8_t *__unsafe_indexable)(((uint8_t  *)(((char *)mw_forge((( (char *__unsafe_indexable)(img->data)) + (off))))))))[x] = (uint8_t)v; break;
-    case 1:
-        if (v & 1) ((char *__unsafe_indexable)(img->data))[off + (x >> 3)] |= (char)(1 << (x & 7));
-        else       ((char *__unsafe_indexable)(img->data))[off + (x >> 3)] &= (char)~(1 << (x & 7));
+    case 32: *MW_AT(uint32_t, row, (size_t)x) = (uint32_t)v; break;
+    case 16: *MW_AT(uint16_t, row, (size_t)x) = (uint16_t)v; break;
+    case 8:  *MW_AT(uint8_t, row, (size_t)x) = (uint8_t)v; break;
+    case 1: {
+        unsigned char *b = MW_AT(unsigned char, data, (size_t)off + (size_t)(x >> 3));
+        if (v & 1) *b |= (unsigned char)(1 << (x & 7));
+        else       *b &= (unsigned char)~(1 << (x & 7));
         break;
+    }
     default: return 0;
     }
     return 1;
- }}
+}
 
 static int img_add_pixel(XImage *img, long v)
 {
@@ -425,48 +434,56 @@ int XFreePixmap(Display *d, Pixmap p)
 /* Expands packed bitmap bytes into raw surface pixels. */
 Pixmap XCreateBitmapFromData(Display *d, Drawable dr, _Xconst char *data,
                              unsigned int width, unsigned int height)
-{__unsafe { 
+{
     Pixmap p = XCreatePixmap(d, dr, width, height, 1);
     MwPixmap *__single pm = ((MwPixmap *__single)(mw_pixmap(d, p)));
     if (!pm || !pm->surface) return None;
-    uint32_t *__single dst = ((uint32_t *__single)((uint32_t *)mw_surface_data(pm->surface)));
+    uint32_t *__single dst = MW_FORGE_PTR(uint32_t *, mw_surface_data(pm->surface));
     int dstride = mw_surface_stride(pm->surface) / 4;
     if (!dst || !data) return p;
+    const unsigned char *src = MW_FORGE_PTR(const unsigned char *, data);
     int stride = (int)((width + 7) / 8);
     for (unsigned int y = 0; y < height; y++) {
-        uint32_t *row = ((uint32_t *)mw_forge((( (uint32_t *__unsafe_indexable)(dst)) + ((size_t)y * dstride))));
-        const unsigned char *src = ((const unsigned char *)mw_forge((( (const unsigned char *__unsafe_indexable)((const unsigned char *)data)) + ((size_t)y * stride))));
-        for (unsigned int x = 0; x < width; x++)
-            ((uint32_t *__unsafe_indexable)(row))[x] = ((((const unsigned char *__unsafe_indexable)(src))[x >> 3] >> (x & 7)) & 1) ? 0xffffffffu : 0x00000000u;
+        uint32_t *row = MW_AT(uint32_t, dst, (size_t)y * (size_t)dstride);
+        for (unsigned int x = 0; x < width; x++) {
+            unsigned char b = *MW_AT(const unsigned char, src,
+                                     (size_t)y * (size_t)stride + (size_t)(x >> 3));
+            *MW_AT(uint32_t, row, (size_t)x) =
+                ((b >> (x & 7)) & 1) ? 0xffffffffu : 0x00000000u;
+        }
     }
     mw_surface_mark_dirty(pm->surface);
     return p;
- }}
+}
 
 /* Expands packed bitmap bytes into raw colored surface pixels. */
 Pixmap XCreatePixmapFromBitmapData(Display *d, Drawable dr, char *data,
                                    unsigned int width, unsigned int height,
                                    unsigned long fg, unsigned long bg,
                                    unsigned int depth)
-{__unsafe { 
+{
     Pixmap p = XCreatePixmap(d, dr, width, height, depth);
     MwPixmap *__single pm = ((MwPixmap *__single)(mw_pixmap(d, p)));
     if (!pm || !pm->surface) return None;
-    uint32_t *__single dst = ((uint32_t *__single)((uint32_t *)mw_surface_data(pm->surface)));
+    uint32_t *__single dst = MW_FORGE_PTR(uint32_t *, mw_surface_data(pm->surface));
     int dstride = mw_surface_stride(pm->surface) / 4;
     if (!dst || !data) return p;
     uint32_t fgpx = 0xff000000u | (uint32_t)(fg & 0xffffffu);
     uint32_t bgpx = 0xff000000u | (uint32_t)(bg & 0xffffffu);
+    const unsigned char *src = MW_FORGE_PTR(const unsigned char *, data);
     int stride = (int)((width + 7) / 8);
     for (unsigned int y = 0; y < height; y++) {
-        uint32_t *row = ((uint32_t *)mw_forge((( (uint32_t *__unsafe_indexable)(dst)) + ((size_t)y * dstride))));
-        const unsigned char *src = ((const unsigned char *)mw_forge((( (const unsigned char *__unsafe_indexable)((const unsigned char *)data)) + ((size_t)y * stride))));
-        for (unsigned int x = 0; x < width; x++)
-            ((uint32_t *__unsafe_indexable)(row))[x] = ((((const unsigned char *__unsafe_indexable)(src))[x >> 3] >> (x & 7)) & 1) ? fgpx : bgpx;
+        uint32_t *row = MW_AT(uint32_t, dst, (size_t)y * (size_t)dstride);
+        for (unsigned int x = 0; x < width; x++) {
+            unsigned char b = *MW_AT(const unsigned char, src,
+                                     (size_t)y * (size_t)stride + (size_t)(x >> 3));
+            *MW_AT(uint32_t, row, (size_t)x) =
+                ((b >> (x & 7)) & 1) ? fgpx : bgpx;
+        }
     }
     mw_surface_mark_dirty(pm->surface);
     return p;
- }}
+}
 
 /* -------------------------------------------------------- XBM file I/O */
 
