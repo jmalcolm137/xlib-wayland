@@ -544,7 +544,7 @@ static void serve_send(Display *d)
 /* Build the reply (the data, or a refusal) and start sending it. */
 /* Builds the hex-encoded reply from raw property data and atom names. */
 static void serve_finish(Display *d, bool refuse)
-{__unsafe { 
+{
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     MwBroker *__single b = ((MwBroker *__single)(dp->broker));
     if (!b || !b->serve.active || b->serve.sending) return;
@@ -553,27 +553,32 @@ static void serve_finish(Display *d, bool refuse)
      * destination has the data, so the initiator's own drag can be ended (the
      * source shim defers that until the relay completes). */
     {
-        const char *__single sn = mw_cstr(XGetAtomName(d, b->serve.selection));
+        char *__null_terminated _Nullable sn =
+            mwb_atom_name(d, b->serve.selection);
         if (sn && strncmp(sn, "_MOTIF_ATOM_", 12) == 0) b->serve.motif = true;
-        const char *__single tn = mw_cstr(XGetAtomName(d, b->serve.target));
+        char *__null_terminated _Nullable tn =
+            mwb_atom_name(d, b->serve.target);
         TR("serve finish fd=%d refuse=%d sel=%s tgt=%s bytes=%zu\n",
            b->serve.fd, refuse, sn ? sn : "?", tn ? tn : "?",
            b->serve.pnbytes);
-        if (sn) XFree((char *)sn);
-        if (tn) XFree((char *)tn);
+        if (sn) XFree(MW_FORGE_PTR(XPointer, sn));
+        if (tn) XFree(MW_FORGE_PTR(XPointer, tn));
     }
     if (b->serve.fd < 0) { serve_close(d); return; }
 
-    const char *__single sn = mw_cstr(XGetAtomName(d, b->serve.selection));
-    const char *__single tn = mw_cstr(XGetAtomName(d, b->serve.target));
-    const char *__single pn = mw_cstr(XGetAtomName(d, b->serve.property));
+    char *__null_terminated _Nullable sn =
+        mwb_atom_name(d, b->serve.selection);
+    char *__null_terminated _Nullable tn =
+        mwb_atom_name(d, b->serve.target);
+    char *__null_terminated _Nullable pn =
+        mwb_atom_name(d, b->serve.property);
     char hs[512], ht[512], hp[512], hy[512] = "";
-    hexenc_str(sn ? sn : "", hs, sizeof hs);
-    hexenc_str(tn ? tn : "", ht, sizeof ht);
-    hexenc_str(pn ? pn : "", hp, sizeof hp);
-    if (sn) XFree((char *)sn);
-    if (tn) XFree((char *)tn);
-    if (pn) XFree((char *)pn);
+    hexenc_str(sn, hs, sizeof hs);
+    hexenc_str(tn, ht, sizeof ht);
+    hexenc_str(pn, hp, sizeof hp);
+    if (sn) XFree(MW_FORGE_PTR(XPointer, sn));
+    if (tn) XFree(MW_FORGE_PTR(XPointer, tn));
+    if (pn) XFree(MW_FORGE_PTR(XPointer, pn));
 
     char head[1700];
     int hl;
@@ -581,26 +586,33 @@ static void serve_finish(Display *d, bool refuse)
     if (refuse || !b->serve.got_prop) {
         hl = snprintf(head, sizeof head, "R %u %s %s %s\n", b->serve.id, hs, ht, hp);
     } else {
-        const char *__single yn = mw_cstr(XGetAtomName(d, b->serve.ptype));
-        hexenc_str(yn ? yn : "", hy, sizeof hy);
-        if (yn) XFree((char *)yn);
+        char *__null_terminated _Nullable yn =
+            mwb_atom_name(d, b->serve.ptype);
+        hexenc_str(yn, hy, sizeof hy);
+        if (yn) XFree(MW_FORGE_PTR(XPointer, yn));
         hl = snprintf(head, sizeof head, "D %u %s %s %s %s %d %lu %zu\n",
                       b->serve.id, hs, ht, hp, hy, b->serve.pformat,
                       b->serve.pnitems, b->serve.pnbytes);
         body = b->serve.pnbytes * 2 + 1;
     }
     if (hl < 0 || (size_t)hl >= sizeof head) { serve_close(d); return; }
-    char *__single out = mw_v(malloc((size_t)hl + body));
+    char *__single _Nullable out = malloc((size_t)hl + body);
     if (!out) { serve_close(d); return; }
-    mw_memcpy(out, head, (size_t)hl);
+    for (int i = 0; i < hl; i++)
+        *MW_AT(char, out, i) = *MW_AT(const char, head, i);
     if (body) {
         static const char hx[] = "0123456789abcdef";
-        char *h = ((char *)mw_forge((( (char *__unsafe_indexable)(out)) + (hl))));
-        for (size_t i = 0; i < b->serve.pnbytes; i++) {
-            ((char *__unsafe_indexable)(h))[i * 2] = ((const char *__unsafe_indexable)(hx))[(((unsigned char *__unsafe_indexable)(b->serve.pdata))[i] >> 4) & 0xf];
-            ((char *__unsafe_indexable)(h))[i * 2 + 1] = ((const char *__unsafe_indexable)(hx))[((unsigned char *__unsafe_indexable)(b->serve.pdata))[i] & 0xf];
+        if (b->serve.pdata) {
+            for (size_t i = 0; i < b->serve.pnbytes; i++) {
+                unsigned char byte =
+                    *MW_AT(const unsigned char, b->serve.pdata, i);
+                *MW_AT(char, out, (size_t)hl + i * 2) =
+                    *MW_AT(const char, hx, (byte >> 4) & 0xf);
+                *MW_AT(char, out, (size_t)hl + i * 2 + 1) =
+                    *MW_AT(const char, hx, byte & 0xf);
+            }
         }
-        ((char *__unsafe_indexable)(h))[b->serve.pnbytes * 2] = '\n';
+        *MW_AT(char, out, (size_t)hl + b->serve.pnbytes * 2) = '\n';
     }
     free(b->serve.pdata);              /* the reply holds it now */
     b->serve.pdata = NULL;
@@ -610,7 +622,7 @@ static void serve_finish(Display *d, bool refuse)
     b->serve.sending = true;
     b->serve.deadline_ms = now_ms() + MWB_DEADLINE_MS;
     serve_send(d);
- }}
+}
 
 /* Reads/parses a raw text CONVERT request from the peer socket. */
 static void serve_read(Display *d);
