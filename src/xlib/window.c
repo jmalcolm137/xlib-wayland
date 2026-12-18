@@ -234,12 +234,12 @@ void mw_window_damage(MwWindow *win)
 
 /* Window creation initializes tree/attributes and emits a CreateNotify
  * through the untagged XEvent union; keep that event-assembly boundary here. */
-MwWindow *mw_create_window(Display *d, Window parent, int x, int y, int w, int h,
+MwWindow *_Nullable mw_create_window(Display *d, Window parent, int x, int y, int w, int h,
                            int border_width, int depth, unsigned int c_class,
                            Visual *visual, unsigned long valuemask,
                            XSetWindowAttributes *_Nullable attr)
-{__unsafe { 
-    (void)visual;          /* one TrueColor visual */
+{
+(void)visual;          /* one TrueColor visual */
     MwWindow *__single win = ((MwWindow *__single)(calloc(1, sizeof *win)));
     if (!win) return NULL;
     win->id = mw_alloc_id(d);
@@ -327,7 +327,7 @@ MwWindow *mw_create_window(Display *d, Window parent, int x, int y, int w, int h
         }
     }
     return win;
- }}
+ }
 
 /* When a menu closes, the open menu becomes the parent menu it nested under --
  * but a top-level menu's popup_parent is the ordinary toplevel it was anchored
@@ -516,8 +516,8 @@ static void expose_area_tree(MwWindow *win, int x, int y, int w, int h);
 /* Mapping promotes to a Wayland toplevel when appropriate and emits
  * MapNotify through the XEvent union. */
 void mw_map_window(Display *d, MwWindow *win, bool raised)
-{__unsafe { 
-    if (!win || win->mapped) return;
+{
+if (!win || win->mapped) return;
     win->mapped = true;
     win->map_state = IsViewable;
     if (MW_TRACE())
@@ -598,7 +598,7 @@ void mw_map_window(Display *d, MwWindow *win, bool raised)
             mw_toplevel_destroy(old);
         }
         if (!win->tl) mw_toplevel_create(win);
-        mw_toplevel_map(win->tl);
+        if (win->tl) mw_toplevel_map(win->tl);
         /* Remember this as the application toplevel a popup should anchor to
          * (Motif menu shells are parented to the root, so the X hierarchy
          * cannot be used to find it).  A borderless application toplevel is
@@ -629,17 +629,17 @@ void mw_map_window(Display *d, MwWindow *win, bool raised)
     if (win->parent && (win->parent->event_mask & SubstructureNotifyMask)) {
         /* The parent's SubstructureNotify view of a newly mapped child. */
         XMapEvent me;
-        mw_memset(&me, 0, sizeof me);
+        memset(&me, 0, sizeof me);
         me.type = MapNotify; me.display = d; me.event = win->parent->id;
         me.window = win->id; me.override_redirect = win->override_redirect;
-        mw_put_event(d, (XEvent *)&me);
+        mw_put_event(d, MW_FORGE_PTR(XEvent *, &me));
     }
     if (win->event_mask & StructureNotifyMask) {
         XMapEvent me;
-        mw_memset(&me, 0, sizeof me);
+        memset(&me, 0, sizeof me);
         me.type = MapNotify; me.display = d; me.event = win->id; me.window = win->id;
         me.override_redirect = win->override_redirect;
-        mw_put_event(d, (XEvent *)&me);
+        mw_put_event(d, MW_FORGE_PTR(XEvent *, &me));
     }
     /* A window manager focuses a newly mapped toplevel.  Mirror that here,
      * after the MapNotify (GTK ignores a FocusIn for a not-yet-mapped window),
@@ -653,7 +653,7 @@ void mw_map_window(Display *d, MwWindow *win, bool raised)
         mw_window_damage(par);
     }
     if (focus_toplevel) mw_set_focus(d, win);
- }}
+ }
 
 /* Pick a mapped ordinary toplevel to stand in when the active one goes away,
  * so a popup posted afterwards is not anchored to a window that is no longer
@@ -1153,8 +1153,8 @@ int XLowerWindow(Display *d, Window w)
 /* Reparenting updates the X tree/Wayland role and assembles ReparentNotify
  * events as the untagged XEvent union. */
 int XReparentWindow(Display *d, Window w, Window parent, int x, int y)
-{__unsafe { 
-    MwWindow *__single win = ((MwWindow *__single)(mw_window(d, w)));
+{
+MwWindow *__single win = ((MwWindow *__single)(mw_window(d, w)));
     MwWindow *__single par = ((MwWindow *__single)(mw_window(d, parent)));
     if (!win || !par || win == par) return 0;
     /* Into one of its own inferiors is BadMatch: it would make a cycle (and
@@ -1179,7 +1179,7 @@ int XReparentWindow(Display *d, Window w, Window parent, int x, int y)
     if (is_root(d, par)) {
         if (win->mapped) {
             if (!win->tl) mw_toplevel_create(win);
-            mw_toplevel_map(win->tl);
+            if (win->tl) mw_toplevel_map(win->tl);
         }
     } else {
         if (win->tl) {
@@ -1203,31 +1203,31 @@ int XReparentWindow(Display *d, Window w, Window parent, int x, int y)
      * parents when they selected SubstructureNotify. */
     XReparentEvent re;
     if (win->event_mask & StructureNotifyMask) {
-        mw_memset(&re, 0, sizeof re);
+        memset(&re, 0, sizeof re);
         re.type = ReparentNotify; re.display = d; re.event = win->id;
         re.window = win->id; re.parent = par->id; re.x = x; re.y = y;
         re.override_redirect = win->override_redirect;
-        mw_put_event(d, (XEvent *)&re);
+        mw_put_event(d, MW_FORGE_PTR(XEvent *, &re));
     }
     if (old && old != par && (old->event_mask & SubstructureNotifyMask)) {
-        mw_memset(&re, 0, sizeof re);
+        memset(&re, 0, sizeof re);
         re.type = ReparentNotify; re.display = d; re.event = old->id;
         re.window = win->id; re.parent = par->id; re.x = x; re.y = y;
         re.override_redirect = win->override_redirect;
-        mw_put_event(d, (XEvent *)&re);
+        mw_put_event(d, MW_FORGE_PTR(XEvent *, &re));
     }
     if (par->event_mask & SubstructureNotifyMask) {
-        mw_memset(&re, 0, sizeof re);
+        memset(&re, 0, sizeof re);
         re.type = ReparentNotify; re.display = d; re.event = par->id;
         re.window = win->id; re.parent = par->id; re.x = x; re.y = y;
         re.override_redirect = win->override_redirect;
-        mw_put_event(d, (XEvent *)&re);
+        mw_put_event(d, MW_FORGE_PTR(XEvent *, &re));
     }
 
     dispatch_configure_notify(d, win);
     mw_window_damage(win);
     return 1;
- }}
+ }
 
 static void clear_win_rect(MwWindow *win, int x, int y, int w, int h)
 { 

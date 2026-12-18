@@ -1143,7 +1143,7 @@ int         mw_display_scale(Display *d);   /* HiDPI device scale, >= 1 */
 
 /* ------------------------------------------------------- window / compositor */
 
-MwWindow *mw_create_window(Display *d, Window parent, int x, int y, int w, int h,
+MwWindow *_Nullable mw_create_window(Display *d, Window parent, int x, int y, int w, int h,
                            int border_width, int depth, unsigned int c_class,
                            Visual *visual, unsigned long valuemask,
                            XSetWindowAttributes *_Nullable attr);

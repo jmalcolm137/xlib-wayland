@@ -31,7 +31,6 @@
    2 src/xlib/smprops.c
    3 src/xlib/utf8.h
    1 src/xlib/util.c
-   3 src/xlib/window.c
    3 src/xlib/xcursor_io.h
    2 src/xlib/xdnd.c
    1 src/xlib/xftbridge.c
