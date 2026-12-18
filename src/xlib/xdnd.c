@@ -83,12 +83,13 @@ bool mw_xdnd_owns_window(Display *d, Window w)
 
 /* X property format-32 values are returned as an array of longs; XDND only
  * uses the low 32 bits of each argument, matching the wire format. */
-__unsafe static unsigned long xdnd_prop_long_at(const unsigned char *data,
-                                                unsigned long i)
+static unsigned long xdnd_prop_long_at(const unsigned char *data,
+                                       unsigned long i)
 {
     unsigned long v = 0;
-    mw_memcpy(&v, ((const unsigned char *__unsafe_indexable)data) +
-                  (size_t)i * sizeof(long), 4);
+    for (size_t k = 0; k < 4; k++)
+        *MW_AT(unsigned char, &v, k) =
+            *MW_AT(const unsigned char, data, (size_t)i * sizeof(long) + k);
     return v;
 }
 
@@ -113,13 +114,13 @@ static void ensure_src(Display *d)
 
 /* ------------------------------------------------------------- messages */
 
-/* XEvent is an untagged union and XSendEvent reads the client-message member;
- * assembling and sending the union stays in this audited ABI boundary. */
-__unsafe static void send_msg(Display *d, Window win, Atom msg,
-                              long l0, long l1, long l2, long l3, long l4)
+/* XEvent is an untagged union; build the typed client-message member and
+ * pass it through the audited event-union conversion. */
+static void send_msg(Display *d, Window win, Atom msg,
+                     long l0, long l1, long l2, long l3, long l4)
 {
     XClientMessageEvent cm;
-    mw_memset(&cm, 0, sizeof cm);
+    memset(&cm, 0, sizeof cm);
     cm.type = ClientMessage;
     cm.display = d;
     cm.window = win;
@@ -127,7 +128,7 @@ __unsafe static void send_msg(Display *d, Window win, Atom msg,
     cm.format = 32;
     cm.data.l[0] = l0; cm.data.l[1] = l1; cm.data.l[2] = l2;
     cm.data.l[3] = l3; cm.data.l[4] = l4;
-    XSendEvent(d, win, False, 0, (XEvent *)&cm);
+    XSendEvent(d, win, False, 0, MW_FORGE_PTR(XEvent *, &cm));
 }
 
 /* Root coordinates of the pointer over the toplevel the drag is on. */

@@ -120,6 +120,8 @@ char *_Nullable XScreenResourceString(Screen *screen);
 int XInternalConnectionNumbers(Display *dpy,
                                int *_Nullable *_Nullable fd, int *_Nullable n);
 int XNextEvent(Display *dpy, XEvent *event_return);
+int XSendEvent(Display *dpy, Window w, Bool propagate, long event_mask,
+               XEvent *event_send);
 int XGetErrorText(Display *dpy, int code, char *buffer, int length);
 XFontStruct *_Nullable XLoadQueryFont(Display *dpy,
                                       _Xconst char *__null_terminated _Nullable name);
