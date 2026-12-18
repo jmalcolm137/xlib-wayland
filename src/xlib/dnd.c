@@ -112,22 +112,22 @@ static Atom a_host_name(Display *d)
 static Atom a_sun_host(Display *d)
 {  return mw_intern_atom(d, "_SUN_FILE_HOST_NAME", False);  }
 
-/* Read the first 32-bit item from XGetWindowProperty format-32 data (longs).
- * Xlib returns raw long-array storage without a byte count, so the audited
- * 4-byte copy stays here. */
-__unsafe static uint32_t dnd_prop_u32(const unsigned char *data)
+/* Read the first 32-bit item from XGetWindowProperty format-32 data (longs). */
+static uint32_t dnd_prop_u32(const unsigned char *data)
 {
-    uint32_t v = 0;
-    mw_memcpy(&v, data, 4);
+    unsigned char tmp[4];
+    for (size_t i = 0; i < sizeof tmp; i++)
+        tmp[i] = *MW_AT(const unsigned char, data, i);
+    uint32_t v;
+    memcpy(&v, tmp, sizeof v);
     return v;
 }
 
 /* Extract the 16-bit little-endian target index from raw property bytes. */
-__unsafe static unsigned dnd_target_index(const unsigned char *data)
+static unsigned dnd_target_index(const unsigned char *data)
 {
-    const unsigned char *__unsafe_indexable p =
-        (const unsigned char *__unsafe_indexable)data;
-    return (unsigned)(p[2] | ((unsigned)p[3] << 8));
+    return (unsigned)(*MW_AT(const unsigned char, data, 2) |
+                      ((unsigned)*MW_AT(const unsigned char, data, 3) << 8));
 }
 
 /* View a NUL-terminated text result as bytes with an explicit length for
@@ -162,21 +162,23 @@ static Window motif_window(Display *d)
  * or NULL.  *count is the number of target lists.  The property is untrusted
  * wire-format bytes with a separately supplied length, so its initial field
  * decoding stays in this audited block. */
-static unsigned char *targets_read(Display *d, Window mw, unsigned long *len,
-                                   unsigned *count)
-{__unsafe { 
+static unsigned char *_Nullable targets_read(Display *d, Window mw,
+                                             unsigned long *len,
+                                             unsigned *count)
+{
     Atom prop = a_motif_targets(d);
     Atom type; int fmt; unsigned long n = 0, after = 0;
-    unsigned char *__single data = ((unsigned char *__single)(NULL));
+    unsigned char *__single _Nullable data = NULL;
     if (mw == None) return NULL;
     if (XGetWindowProperty(d, mw, prop, 0, 0x7fffffff, False, prop,
                            &type, &fmt, &n, &after, &data) != Success)
         return NULL;
     if (!data || fmt != 8 || n < 8) { if (data) XFree(data); return NULL; }
     *len = n;
-    *count = (unsigned)((unsigned char *__unsafe_indexable)(data))[2] | ((unsigned)((unsigned char *__unsafe_indexable)(data))[3] << 8);
+    *count = (unsigned)(*MW_AT(const unsigned char, data, 2) |
+                        ((unsigned)*MW_AT(const unsigned char, data, 3) << 8));
     return data;
- }}
+}
 
 /* Find (or append) a target list; returns its index, or -1.  Parsing and
  * appending the packed little-endian Motif targets table uses raw offsets
@@ -266,9 +268,9 @@ static int targets_at(Display *d, Window mw, unsigned idx,
  * packed-word stores and the XEvent union send boundary. */
 
 /* Raw byte store helper for fixed-width little-endian message fields. */
-__unsafe static void put_byte(unsigned char *p, size_t off, unsigned char v)
+static void put_byte(unsigned char *p, size_t off, unsigned char v)
 {
-    ((unsigned char *__unsafe_indexable)p)[off] = v;
+    *MW_AT(unsigned char, p, off) = v;
 }
 static void put16_at(unsigned char *p, size_t off, unsigned v)
 {
@@ -310,18 +312,21 @@ static unsigned icc_flags(int site_status, int operation, int operations)
 
 /* Assemble and send the ClientMessage union carrying a Motif ICC record. */
 static void send_icc(Display *d, Window win, const unsigned char *buf, int len)
-{__unsafe { 
+{
     if (win == None) return;
     XClientMessageEvent cm;
-    mw_memset(&cm, 0, sizeof cm);
+    memset(&cm, 0, sizeof cm);
     cm.type = ClientMessage;
     cm.display = d;
     cm.window = win;
     cm.message_type = a_motif_dnd_msg(d);
     cm.format = 8;
-    mw_memcpy(cm.data.b, buf, (size_t)(len > 20 ? 20 : len));
-    XSendEvent(d, win, False, NoEventMask, (XEvent *)&cm);
- }}
+    size_t n = (size_t)(len > 20 ? 20 : len);
+    for (size_t i = 0; i < n; i++)
+        *MW_AT(unsigned char, cm.data.b, i) =
+            *MW_AT(const unsigned char, buf, i);
+    XSendEvent(d, win, False, NoEventMask, MW_FORGE_PTR(XEvent *, &cm));
+}
 
 /* --------------------------------------- synthetic initiator (destination) */
 

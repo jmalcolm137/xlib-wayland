@@ -12,7 +12,7 @@
    1 src/xlib/context.c
    2 src/xlib/cursor.c
    3 src/xlib/display.c
-   9 src/xlib/dnd.c
+   4 src/xlib/dnd.c
    4 src/xlib/fdio.c
    3 src/xlib/image.c
    5 src/xlib/internal.h
