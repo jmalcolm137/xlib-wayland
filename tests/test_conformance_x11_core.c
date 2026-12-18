@@ -47,7 +47,7 @@ static int query_order(Display *d, Window par, Window *out, int cap)
 }
 
 static void test_window_stacking_and_lifecycle(Display *d)
-{__unsafe { 
+{
     Window root = XDefaultRootWindow(d);
     Window par = XCreateSimpleWindow(d, root, 0, 0, 200, 200, 0, 0, 0);
     Window other = XCreateSimpleWindow(d, root, 0, 0, 50, 50, 0, 0, 0);
@@ -62,7 +62,7 @@ static void test_window_stacking_and_lifecycle(Display *d)
 
     /* XConfigureWindow: geometry + border_width */
     XWindowChanges wc;
-    mw_memset(&wc, 0, sizeof wc);
+    memset(&wc, 0, sizeof wc);
     wc.x = 12; wc.y = 14; wc.width = 64; wc.height = 66; wc.border_width = 3;
     CHECK(XConfigureWindow(d, c1, CWX | CWY | CWWidth | CWHeight | CWBorderWidth, &wc) != 0);
     XWindowAttributes wa;
@@ -203,7 +203,7 @@ static void test_window_stacking_and_lifecycle(Display *d)
 
     XDestroyWindow(d, other);
     XDestroyWindow(d, par);
- }}
+}
 
 static void test_properties_and_atoms(Display *d)
 {

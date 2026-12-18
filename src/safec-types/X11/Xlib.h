@@ -18,6 +18,8 @@ int XRaiseWindow(Display *dpy, Window w);
 int XLowerWindow(Display *dpy, Window w);
 int XConfigureWindow(Display *dpy, Window w, unsigned int value_mask,
                      XWindowChanges *values);
+int XRestackWindows(Display *dpy, Window *__counted_by(nwindows) windows,
+                    int nwindows);
 int XFreeFontNames(char **__null_terminated list);
 char **_Nullable XListFontsWithInfo(
     Display *dpy, _Xconst char *__null_terminated pattern, int maxnames,
