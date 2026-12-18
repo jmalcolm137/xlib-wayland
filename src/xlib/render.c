@@ -2509,44 +2509,52 @@ void mw_render_request(Display *d, const unsigned char *req, size_t len,
 
 /* Walks the raw Xlib output buffer request stream and dispatches requests. */
 void mw_render_drain(Display *d)
-{__unsafe { 
+{
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
-    unsigned char *__single buf = ((unsigned char *__single)((unsigned char *)dp->buffer));   /* output buffer */
-    unsigned char *__single ptr = ((unsigned char *__single)((unsigned char *)dp->bufptr));
-    if (!buf) return;
+    if (!dp->buffer) return;
     if (dp->render_draining) return;
     dp->render_draining = 1;
-    if (!ptr || ptr <= buf) { dp->bufptr = (char *)buf; dp->render_draining = 0; return; }
-    unsigned char *__single p = ((unsigned char *__single)(buf));
+    if (!dp->bufptr) { dp->bufptr = dp->buffer; dp->render_draining = 0; return; }
+    unsigned char *__single buf = MW_FORGE_PTR(unsigned char *, dp->buffer);
+    unsigned char *__single ptr = MW_FORGE_PTR(unsigned char *, dp->bufptr);
+    uintptr_t bufa = (uintptr_t)buf;
+    uintptr_t ptra = (uintptr_t)ptr;
+    if (ptra <= bufa) { dp->bufptr = dp->buffer; dp->render_draining = 0; return; }
+    size_t used = (size_t)(ptra - bufa);
     long n = 0;
     unsigned long req_seq = dp->buf_first_req;
     if (MW_TRACE_RENDER()) {
-        fprintf(stderr, "MW: drain used=%ld first:", (long)(ptr - buf));
-        for (long i = 0; i < 64 && ((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(buf)) + (i)))) < ptr; i++)
-            fprintf(stderr, " %02x", ((unsigned char *__unsafe_indexable)(buf))[i]);
+        fprintf(stderr, "MW: drain used=%ld first:", (long)used);
+        for (size_t i = 0; i < 64 && i < used; i++)
+            fprintf(stderr, " %02x", (unsigned)*MW_AT(const unsigned char, buf, i));
         fprintf(stderr, "\n");
     }
-    while (((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(p)) + (4)))) <= ptr) {
-        unsigned len = (unsigned)(((unsigned char *__unsafe_indexable)(p))[2] | (((unsigned char *__unsafe_indexable)(p))[3] << 8)) * 4;
-        if (len < 4 || ((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(p)) + (len)))) > ptr) {
+    size_t off = 0;
+    while (off + 4 <= used) {
+        unsigned len = (unsigned)(
+            *MW_AT(const unsigned char, buf, off + 2) |
+            (*MW_AT(const unsigned char, buf, off + 3) << 8)) * 4;
+        if (len < 4 || len > used - off) {
             if (MW_TRACE_RENDER())
                 fprintf(stderr, "MW: drain break @%ld len=%u\n",
-                        (long)(p - buf), len);
+                        (long)off, len);
             break;
         }
         if (MW_TRACE_RENDER())
             fprintf(stderr, "MW: drain req major=%d minor=%d len=%u\n",
-                    ((unsigned char *__unsafe_indexable)(p))[0], ((unsigned char *__unsafe_indexable)(p))[1], len);
+                    *MW_AT(const unsigned char, buf, off),
+                    *MW_AT(const unsigned char, buf, off + 1), len);
+        const unsigned char *p = MW_AT(const unsigned char, buf, off);
         if (mw_ext_dispatch_request(d, p, len, req_seq))
             n++;
         req_seq++;
-        (p = ((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(p)) + (len)))));
+        off += len;
     }
     if (MW_TRACE_RENDER() && n)
         fprintf(stderr, "MW: render drained %ld requests\n", n);
-    dp->bufptr = (char *)buf;
+    dp->bufptr = dp->buffer;
     dp->render_draining = 0;
- }}
+}
 
 void mw_render_finish(Display *d) {  mw_render_drain(d);  }
 
