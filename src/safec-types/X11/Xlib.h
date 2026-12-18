@@ -379,4 +379,5 @@ XIC _Nullable XCreateIC(XIM im, ...);
 char *_Nullable XSetICValues(XIC ic, ...);
 char *_Nullable XGetICValues(XIC ic, ...);
 XVaNestedList _Nullable XVaCreateNestedList(int dummy, ...);
+KeySym XStringToKeysym(_Xconst char *__null_terminated s);
 #endif

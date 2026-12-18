@@ -9,7 +9,6 @@
   14 src/xlib/atom.c
   14 src/xlib/broker.c
    4 src/xlib/cde.c
-   1 src/xlib/color.c
    6 src/xlib/compat.c
    1 src/xlib/context.c
    2 src/xlib/cursor.c
@@ -24,7 +23,7 @@
    7 src/xlib/input.c
    5 src/xlib/internal.h
    3 src/xlib/keyboard.c
-  10 src/xlib/keymap.c
+   9 src/xlib/keymap.c
   13 src/xlib/mw_safe.h
    7 src/xlib/region.c
    8 src/xlib/render.c
@@ -36,7 +35,7 @@
    3 src/xlib/utf8.h
    2 src/xlib/util.c
    7 src/xlib/window.c
-   5 src/xlib/xcursor_io.h
+   4 src/xlib/xcursor_io.h
    1 src/xlib/xdamage.c
    3 src/xlib/xdnd.c
    1 src/xlib/xfixes.c

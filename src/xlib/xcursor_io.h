@@ -55,25 +55,34 @@ static inline char *mw_xcur_path_join(const char *dir, size_t len,
  }}
 
 /* Read the Inherits= value from dir/theme/index.theme, or NULL. */
-static inline char *mw_xcur_theme_inherits(const char *dir, size_t len,
-                                           const char *theme)
-{__unsafe { 
-    char *__single path = mw_cstr(mw_xcur_path_join(dir, len, theme, "/index.theme", ""));
+static inline char *__null_terminated _Nullable mw_xcur_theme_inherits(
+    const char *dir, size_t len, const char *theme)
+{
+    char *__single path = mw_xcur_path_join(dir, len, theme, "/index.theme", "");
     FILE *__single f = ((FILE *__single)(path ? fopen(path, "r") : NULL));
     free(path);
     if (!f) return NULL;
-    char line[1024], *result = NULL;
+    char line[1024];
+    char *__null_terminated _Nullable result = NULL;
     while (!result && fgets(line, sizeof line, f)) {
         if (strncmp(line, "Inherits", 8) != 0) continue;
-        char *p = ((char *)mw_forge((( (char *__unsafe_indexable)(line)) + (8))));
-        while (*p == ' ' || *p == '\t') ({ char * __mw_old = (p); (p) = ((char *)mw_forge((( (char *__unsafe_indexable)(p)) + (1)))); __mw_old; });
-        if (*({ char *__mw_old = (p); (p) = ((char *)mw_forge((( (char *__unsafe_indexable)(p)) + (1)))); __mw_old; }) != '=') continue;
-        ((char *__unsafe_indexable)(p))[strcspn(p, "\r\n")] = 0;
-        result = mw_strdup(p);
+        char *__bidi_indexable p = line;
+        size_t off = 8;
+        while (p[off] == ' ' || p[off] == '\t') off++;
+        if (p[off] != '=') continue;
+        off++;
+        size_t end = off;
+        while (p[end] && p[end] != '\r' && p[end] != '\n') end++;
+        char val[1024];
+        size_t vlen = end - off;
+        if (vlen >= sizeof val) vlen = sizeof val - 1;
+        for (size_t i = 0; i < vlen; i++) val[i] = p[off + i];
+        val[vlen] = 0;
+        result = strdup(val);
     }
     fclose(f);
     return result;
- }}
+ }
 
 /* Open <dir>/<theme>/cursors/<name> along `search_path`, recursively
  * following `Inherits=` in index.theme up to `depth`. */
@@ -88,7 +97,7 @@ static inline FILE *mw_xcur_scan_theme(const char *theme, const char *name,
     if (!search_path || !*search_path) search_path = mw_xcur_default_path();
 
     FILE *__single f = ((FILE *__single)(NULL));
-    char *__single inherits = mw_cstr(NULL);
+    char *__null_terminated _Nullable inherits = NULL;
     const char *__single p = mw_cstr(search_path);
     while (!f && p) {
         const char *__single colon = mw_cstr(strchr(p, ':'));
@@ -101,7 +110,7 @@ static inline FILE *mw_xcur_scan_theme(const char *theme, const char *name,
         }
         p = colon ? ((const char *)mw_forge((( (const char *__unsafe_indexable)(colon)) + (1)))) : NULL;
     }
-    for (char *__single s = mw_cstr(inherits), *tok;
+    for (char *__single s = mw_cstr(inherits ? inherits : ""), *tok;
          !f && s && (tok = strtok_r(s, ",; \t", &s)); ) {
         if (strcmp(tok, theme) != 0)
             f = mw_xcur_scan_theme(tok, name, search_path, depth + 1);

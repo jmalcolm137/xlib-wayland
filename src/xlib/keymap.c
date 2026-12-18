@@ -73,13 +73,13 @@ static void mw_compose_init(Display *d)
                 dp->xkb_compose_state ? "loaded" : "absent", loc);
  }}
 
-static const struct { const char *_Unchecked _Nullable name; KeySym ks; } ks_table[] = {
+static const struct { const char *__null_terminated name; KeySym ks; } ks_table[] = {
 #include "keysym_table.h"
 };
 
 /* Vendor keysyms (X11/XKeysymDB).  The file is absent on modern systems, but
  * Motif's translation tables reference the osf* names, so we provide them. */
-static const struct { const char *_Unchecked _Nullable name; KeySym ks; } vendor_table[] = {
+static const struct { const char *__null_terminated name; KeySym ks; } vendor_table[] = {
     { "osfCopy",         0x1004FF02 }, { "osfCut",          0x1004FF03 },
     { "osfPaste",        0x1004FF04 }, { "osfBackTab",      0x1004FF07 },
     { "osfBackSpace",    0x1004FF08 }, { "osfClear",        0x1004FF0B },
@@ -102,37 +102,65 @@ static const struct { const char *_Unchecked _Nullable name; KeySym ks; } vendor
     { "osfRestore",      0x1004FF78 }, { "osfDelete",       0x1004FFFF },
 };
 
-/* Lookup and numeric keysym parsing operate on legacy table strings and
- * Xlib's char-pointer forms (prefix skipping, strtoul end pointers). */
-KeySym XStringToKeysym(_Xconst char *s)
-{__unsafe { 
+/* Lookup and numeric keysym parsing over checked strings. */
+KeySym XStringToKeysym(_Xconst char *__null_terminated s)
+{
     if (!s) return NoSymbol;
-    if (strncmp(s, "XK_", 3) == 0) (s = ((const char *)mw_forge((( (const char *__unsafe_indexable)(s)) + (3)))));
-    for (size_t i = 0; i < sizeof(ks_table) / sizeof(ks_table[0]); i++)
-        if (strcmp(ks_table[i].name, s) == 0) return ks_table[i].ks;
-    for (size_t i = 0; i < sizeof(vendor_table) / sizeof(vendor_table[0]); i++)
-        if (strcmp(vendor_table[i].name, s) == 0) return vendor_table[i].ks;
-    if (((const char *__unsafe_indexable)(s))[0] && ((const char *__unsafe_indexable)(s))[1] == 0) return (KeySym)(unsigned char)((const char *__unsafe_indexable)(s))[0];  /* single char */
-    /* libX11's numeric forms: "U20AC" is the Unicode keysym 0x10020AC (a
-     * Latin-1 code point is its own keysym), "0x1008ff13" a raw value. */
-    if (((const char *__unsafe_indexable)(s))[0] == 'U' && ((const char *__unsafe_indexable)(s))[1]) {
-        char *__single end;
-        unsigned long cp = strtoul(((const char *)mw_forge((( (const char *__unsafe_indexable)(s)) + (1)))), &end, 16);
-        /* As in libX11, control characters have no Unicode keysym. */
-        if (*end == 0 && cp <= 0x10ffff && isxdigit((unsigned char)((const char *__unsafe_indexable)(s))[1]) &&
+    const char *__bidi_indexable si = __null_terminated_to_indexable(s);
+    size_t off = 0;
+    if (si[0] == 'X' && si[1] == 'K' && si[2] == '_') off = 3;
+    for (size_t i = 0; i < sizeof(ks_table) / sizeof(ks_table[0]); i++) {
+        const char *__bidi_indexable n = __null_terminated_to_indexable(ks_table[i].name);
+        size_t j = 0;
+        while (n[j] && si[off + j] && n[j] == si[off + j]) j++;
+        if (!n[j] && !si[off + j]) return ks_table[i].ks;
+    }
+    for (size_t i = 0; i < sizeof(vendor_table) / sizeof(vendor_table[0]); i++) {
+        const char *__bidi_indexable n = __null_terminated_to_indexable(vendor_table[i].name);
+        size_t j = 0;
+        while (n[j] && si[off + j] && n[j] == si[off + j]) j++;
+        if (!n[j] && !si[off + j]) return vendor_table[i].ks;
+    }
+    if (si[off] && !si[off + 1]) return (KeySym)(unsigned char)si[off];
+    if (si[off] == 'U' && si[off + 1]) {
+        unsigned long cp = 0;
+        size_t j = off + 1;
+        bool ok = true;
+        int digits = 0;
+        while (si[j]) {
+            int c = (unsigned char)si[j];
+            int d = (c >= '0' && c <= '9') ? c - '0'
+                  : (c >= 'a' && c <= 'f') ? c - 'a' + 10
+                  : (c >= 'A' && c <= 'F') ? c - 'A' + 10 : -1;
+            if (d < 0 || cp > 0x0fffffffUL) { ok = false; break; }
+            cp = cp * 16 + (unsigned long)d;
+            digits++;
+            j++;
+        }
+        if (ok && digits > 0 && cp <= 0x10ffff &&
             !(cp < 0x20 || (cp >= 0x7f && cp < 0xa0))) {
-            if (cp >= 0x20 && cp <= 0x7e) return cp;
-            if (cp >= 0xa0 && cp <= 0xff) return cp;
-            return 0x01000000 | cp;
+            if (cp >= 0x20 && cp <= 0x7e) return (KeySym)cp;
+            if (cp >= 0xa0 && cp <= 0xff) return (KeySym)cp;
+            return 0x01000000 | (KeySym)cp;
         }
     }
-    if (((const char *__unsafe_indexable)(s))[0] == '0' && (((const char *__unsafe_indexable)(s))[1] == 'x' || ((const char *__unsafe_indexable)(s))[1] == 'X') && ((const char *__unsafe_indexable)(s))[2]) {
-        char *__single end;
-        unsigned long v = strtoul(((const char *)mw_forge((( (const char *__unsafe_indexable)(s)) + (2)))), &end, 16);
-        if (*end == 0 && v <= 0x1fffffff) return v;
+    if (si[off] == '0' && (si[off + 1] == 'x' || si[off + 1] == 'X') && si[off + 2]) {
+        unsigned long v = 0;
+        size_t j = off + 2;
+        bool ok = true;
+        while (si[j]) {
+            int c = (unsigned char)si[j];
+            int d = (c >= '0' && c <= '9') ? c - '0'
+                  : (c >= 'a' && c <= 'f') ? c - 'a' + 10
+                  : (c >= 'A' && c <= 'F') ? c - 'A' + 10 : -1;
+            if (d < 0 || v > 0x0fffffffUL) { ok = false; break; }
+            v = v * 16 + (unsigned long)d;
+            j++;
+        }
+        if (ok && v <= 0x1fffffff) return (KeySym)v;
     }
     return NoSymbol;
- }}
+ }
 
 /* Returns library-owned strings from the static keysym tables and a locked
  * process-wide Unicode-name cache; keep this string-lifetime boundary. */

@@ -243,23 +243,36 @@ static int parse_rgb_spec(const char *spec, unsigned short *__counted_by(3) out)
     return 1;
  }
 
-/* The float triplet parser relies on strtof's raw end pointer and the
- * X11 float rounding rules; keep this small legacy conversion audited. */
-__unsafe static int parse_rgbi_spec(const char *spec, unsigned short out[3])
-{ 
-    const char *p = ((const char *)mw_forge((( (const char *__unsafe_indexable)(spec)) + (5))));   /* past "rgbi:" */
+/* The float triplet parser uses strtof on a small mutable component buffer. */
+static int parse_rgbi_spec(const char *__null_terminated spec,
+                           unsigned short *__counted_by(3) out)
+{
+    const char *__bidi_indexable si = __null_terminated_to_indexable(spec);
+    size_t pos = 5;
     float f[3];
     for (int i = 0; i < 3; i++) {
-        char *__single end = mw_cstr(NULL);
-        ((float *__unsafe_indexable)(f))[i] = strtof(p, &end);
-        if (end == p) return 0;
-        p = end;
-        if (i < 2) { if (*p != '/') return 0; ({ const char * __mw_old = (p); (p) = ((const char *)mw_forge((( (const char *__unsafe_indexable)(p)) + (1)))); __mw_old; }); }
+        char buf[64];
+        size_t len = 0;
+        while (si[pos] && si[pos] != '/') {
+            if (len + 1 >= sizeof buf) return 0;
+            buf[len++] = si[pos++];
+        }
+        buf[len] = 0;
+        char *__single end = NULL;
+        float v = strtof(buf, &end);
+        if (!end || end == buf || *end != 0) return 0;
+        f[i] = v;
+        if (i < 2) {
+            if (si[pos] != '/') return 0;
+            pos++;
+        } else if (si[pos] != 0) {
+            return 0;
+        }
     }
     for (int i = 0; i < 3; i++) {
-        if (((float *__unsafe_indexable)(f))[i] < 0) ((float *__unsafe_indexable)(f))[i] = 0;
-        if (((float *__unsafe_indexable)(f))[i] > 1) ((float *__unsafe_indexable)(f))[i] = 1;
-        ((unsigned short *__unsafe_indexable)(out))[i] = (unsigned short)(((float *__unsafe_indexable)(f))[i] * 65535.0f + 0.5f);
+        if (f[i] < 0) f[i] = 0;
+        if (f[i] > 1) f[i] = 1;
+        out[i] = (unsigned short)(f[i] * 65535.0f + 0.5f);
     }
     return 1;
  }
