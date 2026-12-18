@@ -357,17 +357,20 @@ MwWindow *_Nullable mw_popup_anchor(MwWindow *win)
 
 /* Creates xdg-shell/Wayland objects and titlebar/CSD resources for a toplevel. */
 void mw_toplevel_create(MwWindow *win)
-{__unsafe { 
+{
+
     if (win->tl) return;
-    Display *__single d = win->d;
-    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
+    Display *__single _Nullable d_raw = win->d;
+    if (!d_raw) return;
+    Display *__single d = MW_FORGE_PTR(Display *, d_raw);
+    XDisplayImpl *__single dp = MW_FORGE_PTR(XDisplayImpl *, MWD(d));
     MwToplevel *__single tl = ((MwToplevel *__single)(calloc(1, sizeof *tl)));
     if (!tl) return;
     tl->win = win;
     win->tl = tl;
     pixman_region32_init(&tl->damage);
-    pixman_region32_init(((pixman_region32_t *)mw_forge(&((pixman_region32_t *__unsafe_indexable)(tl->buf_damage))[0])));
-    pixman_region32_init(((pixman_region32_t *)mw_forge(&((pixman_region32_t *__unsafe_indexable)(tl->buf_damage))[1])));
+    pixman_region32_init(&tl->buf_damage[0]);
+    pixman_region32_init(&tl->buf_damage[1]);
     tl->damage_full = true;
 
     int w = win->w > 0 ? win->w : 640;
@@ -389,7 +392,7 @@ void mw_toplevel_create(MwWindow *win)
         win->tl = NULL;
         return;
     }
-    wl_surface_set_user_data(tl->surface, win);
+    wl_surface_set_user_data(tl->surface, MW_FORGE_PTR(char *, win));
     tl->xdg_surface = xdg_wm_base_get_xdg_surface(dp->wm_base, tl->surface);
     if (!tl->xdg_surface) {
         wl_surface_destroy(tl->surface);
@@ -397,12 +400,21 @@ void mw_toplevel_create(MwWindow *win)
         win->tl = NULL;
         return;
     }
-    xdg_surface_add_listener(tl->xdg_surface, &xdg_surface_listener, tl);
+    xdg_surface_add_listener(tl->xdg_surface, &xdg_surface_listener,
+                              MW_FORGE_PTR(char *, tl));
 
     if (ptl) {
         tl->is_popup = true;
         tl->parent_tl = ptl;
         win->popup_parent = ptl;   /* the menu this (sub)menu nests under */
+        MwToplevel *__single _Nullable ptl_tl = ptl->tl;
+        if (!ptl_tl) {
+            xdg_surface_destroy(tl->xdg_surface);
+            wl_surface_set_user_data(tl->surface, NULL);
+            wl_surface_destroy(tl->surface);
+            free(tl); win->tl = NULL;
+            return;
+        }
         int rx = 0, ry = 0, tx = 0, ty = 0;
         mw_window_origin(win, &rx, &ry);
         mw_window_origin(ptl, &tx, &ty);
@@ -425,7 +437,7 @@ void mw_toplevel_create(MwWindow *win)
             XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_SLIDE_Y |
             XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_FLIP_Y);
         tl->xdg_popup = xdg_surface_get_popup(tl->xdg_surface,
-                                              ptl->tl->xdg_surface, tl->positioner);
+                                              ptl_tl->xdg_surface, tl->positioner);
         xdg_positioner_destroy(tl->positioner);
         tl->positioner = NULL;
         if (!tl->xdg_popup) {
@@ -435,7 +447,8 @@ void mw_toplevel_create(MwWindow *win)
             free(tl); win->tl = NULL;
             return;
         }
-        xdg_popup_add_listener(tl->xdg_popup, &popup_listener, tl);
+        xdg_popup_add_listener(tl->xdg_popup, &popup_listener,
+                                MW_FORGE_PTR(char *, tl));
         if (MW_TRACE())
             fprintf(stderr, "MW: popup for 0x%lx rel=(%d,%d) %dx%d anchored to 0x%lx\n",
                     win->id, relx, rely, w, h, ptl->id);
@@ -451,7 +464,8 @@ void mw_toplevel_create(MwWindow *win)
         free(tl); win->tl = NULL;
         return;
     }
-    xdg_toplevel_add_listener(tl->xdg_toplevel, &toplevel_listener, tl);
+    xdg_toplevel_add_listener(tl->xdg_toplevel, &toplevel_listener,
+                              MW_FORGE_PTR(char *, tl));
 
     /* Report the application's identity to the compositor.  The WM_CLASS
      * instance (falling back to the class) becomes the Wayland app_id, and
@@ -461,43 +475,48 @@ void mw_toplevel_create(MwWindow *win)
     {
         XClassHint ch = { NULL, NULL };
         char sub_id[160];
-        const char *__single app_id = mw_cstr("org.motif.wayland");
+        const char *__null_terminated app_id = "org.motif.wayland";
         if (XGetClassHint(d, win->id, &ch) && ch.res_name) {
-            if (((char *__unsafe_indexable)(ch.res_name))[0])
-                app_id = ch.res_name;
-            else if (ch.res_class && ((char *__unsafe_indexable)(ch.res_class))[0])
-                app_id = ch.res_class;
+            if (*MW_AT(char, ch.res_name, 0))
+                app_id = MW_FORGE_PTR(const char *__null_terminated, ch.res_name);
+            else if (ch.res_class && *MW_AT(char, ch.res_class, 0))
+                app_id = MW_FORGE_PTR(const char *__null_terminated, ch.res_class);
         }
-        if (ch.res_class && strcmp(ch.res_class, "Dtwm") == 0) {
-            if (ch.res_name && strcmp(ch.res_name, "FrontPanel") == 0) {
+        if (ch.res_class &&
+            strcmp(MW_FORGE_PTR(const char *__null_terminated, ch.res_class),
+                   "Dtwm") == 0) {
+            if (ch.res_name &&
+                strcmp(MW_FORGE_PTR(const char *__null_terminated, ch.res_name),
+                       "FrontPanel") == 0) {
                 app_id = "FrontPanel";
             } else {
-                snprintf(sub_id, sizeof sub_id, "FrontPanelSubpanel-%s",
-                         (ch.res_name && ((char *__unsafe_indexable)(ch.res_name))[0]) ? ch.res_name : "sub");
-                for (char *__single p = mw_cstr(sub_id); *p;
-                     (p) = ((char *)mw_forge((( (char *__unsafe_indexable)(p)) + (1)))))
-                    if (*p == ' ' || *p == '\t')
-                        *p = '-';
-                app_id = sub_id;
+                const char *__null_terminated rn =
+                    (ch.res_name && *MW_AT(char, ch.res_name, 0)) ?
+                    MW_FORGE_PTR(const char *__null_terminated, ch.res_name) : "sub";
+                snprintf(sub_id, sizeof sub_id, "FrontPanelSubpanel-%s", rn);
+                for (size_t j = 0; j + 1 < sizeof sub_id && sub_id[j]; j++)
+                    if (sub_id[j] == ' ' || sub_id[j] == '\t')
+                        sub_id[j] = '-';
+                app_id = MW_FORGE_PTR(const char *__null_terminated, sub_id);
             }
         }
         char wl_str[MW_WL_STRING_MAX];
         mw_wl_string(wl_str, sizeof wl_str, app_id, false);
         xdg_toplevel_set_app_id(tl->xdg_toplevel, wl_str);
         free(tl->app_id);
-        tl->app_id = mw_strdup(wl_str);
+        tl->app_id = MW_FORGE_PTR(char *__null_terminated, mw_strdup(wl_str));
         XFree(ch.res_name);
         XFree(ch.res_class);
 
-        char *__single name = mw_cstr(NULL);
-        const char *__single tname = mw_cstr("Motif");
-        if (XFetchName(d, win->id, &name) && name && ((char *__unsafe_indexable)(name))[0])
-            tname = name;
+        char *__single _Nullable name = NULL;
+        const char *__null_terminated tname = "Motif";
+        if (XFetchName(d, win->id, &name) && name && *MW_AT(char, name, 0))
+            tname = MW_FORGE_PTR(const char *__null_terminated, name);
         mw_wl_string(wl_str, sizeof wl_str, tname, false);
         xdg_toplevel_set_title(tl->xdg_toplevel, wl_str);
         free(tl->title);
-        tl->title = mw_strdup(wl_str);
-        XFree(name);
+        tl->title = MW_FORGE_PTR(char *__null_terminated, mw_strdup(wl_str));
+        if (name) XFree(name);
     }
 
     /* Ask for server-side decorations.  That is what an X client expects:
@@ -513,7 +532,7 @@ void mw_toplevel_create(MwWindow *win)
     {
         Window tf = None;
         if (XGetTransientForHint(d, win->id, &tf) && tf != None) {
-            MwWindow *__single pw = ((MwWindow *__single)(mw_window(d, tf)));
+            MwWindow *__single _Nullable pw = mw_window(d, tf);
             while (pw && !pw->tl && pw->parent) pw = pw->parent;
             if (pw && pw->tl && pw->tl->xdg_toplevel)
                 xdg_toplevel_set_parent(tl->xdg_toplevel, pw->tl->xdg_toplevel);
@@ -526,7 +545,7 @@ void mw_toplevel_create(MwWindow *win)
      * resized to anything the user dragged. */
     {
         XSizeHints sh;
-        mw_memset(&sh, 0, sizeof sh);
+        memset(&sh, 0, sizeof sh);
         long supplied = 0;
         if (XGetWMNormalHints(d, win->id, &sh, &supplied)) {
             if (sh.flags & PMinSize)
@@ -556,7 +575,8 @@ void mw_toplevel_create(MwWindow *win)
         tl->deco = zxdg_decoration_manager_v1_get_toplevel_decoration(dp->deco_mgr,
                                                                       tl->xdg_toplevel);
         if (tl->deco) {
-            zxdg_toplevel_decoration_v1_add_listener(tl->deco, &mw_deco_listener, tl);
+            zxdg_toplevel_decoration_v1_add_listener(
+                tl->deco, &mw_deco_listener, MW_FORGE_PTR(char *, tl));
             zxdg_toplevel_decoration_v1_set_mode(tl->deco,
                 tl->undecorated ? ZXDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE
                                 : ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE);
@@ -579,7 +599,7 @@ void mw_toplevel_create(MwWindow *win)
     if (MW_TRACE())
         fprintf(stderr, "MW: toplevel created for 0x%lx %dx%d%s\n", win->id, w, h,
                 tl->csd ? " (csd)" : "");
- }}
+}
 
 /* Tears down raw Wayland/pixman resources and unlinks the dirty-list entry. */
 void mw_toplevel_destroy(MwToplevel *tl)
