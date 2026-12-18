@@ -137,4 +137,17 @@ __unsafe _No_bounds_checks static inline size_t mw_fread_impl(void *p, size_t sz
 #define mw_fread(p, sz, n, f) \
     mw_fread_impl((void *)__unsafe_forge_single(void *, (p)), (sz), (n), (f))
 
+/* Indexed view of raw array storage after explicit bounds checks. */
+#define MW_AT(type, base, i) \
+    ({ type *__single __mw_at_r; \
+       __unsafe { __mw_at_r = __unsafe_forge_single(type *, &((type *__unsafe_indexable)(base))[(i)]); } \
+       __mw_at_r; })
+
+/* Restore a typed pointer from type-erased Wayland/callback data or a legacy
+ * long-valued attribute slot. */
+#define MW_FORGE_PTR(type, v) \
+    ({ type __mw_forge_r; \
+       __unsafe { __mw_forge_r = __unsafe_forge_single(type, (void *)(uintptr_t)(v)); } \
+       __mw_forge_r; })
+
 #endif /* MW_SAFE_H */

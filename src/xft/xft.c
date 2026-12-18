@@ -56,16 +56,16 @@ typedef struct {
 
 /* XftFont is the first member of MwXftFont; the public Xft API only exposes
  * XftFont*, so this ABI prefix cast recovers our wrapper. */
-__unsafe static MwXftFont *mw_xft_impl(XftFont *pub)
+static MwXftFont *mw_xft_impl(XftFont *pub)
 {
-    return (MwXftFont *)pub;
+    return MW_FORGE_PTR(MwXftFont *, pub);
 }
 
 /* The raster bridge exposes its FT_Face as void * to keep the public bridge
  * header freetype-free; recover the typed face at this boundary. */
-__unsafe static FT_Face xft_face(XftFont *pub)
+static FT_Face xft_face(XftFont *pub)
 {
-    return (FT_Face)mw_xft_face(mw_xft_impl(pub)->raster);
+    return MW_FORGE_PTR(FT_Face, mw_xft_face(mw_xft_impl(pub)->raster));
 }
 
 /* FreeType is reached here only to advance a glyph; the bundled types file
@@ -77,17 +77,17 @@ __unsafe static int xft_load_glyph(FT_Face face, FT_UInt glyph)
 
 /* Xft's character-width entry points accept an untyped string pointer plus a
  * width; this recovers a plain byte view for the UTF-8 paths. */
-__unsafe static const char *__sized_by(len) xft_cbytes(const void *p, int len)
+static const char *__sized_by(len) xft_cbytes(const void *p, int len)
 {
     (void)len;
-    return (const char *)p;
+    return (const char *)MW_FORGE_PTR(XPointer, p);
 }
 
 /* Fontconfig returns allocated C strings but its public header does not
  * declare the terminator attribute; restore it for the checked copy loop. */
-__unsafe static const FcChar8 *__null_terminated xft_fcstr(const FcChar8 *s)
+static const FcChar8 *__null_terminated xft_fcstr(const FcChar8 *s)
 {
-    return __unsafe_forge_null_terminated(const FcChar8 *, s);
+    return MW_FORGE_PTR(const FcChar8 *__null_terminated, s);
 }
 
 static unsigned xft_argb(const XftColor *c)
@@ -1159,20 +1159,28 @@ enum {
     XFT_TX_16BE, XFT_TX_16LE, XFT_TX_32BE, XFT_TX_32LE
 };
 
-__unsafe static FcChar32 xft_get_char(const void *s, int i, int mode)
+static FcChar32 xft_get_char(const void *s, int i, int mode)
 {
-    const unsigned char *__unsafe_indexable b =
-        (const unsigned char *__unsafe_indexable)s;
     switch (mode) {
-    case XFT_TX_8:    return ((const FcChar8 *__unsafe_indexable)s)[i];
-    case XFT_TX_16:   return ((const FcChar16 *__unsafe_indexable)s)[i];
-    case XFT_TX_32:   return ((const FcChar32 *__unsafe_indexable)s)[i];
-    case XFT_TX_16BE: return (FcChar32)b[i * 2] << 8 | b[i * 2 + 1];
-    case XFT_TX_16LE: return (FcChar32)b[i * 2 + 1] << 8 | b[i * 2];
-    case XFT_TX_32BE: return (FcChar32)b[i * 4] << 24 | (FcChar32)b[i * 4 + 1] << 16
-                            | (FcChar32)b[i * 4 + 2] << 8 | b[i * 4 + 3];
-    case XFT_TX_32LE: return (FcChar32)b[i * 4 + 3] << 24 | (FcChar32)b[i * 4 + 2] << 16
-                            | (FcChar32)b[i * 4 + 1] << 8 | b[i * 4];
+    case XFT_TX_8:    return (FcChar32)*MW_AT(const unsigned char, s, (size_t)i);
+    case XFT_TX_16:   return (FcChar32)*MW_AT(const FcChar16, s, (size_t)i);
+    case XFT_TX_32:   return *MW_AT(const FcChar32, s, (size_t)i);
+    case XFT_TX_16BE:
+        return ((FcChar32)*MW_AT(const unsigned char, s, (size_t)i * 2) << 8) |
+               (FcChar32)*MW_AT(const unsigned char, s, (size_t)i * 2 + 1);
+    case XFT_TX_16LE:
+        return ((FcChar32)*MW_AT(const unsigned char, s, (size_t)i * 2 + 1) << 8) |
+               (FcChar32)*MW_AT(const unsigned char, s, (size_t)i * 2);
+    case XFT_TX_32BE:
+        return ((FcChar32)*MW_AT(const unsigned char, s, (size_t)i * 4) << 24) |
+               ((FcChar32)*MW_AT(const unsigned char, s, (size_t)i * 4 + 1) << 16) |
+               ((FcChar32)*MW_AT(const unsigned char, s, (size_t)i * 4 + 2) << 8) |
+               (FcChar32)*MW_AT(const unsigned char, s, (size_t)i * 4 + 3);
+    case XFT_TX_32LE:
+        return ((FcChar32)*MW_AT(const unsigned char, s, (size_t)i * 4 + 3) << 24) |
+               ((FcChar32)*MW_AT(const unsigned char, s, (size_t)i * 4 + 2) << 16) |
+               ((FcChar32)*MW_AT(const unsigned char, s, (size_t)i * 4 + 1) << 8) |
+               (FcChar32)*MW_AT(const unsigned char, s, (size_t)i * 4);
     }
     return 0;
 }

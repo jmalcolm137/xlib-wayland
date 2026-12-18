@@ -5,7 +5,7 @@
    3 src/xcursor/xcursor.c
    3 src/xext/xext.c
    4 src/xfixes/xfixes.c
-   8 src/xft/xft.c
+   3 src/xft/xft.c
    3 src/xlib/cde.c
    1 src/xlib/compat.c
    1 src/xlib/context.c
@@ -13,8 +13,8 @@
    3 src/xlib/display.c
    4 src/xlib/fdio.c
    3 src/xlib/image.c
-   5 src/xlib/internal.h
-  14 src/xlib/mw_safe.h
+   3 src/xlib/internal.h
+  16 src/xlib/mw_safe.h
    3 src/xlib/region.c
   17 src/xlib/safec.h
    1 src/xlib/selection.c
