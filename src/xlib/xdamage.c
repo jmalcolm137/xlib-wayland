@@ -101,7 +101,8 @@ static MwDamage *_Nullable find_damage(Display *d, unsigned long id)
 }
 
 static void send_notify(Display *d, MwDamage *dm, XRectangle area)
-{__unsafe {
+{
+
     XDamageNotifyEvent ev;
     memset(&ev, 0, sizeof ev);
     ev.type = MW_XDAMAGE_EVENT_BASE + XDamageNotify;
@@ -130,8 +131,8 @@ static void send_notify(Display *d, MwDamage *dm, XRectangle area)
             ev.geometry = area;
         }
     }
-    mw_put_event(d, (XEvent *)&ev);
-}}
+    mw_put_event(d, MW_FORGE_PTR(XEvent *, &ev));
+ }
 
 /* Add a rectangle to one damage object and report it as its level asks:
  * Raw every rectangle, Delta the part that is new, BoundingBox when the box

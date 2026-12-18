@@ -442,15 +442,16 @@ int mw_del_prop(Display *d, MwWindow *win, Atom a)
 
 /* Assembles XPropertyEvent inside the untagged XEvent union. */
 static void prop_notify(Display *d, MwWindow *win, Atom a, int state)
-{__unsafe { 
+{
+
     if (win->event_mask & PropertyChangeMask) {
         XPropertyEvent pe;
-        mw_memset(&pe, 0, sizeof pe);
+        memset(&pe, 0, sizeof pe);
         pe.type = PropertyNotify; pe.display = d; pe.window = win->id;
         pe.atom = a; pe.state = state; pe.time = mw_now();
-        mw_put_event(d, (XEvent *)&pe);
+        mw_put_event(d, MW_FORGE_PTR(XEvent *, &pe));
     }
- }}
+ }
 
 /* Legacy property codec: packs format-32 long arrays to wire words, merges
  * prepend/append buffers and forwards raw property bytes; audited boundary. */

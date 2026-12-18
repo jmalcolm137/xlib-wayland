@@ -305,11 +305,11 @@ void mw_xdnd_store_drop(Display *d,
 
 /* XEvent is an untagged union; constructing the SelectionNotify member and
  * publishing it as the union is the audited event-assembly boundary. */
-__unsafe static void post_notify(Display *d, Window requestor, Atom selection, Atom target,
+static void post_notify(Display *d, Window requestor, Atom selection, Atom target,
                                  Atom property, Time time)
 {
     XSelectionEvent se;
-    mw_memset(&se, 0, sizeof se);
+    memset(&se, 0, sizeof se);
     se.type = SelectionNotify;
     se.display = d;
     se.requestor = requestor;
@@ -317,7 +317,7 @@ __unsafe static void post_notify(Display *d, Window requestor, Atom selection, A
     se.target = target;
     se.property = property;
     se.time = time;
-    mw_put_event(d, (XEvent *)&se);
+    mw_put_event(d, MW_FORGE_PTR(XEvent *, &se));
 }
 
 bool mw_xdnd_xconvert(Display *d, Atom selection, Atom target, Atom property,

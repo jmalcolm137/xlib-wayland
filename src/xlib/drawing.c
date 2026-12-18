@@ -600,14 +600,14 @@ int XFillPolygon(Display *d, Drawable dr, GC gc,
 #define MW_X_CopyPlane  63
 /* XEvent is a union; constructing the specific GraphicsExpose/NoExpose
  * members and handing the union to the queue is the ABI assembly boundary. */
-__unsafe static void send_copy_exposures(Display *d, Drawable dst, GC gc,
+static void send_copy_exposures(Display *d, Drawable dst, GC gc,
                                          int major, bool clipped, int dx,
                                          int dy, int w, int h)
 { 
     if (!gc || !gc->graphics_exposures) return;
     if (clipped && w > 0 && h > 0) {
         XGraphicsExposeEvent ev;
-        mw_memset(&ev, 0, sizeof ev);
+        memset(&ev, 0, sizeof ev);
         ev.type = GraphicsExpose;
         ev.display = d;
         ev.drawable = dst;
@@ -615,17 +615,17 @@ __unsafe static void send_copy_exposures(Display *d, Drawable dst, GC gc,
         ev.count = 0;
         ev.major_code = major;
         ev.minor_code = 0;
-        mw_put_event(d, (XEvent *)&ev);
+        mw_put_event(d, MW_FORGE_PTR(XEvent *, &ev));
         return;
     }
     XNoExposeEvent ev;
-    mw_memset(&ev, 0, sizeof ev);
+    memset(&ev, 0, sizeof ev);
     ev.type = NoExpose;
     ev.display = d;
     ev.drawable = dst;
     ev.major_code = major;
     ev.minor_code = 0;
-    mw_put_event(d, (XEvent *)&ev);
+    mw_put_event(d, MW_FORGE_PTR(XEvent *, &ev));
  }
 
 /* Clip a copy's source rectangle to the source drawable, moving the

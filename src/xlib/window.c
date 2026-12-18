@@ -430,10 +430,10 @@ static void destroy_tree(Display *d, MwWindow *win, bool top)
              * window's FocusIn. */
             if (win->event_mask & FocusChangeMask) {
                 XFocusChangeEvent fe;
-                mw_memset(&fe, 0, sizeof fe);
+                memset(&fe, 0, sizeof fe);
                 fe.type = FocusOut; fe.display = d; fe.window = win->id;
                 fe.mode = NotifyNormal; fe.detail = NotifyNonlinear;
-                mw_put_event(d, (XEvent *)&fe);
+                mw_put_event(d, MW_FORGE_PTR(XEvent *, &fe));
             }
             dp->kbd_focus      = NULL;
         }
@@ -488,14 +488,15 @@ static void destroy_tree(Display *d, MwWindow *win, bool top)
  * server does; publishing the typed FocusChangeEvent as XEvent is the
  * audited union-assembly boundary. */
 static void focus_event(Display *d, MwWindow *w, int type)
-{__unsafe { 
+{
+
     if (!w || !(w->event_mask & FocusChangeMask)) return;
     XFocusChangeEvent fe;
-    mw_memset(&fe, 0, sizeof fe);
+    memset(&fe, 0, sizeof fe);
     fe.type = type; fe.display = d; fe.window = w->id;
     fe.mode = NotifyNormal; fe.detail = NotifyNonlinear;
-    mw_put_event(d, (XEvent *)&fe);
- }}
+    mw_put_event(d, MW_FORGE_PTR(XEvent *, &fe));
+ }
 
 void mw_set_focus(Display *d, MwWindow *win)
 { 
@@ -670,7 +671,8 @@ MwWindow *_Nullable mw_any_mapped_toplevel(Display *d, MwWindow *avoid)
 /* Unmapping releases backing state and emits UnmapNotify through the
  * XEvent union. */
 void mw_unmap_window(Display *d, MwWindow *win)
-{__unsafe { 
+{
+
     if (!win || !win->mapped) return;
     if (MW_TRACE())
         fprintf(stderr, "MW: unmap 0x%lx override=%d toplevel=%d\n",
@@ -689,7 +691,10 @@ void mw_unmap_window(Display *d, MwWindow *win)
     {
         XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
         for (MwWindow *__single g = ((MwWindow *__single)(dp->ptr_grab_window)); g; g = g->parent)
-            if (g == win) { mw_pointer_drop_grab(d, dp->ptr_grab_window); break; }
+            if (g == win) {
+                if (dp->ptr_grab_window) mw_pointer_drop_grab(d, dp->ptr_grab_window);
+                break;
+            }
         for (MwWindow *__single g = ((MwWindow *__single)(dp->kbd_grab_window)); g; g = g->parent)
             if (g == win) { dp->kbd_grab_window = NULL; break; }
     }
@@ -707,10 +712,10 @@ void mw_unmap_window(Display *d, MwWindow *win)
          * for menu shells) believing a dismissed menu was still posted. */
         if (win->parent->event_mask & SubstructureNotifyMask) {
             XUnmapEvent ue;
-            mw_memset(&ue, 0, sizeof ue);
+            memset(&ue, 0, sizeof ue);
             ue.type = UnmapNotify; ue.display = d; ue.event = win->parent->id;
             ue.window = win->id; ue.from_configure = False;
-            mw_put_event(d, (XEvent *)&ue);
+            mw_put_event(d, MW_FORGE_PTR(XEvent *, &ue));
         }
         mw_window_damage_rect(win->parent, win->x - win->border_width,
                               win->y - win->border_width,
@@ -729,27 +734,28 @@ void mw_unmap_window(Display *d, MwWindow *win)
     }
     if (win->event_mask & StructureNotifyMask) {
         XUnmapEvent ue;
-        mw_memset(&ue, 0, sizeof ue);
+        memset(&ue, 0, sizeof ue);
         ue.type = UnmapNotify; ue.display = d; ue.event = win->id; ue.window = win->id;
-        mw_put_event(d, (XEvent *)&ue);
+        mw_put_event(d, MW_FORGE_PTR(XEvent *, &ue));
     }
- }}
+ }
 
 /* Report an expose region by assembling an XExposeEvent as an XEvent. */
 void mw_window_expose(MwWindow *win, int x, int y, int w, int h)
-{__unsafe { 
+{
+
     Display *__single d = win->d;
     if (!d) return;
     if (MW_TRACE())
         fprintf(stderr, "MW: expose win=0x%lx %d,%d %dx%d\n", win->id, x, y, w, h);
     if (win->event_mask & ExposureMask) {
         XExposeEvent ee;
-        mw_memset(&ee, 0, sizeof ee);
+        memset(&ee, 0, sizeof ee);
         ee.type = Expose; ee.display = d; ee.window = win->id;
         ee.x = x; ee.y = y; ee.width = w; ee.height = h; ee.count = 0;
-        mw_put_event(d, (XEvent *)&ee);
+        mw_put_event(d, MW_FORGE_PTR(XEvent *, &ee));
     }
- }}
+ }
 
 /* Send Expose to a window and every mapped descendant, which is what the X
  * server does for the regions that become visible when a window grows.  The

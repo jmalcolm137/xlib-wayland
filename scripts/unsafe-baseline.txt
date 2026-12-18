@@ -6,7 +6,7 @@
    3 src/xext/xext.c
    4 src/xfixes/xfixes.c
    8 src/xft/xft.c
-  14 src/xlib/atom.c
+  13 src/xlib/atom.c
   11 src/xlib/broker.c
    4 src/xlib/cde.c
    6 src/xlib/compat.c
@@ -14,30 +14,26 @@
    2 src/xlib/cursor.c
    4 src/xlib/display.c
   10 src/xlib/dnd.c
-   1 src/xlib/drawing.c
-  10 src/xlib/event.c
+   8 src/xlib/event.c
    5 src/xlib/fdio.c
    5 src/xlib/font.c
    7 src/xlib/image.c
    7 src/xlib/input.c
    5 src/xlib/internal.h
-   3 src/xlib/keyboard.c
    9 src/xlib/keymap.c
   13 src/xlib/mw_safe.h
    7 src/xlib/region.c
    8 src/xlib/render.c
   15 src/xlib/resource.c
   17 src/xlib/safec.h
-   4 src/xlib/selection.c
+   1 src/xlib/selection.c
    5 src/xlib/session.c
    2 src/xlib/smprops.c
    3 src/xlib/utf8.h
    2 src/xlib/util.c
-   7 src/xlib/window.c
+   4 src/xlib/window.c
    3 src/xlib/xcursor_io.h
-   1 src/xlib/xdamage.c
-   3 src/xlib/xdnd.c
-   1 src/xlib/xfixes.c
+   2 src/xlib/xdnd.c
    1 src/xlib/xftbridge.c
    3 src/xlib/xi2.c
   14 src/xlib/xim.c

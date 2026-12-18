@@ -8,7 +8,7 @@
 
 /* XEvent is an untagged union; constructing selection events by member and
  * enqueueing the union is the audited ABI-assembly boundary. */
-__unsafe static void sel_post_clear(Display *d, Window old, Atom selection,
+static void sel_post_clear(Display *d, Window old, Atom selection,
                                     Time time)
 {
     XSelectionClearEvent ce;
@@ -18,10 +18,10 @@ __unsafe static void sel_post_clear(Display *d, Window old, Atom selection,
     ce.window = old;
     ce.selection = selection;
     ce.time = time;
-    mw_put_event(d, (XEvent *)&ce);
+    mw_put_event(d, MW_FORGE_PTR(XEvent *, &ce));
 }
 
-__unsafe static void sel_post_notify(Display *d, Atom selection, Atom target,
+static void sel_post_notify(Display *d, Atom selection, Atom target,
                                      Window requestor, Time time)
 {
     XSelectionEvent se;
@@ -33,10 +33,10 @@ __unsafe static void sel_post_notify(Display *d, Atom selection, Atom target,
     se.target = target;
     se.property = None;
     se.time = time;
-    mw_put_event(d, (XEvent *)&se);
+    mw_put_event(d, MW_FORGE_PTR(XEvent *, &se));
 }
 
-__unsafe static void sel_post_request(Display *d, Window owner,
+static void sel_post_request(Display *d, Window owner,
                                       Window requestor, Atom selection,
                                       Atom target, Atom property, Time time)
 {
@@ -50,7 +50,7 @@ __unsafe static void sel_post_request(Display *d, Window owner,
     re.target = target;
     re.property = property == None ? target : property;
     re.time = time;
-    mw_put_event(d, (XEvent *)&re);
+    mw_put_event(d, MW_FORGE_PTR(XEvent *, &re));
 }
 
 void mw_init_selection(Display *d)

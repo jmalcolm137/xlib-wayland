@@ -800,9 +800,10 @@ int XAllowEvents(Display *d, int mode, Time time)
 /* Synthetic events are constructed in their typed struct then published as
  * XEvent; this is the audited XEvent union-assembly boundary. */
 void mw_send_configure_notify_to(Display *d, MwWindow *win, Window event)
-{__unsafe { 
+{
+
     XConfigureEvent ce;
-    mw_memset(&ce, 0, sizeof ce);
+    memset(&ce, 0, sizeof ce);
     ce.type = ConfigureNotify;
     ce.display = d;
     ce.event = event;
@@ -815,8 +816,8 @@ void mw_send_configure_notify_to(Display *d, MwWindow *win, Window event)
     ce.above = None;
     ce.override_redirect = win->override_redirect;
     ce.serial = MWD(d)->serial++;
-    mw_put_event(d, (XEvent *)&ce);
- }}
+    mw_put_event(d, MW_FORGE_PTR(XEvent *, &ce));
+ }
 
 void mw_send_configure_notify(Display *d, MwWindow *win)
 {
@@ -827,16 +828,20 @@ void mw_send_configure_notify(Display *d, MwWindow *win)
  * publish it as the untagged XEvent union. */
 void mw_send_client_message(Display *d, MwWindow *win, Atom type,
                             long d0, long d1, long d2, long d3, long d4)
-{__unsafe { 
+{
+
     XClientMessageEvent cm;
-    mw_memset(&cm, 0, sizeof cm);
+    memset(&cm, 0, sizeof cm);
     cm.type = ClientMessage;
     cm.display = d;
     cm.window = win->id;
     cm.message_type = type;
     cm.format = 32;
-    ((long *__unsafe_indexable)(cm.data.l))[0] = d0; ((long *__unsafe_indexable)(cm.data.l))[1] = d1; ((long *__unsafe_indexable)(cm.data.l))[2] = d2;
-    ((long *__unsafe_indexable)(cm.data.l))[3] = d3; ((long *__unsafe_indexable)(cm.data.l))[4] = d4;
+    cm.data.l[0] = d0;
+    cm.data.l[1] = d1;
+    cm.data.l[2] = d2;
+    cm.data.l[3] = d3;
+    cm.data.l[4] = d4;
     cm.serial = MWD(d)->serial++;
-    mw_put_event(d, (XEvent *)&cm);
- }}
+    mw_put_event(d, MW_FORGE_PTR(XEvent *, &cm));
+ }
