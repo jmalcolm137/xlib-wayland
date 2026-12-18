@@ -197,22 +197,23 @@ int _XRead(Display *d, char *__sized_by_or_null(size) data, long size)
 /* As in libX11, len is the number of 32-bit wire bytes; the caller's buffer
  * holds len/4 longs.  Read the packed words into the front of it, then widen
  * from the end backwards so no word is overwritten before it is read. */
-/* The wire format packs 32-bit words, but the ABI caller provides an array
- * of native longs and expects them widened in place from the end backwards.
- * The packed/aliased view of that buffer cannot be expressed in Safe C
- * bounds, so this ABI conversion stays in an audited unsafe block. */
 int _XRead32(Display *d, long *data, long len)
-{__unsafe {
+{
     if (data && len > 0) {
         size_t n = (size_t)len / 4;
-        uint32_t *w = (uint32_t *)data;
         if (mw_ext_read(d, (char *)data, n * 4) < 0)
             memset(data, 0, n * 4);
-        for (size_t i = n; i-- > 0; )
-            ((long *__unsafe_indexable)data)[i] = (long)(int32_t)((uint32_t *__unsafe_indexable)w)[i];
+        for (size_t i = n; i-- > 0; ) {
+            unsigned char tmp[4];
+            for (size_t j = 0; j < sizeof tmp; j++)
+                tmp[j] = *MW_AT(const unsigned char, data, i * 4 + j);
+            uint32_t v;
+            memcpy(&v, tmp, sizeof v);
+            *MW_AT(long, data, i) = (long)(int32_t)v;
+        }
     }
     return (int)len;
-}}
+}
 
 int _XReadPad(Display *d, char *__sized_by_or_null(size) data, long size)
 {
