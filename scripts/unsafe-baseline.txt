@@ -29,7 +29,6 @@
    1 src/xlib/xtcompat.c
    3 src/xrandr/xrandr.c
    6 tests/clip_wl.c
-   1 tests/clip_x.c
    3 tests/dnd_target_wl.c
    2 tests/harness.h
    1 tests/mw_wait.h

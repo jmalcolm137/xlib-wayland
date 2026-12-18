@@ -178,7 +178,12 @@ static int serve_incr(Display *d, Window w, long total)
                     XChangeProperty(d, req, prop, XA_STRING, 8, PropModeReplace,
                                     MW_FORGE_PTR(const unsigned char *,
                                         (uintptr_t)data + (size_t)sent), (int)n);
-                    if (n == 0) { printf("INCR-DONE\n"); sent = -1; req = None; }
+                    if (n == 0) {
+                        printf("INCR-DONE\n");
+                        fflush(stdout);
+                        sent = -1;
+                        req = None;
+                    }
                     else sent += n;
                 }
             }
@@ -196,21 +201,24 @@ static int do_convert(Display *d, Window w, Atom clip)
 }
 
 int main(int argc, char **argv)
-{__unsafe { 
-    setbuf(stdout, NULL);
+{
     if (argc < 2) {
         fprintf(stderr, "usage: clip_x own|own-then-convert <text>|convert\n");
         return 2;
     }
 
-    Display *__single d = ((Display *__single)(XOpenDisplay(NULL)));
+    Display *__single _Nullable d = XOpenDisplay(NULL);
     if (!d) { fprintf(stderr, "clip_x: cannot open display\n"); return 77;  /* skipped: no display */ }
     Window root = XDefaultRootWindow(d);
     Window win = XCreateSimpleWindow(d, root, 0, 0, 1, 1, 0, 0, 0);
     Atom clip = clipboard_atom(d);
-    const char *text = argc > 2 ? ((char * *__unsafe_indexable)(argv))[2] : "x-text";
+    const char *__null_terminated mode =
+        MW_FORGE_PTR(const char *__null_terminated, *MW_AT(char *, argv, 1));
+    const char *__null_terminated text = argc > 2 ?
+        MW_FORGE_PTR(const char *__null_terminated, *MW_AT(char *, argv, 2)) :
+        "x-text";
 
-    if (strcmp(((char * *__unsafe_indexable)(argv))[1], "own") == 0) {
+    if (strcmp(mode, "own") == 0) {
         XSetSelectionOwner(d, clip, win, CurrentTime);
         XFlush(d);
         if (XGetSelectionOwner(d, clip) != win) {
@@ -218,11 +226,12 @@ int main(int argc, char **argv)
             return 1;
         }
         printf("OWNING\n");
+        fflush(stdout);
         pump_serving(d, win, text, 6000);
         return 0;
     }
 
-    if (strcmp(((char * *__unsafe_indexable)(argv))[1], "own-then-convert") == 0) {
+    if (strcmp(mode, "own-then-convert") == 0) {
         /* Reproduce the real sequence: an application takes CLIPBOARD (NEdit
          * after a cut), then a Wayland client copies, then the user pastes. */
         XSetSelectionOwner(d, clip, win, CurrentTime);
@@ -232,16 +241,18 @@ int main(int argc, char **argv)
             return 1;
         }
         printf("OWNING\n");
+        fflush(stdout);
         pump_serving(d, win, text, 2500);
         return do_convert(d, win, clip);
     }
 
-    if (strcmp(((char * *__unsafe_indexable)(argv))[1], "own-mime") == 0) {
+    if (strcmp(mode, "own-mime") == 0) {
         if (argc < 4) {
             fprintf(stderr, "usage: clip_x own-mime <mime> <payload>\n");
             return 2;
         }
-        serve_target_atom = XInternAtom(d, ((char * *__unsafe_indexable)(argv))[2], False);
+        serve_target_atom = XInternAtom(d,
+            MW_FORGE_PTR(const char *__null_terminated, *MW_AT(char *, argv, 2)), False);
         XSetSelectionOwner(d, clip, win, CurrentTime);
         XFlush(d);
         if (XGetSelectionOwner(d, clip) != win) {
@@ -249,34 +260,42 @@ int main(int argc, char **argv)
             return 1;
         }
         printf("OWNING\n");
-        pump_serving(d, win, ((char * *__unsafe_indexable)(argv))[3], 6000);
+        fflush(stdout);
+        pump_serving(d, win,
+            MW_FORGE_PTR(const char *__null_terminated, *MW_AT(char *, argv, 3)), 6000);
         return 0;
     }
 
-    if (strcmp(((char * *__unsafe_indexable)(argv))[1], "own-incr") == 0) {
+    if (strcmp(mode, "own-incr") == 0) {
         /* Serve <bytes> of 'a'..'z' over ICCCM INCR, as clients do for a
          * selection larger than the maximum request. */
-        long total = argc > 2 ? mw_parse_long(((char * *__unsafe_indexable)(argv))[2]) : 300000;
+        long total = argc > 2 ?
+            mw_parse_long(MW_FORGE_PTR(const char *__null_terminated, *MW_AT(char *, argv, 2))) :
+            300000;
         XSetSelectionOwner(d, clip, win, CurrentTime);
         XFlush(d);
         printf("OWNING\n");
+        fflush(stdout);
         return serve_incr(d, win, total);
     }
 
-    if (strcmp(((char * *__unsafe_indexable)(argv))[1], "convert") == 0)
+    if (strcmp(mode, "convert") == 0)
         return do_convert(d, win, clip);
 
-    if (strcmp(((char * *__unsafe_indexable)(argv))[1], "convert-target") == 0) {
+    if (strcmp(mode, "convert-target") == 0) {
         if (argc < 3) return 2;
-        return do_convert_target(d, win, clip, XInternAtom(d, ((char * *__unsafe_indexable)(argv))[2], False));
+        return do_convert_target(d, win, clip,
+            XInternAtom(d, MW_FORGE_PTR(const char *__null_terminated,
+                                        *MW_AT(char *, argv, 2)), False));
     }
 
-    if (strcmp(((char * *__unsafe_indexable)(argv))[1], "primary-own-mime") == 0) {
+    if (strcmp(mode, "primary-own-mime") == 0) {
         if (argc < 4) {
             fprintf(stderr, "usage: clip_x primary-own-mime <mime> <payload>\n");
             return 2;
         }
-        serve_target_atom = XInternAtom(d, ((char * *__unsafe_indexable)(argv))[2], False);
+        serve_target_atom = XInternAtom(d,
+            MW_FORGE_PTR(const char *__null_terminated, *MW_AT(char *, argv, 2)), False);
         XSetSelectionOwner(d, XA_PRIMARY, win, CurrentTime);
         XFlush(d);
         if (XGetSelectionOwner(d, XA_PRIMARY) != win) {
@@ -284,15 +303,20 @@ int main(int argc, char **argv)
             return 1;
         }
         printf("OWNING\n");
-        pump_serving(d, win, ((char * *__unsafe_indexable)(argv))[3], 6000);
+        fflush(stdout);
+        pump_serving(d, win,
+            MW_FORGE_PTR(const char *__null_terminated, *MW_AT(char *, argv, 3)), 6000);
         return 0;
     }
 
-    if (strcmp(((char * *__unsafe_indexable)(argv))[1], "primary-convert") == 0) {
-        Atom t = argc > 2 ? XInternAtom(d, ((char * *__unsafe_indexable)(argv))[2], False) : XA_STRING;
+    if (strcmp(mode, "primary-convert") == 0) {
+        Atom t = argc > 2 ?
+            XInternAtom(d, MW_FORGE_PTR(const char *__null_terminated,
+                                        *MW_AT(char *, argv, 2)), False) :
+            XA_STRING;
         return do_convert_target(d, win, XA_PRIMARY, t);
     }
 
-    fprintf(stderr, "clip_x: unknown mode %s\n", ((char * *__unsafe_indexable)(argv))[1]);
+    fprintf(stderr, "clip_x: unknown mode %s\n", mode);
     return 2;
- }}
+}
