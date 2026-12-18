@@ -943,50 +943,54 @@ void XDestroyIC(XIC xic)
 
 /* One XGetICValues item: `value` is where to store the attribute.  A nested
  * list is a list of more items to fill (not values to apply). */
-static char *ic_get(struct _XIC *ic, const char *key, void *value)
-{__unsafe { 
+static char *__null_terminated _Nullable ic_get(struct _XIC *ic, const char *__null_terminated key,
+                              void *__single _Nullable value)
+{
     if (!value) return NULL;
     if (KEYEQ(key, XNInputStyle))
-        *(XIMStyle *)value = ic->input_style;
+        *MW_FORGE_PTR(XIMStyle *, value) = ic->input_style;
     else if (KEYEQ(key, XNClientWindow))
-        *(Window *)value = ic->client;
+        *MW_FORGE_PTR(Window *, value) = ic->client;
     else if (KEYEQ(key, XNFocusWindow))
-        *(Window *)value = ic->focus;
+        *MW_FORGE_PTR(Window *, value) = ic->focus;
     else if (KEYEQ(key, XNFilterEvents))
-        *(unsigned long *)value = 0;
+        *MW_FORGE_PTR(unsigned long *, value) = 0;
     else if (KEYEQ(key, XNResetState))
-        *(XIMResetState *)value = ic->reset_state;
+        *MW_FORGE_PTR(XIMResetState *, value) = ic->reset_state;
     else if (KEYEQ(key, XNPreeditAttributes))
-        ic_fill_preedit(ic, (const MwArg *)value);
+        ic_fill_preedit(ic, MW_FORGE_PTR(const MwArg *, value));
     else if (KEYEQ(key, XNStatusAttributes))
-        ic_fill_status(ic, (const MwArg *)value);
+        ic_fill_status(ic, MW_FORGE_PTR(const MwArg *, value));
     else if (KEYEQ(key, XNVaNestedList)) {
-        for (const MwArg *__single l = ((const MwArg *__single)(value)); l->name; ({ const MwArg * __mw_old = (l); (l) = ((const MwArg *)mw_forge((( (const MwArg *__unsafe_indexable)(l)) + (1)))); __mw_old; })) {
-            char *__single bad = mw_cstr(ic_get(ic, l->name, __unsafe_forge_single(void *, (void *)(uintptr_t)l->value)));
+        const MwArg *l = MW_FORGE_PTR(const MwArg *, value);
+        while (l && l->name) {
+            char *_Nullable bad = ic_get(ic, l->name,
+                                         MW_FORGE_PTR(char *, (uintptr_t)l->value));
             if (bad) return bad;
+            l = MW_FORGE_PTR(const MwArg *, (uintptr_t)l + sizeof *l);
         }
     } else if (!ic_key_known(key)) {
-        return mw_cstr(key);
+        return MW_FORGE_PTR(char *__null_terminated, key);
     }
     return NULL;
- }}
+}
 
 /* Legacy varargs IC getter; va_list pointer extraction stays audited. */
 char *XGetICValues(XIC xic, ...)
-{__unsafe { 
-    if (!xic) return (char *)"no input context";
+{
+    if (!xic) return MW_FORGE_PTR(char *, "no input context");
     struct _XIC *__single ic = ((struct _XIC *__single)(xic));
     va_list ap;
     va_start(ap, xic);
-    const char *__single key;
-    char *__single bad = mw_cstr(NULL);
-    while ((key = __unsafe_forge_single(const char *, va_arg(ap, const char *))) != NULL) {
-        bad = ic_get(ic, key, __unsafe_forge_single(void *, va_arg(ap, void *)));
+    const char *__null_terminated key;
+    char *__null_terminated _Nullable bad = NULL;
+    while ((key = MW_FORGE_PTR(const char *__null_terminated, va_arg(ap, const char *))) != NULL) {
+        bad = ic_get(ic, key, MW_FORGE_PTR(char *, va_arg(ap, void *)));
         if (bad) break;
     }
     va_end(ap);
-    return bad;
- }}
+    return MW_FORGE_PTR(char *, bad);
+}
 
 /* Legacy varargs IC setter; va_list attribute extraction stays audited. */
 char *XSetICValues(XIC xic, ...)
