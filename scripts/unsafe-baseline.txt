@@ -1,5 +1,3 @@
-   1 src/xlib/mw_poll.h
-  14 src/xlib/mw_safe.h
+   2 src/xlib/mw_safe.h
   17 src/xlib/safec.h
    1 src/xlib/xtcompat.c
-   2 tools/hc.h

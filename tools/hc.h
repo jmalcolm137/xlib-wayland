@@ -145,10 +145,12 @@ struct mw_surface;
 struct mw_xdg_surface;
 struct mw_xdg_toplevel;
 
-/* libwayland-server is a trusted legacy C boundary; these audited wrappers
- * keep its resource/event-loop calls isolated from checked compositor code. */
-#define HC_WL_EXPR(type, expr) ({ type __r; __unsafe { __r = (expr); } __r; })
-#define HC_WL_VOID(stmt) do { __unsafe { stmt; } } while (0)
+/* libwayland-server is a trusted legacy C boundary; these wrappers reuse the
+ * shared audited escape primitives in mw_safe.h to keep its resource and
+ * event-loop calls isolated from checked compositor code. */
+#include "mw_safe.h"
+#define HC_WL_EXPR(type, expr) MW_UNSAFE_EXPR(type, expr)
+#define HC_WL_VOID(stmt) MW_UNSAFE_VOID(stmt)
 #define HC_DATA(type, resource) \
     HC_WL_EXPR(type *_Nullable, (type *)wl_resource_get_user_data(resource))
 #define HC_FORGE_PTR(type, v) \

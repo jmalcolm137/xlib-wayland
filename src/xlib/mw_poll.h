@@ -11,10 +11,10 @@
 
 /* poll(2) has no Safe C pollfd-array access contract; keep the syscall in
  * this one boundary with a checked descriptor count. */
-__unsafe static inline int mw_poll(struct pollfd *__counted_by(nfds) fds,
-                                   nfds_t nfds, int timeout)
+static inline int mw_poll(struct pollfd *__counted_by(nfds) fds,
+                          nfds_t nfds, int timeout)
 {
-    return poll(fds, nfds, timeout);
+    return MW_UNSAFE_EXPR(int, poll(fds, nfds, timeout));
 }
 
 #endif /* MW_POLL_H */
