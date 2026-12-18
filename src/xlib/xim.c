@@ -1339,14 +1339,6 @@ int Xutf8LookupString(XIC ic, XKeyEvent *event, char *_Nullable buffer, int nbyt
     return im_lookup(ic, event, buffer, nbytes, keysym, status, true);
  }
 
-/* Decodes one UTF-8 code point with raw input pointer arithmetic. */
-static int utf8_decode(const unsigned char *__sized_by(len) s, int len, uint32_t *cp)
-{
-    const unsigned char *__single p = ((const unsigned char *__single)(s));
-    *cp = mw_utf8_next(&p, s + len);
-    return (int)(p - s);
- }
-
 /* Decode one UTF-8 scalar from a raw byte buffer at an offset. */
 static int utf8_next_at(const char *__single _Nullable s, int off, int len,
                         uint32_t *cp)
@@ -1511,7 +1503,6 @@ Bool XUnregisterIMInstantiateCallback(Display *d, XrmDatabase db, char *res,
 void mw_xim_overlay(Display *d, MwToplevel *tl)
 {
 
-    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     struct _XIC *__single ic = xim_display_ic(d);
     if (!ic || !tl || tl->is_popup) return;
     const char *__null_terminated _Nullable pre = ic->preedit;

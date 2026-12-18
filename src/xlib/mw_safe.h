@@ -31,7 +31,7 @@
 /* Convert an __unsafe_indexable pointer back to an ordinary single pointer.
  * The cast is checked to be inside __unsafe code by safecc; callers use only
  * after they have established their own bounds. */
-__unsafe static inline void *mw_forge(void *__unsafe_indexable p)
+__unsafe static inline void *mw_forge(const void *__unsafe_indexable p)
 {
     return __unsafe_forge_single(void *, p);
 }

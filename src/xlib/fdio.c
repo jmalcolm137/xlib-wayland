@@ -194,8 +194,10 @@ char *__null_terminated _Nullable mw_state_read(int fd, size_t max_bytes, size_t
         if (n == cap) {
             size_t ncap = cap * 2;
             if (max_bytes && ncap > max_bytes) ncap = max_bytes;
-            char *__single nb = mw_v(realloc(buf, ncap + 1));
+            char *__single nb = mw_v(malloc(ncap + 1));
             if (!nb) { free(buf); return NULL; }
+            mw_memcpy(nb, buf, n);
+            free(buf);
             buf = nb;
             cap = ncap;
         }

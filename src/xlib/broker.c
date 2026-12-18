@@ -240,7 +240,8 @@ void mw_broker_init(Display *d)
     if (!list) { free(b); return; }
     char *__single save_tok = mw_cstr(NULL);
     for (char *__single tok = mw_cstr(strtok_r(list, ",", &save_tok)); tok; tok = strtok_r(NULL, ",", &save_tok)) {
-        while (*tok == ' ') ({ char * __mw_old = (tok); (tok) = ((char *)mw_forge((( (char *__unsafe_indexable)(tok)) + (1)))); __mw_old; });
+        while (*tok == ' ')
+            (tok) = ((char *)mw_forge((( (char *__unsafe_indexable)(tok)) + (1))));
         if (!*tok) continue;
         char **__single ns = ((char **__single)(realloc(b->sets, sizeof(char *) * (size_t)(b->nsets + 1))));
         char *__single dup = mw_cstr(ns ? mw_strdup(tok) : NULL);

@@ -135,6 +135,7 @@ __unsafe static unsigned dnd_target_index(const unsigned char *data)
 __unsafe static const unsigned char *dnd_str_bytes(const char *__null_terminated s,
                                                    size_t n)
 {
+    (void)n;
     return __unsafe_forge_bidi_indexable(const unsigned char *, s, n);
 }
 

@@ -468,7 +468,8 @@ void mw_toplevel_create(MwWindow *win)
             } else {
                 snprintf(sub_id, sizeof sub_id, "FrontPanelSubpanel-%s",
                          (ch.res_name && ((char *__unsafe_indexable)(ch.res_name))[0]) ? ch.res_name : "sub");
-                for (char *__single p = mw_cstr(sub_id); *p; ({ char * __mw_old = (p); (p) = ((char *)mw_forge((( (char *__unsafe_indexable)(p)) + (1)))); __mw_old; }))
+                for (char *__single p = mw_cstr(sub_id); *p;
+                     (p) = ((char *)mw_forge((( (char *__unsafe_indexable)(p)) + (1)))))
                     if (*p == ' ' || *p == '\t')
                         *p = '-';
                 app_id = sub_id;

@@ -10,6 +10,12 @@ if cc.get_define('__SAFE_C__') != ''
   # annotated; bounds and nullability checks remain on.
   add_project_arguments('-mllvm', '-safe-c-ownership=false',
                         '-fbounds-safety-relaxed-system-headers', language: 'c')
+elif cc.get_id() == 'clang'
+  # Stock Clang treats _Nullable/_Nonnull from the Safe C headers as Apple
+  # nullability qualifiers and warns that the surrounding declarations are
+  # not fully annotated; the Safe C compiler checks those declarations
+  # itself, so only suppress the completeness style warning here.
+  add_project_arguments('-Wno-nullability-completeness', language: 'c')
 endif
 strict_c_args = cc.get_supported_arguments(['-Wmissing-prototypes', '-Wshadow'])
 cde_c_args = get_option('cde') ? ['-DMW_ENABLE_CDE=1'] : ['-DMW_ENABLE_CDE=0']

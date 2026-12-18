@@ -147,7 +147,8 @@ static int xft_render(void)
 
     XftGlyphSpec specs[16];
     int n = 0, x = 4;
-    for (const char *__single p = mw_cstr("Hello"); *p; ({ const char * __mw_old = (p); (p) = ((const char *)mw_forge((( (const char *__unsafe_indexable)(p)) + (1)))); __mw_old; })) {
+    for (const char *__single p = mw_cstr("Hello"); *p;
+         (p) = ((const char *)mw_forge((( (const char *__unsafe_indexable)(p)) + (1))))) {
         ((XftGlyphSpec *__unsafe_indexable)(specs))[n].glyph = XftCharIndex(d, font, (unsigned char)*p);
         ((XftGlyphSpec *__unsafe_indexable)(specs))[n].x = x;
         ((XftGlyphSpec *__unsafe_indexable)(specs))[n].y = 40;

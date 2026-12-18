@@ -486,7 +486,7 @@ int XCloseDisplay(Display *d)
     /* Tear down remaining windows (top-levels first, then children). */
     for (size_t i = 0; i < dp->table_cap; i++) {
         if (((MwEntry *__unsafe_indexable)(dp->table))[i].id && ((MwEntry *__unsafe_indexable)(dp->table))[i].kind == MW_OBJ_WINDOW) {
-            MwWindow *__single w = ((MwEntry *__unsafe_indexable)(dp->table))[i].obj;
+            MwWindow *__single w = ((MwWindow *__single)(((MwEntry *__unsafe_indexable)(dp->table))[i].obj));
             if (w && w->tl) { mw_toplevel_destroy(w->tl); w->tl = NULL; }
         }
     }
@@ -525,7 +525,7 @@ int XCloseDisplay(Display *d)
                 free(f);
             }
             break; }
-        case MW_OBJ_COLORMAP: free(e.obj); break;
+        case MW_OBJ_COLORMAP: free(mw_forge(e.obj)); break;
         case MW_OBJ_CURSOR: {
             MwCursor *__single c = ((MwCursor *__single)(e.obj));
             if (c) {

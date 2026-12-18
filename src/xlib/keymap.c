@@ -26,7 +26,7 @@ __unsafe static KeyCode *modmap_at(XModifierKeymap *m, size_t i)
 
 /* Copy keysyms for one key/group/level out of xkbcommon; its output pointer
  * is an unannotated xkbcommon API boundary. */
-__unsafe static int keymap_get_syms(const struct xkb_keymap *km,
+__unsafe static int keymap_get_syms(struct xkb_keymap *km,
                                     xkb_keycode_t kc, xkb_layout_index_t g,
                                     xkb_level_index_t lvl, KeySym *out,
                                     int cap)

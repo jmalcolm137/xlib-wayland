@@ -784,7 +784,7 @@ static int mw_create_et(int count, XPoint *pts, MwEdgeTable *et, MwEdge *aet,
                 et->ymax = prevpt->y;
             if (prevpt->y < et->ymin)
                 et->ymin = prevpt->y;
-            ({ MwEdge * __mw_old = (etes); (etes) = ((MwEdge *)mw_forge((( (MwEdge *__unsafe_indexable)(etes)) + (1)))); __mw_old; });
+            (etes) = ((MwEdge *)mw_forge((( (MwEdge *__unsafe_indexable)(etes)) + (1))));
         }
         prevpt = currpt;
     }

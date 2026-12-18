@@ -68,6 +68,7 @@ static char *__null_terminated clip_strdup_suffix(
 __unsafe static unsigned char *clip_str_bytes(const char *__null_terminated s,
                                               size_t n)
 {
+    (void)n;
     return __unsafe_forge_bidi_indexable(unsigned char *, s, n);
 }
 

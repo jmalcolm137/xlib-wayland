@@ -523,7 +523,8 @@ static int parse_xbm(_Xconst char *__null_terminated data _Noescape, int *w,
     /* collect hex bytes from the braces */
     int idx = 0;
     int in_braces = 0;
-    for (const char *__single q = mw_cstr(data); *q; ({ const char * __mw_old = (q); (q) = ((const char *)mw_forge((( (const char *__unsafe_indexable)(q)) + (1)))); __mw_old; })) {
+    for (const char *__single q = mw_cstr(data); *q;
+         (q) = ((const char *)mw_forge((( (const char *__unsafe_indexable)(q)) + (1))))) {
         if (*q == '{') { in_braces = 1; continue; }
         if (*q == '}') { in_braces = 0; continue; }
         if (!in_braces) continue;
@@ -624,6 +625,13 @@ int XWriteBitmapFile(Display *d, _Xconst char *filename, Pixmap bitmap,
 /* Function entry points for the XImage macros in <X11/Xutil.h>.  Real libX11
  * exports both the macros and these functions; binaries built with -z now or
  * language bindings that look up the symbols bind to them directly. */
+MW_EXPORT int (XDestroyImage)(XImage *ximage);
+MW_EXPORT unsigned long (XGetPixel)(XImage *ximage, int x, int y);
+MW_EXPORT int (XPutPixel)(XImage *ximage, int x, int y, unsigned long pixel);
+MW_EXPORT XImage *(XSubImage)(XImage *ximage, int x, int y,
+                            unsigned int width, unsigned int height);
+MW_EXPORT int (XAddPixel)(XImage *ximage, long value);
+
 MW_EXPORT int (XDestroyImage)(XImage *ximage)
 {
     if (!ximage) return 0;

@@ -389,13 +389,6 @@ static const XcursorComment *_Nullable comments_at(const XcursorComments *commen
     return comments->comments[i];
 }
 
-static Cursor cursors_at(const XcursorCursors *cursors, int i)
-{
-    if (!cursors || !cursors->cursors || i < 0 || i >= cursors->ncursor)
-        return None;
-    return cursors->cursors[i];
-}
-
 static bool images_append(XcursorImages *images, XcursorImage *image)
 {
     if (!images || !images->images || !image) return false;
@@ -1061,8 +1054,13 @@ static void md5_update(XcMd5 *ctx,
     }
  }
 
+#ifdef __SAFE_C__
 void XcursorImageHash(XImage *_Nullable image,
                       unsigned char *__counted_by(XCURSOR_BITMAP_HASH_SIZE) hash)
+#else
+void XcursorImageHash(XImage *_Nullable image,
+                      unsigned char hash[XCURSOR_BITMAP_HASH_SIZE])
+#endif
 {
     memset(hash, 0, XCURSOR_BITMAP_HASH_SIZE);
     if (!image || image->width <= 0 || image->height <= 0) return;

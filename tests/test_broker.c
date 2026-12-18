@@ -84,7 +84,7 @@ static int owner(int ready_fd)
 static void hex(const char *s, char *out)
 {__unsafe { 
     static const char hx[] = "0123456789abcdef";
-    for (; *s; ({ const char * __mw_old = (s); (s) = ((const char *)mw_forge((( (const char *__unsafe_indexable)(s)) + (1)))); __mw_old; })) { *(({ char *__mw_old = (out); (out) = ((char *)mw_forge((( (char *__unsafe_indexable)(out)) + (1)))); __mw_old; })) = ((const char *__unsafe_indexable)(hx))[(unsigned char)*s >> 4]; *(({ char *__mw_old = (out); (out) = ((char *)mw_forge((( (char *__unsafe_indexable)(out)) + (1)))); __mw_old; })) = ((const char *__unsafe_indexable)(hx))[*s & 0xf]; }
+    for (; *s; (s) = ((const char *)mw_forge((( (const char *__unsafe_indexable)(s)) + (1))))) { *(({ char *__mw_old = (out); (out) = ((char *)mw_forge((( (char *__unsafe_indexable)(out)) + (1)))); __mw_old; })) = ((const char *__unsafe_indexable)(hx))[(unsigned char)*s >> 4]; *(({ char *__mw_old = (out); (out) = ((char *)mw_forge((( (char *__unsafe_indexable)(out)) + (1)))); __mw_old; })) = ((const char *__unsafe_indexable)(hx))[*s & 0xf]; }
     *out = 0;
  }}
 

@@ -51,8 +51,10 @@ static void append_file(char **buf, size_t *len, size_t *cap, const char *path)
         if (tl + 65536 > tc) {
             size_t nc = tc ? tc * 2 : 65536;
             if (nc > XRES_FILE_MAX) nc = XRES_FILE_MAX;
-            char *__single nt = mw_v(realloc(text, nc));
+            char *__single nt = mw_v(malloc(nc));
             if (!nt) { free(text); fclose(f); return; }
+            if (text && tl) mw_memcpy(nt, text, tl);
+            free(text);
             text = nt;
             tc = nc;
         }

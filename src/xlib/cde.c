@@ -89,7 +89,8 @@ static void mw_set_workspace_props(Display *d, MwWindow *wm)
     char *__single save_tok = mw_cstr(NULL);
     for (char *__single tok = mw_cstr(strtok_r(names, ",", &save_tok)); tok && nws < 64;
          tok = strtok_r(NULL, ",", &save_tok)) {
-        while (*tok == ' ' || *tok == '\t') ({ char * __mw_old = (tok); (tok) = ((char *)mw_forge((( (char *__unsafe_indexable)(tok)) + (1)))); __mw_old; });
+        while (*tok == ' ' || *tok == '\t')
+            (tok) = ((char *)mw_forge((( (char *__unsafe_indexable)(tok)) + (1))));
         if (*tok) ((Atom *__unsafe_indexable)(ws))[nws++] = mw_intern_atom(d, tok, False);
     }
     free(names);

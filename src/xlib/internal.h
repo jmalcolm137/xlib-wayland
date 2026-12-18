@@ -1096,16 +1096,16 @@ void  mw_init_atoms(Display *d);
 
 /* Indexed view of raw array storage after explicit bounds checks. */
 #define MW_AT(type, base, i) \
-    ({ type *__single __r; \
-       __unsafe { __r = __unsafe_forge_single(type *, &((type *__unsafe_indexable)(base))[(i)]); } \
-       __r; })
+    ({ type *__single __mw_at_r; \
+       __unsafe { __mw_at_r = __unsafe_forge_single(type *, &((type *__unsafe_indexable)(base))[(i)]); } \
+       __mw_at_r; })
 
 /* Restore a typed pointer from type-erased Wayland/callback data or a legacy
  * long-valued attribute slot. */
 #define MW_FORGE_PTR(type, v) \
-    ({ type __r; \
-       __unsafe { __r = __unsafe_forge_single(type, (void *)(uintptr_t)(v)); } \
-       __r; })
+    ({ type __mw_forge_r; \
+       __unsafe { __mw_forge_r = __unsafe_forge_single(type, (void *)(uintptr_t)(v)); } \
+       __mw_forge_r; })
 
 /* XFontSet is ABI-identical to the internal MwXFont pointer in this shim. */
 #define MW_FONTSET_XFONT(fs) \

@@ -707,7 +707,7 @@ static void check_xim(Display *d, Window w)
 
     /* Closing the IM destroys its ICs and detaches text input. */
     XCloseIM(im);
-    CHECK(MWD(d)->text_input_ic == NULL);
+    CHECK(MWD(d)->text_input_ic == 0);
 }
 
 /* Reloading the cursor theme (XcursorSetDefaultSize/SetTheme, which GDK

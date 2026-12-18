@@ -327,7 +327,8 @@ int XwcTextListToTextProperty(Display *d, wchar_t **list, int count,
     int unconvertible = 0;
     size_t o = 0;
     for (int i = 0; i < count; i++) {
-        for (const wchar_t *w = ((wchar_t * *__unsafe_indexable)(list))[i]; w && *w; ({ const wchar_t * __mw_old = (w); (w) = ((const wchar_t *)mw_forge((( (const wchar_t *__unsafe_indexable)(w)) + (1)))); __mw_old; })) {
+        for (const wchar_t *w = ((wchar_t * *__unsafe_indexable)(list))[i]; w && *w;
+             (w) = ((const wchar_t *)mw_forge((( (const wchar_t *__unsafe_indexable)(w)) + (1))))) {
             unsigned int c = (unsigned int)*w;
             if (latin1) {
                 if (c > 0xFF) { c = '?'; unconvertible++; }
