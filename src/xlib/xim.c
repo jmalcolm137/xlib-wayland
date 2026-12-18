@@ -832,44 +832,47 @@ static XIMValuesList *_Nullable query_values_list(void)
 
 /* Legacy varargs XIM getter; va_list pointer extraction and XIM pointer
  * forging stay in this audited ABI boundary. */
-char *XGetIMValues(XIM im, ...)
-{__unsafe { 
-    if (!im) return (char *)"no input method";
+char *_Nullable XGetIMValues(XIM im, ...)
+{
+    if (!im) return MW_FORGE_PTR(char *, "no input method");
     va_list ap;
     va_start(ap, im);
-    const char *__single key;
-    while ((key = __unsafe_forge_single(const char *, va_arg(ap, const char *))) != NULL) {
+    const char *__null_terminated key;
+    while ((key = MW_FORGE_PTR(const char *__null_terminated, va_arg(ap, const char *))) != NULL) {
         if (KEYEQ(key, XNQueryInputStyle)) {
-            XIMStyles **__single out = __unsafe_forge_single(XIMStyles **, va_arg(ap, XIMStyles **));
+            XIMStyles *_Nullable *__single out =
+                MW_FORGE_PTR(XIMStyles *_Nullable *, va_arg(ap, XIMStyles **));
             if (out) *out = query_styles();
         } else if (KEYEQ(key, XNQueryIMValuesList) ||
                    KEYEQ(key, XNQueryICValuesList)) {
-            XIMValuesList **__single out = __unsafe_forge_single(XIMValuesList **, va_arg(ap, XIMValuesList **));
+            XIMValuesList *_Nullable *__single out =
+                MW_FORGE_PTR(XIMValuesList *_Nullable *, va_arg(ap, XIMValuesList **));
             if (out) *out = query_values_list();
         } else {
-            (void)va_arg(ap, void *);
+            (void)MW_FORGE_PTR(XPointer, va_arg(ap, XPointer));
         }
     }
     va_end(ap);
     return NULL;
- }}
+}
 
 /* Legacy varargs XIM setter; va_list pointer extraction and callback
  * storage stay in this audited ABI boundary. */
-char *XSetIMValues(XIM im, ...)
-{__unsafe { 
-    if (!im) return (char *)"no input method";
+char *_Nullable XSetIMValues(XIM im, ...)
+{
+    if (!im) return MW_FORGE_PTR(char *, "no input method");
     va_list ap;
     va_start(ap, im);
-    const char *__single key;
-    while ((key = __unsafe_forge_single(const char *, va_arg(ap, const char *))) != NULL) {
-        void *__single value = __unsafe_forge_single(void *, va_arg(ap, void *));
+    const char *__null_terminated key;
+    while ((key = MW_FORGE_PTR(const char *__null_terminated, va_arg(ap, const char *))) != NULL) {
         if (KEYEQ(key, XNDestroyCallback))
-            im->destroy_cb = __unsafe_forge_single(XIMCallback *, (void *)(uintptr_t)value);
+            im->destroy_cb = MW_FORGE_PTR(XIMCallback *, va_arg(ap, XIMCallback *));
+        else
+            (void)MW_FORGE_PTR(XPointer, va_arg(ap, XPointer));
     }
     va_end(ap);
     return NULL;
- }}
+}
 
 /* Legacy varargs IC constructor; va_list attribute extraction and raw
  * pointer ABI stay in this audited boundary. */
