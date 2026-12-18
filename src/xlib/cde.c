@@ -137,7 +137,7 @@ void mw_cde_before_prop_get(Display *d, MwWindow *win, Atom property)
 
 void mw_cde_patch_smprop(Display *d, Atom property, int format,
                          unsigned long nitems, unsigned char *data)
-{__unsafe { 
+{
 #if MW_ENABLE_CDE
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (dp->cde.sm_win_info == None)
@@ -146,12 +146,15 @@ void mw_cde_patch_smprop(Display *d, Atom property, int format,
         format == 32 && nitems >= 2 && data) {
         /* Substitute our local proxy window for the manager's. */
         uint32_t v = (uint32_t)mw_smprop_proxy_window(d);
-        mw_memcpy(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(data)) + (4)))), &v, 4);                /* element 1 == smWindow */
+        *MW_AT(unsigned char, data, 4) = (unsigned char)(v & 0xffu);
+        *MW_AT(unsigned char, data, 5) = (unsigned char)((v >> 8) & 0xffu);
+        *MW_AT(unsigned char, data, 6) = (unsigned char)((v >> 16) & 0xffu);
+        *MW_AT(unsigned char, data, 7) = (unsigned char)((v >> 24) & 0xffu);
     }
 #else
     (void)d; (void)property; (void)format; (void)nitems; (void)data;
 #endif
- }}
+}
 
 bool mw_cde_smprop_ready(const char *__null_terminated pname,
                          const char *__null_terminated store_buf,
