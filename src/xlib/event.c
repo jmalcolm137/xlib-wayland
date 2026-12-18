@@ -216,7 +216,7 @@ static XEvent *queue_at(XDisplayImpl *dp, int i)
 /* Copy out and remove the i-th queued event, keeping the rest in order and
  * QLength() (dp->qlen, read directly by the macro) in step. */
 static void queue_take(XDisplayImpl *dp, int i, XEvent *out)
-{__unsafe { 
+{
     /* As in libX11, a cookie's data is the client's only once claimed with
      * XGetEventData; data left unclaimed is freed when the next event is
      * taken (otherwise every XI2 event a client ignored leaked). */
@@ -225,14 +225,15 @@ static void queue_take(XDisplayImpl *dp, int i, XEvent *out)
         dp->cookie_unclaimed = NULL;
     }
     *out = *queue_at(dp, i);
-    if (out->type == GenericEvent && out->xcookie.data)
-        dp->cookie_unclaimed = out->xcookie.data;
+    XGenericEventCookie *oc = MW_FORGE_PTR(XGenericEventCookie *, out);
+    if (out->type == GenericEvent && oc->data)
+        dp->cookie_unclaimed = oc->data;
     for (int j = i; j > 0; j--)
         *queue_at(dp, j) = *queue_at(dp, j - 1);
     dp->qhead = (dp->qhead + 1) % dp->qcap;
     dp->qcount--;
     dp->qlen = dp->qcount;
- }}
+}
 
 /* Event delivery consumes XEvent union members (selection/property/cookie),
  * copies only the active member's size, and coalesces raw queued events. */
@@ -449,27 +450,29 @@ int XPeekEvent(Display *d, XEvent *event)
 /* Reinserting at the queue head also transfers the GenericEvent cookie union
  * member's ownership between the caller and the raw queue slot. */
 int XPutBackEvent(Display *d, XEvent *event)
-{__unsafe { 
+{
     /* Straight to the head: unlike mw_put_event, no coalescing or transfer
      * hooks -- the client already received this event once. */
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (!queue_reserve(dp)) return 0;
     int idx = (dp->qhead - 1 + dp->qcap) % dp->qcap;
-    ((XEvent *__unsafe_indexable)(dp->queue))[idx] = *event;
+    XEvent *slot = MW_AT(XEvent, dp->queue, idx);
+    *slot = *event;
     /* Cookie data the client never claimed goes back to the queue (taking
      * the event again re-arms it); claimed data is the client's to free, so
      * the queued copy must not carry the pointer or it is freed twice. */
-    if (event->type == GenericEvent && event->xcookie.data) {
-        if (event->xcookie.data == dp->cookie_unclaimed)
+    XGenericEventCookie *evc = MW_FORGE_PTR(XGenericEventCookie *, event);
+    if (event->type == GenericEvent && evc->data) {
+        if (evc->data == dp->cookie_unclaimed)
             dp->cookie_unclaimed = NULL;
         else
-            ((XEvent *__unsafe_indexable)(dp->queue))[idx].xcookie.data = NULL;
+            MW_FORGE_PTR(XGenericEventCookie *, slot)->data = NULL;
     }
     dp->qhead = idx;
     dp->qcount++;
     dp->qlen = dp->qcount;
     return 1;
- }}
+}
 
 /* ---------------------------------------------------------- event matching */
 
