@@ -8,6 +8,7 @@
 #ifndef MW_XCURSOR_IO_H
 #define MW_XCURSOR_IO_H
 
+#include "mw_safe.h"
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -21,12 +22,12 @@
 #define MW_XCUR_MAX_TOC          0x10000u
 
 static inline uint32_t mw_xcur_rd32(const unsigned char *p)
-{__unsafe { 
-    return (uint32_t)((const unsigned char *__unsafe_indexable)(p))[0]
-         | ((uint32_t)((const unsigned char *__unsafe_indexable)(p))[1] << 8)
-         | ((uint32_t)((const unsigned char *__unsafe_indexable)(p))[2] << 16)
-         | ((uint32_t)((const unsigned char *__unsafe_indexable)(p))[3] << 24);
- }}
+{
+    return (uint32_t)*MW_AT(const unsigned char, p, 0)
+         | ((uint32_t)*MW_AT(const unsigned char, p, 1) << 8)
+         | ((uint32_t)*MW_AT(const unsigned char, p, 2) << 16)
+         | ((uint32_t)*MW_AT(const unsigned char, p, 3) << 24);
+}
 
 static inline const char *__null_terminated _Nullable mw_xcur_default_path(void)
 {
@@ -104,95 +105,137 @@ static inline char *__null_terminated _Nullable mw_xcur_theme_inherits(
 
 /* Open <dir>/<theme>/cursors/<name> along `search_path`, recursively
  * following `Inherits=` in index.theme up to `depth`. */
-static inline FILE *mw_xcur_scan_theme(const char *theme, const char *name,
-                                       const char *search_path, int depth)
-{__unsafe { 
+static inline FILE *__single _Nullable mw_xcur_scan_theme(
+    const char *__null_terminated _Nullable theme,
+    const char *__null_terminated _Nullable name,
+    const char *__null_terminated _Nullable search_path, int depth)
+{
     if (!theme || !*theme || !name || !*name || depth > 16) return NULL;
     if (strchr(theme, '/') || strchr(name, '/') ||
         strcmp(theme, "..") == 0 || strcmp(name, "..") == 0 ||
         strcmp(theme, ".") == 0 || strcmp(name, ".") == 0)
         return NULL;
-    if (!search_path || !*search_path) search_path = mw_xcur_default_path();
+    const char *__null_terminated _Nullable effective = search_path;
+    if (!effective || !*effective) effective = mw_xcur_default_path();
+    if (!effective) return NULL;
+    const char *__null_terminated spath = effective;
 
-    FILE *__single f = ((FILE *__single)(NULL));
+    FILE *__single _Nullable f = NULL;
     char *__null_terminated _Nullable inherits = NULL;
-    const char *__single p = mw_cstr(search_path);
-    while (!f && p) {
-        const char *__single colon = mw_cstr(strchr(p, ':'));
-        size_t len = colon ? (size_t)(colon - p) : strlen(p);
+    const char *__bidi_indexable sp = __null_terminated_to_indexable(spath);
+    size_t pos = 0;
+    while (!f && sp[pos]) {
+        size_t start = pos;
+        while (sp[pos] && sp[pos] != ':') pos++;
+        size_t len = pos - start;
         if (len) {
-            char *__single full = mw_cstr(mw_xcur_path_join(p, len, theme, "/cursors/", name));
-            if (full) { f = fopen(full, "rb"); free(full); }
-            if (!f && !inherits)
-                inherits = mw_xcur_theme_inherits(p, len, theme);
+            char *__bidi_indexable dir = malloc(len + 1);
+            if (dir) {
+                for (size_t i = 0; i < len; i++) dir[i] = sp[start + i];
+                dir[len] = 0;
+                char *__null_terminated _Nullable full =
+                    mw_xcur_path_join(dir, len, theme, "/cursors/", name);
+                if (full) { f = fopen(full, "rb"); free(full); }
+                if (!f && !inherits)
+                    inherits = mw_xcur_theme_inherits(dir, len, theme);
+                free(dir);
+            }
         }
-        p = colon ? ((const char *)mw_forge((( (const char *__unsafe_indexable)(colon)) + (1)))) : NULL;
+        if (sp[pos] == ':') pos++;
     }
-    for (char *__single s = mw_cstr(inherits ? inherits : ""), *tok;
-         !f && s && (tok = strtok_r(s, ",; \t", &s)); ) {
-        if (strcmp(tok, theme) != 0)
-            f = mw_xcur_scan_theme(tok, name, search_path, depth + 1);
+
+    if (inherits) {
+        char *__bidi_indexable inh = __null_terminated_to_indexable(inherits);
+        size_t ip = 0;
+        char tok[512];
+        while (!f && inh[ip]) {
+            while (inh[ip] &&
+                   (inh[ip] == ',' || inh[ip] == ';' ||
+                    inh[ip] == ' ' || inh[ip] == '\t')) ip++;
+            if (!inh[ip]) break;
+            size_t start = ip;
+            while (inh[ip] && inh[ip] != ',' && inh[ip] != ';' &&
+                   inh[ip] != ' ' && inh[ip] != '\t') ip++;
+            size_t tlen = ip - start;
+            if (tlen >= sizeof tok) tlen = sizeof tok - 1;
+            for (size_t i = 0; i < tlen; i++) tok[i] = inh[start + i];
+            tok[tlen] = 0;
+            const char *__null_terminated tok_s =
+                MW_FORGE_PTR(const char *__null_terminated, tok);
+            if (strcmp(tok_s, theme) != 0)
+                f = mw_xcur_scan_theme(tok_s, name, spath, depth + 1);
+        }
     }
     free(inherits);
     return f;
- }}
+}
 
 /* Read the first image of the nominal size nearest `size` from an open Xcursor
  * file.  Returns a malloc'd ARGB pixel array, or NULL on error. */
-static inline uint32_t *mw_xcur_read_best_image(FILE *f, int size,
-                                                int *w, int *h,
-                                                int *xhot, int *yhot)
-{__unsafe { 
+static inline uint32_t *__single _Nullable mw_xcur_read_best_image(
+    FILE *f, int size, int *w, int *h, int *xhot, int *yhot)
+{
     if (!f) return NULL;
-    unsigned char *__single buf = ((unsigned char *__single)(NULL));
+    unsigned char *__bidi_indexable buf = NULL;
     size_t len = 0;
     if (fseek(f, 0, SEEK_END) == 0) {
         long n = ftell(f);
         if (n > (long)MW_XCUR_HEADER_LEN && n < (16l << 20) &&
-            fseek(f, 0, SEEK_SET) == 0 &&
-            (buf = malloc((size_t)n)) &&
-            fread(buf, 1, (size_t)n, f) == (size_t)n)
-            len = (size_t)n;
+            fseek(f, 0, SEEK_SET) == 0) {
+            unsigned char *__bidi_indexable nb = malloc((size_t)n);
+            if (nb && fread(nb, 1, (size_t)n, f) == (size_t)n) {
+                buf = nb;
+                len = (size_t)n;
+            } else {
+                free(nb);
+            }
+        }
     }
-    uint32_t *__single out = ((uint32_t *__single)(NULL));
-    if (!len || mw_xcur_rd32(buf) != MW_XCUR_MAGIC) goto done;
-    uint32_t hdr = mw_xcur_rd32(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(buf)) + (4)))));
-    uint32_t ntoc = mw_xcur_rd32(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(buf)) + (12)))));
+    uint32_t *__single _Nullable out = NULL;
+    if (!len || !buf ||
+        mw_xcur_rd32(MW_AT(const unsigned char, buf, 0)) != MW_XCUR_MAGIC)
+        goto done;
+    uint32_t hdr = mw_xcur_rd32(MW_AT(const unsigned char, buf, 4));
+    uint32_t ntoc = mw_xcur_rd32(MW_AT(const unsigned char, buf, 12));
     if (hdr < MW_XCUR_HEADER_LEN || hdr > len ||
         ntoc > MW_XCUR_MAX_TOC || ntoc > (len - hdr) / 12)
         goto done;
     uint32_t target = size > 0 ? (uint32_t)size : 0;
     uint32_t best = 0, best_dist = UINT32_MAX, pos = 0;
     for (uint32_t i = 0; i < ntoc; i++) {
-        const unsigned char *t = ((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(buf)) + (hdr)))))) + (i * 12))));
-        if (mw_xcur_rd32(t) != MW_XCUR_IMAGE_TYPE) continue;
-        uint32_t sub = mw_xcur_rd32(((const unsigned char *)mw_forge((( (const unsigned char *__unsafe_indexable)(t)) + (4)))));
+        size_t toff = (size_t)hdr + (size_t)i * 12;
+        if (mw_xcur_rd32(MW_AT(const unsigned char, buf, toff)) !=
+            MW_XCUR_IMAGE_TYPE) continue;
+        uint32_t sub = mw_xcur_rd32(MW_AT(const unsigned char, buf, toff + 4));
         uint32_t dist = sub > target ? sub - target : target - sub;
         if (!pos || dist < best_dist) {
             best = sub;
             best_dist = dist;
-            pos = mw_xcur_rd32(((const unsigned char *)mw_forge((( (const unsigned char *__unsafe_indexable)(t)) + (8)))));
+            pos = mw_xcur_rd32(MW_AT(const unsigned char, buf, toff + 8));
         }
     }
     (void)best;
     if (!pos || pos > len || len - pos < MW_XCUR_IMAGE_HEADER_LEN) goto done;
-    const unsigned char *c = ((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(buf)) + (pos))));
-    uint32_t cw = mw_xcur_rd32(((const unsigned char *)mw_forge((( (const unsigned char *__unsafe_indexable)(c)) + (16))))), ch = mw_xcur_rd32(((const unsigned char *)mw_forge((( (const unsigned char *__unsafe_indexable)(c)) + (20)))));
-    if (mw_xcur_rd32(((const unsigned char *)mw_forge((( (const unsigned char *__unsafe_indexable)(c)) + (4))))) != MW_XCUR_IMAGE_TYPE || cw == 0 || ch == 0 ||
+    uint32_t cw = mw_xcur_rd32(MW_AT(const unsigned char, buf, (size_t)pos + 16));
+    uint32_t ch = mw_xcur_rd32(MW_AT(const unsigned char, buf, (size_t)pos + 20));
+    if (mw_xcur_rd32(MW_AT(const unsigned char, buf, (size_t)pos + 4)) !=
+            MW_XCUR_IMAGE_TYPE || cw == 0 || ch == 0 ||
         cw > MW_XCUR_IMAGE_MAX_SIZE || ch > MW_XCUR_IMAGE_MAX_SIZE ||
         (len - pos - MW_XCUR_IMAGE_HEADER_LEN) / 4 / cw < ch)
         goto done;
     out = malloc((size_t)cw * ch * 4);
     if (!out) goto done;
-    for (size_t i = 0; i < (size_t)cw * ch; i++)
-        ((uint32_t *__unsafe_indexable)(out))[i] = mw_xcur_rd32(((const unsigned char *)mw_forge((( (const unsigned char *__unsafe_indexable)(((const unsigned char *)mw_forge((( (const unsigned char *__unsafe_indexable)(c)) + (MW_XCUR_IMAGE_HEADER_LEN)))))) + (i * 4)))));
+    for (size_t i = 0; i < (size_t)cw * ch; i++) {
+        size_t off = (size_t)pos + MW_XCUR_IMAGE_HEADER_LEN + i * 4;
+        *MW_AT(uint32_t, out, i) = mw_xcur_rd32(MW_AT(const unsigned char, buf, off));
+    }
     *w = (int)cw;
     *h = (int)ch;
-    *xhot = (int)mw_xcur_rd32(((const unsigned char *)mw_forge((( (const unsigned char *__unsafe_indexable)(c)) + (24)))));
-    *yhot = (int)mw_xcur_rd32(((const unsigned char *)mw_forge((( (const unsigned char *__unsafe_indexable)(c)) + (28)))));
+    *xhot = (int)mw_xcur_rd32(MW_AT(const unsigned char, buf, (size_t)pos + 24));
+    *yhot = (int)mw_xcur_rd32(MW_AT(const unsigned char, buf, (size_t)pos + 28));
 done:
     free(buf);
     return out;
- }}
+}
 
 #endif /* MW_XCURSOR_IO_H */
