@@ -124,7 +124,9 @@ __unsafe _No_bounds_checks static inline int mw_memcmp_impl(const void *a, const
 /* Wayland protocol add_listener wrappers take type-erased callback data and
  * generated function-pointer signatures; keep the registration cast boundary
  * here so call sites remain checked. */
-#define MW_ADD_LISTENER(fn, ...) do { __unsafe { (void)fn(__VA_ARGS__); } } while (0)
+#define MW_ADD_LISTENER(fn, proxy, listener, data) do { \
+    __unsafe { (void)fn((proxy), (listener), (void *)(uintptr_t)(data)); } \
+} while (0)
 
 typedef size_t (*MwFreadFn)(void *, size_t, size_t, FILE *);
 __unsafe _No_bounds_checks static inline size_t mw_fread_impl(void *p, size_t sz, size_t n, FILE *f)

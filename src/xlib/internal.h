@@ -893,7 +893,7 @@ typedef struct _XDisplay {
     MwXiSelect                 *_Unchecked _Nullable xi_selects;
 
     /* X11 session protocol relay (session.c). */
-    int                         session_fd;
+    _Atomic int                 session_fd;
     char                        session_path[192];
 
     /* Cached CDE property atoms (avoid per-XGetWindowProperty interning). */
