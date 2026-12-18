@@ -1852,14 +1852,14 @@ static void check_xlibint_and_dnd(Display *d, Window root)
  }}
 
 int main(void)
-{__unsafe { 
+{
     check_write_all();
     check_case_and_modifiers();
     check_extension_numbers();
     check_sigpipe_blocked();
     check_buttons();
 
-    Display *__single d = ((Display *__single)(XOpenDisplay(NULL)));
+    Display *__single _Nullable d = XOpenDisplay(NULL);
     if (!d)
         return mw_no_display();
     Window root = XDefaultRootWindow(d);
@@ -1898,4 +1898,4 @@ int main(void)
     XCloseDisplay(d);
 
     return mw_test_done();
- }}
+}

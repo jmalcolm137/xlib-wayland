@@ -57,7 +57,7 @@
   13 tests/test_core.c
    2 tests/test_draw.c
    2 tests/test_ext.c
-  14 tests/test_internal.c
+  13 tests/test_internal.c
    1 tests/test_popup.c
    1 tests/test_props.c
    6 tests/test_render_extra.c

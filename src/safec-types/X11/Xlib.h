@@ -287,6 +287,7 @@ Window XCreateSimpleWindow(Display *dpy, Window parent, int x, int y,
                             unsigned long background);
 Window XDefaultRootWindow(Display *dpy);
 int XFlush(Display *dpy);
+Display *_Nullable XOpenDisplay(_Xconst char *__null_terminated _Nullable display_name);
 int XCloseDisplay(Display *dpy);
 int XBell(Display *dpy, int percent);
 Status XGetWindowAttributes(Display *dpy, Window w,
