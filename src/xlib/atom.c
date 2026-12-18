@@ -456,20 +456,22 @@ unsigned char *_Nullable mw_prop_get(Display *d, Window w, Atom prop,
  * legacy internal string readers; audited byte-buffer ownership boundary. */
 int mw_set_prop(Display *d, MwWindow *win, Atom a, Atom type, int format,
                 const unsigned char *data, unsigned long nitems)
-{__unsafe { 
+{
     size_t unit = format == 8 ? 1 : format == 16 ? 2 : 4;
     if (nitems > (SIZE_MAX - 1) / unit) return 0;
     size_t nbytes = (size_t)nitems * unit;
-    unsigned char *__single copy = ((unsigned char *__single)(NULL));
+    unsigned char *__single _Nullable copy = NULL;
     if (data && nbytes) {
         /* One extra NUL, so internal readers of string properties (the CSD
          * titlebar reads WM_NAME) never run off the end. */
         copy = malloc(nbytes + 1);
         if (!copy) return 0;
-        mw_memcpy(copy, data, nbytes);
-        ((unsigned char *__unsafe_indexable)(copy))[nbytes] = 0;
+        for (size_t i = 0; i < nbytes; i++)
+            *MW_AT(unsigned char, copy, i) =
+                *MW_AT(const unsigned char, data, i);
+        *MW_AT(unsigned char, copy, nbytes) = 0;
     }
-    MwProp *__single p = ((MwProp *__single)(mw_get_prop(d, win, a)));
+    MwProp *__single _Nullable p = mw_get_prop(d, win, a);
     if (p) {
         free(p->data);
     } else {
@@ -485,7 +487,7 @@ int mw_set_prop(Display *d, MwWindow *win, Atom a, Atom type, int format,
     p->nbytes = nbytes;
     p->data = copy;
     return 1;
- }}
+}
 
 int mw_del_prop(Display *d, MwWindow *win, Atom a)
 {

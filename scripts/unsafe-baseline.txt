@@ -6,7 +6,7 @@
    3 src/xext/xext.c
    4 src/xfixes/xfixes.c
    8 src/xft/xft.c
-   3 src/xlib/atom.c
+   2 src/xlib/atom.c
    8 src/xlib/broker.c
    3 src/xlib/cde.c
    1 src/xlib/compat.c
