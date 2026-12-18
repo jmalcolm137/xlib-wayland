@@ -3,4 +3,3 @@
   17 src/xlib/safec.h
    1 src/xlib/xtcompat.c
    2 tools/hc.h
-   1 tools/headless-compositor.c

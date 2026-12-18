@@ -1635,17 +1635,27 @@ static void usage(const char *argv0)
 		HC_EXIT_SCRIPT, HC_EXIT_WAIT, HC_EXIT_NOWINDOW);
  }
 
+static const char *__null_terminated
+hc_arg(const char *__null_terminated _Static const *__counted_by(argc) argv,
+       int argc, int i)
+{
+	const char *__null_terminated p =
+		*MW_AT(const char *__null_terminated, argv, (size_t)i);
+	(void)argc;
+	return p;
+}
+
 /* Process entry point: builds the compositor, binds Wayland globals/event
- * sources from raw argv and runs the event loop; audited setup boundary. */
-int main(int argc, char **argv)
-{__unsafe { 
+ * sources from checked argv and libwayland-server boundary helpers. */
+int main(int argc, const char *__null_terminated _Static const *__counted_by(argc) argv)
+{
 	struct mw_compositor comp;
-	const char *__single socket_name = mw_cstr(NULL);
-	const char *__single input_path = mw_cstr(NULL);
+	const char *__null_terminated _Nullable socket_name = NULL;
+	const char *__null_terminated _Nullable input_path = NULL;
 	int no_primary = 0, no_text_input = 0, no_decoration = 0;
 	int i;
 
-	mw_memset(&comp, 0, sizeof comp);
+	memset(&comp, 0, sizeof comp);
 	comp.width = DEFAULT_WIDTH;
 	comp.height = DEFAULT_HEIGHT;
 	comp.scale = 1;
@@ -1655,69 +1665,72 @@ int main(int argc, char **argv)
 	comp.ime_commit = "\xe4\xbd\xa0\xe5\xa5\xbd";   /* 你好 */
 
 	for (i = 1; i < argc; i++) {
-		if (!strcmp(((char * *__unsafe_indexable)(argv))[i], "--socket") && i + 1 < argc) {
-			socket_name = mw_cstr(((char * *__unsafe_indexable)(argv))[++i]);
-		} else if (!strcmp(((char * *__unsafe_indexable)(argv))[i], "--size") && i + 1 < argc) {
+		const char *__null_terminated arg = hc_arg(argv, argc, i);
+		if (!strcmp(arg, "--socket") && i + 1 < argc) {
+			socket_name = hc_arg(argv, argc, ++i);
+		} else if (!strcmp(arg, "--size") && i + 1 < argc) {
 			int w, h;
-			if (sscanf(((char * *__unsafe_indexable)(argv))[++i], "%dx%d", &w, &h) != 2 || w <= 0 || h <= 0) {
+			if (sscanf(hc_arg(argv, argc, ++i), "%dx%d", &w, &h) != 2 || w <= 0 || h <= 0) {
 				fprintf(stderr, "headless-compositor: bad --size\n");
 				return 2;
 			}
 			comp.width = w;
 			comp.height = h;
-		} else if (!strcmp(((char * *__unsafe_indexable)(argv))[i], "--timeout") && i + 1 < argc) {
-			comp.timeout = mw_parse_int(((char * *__unsafe_indexable)(argv))[++i]);
+		} else if (!strcmp(arg, "--timeout") && i + 1 < argc) {
+			comp.timeout = mw_parse_int(hc_arg(argv, argc, ++i));
 			if (comp.timeout < 0)
 				comp.timeout = 0;
-		} else if (!strcmp(((char * *__unsafe_indexable)(argv))[i], "--scale") && i + 1 < argc) {
-			comp.scale = mw_parse_int(((char * *__unsafe_indexable)(argv))[++i]);
+		} else if (!strcmp(arg, "--scale") && i + 1 < argc) {
+			comp.scale = mw_parse_int(hc_arg(argv, argc, ++i));
 			if (comp.scale < 1)
 				comp.scale = 1;
-		} else if (!strcmp(((char * *__unsafe_indexable)(argv))[i], "--output") && i + 1 < argc) {
-			comp.output_path = ((char * *__unsafe_indexable)(argv))[++i];
-		} else if (!strcmp(((char * *__unsafe_indexable)(argv))[i], "--input") && i + 1 < argc) {
-			input_path = mw_cstr(((char * *__unsafe_indexable)(argv))[++i]);
-		} else if (!strcmp(((char * *__unsafe_indexable)(argv))[i], "--capture-prefix") && i + 1 < argc) {
-			comp.capture_prefix = ((char * *__unsafe_indexable)(argv))[++i];
-		} else if (!strcmp(((char * *__unsafe_indexable)(argv))[i], "--capture-every") && i + 1 < argc) {
-			comp.capture_every_ms = mw_parse_int(((char * *__unsafe_indexable)(argv))[++i]);
-		} else if (!strcmp(((char * *__unsafe_indexable)(argv))[i], "--trace")) {
+		} else if (!strcmp(arg, "--output") && i + 1 < argc) {
+			comp.output_path = hc_arg(argv, argc, ++i);
+		} else if (!strcmp(arg, "--input") && i + 1 < argc) {
+			input_path = hc_arg(argv, argc, ++i);
+		} else if (!strcmp(arg, "--capture-prefix") && i + 1 < argc) {
+			comp.capture_prefix = hc_arg(argv, argc, ++i);
+		} else if (!strcmp(arg, "--capture-every") && i + 1 < argc) {
+			comp.capture_every_ms = mw_parse_int(hc_arg(argv, argc, ++i));
+		} else if (!strcmp(arg, "--trace")) {
 			hc_trace = 1;
-		} else if (!strcmp(((char * *__unsafe_indexable)(argv))[i], "--capture-smallest")) {
+		} else if (!strcmp(arg, "--capture-smallest")) {
 			comp.opt_capture_smallest = 1;
-		} else if (!strcmp(((char * *__unsafe_indexable)(argv))[i], "--hold-buffers")) {
+		} else if (!strcmp(arg, "--hold-buffers")) {
 			comp.opt_hold_buffers = 1;
-		} else if (!strcmp(((char * *__unsafe_indexable)(argv))[i], "--kwin-remap")) {
+		} else if (!strcmp(arg, "--kwin-remap")) {
 			comp.opt_kwin_remap = 1;
-		} else if (!strcmp(((char * *__unsafe_indexable)(argv))[i], "--no-decoration")) {
+		} else if (!strcmp(arg, "--no-decoration")) {
 			no_decoration = 1;
-		} else if (!strcmp(((char * *__unsafe_indexable)(argv))[i], "--no-primary-selection")) {
+		} else if (!strcmp(arg, "--no-primary-selection")) {
 			no_primary = 1;
-		} else if (!strcmp(((char * *__unsafe_indexable)(argv))[i], "--no-text-input")) {
+		} else if (!strcmp(arg, "--no-text-input")) {
 			no_text_input = 1;
-		} else if (!strcmp(((char * *__unsafe_indexable)(argv))[i], "--ime-preedit") && i + 1 < argc) {
-			comp.ime_preedit = ((char * *__unsafe_indexable)(argv))[++i];
-		} else if (!strcmp(((char * *__unsafe_indexable)(argv))[i], "--ime-commit") && i + 1 < argc) {
-			comp.ime_commit = ((char * *__unsafe_indexable)(argv))[++i];
-		} else if (!strcmp(((char * *__unsafe_indexable)(argv))[i], "--ime-no-commit")) {
+		} else if (!strcmp(arg, "--ime-preedit") && i + 1 < argc) {
+			comp.ime_preedit = hc_arg(argv, argc, ++i);
+		} else if (!strcmp(arg, "--ime-commit") && i + 1 < argc) {
+			comp.ime_commit = hc_arg(argv, argc, ++i);
+		} else if (!strcmp(arg, "--ime-no-commit")) {
 			comp.ime_commit = "";
-		} else if (!strcmp(((char * *__unsafe_indexable)(argv))[i], "--help") || !strcmp(((char * *__unsafe_indexable)(argv))[i], "-h")) {
-			usage(((char * *__unsafe_indexable)(argv))[0]);
+		} else if (!strcmp(arg, "--help") || !strcmp(arg, "-h")) {
+			usage(hc_arg(argv, argc, 0));
 			return 0;
 		} else {
-			fprintf(stderr, "headless-compositor: unknown argument '%s'\n",
-				((char * *__unsafe_indexable)(argv))[i]);
-			usage(((char * *__unsafe_indexable)(argv))[0]);
+			fprintf(stderr, "headless-compositor: unknown argument '%s'\n", arg);
+			usage(hc_arg(argv, argc, 0));
 			return 2;
 		}
 	}
 	comp.input_path = input_path;
 
-	if (!socket_name || !*socket_name)
-		socket_name = mw_getenv("WAYLAND_DISPLAY");
+	if (!socket_name || !*socket_name) {
+		const char *__single _Nullable env_raw = mw_getenv("WAYLAND_DISPLAY");
+		socket_name = env_raw ?
+			MW_FORGE_PTR(const char *__null_terminated, env_raw) : NULL;
+	}
 	if (!socket_name || !*socket_name)
 		socket_name = DEFAULT_SOCKET;
-	comp.socket_name = mw_strdup(socket_name);
+	comp.socket_name = mw_strdup(MW_FORGE_PTR(const char *, socket_name));
 	if (!comp.socket_name)
 		return 1;
 
@@ -1744,7 +1757,7 @@ int main(int argc, char **argv)
 	comp.xkb_context = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
 	if (comp.xkb_context) {
 		struct xkb_rule_names names;
-		mw_memset(&names, 0, sizeof names);
+		memset(&names, 0, sizeof names);
 		comp.xkb_keymap = xkb_keymap_new_from_names(comp.xkb_context,
 				&names, XKB_KEYMAP_COMPILE_NO_FLAGS);
 	}
@@ -1753,91 +1766,109 @@ int main(int argc, char **argv)
 						XKB_KEYMAP_FORMAT_TEXT_V1);
 		if (comp.xkb_keymap_string)
 			comp.xkb_keymap_size =
-				strlen(comp.xkb_keymap_string) + 1;
+				strlen(MW_FORGE_PTR(const char *__null_terminated,
+						    comp.xkb_keymap_string)) + 1;
 	}
 	if (!comp.xkb_keymap_string)
 		fprintf(stderr,
 			"headless-compositor: warning: no xkb keymap available\n");
 
-	wl_global_create(comp.display, &wl_compositor_interface, 5, &comp,
-			 bind_compositor);
-	wl_global_create(comp.display, &wl_shm_interface, 2, &comp, bind_shm);
-	wl_global_create(comp.display, &wl_seat_interface, 7, &comp, bind_seat);
-	wl_global_create(comp.display, &wl_data_device_manager_interface, 3,
-			 &comp, bind_data_device_manager);
+	HC_WL_VOID(wl_global_create(comp.display, &wl_compositor_interface, 5,
+				    &comp, bind_compositor));
+	HC_WL_VOID(wl_global_create(comp.display, &wl_shm_interface, 2,
+				    &comp, bind_shm));
+	HC_WL_VOID(wl_global_create(comp.display, &wl_seat_interface, 7,
+				    &comp, bind_seat));
+	HC_WL_VOID(wl_global_create(comp.display,
+				    &wl_data_device_manager_interface, 3,
+				    &comp, bind_data_device_manager));
 	if (!no_primary)
-		wl_global_create(comp.display,
-				 &zwp_primary_selection_device_manager_v1_interface,
-				 1, &comp, bind_primary_manager);
-	wl_global_create(comp.display, &wp_viewporter_interface, 1, &comp,
-			 bind_viewporter);
-	wl_global_create(comp.display, &wp_pointer_warp_v1_interface, 1, &comp,
-			 bind_pointer_warp);
-	wl_global_create(comp.display, &xdg_activation_v1_interface, 1, &comp,
-			 bind_activation);
-	wl_global_create(comp.display, &ext_input_observation_manager_v1_interface,
-			 1, &comp, bind_input_observation);
+		HC_WL_VOID(wl_global_create(comp.display,
+					    &zwp_primary_selection_device_manager_v1_interface,
+					    1, &comp, bind_primary_manager));
+	HC_WL_VOID(wl_global_create(comp.display, &wp_viewporter_interface, 1,
+				    &comp, bind_viewporter));
+	HC_WL_VOID(wl_global_create(comp.display, &wp_pointer_warp_v1_interface,
+				    1, &comp, bind_pointer_warp));
+	HC_WL_VOID(wl_global_create(comp.display, &xdg_activation_v1_interface,
+				    1, &comp, bind_activation));
+	HC_WL_VOID(wl_global_create(comp.display,
+				    &ext_input_observation_manager_v1_interface,
+				    1, &comp, bind_input_observation));
 	/* Text-input v3 (the shim's XIM bridge).  --no-text-input mimics a
 	 * compositor without it, so the local XIM fallback stays testable. */
 	if (!no_text_input)
-		wl_global_create(comp.display, &zwp_text_input_manager_v3_interface,
-				 1, &comp, bind_text_input_manager);
-	wl_global_create(comp.display, &wl_output_interface, 3, &comp, bind_output);
+		HC_WL_VOID(wl_global_create(comp.display,
+					    &zwp_text_input_manager_v3_interface,
+					    1, &comp, bind_text_input_manager));
+	HC_WL_VOID(wl_global_create(comp.display, &wl_output_interface, 3,
+				    &comp, bind_output));
 	/* --no-decoration mimics a compositor without xdg-decoration (GNOME/Mutter,
 	 * for instance), so the client-side fallback path stays testable. */
 	if (!no_decoration)
-		wl_global_create(comp.display, &zxdg_decoration_manager_v1_interface,
-				 1, &comp, bind_deco_manager);
-	wl_global_create(comp.display, &xdg_wm_base_interface, 6, &comp,
-			 bind_wm_base);
+		HC_WL_VOID(wl_global_create(comp.display,
+					    &zxdg_decoration_manager_v1_interface,
+					    1, &comp, bind_deco_manager));
+	HC_WL_VOID(wl_global_create(comp.display, &xdg_wm_base_interface, 6,
+				    &comp, bind_wm_base));
 
-	if (wl_display_add_socket(comp.display, comp.socket_name) < 0) {
+	if (HC_WL_EXPR(int, wl_display_add_socket(comp.display,
+						 socket_name)) < 0) {
 		fprintf(stderr,
-			"headless-compositor: cannot create socket '%s': %s "
+			"headless-compositor: cannot create socket '%s': errno %d "
 			"(is XDG_RUNTIME_DIR set?)\n",
-			comp.socket_name, strerror(errno));
+			socket_name, errno);
 		return 1;
 	}
 
-	if (comp.input_path && parse_script(&comp, comp.input_path) != 0) {
+	if (input_path && parse_script(&comp, input_path) != 0) {
 		free(comp.actions);
-		wl_display_destroy(comp.display);   /* also unlinks the socket */
+		HC_WL_VOID(wl_display_destroy(comp.display));   /* also unlinks the socket */
 		return HC_EXIT_SCRIPT;
 	}
 
-	comp.timeout_timer = wl_event_loop_add_timer(comp.loop, timeout_func, &comp);
+	comp.timeout_timer = HC_WL_EXPR(struct wl_event_source *,
+		wl_event_loop_add_timer(comp.loop, timeout_func, &comp));
 	if (comp.timeout_timer)
-		wl_event_source_timer_update(comp.timeout_timer, comp.timeout * 1000);
-	comp.frame_timer = wl_event_loop_add_timer(comp.loop, frame_timer_func, &comp);
-	comp.script_timer = wl_event_loop_add_timer(comp.loop, script_timer_func, &comp);
+		HC_WL_VOID(wl_event_source_timer_update(comp.timeout_timer,
+							comp.timeout * 1000));
+	comp.frame_timer = HC_WL_EXPR(struct wl_event_source *,
+		wl_event_loop_add_timer(comp.loop, frame_timer_func, &comp));
+	comp.script_timer = HC_WL_EXPR(struct wl_event_source *,
+		wl_event_loop_add_timer(comp.loop, script_timer_func, &comp));
 	if (comp.capture_every_ms > 0 && comp.capture_prefix) {
-		comp.capture_timer = wl_event_loop_add_timer(comp.loop,
-				capture_timer_func, &comp);
+		comp.capture_timer = HC_WL_EXPR(struct wl_event_source *,
+			wl_event_loop_add_timer(comp.loop, capture_timer_func,
+						&comp));
 		if (comp.capture_timer)
-			wl_event_source_timer_update(comp.capture_timer,
-					comp.capture_every_ms);
+			HC_WL_VOID(wl_event_source_timer_update(comp.capture_timer,
+								comp.capture_every_ms));
 	}
 	if (comp.action_count > 0) {
 		comp.script_gate_start_ms = now_ms();
-		comp.script_gate = wl_event_loop_add_timer(comp.loop,
-							   script_gate_func, &comp);
+		comp.script_gate = HC_WL_EXPR(struct wl_event_source *,
+			wl_event_loop_add_timer(comp.loop, script_gate_func,
+						&comp));
 		if (comp.script_gate)
-			wl_event_source_timer_update(comp.script_gate,
-						     SCRIPT_START_MS);
+			HC_WL_VOID(wl_event_source_timer_update(comp.script_gate,
+								SCRIPT_START_MS));
 	}
 
 	/* A line on stdin triggers an early screenshot. */
-	comp.stdin_source = wl_event_loop_add_fd(comp.loop, STDIN_FILENO,
-			WL_EVENT_READABLE, stdin_func, &comp);
+	comp.stdin_source = HC_WL_EXPR(struct wl_event_source *,
+		wl_event_loop_add_fd(comp.loop, STDIN_FILENO,
+				     WL_EVENT_READABLE, stdin_func, &comp));
 
 	/* Exit cleanly (and unlink the socket) on the usual CI signals. */
-	wl_event_loop_add_signal(comp.loop, SIGINT, signal_func, &comp);
-	wl_event_loop_add_signal(comp.loop, SIGTERM, signal_func, &comp);
+	HC_WL_VOID(wl_event_loop_add_signal(comp.loop, SIGINT, signal_func,
+					    &comp));
+	HC_WL_VOID(wl_event_loop_add_signal(comp.loop, SIGTERM, signal_func,
+					    &comp));
 
-	printf("READY %s\n", comp.socket_name);
+	printf("READY %s\n", socket_name);
 	fflush(stdout);
 
-	wl_display_run(comp.display);
+	HC_WL_VOID(wl_display_run(comp.display));
 
 	free(comp.actions);
 	free(comp.xkb_keymap_string);
@@ -1845,8 +1876,8 @@ int main(int argc, char **argv)
 		xkb_keymap_unref(comp.xkb_keymap);
 	if (comp.xkb_context)
 		xkb_context_unref(comp.xkb_context);
-	wl_display_destroy_clients(comp.display);
-	wl_display_destroy(comp.display);
+	HC_WL_VOID(wl_display_destroy_clients(comp.display));
+	HC_WL_VOID(wl_display_destroy(comp.display));
 	free(comp.socket_name);
 	return comp.exit_status;
- }}
+}
