@@ -15,6 +15,13 @@ int XFreeFontNames(char **__null_terminated list);
 int XFreeFontInfo(char **__null_terminated _Nullable names,
                   XFontStruct *__counted_by(actual_count) _Nullable free_info,
                   int actual_count);
+Status XAllocNamedColor(Display *dpy, Colormap cmap,
+                        _Xconst char *__null_terminated color_name,
+                        XColor *screen_def_return, XColor *exact_def_return);
+int XParseGeometry(_Xconst char *__null_terminated string,
+                   int *_Nullable x_return, int *_Nullable y_return,
+                   unsigned int *_Nullable width_return,
+                   unsigned int *_Nullable height_return);
 Status XGetCommand(Display *dpy, Window w,
                    char **_Nullable *argv_return,
                    int *argc_return);

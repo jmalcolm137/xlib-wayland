@@ -316,7 +316,9 @@ static size_t wc_len(const wchar_t *__single _Nullable w)
  * character outside it fails the conversion: XNoMemory is not right, so the
  * count of unconvertible characters is returned, as libX11 does);
  * everything else here is UTF8_STRING. */
-int XwcTextListToTextProperty(Display *d, wchar_t **list, int count,
+int XwcTextListToTextProperty(Display *d,
+                              wchar_t *_Nullable *__counted_by(count) list,
+                              int count,
                               XICCEncodingStyle style, XTextProperty *tp)
 {
     size_t total = 0;
@@ -352,8 +354,8 @@ int XwcTextListToTextProperty(Display *d, wchar_t **list, int count,
     return unconvertible;
 }
 
-int XwcTextPropertyToTextList(Display *d, const XTextProperty *tp,
-                              wchar_t ***list, int *count)
+int XwcTextPropertyToTextList(Display *d, _Xconst XTextProperty *tp,
+                              wchar_t **_Nullable *list, int *count)
 {
     if (!tp || !list || !count) return XConverterNotFound;
     if (tp->format != 8 && tp->nitems) return XConverterNotFound;

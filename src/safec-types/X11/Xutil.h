@@ -3,6 +3,20 @@
 #ifdef __SAFE_C__
 #pragma clang safe_c types
 void XwcFreeStringList(wchar_t **__null_terminated _Nullable list);
+int XwcTextListToTextProperty(Display *dpy,
+                              wchar_t *_Nullable *__counted_by(count) list,
+                              int count, XICCEncodingStyle style,
+                              XTextProperty *text_prop_return);
+int XwcTextPropertyToTextList(Display *dpy, _Xconst XTextProperty *text_prop,
+                              wchar_t **_Nullable *list_return,
+                              int *_Nullable count_return);
+int XWMGeometry(Display *_Nullable dpy, int screen,
+                _Xconst char *__null_terminated _Nullable user_geom,
+                _Xconst char *__null_terminated _Nullable def_geom,
+                unsigned int bw, XSizeHints *_Nullable hints,
+                int *_Nullable x_return, int *_Nullable y_return,
+                int *_Nullable width_return, int *_Nullable height_return,
+                int *_Nullable gravity_return);
 Status XGetWMSizeHints(Display *dpy, Window w, XSizeHints *hints_return,
                        long *_Nullable supplied_return, Atom property);
 void XConvertCase(KeySym sym, KeySym *lower, KeySym *upper);
@@ -18,6 +32,8 @@ XImage *_Nullable XGetSubImage(Display *dpy, Drawable d, int x, int y,
                                XImage *dest_image, int dest_x, int dest_y);
 Status XGetTextProperty(Display *dpy, Window window,
                         XTextProperty *text_prop_return, Atom property);
+Status XMatchVisualInfo(Display *dpy, int screen, int depth, int class,
+                        XVisualInfo *vinfo_return);
 void XSetTextProperty(Display *dpy, Window w, XTextProperty *text_prop,
                       Atom property);
 Status XGetWMName(Display *dpy, Window w, XTextProperty *text_prop_return);

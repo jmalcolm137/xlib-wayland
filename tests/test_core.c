@@ -907,7 +907,7 @@ static void run_display_checks(Display *d)
  }
 
 int main(void)
-{__unsafe { 
+{
     /* Regions (pure, no server). */
     Region r1 = XCreateRegion();
     Region r2 = XCreateRegion();
@@ -970,7 +970,8 @@ int main(void)
     /* Keysyms. */
     CHECK(XStringToKeysym("Return") == XK_Return);
     CHECK(XStringToKeysym("a") == XK_a);
-    CHECK(strcmp(XKeysymToString(XK_Escape), "Escape") == 0);
+    char *__single _Nullable esc = XKeysymToString(XK_Escape);
+    CHECK(esc && strcmp(MW_FORGE_PTR(const char *__null_terminated, esc), "Escape") == 0);
     KeySym lo, up;
     XConvertCase(XK_A, &lo, &up);
     CHECK(lo == XK_a && up == XK_A);
@@ -996,12 +997,12 @@ int main(void)
         "App*background: #ffffff\nApp.window.width: 640\n"
         "App.window.title: Hello\n");
     CHECK(db != NULL);
-    char *__single type = mw_cstr(NULL);
+    char *__single _Nullable type = NULL;
     XrmValue value;
     if (XrmGetResource(db, "app.window.width", "App.Window.Width",
                        &type, &value)) {
         CHECK(value.addr != NULL);
-        CHECK(strcmp((char *)value.addr, "640") == 0);
+        CHECK(strcmp(MW_FORGE_PTR(const char *__null_terminated, value.addr), "640") == 0);
     } else {
         CHECK(0 && "XrmGetResource should find app.window.width");
     }
@@ -1070,22 +1071,22 @@ int main(void)
 
     /* XGetDefault reads the display's resources (RESOURCE_MANAGER, built
      * from $XENVIRONMENT among others). */
-    const char *__single tmp = mw_cstr(mw_getenv("TMPDIR"));
-    if (!tmp || !*tmp) tmp = "/tmp";
+    const char *__null_terminated tmp = mw_tmpdir();
     char envfile[256];
     snprintf(envfile, sizeof envfile, "%s/mw-xenv-XXXXXX", tmp);
+    MwSavedEnv env_saved = {0};
     int efd = mkstemp(envfile);
     if (efd >= 0) {
         /* A continued value spans lines (the loader used to add a newline
          * per line, which cut it at the first). */
-        const char *__single res = mw_cstr("*background: red\nxterm.foreground: green\n"
+        static const char res[] = "*background: red\nxterm.foreground: green\n"
                           "Program.font: fixed\n"
                           "xterm.translations: #override \\\n"
                           "    <Key>a: b()\n"
-                          "xterm.after: yes\n");
-        if (write(efd, res, strlen(res)) < 0) {}
+                          "xterm.after: yes\n";
+        if (write(efd, res, sizeof res - 1) < 0) {}
         close(efd);
-        setenv("XENVIRONMENT", envfile, 1);
+        mw_env_set(&env_saved, "XENVIRONMENT", envfile);
     }
 
     /* Atoms/properties need a display; skip if none. */
@@ -1093,38 +1094,40 @@ int main(void)
     if (d && efd >= 0) {
         /* Loose bindings and class names match; results stay distinct and
          * valid (they used to share one static buffer). */
-        char *__single bg = mw_cstr(XGetDefault(d, "/usr/bin/xterm", "background"));
-        char *__single fg = mw_cstr(XGetDefault(d, "xterm", "foreground"));
-        char *__single fn = mw_cstr(XGetDefault(d, "anything", "font"));
-        CHECK(bg && !strcmp(bg, "red"));
-        CHECK(fg && !strcmp(fg, "green"));
-        CHECK(bg && fg && bg != fg && !strcmp(bg, "red"));
-        CHECK(fn && !strcmp(fn, "fixed"));
+        char *__single _Nullable bg = XGetDefault(d, "/usr/bin/xterm", "background");
+        char *__single _Nullable fg = XGetDefault(d, "xterm", "foreground");
+        char *__single _Nullable fn = XGetDefault(d, "anything", "font");
+        CHECK(bg && strcmp(MW_FORGE_PTR(const char *__null_terminated, bg), "red") == 0);
+        CHECK(fg && strcmp(MW_FORGE_PTR(const char *__null_terminated, fg), "green") == 0);
+        CHECK(bg && fg && bg != fg &&
+              strcmp(MW_FORGE_PTR(const char *__null_terminated, bg), "red") == 0);
+        CHECK(fn && strcmp(MW_FORGE_PTR(const char *__null_terminated, fn), "fixed") == 0);
         CHECK(XGetDefault(d, "xterm", "nosuch") == NULL);
-        char *__single tr = mw_cstr(XGetDefault(d, "xterm", "translations"));
-        CHECK(tr && strstr(tr, "<Key>a: b()") != NULL);
-        char *__single after = mw_cstr(XGetDefault(d, "xterm", "after"));
-        CHECK(after && !strcmp(after, "yes"));
+        char *__single _Nullable tr = XGetDefault(d, "xterm", "translations");
+        CHECK(tr && strstr(MW_FORGE_PTR(const char *__null_terminated, tr),
+                           "<Key>a: b()") != NULL);
+        char *__single _Nullable after = XGetDefault(d, "xterm", "after");
+        CHECK(after && strcmp(MW_FORGE_PTR(const char *__null_terminated, after), "yes") == 0);
     }
     if (efd >= 0) unlink(envfile);
     if (d) {
         Atom a = XInternAtom(d, "TEST_ATOM", False);
         CHECK(a != None);
-        char *__single an = mw_cstr(XGetAtomName(d, a));
-        CHECK(an && strcmp(an, "TEST_ATOM") == 0);
-        XFree(an);
+        char *__single _Nullable an = XGetAtomName(d, a);
+        CHECK(an && strcmp(MW_FORGE_PTR(const char *__null_terminated, an), "TEST_ATOM") == 0);
+        if (an) XFree(an);
         CHECK(XInternAtom(d, "TEST_ATOM", True) == a);
         CHECK(XInternAtom(d, "NO_SUCH_ATOM_XYZ", True) == None);
         CHECK(XInternAtom(d, "PRIMARY", True) == XA_PRIMARY);
 
         Window root = XDefaultRootWindow(d);
-        const char *__single val = mw_cstr("hello");
+        static const char val[] = "hello";
         XChangeProperty(d, root, a, XA_STRING, 8, PropModeReplace,
                         (const unsigned char *)val, 5);
         Atom at; int af; unsigned long ni, ba; unsigned char *__single data = ((unsigned char *__single)(NULL));
         XGetWindowProperty(d, root, a, 0, 100, False, XA_STRING, &at, &af,
                            &ni, &ba, &data);
-        CHECK(ni == 5 && data && mw_memcmp(data, "hello", 5) == 0);
+        CHECK(ni == 5 && data && bytes_eq(data, "hello", 5));
         XFree(data);
 
         /* A TrueColor visual has no writable cells (clients then fall back
@@ -1146,7 +1149,7 @@ int main(void)
         XChangeProperty(d, root, XA_RGB_DEFAULT_MAP, XA_RGB_COLOR_MAP, 32,
                         PropModeReplace, (unsigned char *)old8, 8);
         XStandardColormap sc;
-        mw_memset(&sc, 0xee, sizeof sc);
+        memset(&sc, 0xee, sizeof sc);
         CHECK(XGetStandardColormap(d, root, &sc, XA_RGB_DEFAULT_MAP));
         CHECK(sc.colormap == 0x21 && sc.red_max == 255 && sc.visualid == 0 &&
               sc.killid == 0);
@@ -1159,19 +1162,34 @@ int main(void)
         CHECK(XwcTextListToTextProperty(d, wl, 2, XUTF8StringStyle, &tp) == Success);
         CHECK(tp.encoding == XInternAtom(d, "UTF8_STRING", False));
         CHECK(tp.nitems == 1 + 2 + 3 + 4 + 1 + 1);
-        wchar_t **__single back = ((wchar_t **__single)(NULL)); int nback = 0;
+        wchar_t **__single _Nullable back = NULL; int nback = 0;
         CHECK(XwcTextPropertyToTextList(d, &tp, &back, &nback) == Success);
-        CHECK(nback == 2 && back && !wcscmp(((__typeof__(*(back)) *__unsafe_indexable)(back))[0], w1) && !wcscmp(((__typeof__(*(back)) *__unsafe_indexable)(back))[1], w2));
-        if (back) XwcFreeStringList(back);
+        int wok = (nback == 2 && back != NULL);
+        if (wok) {
+            wchar_t *s0 = *MW_AT(wchar_t *, back, 0);
+            wchar_t *s1 = *MW_AT(wchar_t *, back, 1);
+            wok = s0 && s1;
+            for (int i = 0; wok && i < 5; i++)
+                if (*MW_AT(const wchar_t, s0, i) != *MW_AT(const wchar_t, w1, i))
+                    wok = 0;
+            for (int i = 0; wok && i < 2; i++)
+                if (*MW_AT(const wchar_t, s1, i) != *MW_AT(const wchar_t, w2, i))
+                    wok = 0;
+        }
+        CHECK(wok);
+        if (back) XwcFreeStringList(MW_FORGE_PTR(wchar_t **__null_terminated, back));
         XFree(tp.value);
-        XTextProperty name = { (unsigned char *)"foo", XA_STRING, 8, 3 };
-        char **__single sl = ((char **__single)(NULL)); int nsl = 0;
-        CHECK(XTextPropertyToStringList(&name, &sl, &nsl) && nsl == 1 &&
-              !strcmp(sl[0], "foo"));
-        if (sl) XFreeStringList(sl);
+        unsigned char fooname[3] = { 'f', 'o', 'o' };
+        XTextProperty name = { fooname, XA_STRING, 8, 3 };
+        char **__single _Nullable sl = NULL; int nsl = 0;
+        CHECK(XTextPropertyToStringList(&name, &sl, &nsl) && nsl == 1 && sl &&
+              strcmp(MW_FORGE_PTR(const char *__null_terminated,
+                                  *MW_AT(char *, sl, 0)), "foo") == 0);
+        if (sl) XFreeStringList(MW_FORGE_PTR(char **__null_terminated, sl));
         CHECK(XwcTextPropertyToTextList(d, &name, &back, &nback) == Success &&
-              nback == 1 && back[0][0] == 'f');
-        if (back) XwcFreeStringList(back);
+              nback == 1 && back &&
+              *MW_AT(const wchar_t, *MW_AT(wchar_t *, back, 0), 0) == L'f');
+        if (back) XwcFreeStringList(MW_FORGE_PTR(wchar_t **__null_terminated, back));
 
         /* Visual/screen sanity. */
         CHECK(XDefaultDepth(d, 0) == 24);
@@ -1208,13 +1226,13 @@ int main(void)
         {
             Window tw = XCreateSimpleWindow(d, root, 0, 0, 64, 64, 0, 0, 0);
             XSizeHints sh;
-            mw_memset(&sh, 0, sizeof sh);
+            memset(&sh, 0, sizeof sh);
             sh.flags = PMinSize | PMaxSize;
             sh.min_width = 10; sh.min_height = 20;
             sh.max_width = 100; sh.max_height = 200;
             XSetWMNormalHints(d, tw, &sh);
             XSizeHints got; long sup = 0;
-            mw_memset(&got, 0, sizeof got);
+            memset(&got, 0, sizeof got);
             CHECK(XGetWMNormalHints(d, tw, &got, &sup) == 1);
             CHECK(sup == (PMinSize | PMaxSize));
 
@@ -1236,9 +1254,10 @@ int main(void)
             XDestroyRegion(r1); XDestroyRegion(r2);
 
             XrmDatabase rdb = XrmGetStringDatabase("a.b.c.d: ok\n");
-            char *__single rt = mw_cstr(NULL); XrmValue rv;
+            char *__single _Nullable rt = NULL; XrmValue rv;
             CHECK(XrmGetResource(rdb, "a.b.c.d", "A", &rt, &rv) &&
-                  rv.addr && !strcmp((char *)rv.addr, "ok"));
+                  rv.addr &&
+                  strcmp(MW_FORGE_PTR(const char *__null_terminated, rv.addr), "ok") == 0);
             XrmDestroyDatabase(rdb);
 
             int gx = 0, gy = 0; unsigned int gw = 0, gh = 0;
@@ -1301,15 +1320,23 @@ int main(void)
             XFreePixmap(d, pm);
 
             /* Modifier map creation, insertion (including growth), deletion. */
-            XModifierKeymap *__single mm = ((XModifierKeymap *__single)(XNewModifiermap(1)));
-            CHECK(mm && mm->max_keypermod == 1);
-            mm = XInsertModifiermapEntry(mm, 50, ShiftMapIndex);
-            mm = XInsertModifiermapEntry(mm, 62, ShiftMapIndex);
-            CHECK(mm && mm->max_keypermod == 2);
-            CHECK(mm->modifiermap[ShiftMapIndex * 2 + 0] == 50);
-            CHECK(((__typeof__(*(mm->modifiermap)) *__unsafe_indexable)(mm->modifiermap))[ShiftMapIndex * 2 + 1] == 62);
-            mm = XDeleteModifiermapEntry(mm, 50, ShiftMapIndex);
-            CHECK(mm && mm->modifiermap[ShiftMapIndex * 2 + 0] == 0);
+            XModifierKeymap *__single _Nullable mmp = XNewModifiermap(1);
+            CHECK(mmp && mmp->max_keypermod == 1);
+            if (!mmp) return 1;
+            XModifierKeymap *mm = MW_FORGE_PTR(XModifierKeymap *, mmp);
+            mmp = XInsertModifiermapEntry(mm, 50, ShiftMapIndex);
+            if (!mmp) return 1;
+            mm = MW_FORGE_PTR(XModifierKeymap *, mmp);
+            mmp = XInsertModifiermapEntry(mm, 62, ShiftMapIndex);
+            if (!mmp) return 1;
+            mm = MW_FORGE_PTR(XModifierKeymap *, mmp);
+            CHECK(mm->max_keypermod == 2);
+            CHECK(*MW_AT(KeyCode, mm->modifiermap, ShiftMapIndex * 2 + 0) == 50);
+            CHECK(*MW_AT(KeyCode, mm->modifiermap, ShiftMapIndex * 2 + 1) == 62);
+            mmp = XDeleteModifiermapEntry(mm, 50, ShiftMapIndex);
+            if (!mmp) return 1;
+            mm = MW_FORGE_PTR(XModifierKeymap *, mmp);
+            CHECK(*MW_AT(KeyCode, mm->modifiermap, ShiftMapIndex * 2 + 0) == 0);
             XFreeModifiermap(mm);
 
             /* XRotateWindowProperties. */
@@ -1331,9 +1358,10 @@ int main(void)
             /* XDrawText and XQueryTextExtents. */
             Pixmap tpm = XCreatePixmap(d, root, 64, 32, 24);
             GC tgc = XCreateGC(d, tpm, 0, NULL);
+            char hitxt[3] = "Hi", bangtxt[2] = "!";
             XTextItem items[2] = {
-                { (char *)"Hi", 2, 0, None },
-                { (char *)"!",  1, 2, None },
+                { hitxt, 2, 0, None },
+                { bangtxt, 1, 2, None },
             };
             CHECK(XDrawText(d, tpm, tgc, 2, 16, items, 2) == 1);
             int dir = 0, asc = 0, desc = 0; XCharStruct ov;
@@ -1347,9 +1375,9 @@ int main(void)
             XExtData *__single elist = ((XExtData *__single)(NULL));
             CHECK(XAddToExtensionList(&elist, &e1) == 1);
             CHECK(XAddToExtensionList(&elist, &e2) == 1 && elist == &e2 && elist->next == &e1);
-            char *__single perm = mw_cstr(Xpermalloc(16));
+            char *__single _Nullable perm = Xpermalloc(16);
             CHECK(perm != NULL);
-            free(perm);
+            if (perm) free(perm);
             CHECK(XkbToControl('a') == 1 && XkbToControl('?') == 0x7f);
             KeySym ks_a = XK_a; char kbuf[8] = {0}; int kextra = 0;
             CHECK(XkbTranslateKeySym(d, &ks_a, ControlMask, kbuf, sizeof kbuf, &kextra) == 1
@@ -1362,9 +1390,11 @@ int main(void)
 
         run_display_checks(d);
         XCloseDisplay(d);
+        mw_env_restore(&env_saved);
     } else {
+        mw_env_restore(&env_saved);
         return mw_no_display();
     }
 
     return mw_test_done();
- }}
+}

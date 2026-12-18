@@ -31,7 +31,7 @@ read_integer(const char *__bidi_indexable s, int *out)
     return s;
 }
 
-int XParseGeometry(_Xconst char *_Nullable string,
+int XParseGeometry(_Xconst char *__null_terminated _Nullable string,
                    int *_Nullable x, int *_Nullable y,
                    unsigned int *_Nullable width, unsigned int *_Nullable height)
 {
@@ -137,8 +137,9 @@ int XGeometry(Display *_Nullable dpy, int screen,
  * Only the user's geometry sets XValue/YValue in the result; a default
  * position contributes just its XNegative/YNegative. */
 int XWMGeometry(Display *_Nullable d, int screen,
-                _Xconst char *_Nullable user_geom,
-                _Xconst char *_Nullable def_geom, unsigned int bwidth,
+                _Xconst char *__null_terminated _Nullable user_geom,
+                _Xconst char *__null_terminated _Nullable def_geom,
+                unsigned int bwidth,
                 XSizeHints *_Nullable hints,
                 int *_Nullable x_ret, int *_Nullable y_ret,
                 int *_Nullable width_ret, int *_Nullable height_ret,
