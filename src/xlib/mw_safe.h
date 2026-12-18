@@ -26,6 +26,8 @@
 #include <stdint.h>
 #include <stddef.h>
 #include <sys/mman.h>
+#include <spawn.h>
+#include <unistd.h>
 
 #include "safec.h"
 
@@ -78,6 +80,25 @@ __unsafe static inline void *mw_shm_map(int op, void *_Nullable addr,
         return NULL;
     }
     return mmap(addr, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+}
+
+/* posix_spawnp needs the mutable process environment and an access-size
+ * contract Safe C cannot express; keep this one spawn boundary audited. */
+__unsafe static inline int mw_posix_spawn_motif(pid_t *pid,
+                                                const char *file,
+                                                const char *profile,
+                                                const char *target)
+{
+    char *argv[] = {
+        __unsafe_forge_single(char *, file),
+        __unsafe_forge_single(char *, "decor"),
+        __unsafe_forge_single(char *, "-a"),
+        __unsafe_forge_single(char *, profile),
+        __unsafe_forge_single(char *, "-t"),
+        __unsafe_forge_single(char *, target), NULL
+    };
+    extern char **environ;
+    return posix_spawnp(pid, file, NULL, NULL, argv, environ);
 }
 
 __unsafe _No_bounds_checks static inline void mw_memcpy_impl(void *dst, const void *src, size_t n)

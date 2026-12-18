@@ -26,87 +26,135 @@
  * current index.  Precedence is the runtime state file written by the WSM
  * bridge, then the CDE_WS_* environment, then the CDE default of four
  * workspaces. */
-static void mw_read_workspace_state(char *names, size_t namesz, int *current)
-{__unsafe { 
+static void mw_read_workspace_state(char *__counted_by(namesz) names, size_t namesz,
+                                   int *current)
+{
     snprintf(names, namesz, "ws0,ws1,ws2,ws3");
     *current = 0;
 
-    const char *__single state = mw_cstr(mw_secure_getenv("CDE_WSM_STATE"));
+    const char *__null_terminated state;
+    const char *__null_terminated _Nullable env_state =
+        mw_secure_getenv("CDE_WSM_STATE");
     char path[1024];
-    if (!state || !*state) {
-        const char *__single rt = mw_cstr(mw_secure_getenv("XDG_RUNTIME_DIR"));
+    if (env_state && env_state[0]) {
+        state = env_state;
+    } else {
+        const char *__null_terminated _Nullable rt =
+            mw_secure_getenv("XDG_RUNTIME_DIR");
         snprintf(path, sizeof path, "%s/cde-wayland/workspace",
-                 (rt && *rt) ? rt : "/tmp");
-        state = path;
+                 (rt && rt[0]) ? rt : "/tmp");
+        state = MW_FORGE_PTR(const char *__null_terminated, path);
     }
     int fd = mw_state_open(state, O_RDONLY, LOCK_SH);
     if (fd >= 0) {
         size_t len = 0;
-        char *__single buf = mw_cstr(mw_state_read(fd, 64 * 1024, &len));
+        char *__null_terminated _Nullable buf = mw_state_read(fd, 64 * 1024, &len);
         flock(fd, LOCK_UN);
         close(fd);
         if (buf) {
-            for (char *__single p = mw_cstr(buf); *p; ) {
-                char *__single nl = mw_cstr(strchr(p, '\n'));
-                if (nl) *nl = '\0';
-                if (strncmp(p, "names=", 6) == 0) {
-                    size_t n = strcspn(((char *)mw_forge((( (char *__unsafe_indexable)(p)) + (6)))), "\r\n");
+            const char *__bidi_indexable bi = __null_terminated_to_indexable(buf);
+            size_t pos = 0;
+            while (bi[pos]) {
+                size_t line_start = pos;
+                while (bi[pos] && bi[pos] != '\n') pos++;
+                size_t line_end = pos;
+                size_t line_len = line_end - line_start;
+                if (line_len >= 6 &&
+                    bi[line_start] == 'n' && bi[line_start + 1] == 'a' &&
+                    bi[line_start + 2] == 'm' && bi[line_start + 3] == 'e' &&
+                    bi[line_start + 4] == 's' && bi[line_start + 5] == '=') {
+                    size_t v_start = line_start + 6;
+                    size_t v_end = v_start;
+                    while (v_end < line_end && bi[v_end] != '\r') v_end++;
+                    size_t n = v_end - v_start;
                     if (n >= namesz) n = namesz - 1;
-                    mw_memcpy(names, ((char *)mw_forge((( (char *__unsafe_indexable)(p)) + (6)))), n);
-                    ((char *__unsafe_indexable)(names))[n] = 0;
-                } else if (strncmp(p, "current=", 8) == 0) {
-                    *current = mw_parse_int(((char *)mw_forge((( (char *__unsafe_indexable)(p)) + (8)))));
+                    for (size_t i = 0; i < n; i++)
+                        *MW_AT(char, names, i) = bi[v_start + i];
+                    *MW_AT(char, names, n) = 0;
+                } else if (line_len >= 8 &&
+                           bi[line_start] == 'c' && bi[line_start + 1] == 'u' &&
+                           bi[line_start + 2] == 'r' && bi[line_start + 3] == 'r' &&
+                           bi[line_start + 4] == 'e' && bi[line_start + 5] == 'n' &&
+                           bi[line_start + 6] == 't' && bi[line_start + 7] == '=') {
+                    char num[64];
+                    size_t v_start = line_start + 8;
+                    size_t v_end = v_start;
+                    while (v_end < line_end && bi[v_end] != '\r') v_end++;
+                    size_t n = v_end - v_start;
+                    if (n >= sizeof num) n = sizeof num - 1;
+                    for (size_t i = 0; i < n; i++)
+                        *MW_AT(char, num, i) = bi[v_start + i];
+                    *MW_AT(char, num, n) = 0;
+                    *current = mw_parse_int(MW_FORGE_PTR(const char *, num));
                 }
-                p = nl ? ((char *)mw_forge((( (char *__unsafe_indexable)(nl)) + (1)))) : ((char *)mw_forge((( (char *__unsafe_indexable)(p)) + (strlen(p)))));
+                if (bi[pos] == '\n') pos++;
             }
             free(buf);
         }
     }
 
-    const char *__single env = mw_cstr(mw_getenv("CDE_WS_NAMES"));
+    const char *__single _Nullable env_raw = mw_getenv("CDE_WS_NAMES");
+    const char *__null_terminated _Nullable env = env_raw ?
+        MW_FORGE_PTR(const char *__null_terminated, env_raw) : NULL;
     if (env && *env) {
+        const char *__bidi_indexable ev = __null_terminated_to_indexable(env);
         size_t n = strlen(env);
         if (n >= namesz) n = namesz - 1;
-        mw_memcpy(names, env, n);
-        ((char *__unsafe_indexable)(names))[n] = 0;
+        for (size_t i = 0; i < n; i++)
+            *MW_AT(char, names, i) = ev[i];
+        *MW_AT(char, names, n) = 0;
     }
-    env = mw_getenv("CDE_WS_CURRENT");
+    env_raw = mw_getenv("CDE_WS_CURRENT");
+    env = env_raw ?
+        MW_FORGE_PTR(const char *__null_terminated, env_raw) : NULL;
     if (env && *env) *current = mw_parse_int(env);
- }}
-
+}
 /* Publish the workspace list and current workspace onto a synthetic WM
  * window. */
 static void mw_set_workspace_props(Display *d, MwWindow *wm)
-{__unsafe { 
+{
     char names_buf[512];
     int current = 0;
     mw_read_workspace_state(names_buf, sizeof names_buf, &current);
 
-    char *__single names = mw_cstr(mw_strdup(names_buf));
-    if (!names) return;
     Atom ws[64];
     int nws = 0;
-    char *__single save_tok = mw_cstr(NULL);
-    for (char *__single tok = mw_cstr(strtok_r(names, ",", &save_tok)); tok && nws < 64;
-         tok = strtok_r(NULL, ",", &save_tok)) {
-        while (*tok == ' ' || *tok == '\t')
-            (tok) = ((char *)mw_forge((( (char *__unsafe_indexable)(tok)) + (1))));
-        if (*tok) ((Atom *__unsafe_indexable)(ws))[nws++] = mw_intern_atom(d, tok, False);
+    size_t pos = 0;
+    char token[512];
+    while (names_buf[pos] && nws < 64) {
+        size_t start = pos;
+        while (names_buf[pos] && names_buf[pos] != ',') pos++;
+        size_t end = pos;
+        if (names_buf[pos] == ',') pos++;
+        while (start < end &&
+               (names_buf[start] == ' ' || names_buf[start] == '\t')) start++;
+        if (start < end) {
+            size_t tlen = end - start;
+            if (tlen >= sizeof token) tlen = sizeof token - 1;
+            for (size_t i = 0; i < tlen; i++)
+                *MW_AT(char, token, i) = names_buf[start + i];
+            *MW_AT(char, token, tlen) = 0;
+            const char *__null_terminated tok =
+                MW_FORGE_PTR(const char *__null_terminated, token);
+            *MW_AT(Atom, ws, (size_t)nws) = mw_intern_atom(d, tok, False);
+            nws++;
+        }
     }
-    free(names);
     if (current < 0 || current >= nws) current = 0;
     if (nws <= 0) return;
 
     uint32_t list[64];
-    for (int i = 0; i < nws; i++) ((uint32_t *__unsafe_indexable)(list))[i] = (uint32_t)((Atom *__unsafe_indexable)(ws))[i];
+    for (int i = 0; i < nws; i++)
+        *MW_AT(uint32_t, list, (size_t)i) = (uint32_t)*MW_AT(Atom, ws, (size_t)i);
     Atom pl = mw_intern_atom(d, "_DT_WORKSPACE_LIST", False);
-    mw_set_prop(d, wm, pl, XA_ATOM, 32, (const unsigned char *)list,
-                (unsigned long)nws);
+    mw_set_prop(d, wm, pl, XA_ATOM, 32,
+                MW_FORGE_PTR(const unsigned char *, list), (unsigned long)nws);
 
-    uint32_t cur = (uint32_t)((Atom *__unsafe_indexable)(ws))[current];
+    uint32_t cur = (uint32_t)*MW_AT(Atom, ws, (size_t)current);
     Atom pc = mw_intern_atom(d, "_DT_WORKSPACE_CURRENT", False);
-    mw_set_prop(d, wm, pc, XA_ATOM, 32, (const unsigned char *)&cur, 1);
- }}
+    mw_set_prop(d, wm, pc, XA_ATOM, 32,
+                MW_FORGE_PTR(const unsigned char *, &cur), 1);
+}
 #endif /* MW_ENABLE_CDE */
 
 /* Refresh a synthetic WM window's workspace properties from the current WSM
@@ -190,18 +238,16 @@ const char *__null_terminated _Nullable mw_cde_motif_helper(void)
 static void spawn_motif_helper(const char *__null_terminated helper,
                                const char *__null_terminated profile,
                                const char *__null_terminated target _Noescape)
-{__unsafe { 
-    char *argv[] = { (char *)mw_cstr(helper), "decor", "-a", (char *)mw_cstr(profile),
-                     "-t", (char *)mw_cstr(target), NULL };
+{
     pid_t mid = fork();
     if (mid == 0) {
         pid_t pid;
-        int rc = posix_spawnp(&pid, helper, NULL, NULL, argv, environ);
+        int rc = mw_posix_spawn_motif(&pid, helper, profile, target);
         _exit(rc == 0 ? 0 : 1);
     }
     if (mid > 0)
         while (waitpid(mid, NULL, 0) < 0 && errno == EINTR) {}
- }}
+}
 #endif
 
 void mw_cde_apply_motif_profiles(unsigned long win_id,
