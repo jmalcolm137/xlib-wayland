@@ -24,7 +24,7 @@
    1 src/xlib/xftbridge.c
    3 src/xlib/xi2.c
    3 src/xlib/xkb.c
-   7 src/xlib/xlibint.c
+   4 src/xlib/xlibint.c
    4 src/xlib/xresources.c
    3 src/xlib/xshape.c
    1 src/xlib/xtcompat.c

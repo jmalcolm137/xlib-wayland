@@ -281,19 +281,24 @@ typedef struct _MwAsyncLink {
  * handlers are passed untyped, so unlinking one requires this pointer-type
  * cast boundary. */
 int _XDeqAsyncHandler(Display *d, void *handler)
-{__unsafe {
+{
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (!dp || !handler) return 0;
-    MwAsyncLink **__single pp = ((MwAsyncLink **__single)((MwAsyncLink **)&dp->async_handlers));
-    while (*pp) {
-        if (*pp == (MwAsyncLink *)handler) {
-            *pp = (*pp)->next;
+    MwAsyncLink *__single _Nullable cur =
+        MW_FORGE_PTR(MwAsyncLink *, dp->async_handlers);
+    MwAsyncLink *__single _Nullable prev = NULL;
+    MwAsyncLink *__single target = MW_FORGE_PTR(MwAsyncLink *, handler);
+    while (cur) {
+        if (cur == target) {
+            if (prev) prev->next = cur->next;
+            else dp->async_handlers = MW_FORGE_PTR(XPointer, cur->next);
             return 1;
         }
-        pp = &(*pp)->next;
+        prev = cur;
+        cur = MW_FORGE_PTR(MwAsyncLink *, cur->next);
     }
     return 0;
-}}
+}
 
 /* No wire replies arrive here, so an async error handler never matches one.
  * libglvnd's libGLX imports this (and is linked BIND_NOW). */
@@ -311,24 +316,32 @@ Bool _XAsyncErrorHandler(Display *d, void *rep, char *buf, int len,
  * draw. */
 /* Copies the fixed 32-byte reply prefix plus a caller-selected number of
  * extra words into a buffer whose ABI size is not tied to those parameters. */
-char *_XGetAsyncReply(Display *d, char *replbuf, void *rep, char *buf,
+char *_Nullable _XGetAsyncReply(Display *d, char *replbuf, void *rep, char *buf,
                       int len, int extra, Bool discard)
-{__unsafe {
+{
     (void)d; (void)discard;
     if (!replbuf) return NULL;
-    if (rep) mw_memcpy(replbuf, rep, 32);
-    else     mw_memset(replbuf, 0, 32);
+    if (rep) {
+        for (size_t i = 0; i < 32; i++)
+            *MW_AT(char, replbuf, i) = *MW_AT(const char, rep, i);
+    } else {
+        for (size_t i = 0; i < 32; i++)
+            *MW_AT(char, replbuf, i) = 0;
+    }
     if (extra > 0) {
         /* Only `len` bytes of buf are real (callers here pass NULL/0); never
          * read past them, and zero what the wire would have supplied. */
         size_t want = (size_t)extra * 4;
         size_t have = (buf && len > 0) ? (size_t)len : 0;
         if (have > want) have = want;
-        if (have) mw_memcpy(((char *)mw_forge((( (char *__unsafe_indexable)(replbuf)) + (32)))), buf, have);
-        if (have < want) mw_memset(((char *)mw_forge((( (char *__unsafe_indexable)(((char *)mw_forge((( (char *__unsafe_indexable)(replbuf)) + (32)))))) + (have)))), 0, want - have);
+        for (size_t i = 0; i < have; i++)
+            *MW_AT(char, replbuf, 32 + i) =
+                *MW_AT(const char, buf, i);
+        for (size_t i = have; i < want; i++)
+            *MW_AT(char, replbuf, 32 + i) = 0;
     }
     return replbuf;
-}}
+}
 
 /* Xlib's asynchronous-reply machinery, resolved by libXtst and therefore by
  * every program that links it (xdpyinfo among them).  The reference version
@@ -359,21 +372,25 @@ void _XGetAsyncData(Display *d, char *__sized_by_or_null(datalen) data,
  * of each value; the raw request buffer and untyped source keep this in an
  * audited unsafe block. */
 int _XData32(Display *d, void *src, long len)
-{__unsafe {
+{
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     long nvals = len / 4;
     if (!src || nvals <= 0) return 0;
     size_t bytes = (size_t)nvals * 4;
-    char *p = outbuf_grow(d, dp, bytes);
+    char *__single _Nullable p = MW_FORGE_PTR(char *, outbuf_grow(d, dp, bytes));
     if (!p) return 0;
-    const long *s = (const long *)src;
+    long *__single s = MW_FORGE_PTR(long *, src);
     for (long i = 0; i < nvals; i++) {
-        uint32_t v = (uint32_t)s[i];
-        memcpy(p + (size_t)i * 4, &v, 4);
+        uint32_t v = (uint32_t)*MW_AT(const long, s, (size_t)i);
+        unsigned char tmp[4];
+        memcpy(tmp, &v, sizeof tmp);
+        for (size_t j = 0; j < sizeof tmp; j++)
+            *MW_AT(char, p, (size_t)i * 4 + j) = (char)tmp[j];
     }
-    dp->bufptr = p + bytes;
+    dp->bufptr = MW_FORGE_PTR(char *, (uintptr_t)p + bytes);
     return 0;
-}}
+}
+
 int _XCopyToArg(void *src, void *dst, unsigned int n) { (void)src; (void)dst; (void)n; return 0; }
 unsigned long _XAllocID(Display *d) { return mw_alloc_id(d); }
 void _XAllocIDs(Display *d, XID *__counted_by_or_null(count) ids, int count)

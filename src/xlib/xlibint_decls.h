@@ -35,7 +35,7 @@ int           _XReadEvents(Display *d);
 int           _XDeqAsyncHandler(Display *d, void *handler);
 Bool          _XAsyncErrorHandler(Display *d, void *rep, char *buf, int len,
                                   XPointer data);
-char         *_XGetAsyncReply(Display *d, char *replbuf, void *rep, char *buf,
+char         *_Nullable _XGetAsyncReply(Display *d, char *replbuf, void *rep, char *buf,
                               int len, int extra, Bool discard);
 void          _XGetAsyncData(Display *d, char *__sized_by_or_null(datalen) data,
                              char *__sized_by_or_null(bufsz) buf, int bufsz,
