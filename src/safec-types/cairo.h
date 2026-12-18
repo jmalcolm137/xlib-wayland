@@ -20,4 +20,7 @@ void cairo_set_dash(cairo_t *cr,
 void cairo_get_dash(cairo_t *cr, double *dashes, double *offset);
 void cairo_append_path(cairo_t *cr, const cairo_path_t *path);
 void cairo_path_destroy(cairo_path_t *path);
+cairo_status_t cairo_font_face_set_user_data(cairo_font_face_t *font_face,
+    const cairo_user_data_key_t *key, void *user_data,
+    cairo_destroy_func_t destroy);
 #endif

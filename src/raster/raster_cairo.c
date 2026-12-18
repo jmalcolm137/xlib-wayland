@@ -8,11 +8,11 @@
 #include "raster.h"
 #include "trace.h"
 
+#include <fontconfig/fontconfig.h>
 #include <cairo.h>
 #include <cairo-ft.h>
 #include <ft2build.h>
 #include FT_FREETYPE_H
-#include <fontconfig/fontconfig.h>
 
 #include <math.h>
 #include <pthread.h>
@@ -1279,12 +1279,13 @@ static void parse_xlfd(const char *__null_terminated _Nullable pat,
     }
  }
 
-static FcPattern *font_match(FcPattern *pat)
+static FcPattern *_Nullable font_match(FcPattern *pat)
 {
     FcConfigSubstitute(NULL, pat, FcMatchPattern);
     FcDefaultSubstitute(pat);
     FcResult res;
-    FcPattern *__single match = ((FcPattern *__single)(FcFontMatch(NULL, pat, &res)));
+    FcPattern *__single _Nullable match =
+        ((FcPattern *__single _Nullable)(FcFontMatch(NULL, pat, &res)));
     FcPatternDestroy(pat);
     return match;
  }
@@ -1302,8 +1303,8 @@ static void ft_face_destroy(void *face)
 
 /* Builds a raster font from FreeType/Fontconfig/Cairo legacy handles and raw
  * metric tables. */
-static MwFont *font_from_match(FcPattern *match, int px_hint, int antialias)
-{__unsafe { 
+static MwFont *_Nullable font_from_match(FcPattern *match, int px_hint, int antialias)
+{
     if (!match) return NULL;
     int px = px_hint > 0 ? px_hint : 14;
 
@@ -1313,13 +1314,15 @@ static MwFont *font_from_match(FcPattern *match, int px_hint, int antialias)
     FcPatternGetInteger(match, FC_INDEX, 0, &index);
     double mpx = px;
     FcPatternGetDouble(match, FC_PIXEL_SIZE, 0, &mpx);
+    char *__null_terminated _Nullable fpath = file ?
+        strdup(MW_FORGE_PTR(const char *__null_terminated, file)) : NULL;
 
-    MwFont *__single f = ((MwFont *__single)(calloc(1, sizeof *f)));
-    if (!f) { FcPatternDestroy(match); return NULL; }
-    for (int i = 0; i < 256; i++) ((int *__unsafe_indexable)(f->wcache))[i] = -1;
+    MwFont *__single _Nullable f = ((MwFont *__single _Nullable)(calloc(1, sizeof *f)));
+    if (!f) { free(fpath); FcPatternDestroy(match); return NULL; }
+    for (int i = 0; i < 256; i++) f->wcache[i] = -1;
     f->pixel_size = (int)(mpx + 0.5);
     pthread_mutex_lock(&g_ft_lock);
-    if (!file || FT_New_Face(g_ft, (const char *)file, index, &f->ft) != 0) {
+    if (!fpath || FT_New_Face(g_ft, fpath, index, &f->ft) != 0) {
         /* fallback: default sans */
         if (FT_New_Face(g_ft, "/usr/share/fonts/TTF/DejaVuSans.ttf", 0, &f->ft) != 0) {
             /* last resort: whatever fontconfig has, else give up */
@@ -1334,7 +1337,8 @@ static MwFont *font_from_match(FcPattern *match, int px_hint, int antialias)
          * as cairo documents, the FT_Face is freed when the face itself is,
          * not by mw_font_destroy. */
         static const cairo_user_data_key_t ft_key;
-        if (f->face && cairo_font_face_set_user_data(f->face, &ft_key, f->ft,
+        if (f->face && cairo_font_face_set_user_data(
+                f->face, &ft_key, MW_FORGE_PTR(XPointer, f->ft),
                 ft_face_destroy) == CAIRO_STATUS_SUCCESS)
             f->ft_owned_by_cairo = true;
     } else {
@@ -1343,12 +1347,13 @@ static MwFont *font_from_match(FcPattern *match, int px_hint, int antialias)
     }
     /* A private face at exactly pixel_size, never handed to cairo, so wl_ and
      * XTextWidth metrics are stable and correct. */
-    if (file) {
+    if (fpath) {
         pthread_mutex_lock(&g_ft_lock);
-        if (FT_New_Face(g_ft, (const char *)file, index, &f->ft_m) != 0)
+        if (FT_New_Face(g_ft, fpath, index, &f->ft_m) != 0)
             f->ft_m = NULL;
         pthread_mutex_unlock(&g_ft_lock);
     }
+    free(fpath);
     if (!f->ft_m) f->ft_m = f->ft;   /* fallback: shared face */
     if (f->ft_m) FT_Set_Pixel_Sizes(f->ft_m, 0, f->pixel_size);
     FcPatternDestroy(match);
@@ -1391,7 +1396,7 @@ static MwFont *font_from_match(FcPattern *match, int px_hint, int antialias)
     }
     if (f->max_width <= 0) f->max_width = f->pixel_size;
     return f;
- }}
+}
 
 /* Builds a Fontconfig match pattern from a legacy C string pattern. */
 MwFont *_Nullable mw_font_create(const char *__null_terminated _Nullable pattern,
@@ -1405,10 +1410,20 @@ MwFont *_Nullable mw_font_create(const char *__null_terminated _Nullable pattern
         fprintf(stderr, "MW: font '%s' -> family='%s' px=%d\n",
                 pattern ? pattern : "(null)", family, px);
     FcPattern *__single pat = ((FcPattern *__single)(FcPatternCreate()));
-    if (family[0] && strcasecmp(family, "fixed") == 0)
-        FcPatternAddString(pat, FC_FAMILY, (const FcChar8 *)"monospace");
-    else if (family[0])
-        FcPatternAddString(pat, FC_FAMILY, (const FcChar8 *)family);
+    if (family[0] && strcasecmp(family, "fixed") == 0) {
+        char *__null_terminated _Nullable fam = strdup("monospace");
+        if (fam) {
+            FcPatternAddString(pat, FC_FAMILY, (const FcChar8 *)fam);
+            free(fam);
+        }
+    } else if (family[0]) {
+        char *__null_terminated _Nullable fam =
+            strdup(MW_FORGE_PTR(const char *__null_terminated, family));
+        if (fam) {
+            FcPatternAddString(pat, FC_FAMILY, (const FcChar8 *)fam);
+            free(fam);
+        }
+    }
     FcPatternAddDouble(pat, FC_PIXEL_SIZE, (double)px);
     FcPatternAddBool(pat, FC_SCALABLE, FcTrue);
     /* Grayscale antialiasing for core fonts too.  It changes only the raster,

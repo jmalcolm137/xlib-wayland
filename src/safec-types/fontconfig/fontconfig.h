@@ -31,6 +31,9 @@ FcResult FcPatternGetCharSet(const FcPattern *p,
 FcResult FcPatternGetDouble(const FcPattern *p,
                             const char *__null_terminated object, int n,
                             double *d);
+FcResult FcPatternGetInteger(const FcPattern *p,
+                             const char *__null_terminated object, int n,
+                             int *i);
 FcResult FcPatternGetString(const FcPattern *p,
                             const char *__null_terminated object, int n,
                             FcChar8 *_Nullable *s);
