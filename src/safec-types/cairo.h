@@ -17,4 +17,7 @@ void cairo_rectangle_list_destroy(cairo_rectangle_list_t *_Nullable list);
 void cairo_set_dash(cairo_t *cr,
                     const double *__counted_by_or_null(num_dashes) dashes,
                     int num_dashes, double offset);
+void cairo_get_dash(cairo_t *cr, double *dashes, double *offset);
+void cairo_append_path(cairo_t *cr, const cairo_path_t *path);
+void cairo_path_destroy(cairo_path_t *path);
 #endif

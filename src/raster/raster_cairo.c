@@ -334,7 +334,10 @@ typedef void (*rop_band_fn)(MwCanvas *c, RopBandCtx *ctx, const unsigned char *m
 /* Rasterises path coverage bands using raw Cairo path/dash arrays and the
  * caller band callback. */
 static void path_coverage_bands(MwCanvas *c, bool stroke, rop_band_fn fn, RopBandCtx *ctx)
-{__unsafe { 
+{
+    if (!c) return;
+    MwSurface *__single surf = MW_FORGE_PTR(MwSurface *, c->surface);
+    if (!surf) return;
     double x1, y1, x2, y2;
     int px0, py0, px1, py1;
     if (stroke) cairo_stroke_extents(c->cr, &x1, &y1, &x2, &y2);
@@ -345,9 +348,11 @@ static void path_coverage_bands(MwCanvas *c, bool stroke, rop_band_fn fn, RopBan
     }
     cairo_path_t *__single path = ((cairo_path_t *__single)(cairo_copy_path(c->cr)));
     cairo_new_path(c->cr);
-    int sc = c->surface->scale;
+    int sc = surf->scale;
     int nd = stroke ? cairo_get_dash_count(c->cr) : 0;
-    double *__single dash = ((double *__single)(nd > 0 ? calloc((size_t)nd, sizeof *dash) : NULL)), dash_off = 0;
+    double *__single _Nullable dash = NULL;
+    double dash_off = 0;
+    if (nd > 0) dash = calloc((size_t)nd, sizeof *dash);
     if (dash) cairo_get_dash(c->cr, dash, &dash_off);
     int bh_max = py1 - py0 < ROP_BAND_ROWS ? py1 - py0 : ROP_BAND_ROWS;
     cairo_surface_t *__single m = ((cairo_surface_t *__single)(cairo_image_surface_create(CAIRO_FORMAT_A8, px1 - px0, bh_max)));
@@ -392,7 +397,7 @@ out:
     cairo_surface_destroy(m);
     cairo_path_destroy(path);
     free(dash);
- }}
+}
 
 /* The destination pixels, ready to be changed in place (NULL if there are
  * none to change). */
