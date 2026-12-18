@@ -1400,7 +1400,7 @@ static Bool key_event(Display *d, XEvent *e, XPointer a)
  * how Motif's menu accelerators (grabbed on the XmMainWindow, with the focus
  * on the shell) receive Ctrl+Z. */
 static void check_key_grab_inside_focus(Display *d, Window root)
-{__unsafe { 
+{
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     Window shell = XCreateSimpleWindow(d, root, 0, 0, 200, 200, 0, 0, 0xffffff);
     Window mainw = XCreateSimpleWindow(d, shell, 0, 0, 200, 200, 0, 0, 0xffffff);
@@ -1415,19 +1415,22 @@ static void check_key_grab_inside_focus(Display *d, Window root)
     KeyCode kc = XKeysymToKeycode(d, XK_z);
     XGrabKey(d, kc, AnyModifier, mainw, True, GrabModeAsync, GrabModeAsync);
 
-    MwWindow *__single save_kbd = ((MwWindow *__single)(dp->kbd_focus)), *save_ptr = dp->ptr_focus;
+    MwWindow *__single _Nullable save_kbd = dp->kbd_focus;
+    MwWindow *__single _Nullable save_ptr = dp->ptr_focus;
     XEvent ev;
     dp->kbd_focus = mw_window(d, shell);
     dp->ptr_focus = mw_window(d, text);          /* pointer over the text */
     mw_key_send(d, kc, True);
     mw_key_send(d, kc, False);
-    CHECK(XCheckIfEvent(d, &ev, key_event, NULL) && ev.xkey.window == mainw);
+    CHECK(XCheckIfEvent(d, &ev, key_event, NULL) &&
+          MW_FORGE_PTR(const XKeyEvent *, &ev)->window == mainw);
     drain(d);
 
     dp->ptr_focus = NULL;                        /* pointer elsewhere */
     mw_key_send(d, kc, True);
     mw_key_send(d, kc, False);
-    CHECK(!XCheckIfEvent(d, &ev, key_event, NULL) || ev.xkey.window != mainw);
+    CHECK(!XCheckIfEvent(d, &ev, key_event, NULL) ||
+          MW_FORGE_PTR(const XKeyEvent *, &ev)->window != mainw);
     drain(d);
 
     dp->kbd_focus = save_kbd;
@@ -1435,7 +1438,7 @@ static void check_key_grab_inside_focus(Display *d, Window root)
     XUngrabKey(d, kc, AnyModifier, mainw);
     XDestroyWindow(d, shell);
     drain(d);
- }}
+}
 
 static void check_phase4_consolidation(Display *d, Window root)
 {__unsafe { 

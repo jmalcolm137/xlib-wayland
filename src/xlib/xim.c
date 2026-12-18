@@ -96,7 +96,7 @@ struct _XIC {
     bool          preedit_active;
 
     /* Committed-but-unread text (FIFO). */
-    char        **_Unchecked _Nullable commits;
+    char        **__single _Nullable commits;
     int           ncommits, commit_cap;
 
     /* text_input_v3 events are double-buffered: they take effect together
@@ -420,17 +420,23 @@ static void call_preedit_caret(struct _XIC *ic, int pos)
 
 /* Queues the committed string in the raw pointer FIFO and delivers a
  * synthetic keycode-0 KeyPress through the untagged XEvent union. */
-static void ti_commit_event(Display *d, struct _XIC *ic, const char *text)
-{__unsafe { 
+static void ti_commit_event(Display *d, struct _XIC *ic,
+                            const char *__null_terminated text)
+{
     if (!text || !*text) return;
-    char *__single copy = mw_cstr(mw_strdup(text));
+    char *__single copy = mw_strdup(text);
     if (!copy) return;
     if (ic->ncommits == ic->commit_cap) {
-        size_t cap = (size_t)ic->commit_cap;
-        if (!MW_GROW(ic->commits, cap, cap + 1)) { free(copy); return; }
+        size_t cap = (size_t)ic->commit_cap + 1;
+        char **__single nb = calloc(cap, sizeof(char *));
+        if (!nb) { free(copy); return; }
+        for (int i = 0; i < ic->ncommits; i++)
+            *MW_AT(char *, nb, i) = *MW_AT(char *, ic->commits, i);
+        free(ic->commits);
+        ic->commits = nb;
         ic->commit_cap = (int)cap;
     }
-    ((char * *__unsafe_indexable)(ic->commits))[ic->ncommits++] = copy;
+    *MW_AT(char *, ic->commits, (size_t)ic->ncommits++) = copy;
 
     /* libX11 delivers a commit as a synthetic KeyPress with keycode 0; the
      * client's XFilterEvent sees it (False) and XmbLookupString returns the
@@ -439,7 +445,7 @@ static void ti_commit_event(Display *d, struct _XIC *ic, const char *text)
     MwWindow *__single w = ((MwWindow *__single)(mw_window(d, win)));
     if (!w) return;
     XKeyEvent ke;
-    mw_memset(&ke, 0, sizeof ke);
+    memset(&ke, 0, sizeof ke);
     ke.type = KeyPress;
     ke.display = d;
     ke.window = win;
@@ -449,8 +455,8 @@ static void ti_commit_event(Display *d, struct _XIC *ic, const char *text)
     ke.same_screen = True;
     ke.keycode = 0;
     ke.state = 0;
-    mw_put_event(d, (XEvent *)&ke);
- }}
+    mw_put_event(d, MW_FORGE_PTR(XEvent *, &ke));
+}
 
 static void ic_pend_clear(struct _XIC *ic)
 {
