@@ -196,16 +196,20 @@ static void unpost_menu(void)
     fflush(stdout);
  }
 
-int main(int argc, char **argv)
-{__unsafe { 
-    double seconds = argc > 1 ? atof(((char * *__unsafe_indexable)(argv))[1]) : 5.0;
+int main(int argc, const char *__null_terminated _Static const *__counted_by(argc) argv)
+{
+    const char *__null_terminated arg1 =
+        argc > 1 ? *MW_AT(const char *__null_terminated, argv, 1) : "5";
+    double seconds = atof(arg1);
     verbose = mw_getenv("POPUP_VERBOSE") != NULL;
     /* Number of times the menu must be posted, selected from and dismissed.
      * More than one exercises the re-map path: after a NULL-buffer commit the
      * surface is "newly unmapped" and needs a fresh commit + configure + ack
      * before the next buffer is attached.  KWin killed NEdit with "attached
      * buffer before configure event" on that path. */
-    cycles = argc > 2 ? mw_parse_int(((char * *__unsafe_indexable)(argv))[2]) : 1;
+    const char *__null_terminated arg2 =
+        argc > 2 ? *MW_AT(const char *__null_terminated, argv, 2) : "1";
+    cycles = mw_parse_int(arg2);
     if (cycles < 1) cycles = 1;
     int armed = -1, selected = -1;
 
@@ -237,78 +241,95 @@ int main(int argc, char **argv)
             XNextEvent(dpy, &e);
 
             if (verbose) {
-                int is_cross = (e.type == EnterNotify || e.type == LeaveNotify);
-                int is_xy    = (e.type >= ButtonPress && e.type <= MotionNotify) ||
-                               is_cross;
-                Window w = is_xy ? (is_cross ? e.xcrossing.window : e.xbutton.window)
-                                 : e.xany.window;
+                Window w = 0;
+                int evx = 0, evy = 0;
+                if (e.type == EnterNotify || e.type == LeaveNotify) {
+                    XCrossingEvent *ce = MW_FORGE_PTR(XCrossingEvent *, &e);
+                    w = ce->window; evx = ce->x; evy = ce->y;
+                } else if (e.type >= ButtonPress && e.type <= MotionNotify) {
+                    XButtonEvent *be = MW_FORGE_PTR(XButtonEvent *, &e);
+                    w = be->window; evx = be->x; evy = be->y;
+                } else {
+                    XAnyEvent *ae = MW_FORGE_PTR(XAnyEvent *, &e);
+                    w = ae->window;
+                }
                 fprintf(stderr, "ev %-15s win=0x%lx %d,%d\n", type_name(e.type), w,
-                        is_xy ? (is_cross ? e.xcrossing.x : e.xbutton.x) : 0,
-                        is_xy ? (is_cross ? e.xcrossing.y : e.xbutton.y) : 0);
+                        evx, evy);
             }
 
             switch (e.type) {
-            case Expose:
-                if (posted && e.xexpose.window == popup_w) draw_popup();
-                if (posted && item_index(e.xexpose.window) >= 0)
-                    draw_item(item_index(e.xexpose.window),
-                              item_index(e.xexpose.window) == armed);
+            case Expose: {
+                XExposeEvent *xe = MW_FORGE_PTR(XExposeEvent *, &e);
+                if (posted && xe->window == popup_w) draw_popup();
+                if (posted && item_index(xe->window) >= 0)
+                    draw_item(item_index(xe->window),
+                              item_index(xe->window) == armed);
                 break;
+            }
 
             case UnmapNotify:
                 /* The compositor can dismiss a popup on its own (a click
                  * outside), which arrives as xdg_popup.popup_done.  The shim
                  * then unmaps the X window; mirror Motif by noting that the
                  * menu is no longer posted. */
-                if (e.xunmap.window == popup_w) {
+                if (MW_FORGE_PTR(XUnmapEvent *, &e)->window == popup_w) {
                     posted = 0;
                     printf("MENU:DISMISSED\n");
                     fflush(stdout);
                 }
                 break;
 
-            case EnterNotify:
-                if (posted && item_index(e.xcrossing.window) >= 0) {
-                    armed = item_index(e.xcrossing.window);
+            case EnterNotify: {
+                XCrossingEvent *ce = MW_FORGE_PTR(XCrossingEvent *, &e);
+                if (posted && item_index(ce->window) >= 0) {
+                    armed = item_index(ce->window);
                     draw_item(armed, 1);
                     printf("ARM:%d\n", armed);
                     fflush(stdout);
                 }
                 break;
+            }
 
-            case LeaveNotify:
-                if (posted && item_index(e.xcrossing.window) == armed) {
+            case LeaveNotify: {
+                XCrossingEvent *ce = MW_FORGE_PTR(XCrossingEvent *, &e);
+                if (posted && item_index(ce->window) == armed) {
                     draw_item(armed, 0);
                     armed = -1;
                 }
                 break;
+            }
 
-            case ButtonPress:
-                if (e.xbutton.button != Button1) break;
-                if (e.xbutton.window == bar_w && !posted) {
+            case ButtonPress: {
+                XButtonEvent *be = MW_FORGE_PTR(XButtonEvent *, &e);
+                if (be->button != Button1) break;
+                if (be->window == bar_w && !posted) {
                     post_menu();
                     break;
                 }
-                if (posted && e.xbutton.window == popup_w) {
+                if (posted && be->window == popup_w) {
                     /* Press landed on the shell, not on an item: the shim
                      * failed to hit-test into the item. */
                     printf("MENU:MISS shell %d,%d expected-item=%d\n",
-                           e.xbutton.x, e.xbutton.y,
-                           item_index_at_shell(e.xbutton.x, e.xbutton.y));
+                           be->x, be->y,
+                           item_index_at_shell(be->x, be->y));
                     fflush(stdout);
                 }
-                if (posted && item_index(e.xbutton.window) >= 0) {
-                    selected = item_index(e.xbutton.window);
-                    printf("ITEM:%d at %d,%d\n", selected,
-                           e.xbutton.x, e.xbutton.y);
+                if (posted && item_index(be->window) >= 0) {
+                    selected = item_index(be->window);
+                    printf("ITEM:%d at %d,%d\n", selected, be->x, be->y);
                     fflush(stdout);
                 }
                 break;
+            }
 
-            case ButtonRelease:
-                if (posted && item_index(e.xbutton.window) >= 0 &&
-                    item_index(e.xbutton.window) == selected) {
-                    printf("MENU:%s\n", ((const char * *__unsafe_indexable)(names))[selected]);
+            case ButtonRelease: {
+                XButtonEvent *be = MW_FORGE_PTR(XButtonEvent *, &e);
+                if (posted && item_index(be->window) >= 0 &&
+                    item_index(be->window) == selected) {
+                    const char *__null_terminated nm =
+                        *MW_AT(const char *__null_terminated, names,
+                               (size_t)selected);
+                    printf("MENU:%s\n", nm);
                     fflush(stdout);
                     selections++;
                     if (selections >= cycles) {
@@ -323,6 +344,7 @@ int main(int argc, char **argv)
                     selected = -1;
                 }
                 break;
+            }
 
             default:
                 break;
@@ -337,4 +359,4 @@ int main(int argc, char **argv)
         }
         mw_test_wait(dpy, 50);
     }
- }}
+}
