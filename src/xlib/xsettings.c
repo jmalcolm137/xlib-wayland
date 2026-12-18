@@ -235,56 +235,61 @@ static void xsetting_set(MwXSettings *x, const char *__null_terminated name, int
     it->s = s ? mw_strdup_term(s) : NULL;
 }
 
-/* Config lines are parsed in-place with pointer scans and strtol end pointers;
- * the small destructive line parser stays in an audited block. */
-static void xsettings_parse_line(MwXSettings *x, char *line)
-{__unsafe {
+/* Parse one config line, stripping comments, quotes and whitespace. */
+static void xsettings_parse_line(MwXSettings *x, char *__bidi_indexable line)
+{
     bool in_q = false;
-    for (char *__single s = mw_cstr(line); *s; ({ char * __mw_old = (s); (s) = ((char *)mw_forge((( (char *__unsafe_indexable)(s)) + (1)))); __mw_old; })) {
-        if (*s == '"') in_q = !in_q;
-        else if (*s == '#' && !in_q) { *s = 0; break; }
+    for (size_t i = 0; line[i]; i++) {
+        if (line[i] == '"') in_q = !in_q;
+        else if (line[i] == '#' && !in_q) { line[i] = 0; break; }
     }
-
-    char *__single p = mw_cstr(line);
-    while (*p == ' ' || *p == '\t') ({ char * __mw_old = (p); (p) = ((char *)mw_forge((( (char *__unsafe_indexable)(p)) + (1)))); __mw_old; });
-    char *end = ((char *)mw_forge((( (char *__unsafe_indexable)(p)) + (strlen(p)))));
-    while (end > p && (((char *__unsafe_indexable)(end))[-1] == ' ' || ((char *__unsafe_indexable)(end))[-1] == '\t' ||
-                       ((char *__unsafe_indexable)(end))[-1] == '\n' || ((char *__unsafe_indexable)(end))[-1] == '\r')) *((end) = ((char *)mw_forge((( (char *__unsafe_indexable)(end)) - (1))))) = 0;
-    if (!*p) return;
-
-    char *__single eq = mw_cstr(strchr(p, '='));
-    if (!eq) return;
-    *eq = 0;
-    char *__single name = mw_cstr(p);
-    char *ne = ((char *)mw_forge((( (char *__unsafe_indexable)(name)) + (strlen(name)))));
-    while (ne > name && (((char *__unsafe_indexable)(ne))[-1] == ' ' || ((char *__unsafe_indexable)(ne))[-1] == '\t')) *((ne) = ((char *)mw_forge((( (char *__unsafe_indexable)(ne)) - (1))))) = 0;
-    if (!*name) return;
-
-    char *val = ((char *)mw_forge((( (char *__unsafe_indexable)(eq)) + (1))));
-    while (*val == ' ' || *val == '\t') ({ char * __mw_old = (val); (val) = ((char *)mw_forge((( (char *__unsafe_indexable)(val)) + (1)))); __mw_old; });
-    char *ve = ((char *)mw_forge((( (char *__unsafe_indexable)(val)) + (strlen(val)))));
-    while (ve > val && (((char *__unsafe_indexable)(ve))[-1] == ' ' || ((char *__unsafe_indexable)(ve))[-1] == '\t')) *((ve) = ((char *)mw_forge((( (char *__unsafe_indexable)(ve)) - (1))))) = 0;
-    if (!*val) return;
-
+    size_t p = 0;
+    while (line[p] == ' ' || line[p] == '\t') p++;
+    size_t end = strlen(line);
+    while (end > p && (line[end - 1] == ' ' || line[end - 1] == '\t' ||
+                       line[end - 1] == '\n' || line[end - 1] == '\r'))
+        line[--end] = 0;
+    if (!line[p]) return;
+    size_t eq = p;
+    while (line[eq] && line[eq] != '=') eq++;
+    if (!line[eq]) return;
+    line[eq] = 0;
+    size_t ne = eq;
+    while (ne > p && (line[ne - 1] == ' ' || line[ne - 1] == '\t'))
+        line[--ne] = 0;
+    if (!line[p]) return;
+    size_t val = eq + 1;
+    while (line[val] == ' ' || line[val] == '\t') val++;
+    size_t ve = end;
+    while (ve > val && (line[ve - 1] == ' ' || line[ve - 1] == '\t'))
+        line[--ve] = 0;
+    if (!line[val]) return;
     int is_string = 0;
-    if (((char *__unsafe_indexable)(val))[0] == '"') {
+    if (line[val] == '"') {
         is_string = 1;
-        ({ char * __mw_old = (val); (val) = ((char *)mw_forge((( (char *__unsafe_indexable)(val)) + (1)))); __mw_old; });
-        size_t l = strlen(val);
-        if (l && ((char *__unsafe_indexable)(val))[l - 1] == '"') ((char *__unsafe_indexable)(val))[l - 1] = 0;
+        val++;
+        size_t l = strlen(&line[val]);
+        if (l && line[val + l - 1] == '"') line[val + l - 1] = 0;
     }
-
+    char *name = strndup(&line[p], ne - p);
+    if (!name) return;
     if (!is_string) {
-        char *__single numend = mw_cstr(NULL);
+        char *__single numend = NULL;
         errno = 0;
-        long v = strtol(val, &numend, 0);
+        long v = strtol(&line[val], &numend, 0);
         if (numend && *numend == 0 && errno == 0) {
             xsetting_set(x, name, XS_TYPE_INT, v, NULL);
+            free(name);
             return;
         }
     }
-    xsetting_set(x, name, XS_TYPE_STRING, 0, val);
-}}
+    char *valstr = strndup(&line[val], strlen(&line[val]));
+    if (valstr) {
+        xsetting_set(x, name, XS_TYPE_STRING, 0, valstr);
+        free(valstr);
+    }
+    free(name);
+}
 
 static void xsettings_load(MwXSettings *x)
 {
