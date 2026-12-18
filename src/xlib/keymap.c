@@ -10,7 +10,8 @@
 #include <string.h>
 #include <stdio.h>
 #include <locale.h>
-#include <sys/mman.h>
+#include <errno.h>
+#include <unistd.h>
 #include <wchar.h>
 #include <xkbcommon/xkbcommon-compose.h>
 
@@ -239,24 +240,39 @@ void mw_keymap_init(Display *d, const char *keymap_str)
 /* Maps the compositor keymap fd and hands raw mapped bytes to xkbcommon's
  * buffer constructor; mmap/munmap and keymap replacement ordering are audited. */
 void mw_keymap_init_fd(Display *d, int fd, uint32_t size, uint32_t format)
-{__unsafe { 
+{
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (format != WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1 || fd < 0) return;
     /* The keymap comes from the compositor; bound its size, and never hand
-     * xkbcommon a mapping as a C string -- a page-aligned keymap without a
-     * terminating NUL would be read past the end of the mapping. */
+     * xkbcommon a buffer as a C string -- a keymap without a terminating NUL
+     * would be read past the end of the received bytes. */
     if (size == 0 || size > (16u << 20)) return;
-    char *__single map = mw_cstr(mmap(NULL, size, PROT_READ, MAP_PRIVATE, fd, 0));
-    if (map == MAP_FAILED) return;
+    char *__single _Nullable map = malloc(size);
+    if (!map) return;
+    size_t got = 0;
+    while (got < size) {
+        ssize_t n = pread(fd, MW_AT(char, map, got), size - got,
+                          (off_t)got);
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            free(map);
+            return;
+        }
+        if (n == 0) break;
+        got += (size_t)n;
+    }
     if (!dp->xkb_ctx) dp->xkb_ctx = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
-    if (!dp->xkb_ctx) { munmap(map, size); return; }
+    if (!dp->xkb_ctx) { free(map); return; }
+    size_t klen = 0;
+    while (klen < got && *MW_AT(const char, map, klen) != 0) klen++;
     /* Compile before replacing: on failure keep the working keymap rather
      * than leave xkb_state pointing at a freed one. */
-    struct xkb_keymap *__single km = ((struct xkb_keymap *__single)(xkb_keymap_new_from_buffer(dp->xkb_ctx, map,
-                        strnlen(map, size),
-                        XKB_KEYMAP_FORMAT_TEXT_V1, XKB_KEYMAP_COMPILE_NO_FLAGS)));
-    munmap(map, size);
-    struct xkb_state *__single st = ((struct xkb_state *__single)(km ? xkb_state_new(km) : NULL));
+    struct xkb_keymap *__single _Nullable km =
+        xkb_keymap_new_from_buffer(dp->xkb_ctx, map, klen,
+                                   XKB_KEYMAP_FORMAT_TEXT_V1,
+                                   XKB_KEYMAP_COMPILE_NO_FLAGS);
+    free(map);
+    struct xkb_state *__single _Nullable st = km ? xkb_state_new(km) : NULL;
     if (!st) {
         if (km) xkb_keymap_unref(km);
         return;
@@ -272,7 +288,7 @@ void mw_keymap_init_fd(Display *d, int fd, uint32_t size, uint32_t format)
     free(dp->modmap);
     dp->modmap = NULL;
     mw_update_modmap(d);
- }}
+}
 
 void mw_keymap_fini(Display *d)
 {

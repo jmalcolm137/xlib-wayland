@@ -12,7 +12,7 @@ struct xkb_keymap *_Nullable xkb_keymap_new_from_string(
     struct xkb_context *context, const char *__null_terminated string,
     enum xkb_keymap_format format, enum xkb_keymap_compile_flags flags);
 struct xkb_keymap *_Nullable xkb_keymap_new_from_buffer(
-    struct xkb_context *context, const char *buffer,
+    struct xkb_context *context, const char *__sized_by(length) buffer,
     size_t length, enum xkb_keymap_format format,
     enum xkb_keymap_compile_flags flags);
 struct xkb_state *_Nullable xkb_state_new(struct xkb_keymap *keymap);
