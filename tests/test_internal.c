@@ -624,7 +624,7 @@ static void check_crossings(Display *d, Window root)
 }
 
 static void check_xim(Display *d, Window w)
-{__unsafe { 
+{
     XIM im = XOpenIM(d, NULL, NULL, NULL);
     CHECK(im != NULL);
     if (!im) return;
@@ -654,38 +654,44 @@ static void check_xim(Display *d, Window w)
     XSetICFocus(ic);
     XSetInputFocus(d, w, RevertToParent, CurrentTime);
     drain(d);
-    const struct zwp_text_input_v3_listener *__single l = ((const struct zwp_text_input_v3_listener *__single)(mw_xim_text_input_listener()));
+    const struct zwp_text_input_v3_listener *__single l = mw_xim_text_input_listener();
     KeyCode bs = XKeysymToKeycode(d, XK_BackSpace);
     XEvent ev;
     char buf[64];
     KeySym ks;
     Status st;
-    l->commit_string(d, NULL, "h\xc3\xa9");                  /* "hé" */
-    CHECK(QLength(d) == 0);                                   /* not before done */
-    l->done(d, NULL, 1);
-    CHECK(XCheckTypedWindowEvent(d, w, KeyPress, &ev) && ev.xkey.keycode == 0);
-    int n = Xutf8LookupString(ic, &ev.xkey, buf, sizeof buf, &ks, &st);
-    CHECK(n == 3 && mw_memcmp(buf, "h\xc3\xa9", 3) == 0);
+    l->commit_string(MW_FORGE_PTR(XPointer, d), MW_FORGE_PTR(struct zwp_text_input_v3 *, 0), "h\xc3\xa9");                  /* "hé" */
+    CHECK(MWD(d)->qlen == 0);                                   /* not before done */
+    l->done(MW_FORGE_PTR(XPointer, d), MW_FORGE_PTR(struct zwp_text_input_v3 *, 0), 1);
+    CHECK(XCheckTypedWindowEvent(d, w, KeyPress, &ev) &&
+          MW_FORGE_PTR(const XKeyEvent *, &ev)->keycode == 0);
+    int n = Xutf8LookupString(ic, MW_FORGE_PTR(XKeyEvent *, &ev),
+                              buf, sizeof buf, &ks, &st);
+    CHECK(n == 3 && buf[0] == 'h' && (unsigned char)buf[1] == 0xc3 &&
+          (unsigned char)buf[2] == 0xa9);
     drain(d);
     /* Replace the é (2 bytes, one character) with e. */
-    l->commit_string(d, NULL, "e");
-    l->delete_surrounding_text(d, NULL, 2, 0);
-    l->done(d, NULL, 2);
+    l->commit_string(MW_FORGE_PTR(XPointer, d), MW_FORGE_PTR(struct zwp_text_input_v3 *, 0), "e");
+    l->delete_surrounding_text(MW_FORGE_PTR(XPointer, d), MW_FORGE_PTR(struct zwp_text_input_v3 *, 0), 2, 0);
+    l->done(MW_FORGE_PTR(XPointer, d), MW_FORGE_PTR(struct zwp_text_input_v3 *, 0), 2);
     int backs = 0, commits = 0, order_ok = 1;
     while (XCheckMaskEvent(d, KeyPressMask, &ev)) {
-        if (ev.xkey.keycode == bs) { backs++; if (commits) order_ok = 0; }
-        else if (ev.xkey.keycode == 0) {
+        KeyCode kc = MW_FORGE_PTR(const XKeyEvent *, &ev)->keycode;
+        if (kc == bs) { backs++; if (commits) order_ok = 0; }
+        else if (kc == 0) {
             commits++;
-            n = Xutf8LookupString(ic, &ev.xkey, buf, sizeof buf, &ks, &st);
+            n = Xutf8LookupString(ic, MW_FORGE_PTR(XKeyEvent *, &ev),
+                                  buf, sizeof buf, &ks, &st);
             CHECK(n == 1 && buf[0] == 'e');
         }
     }
     CHECK(backs == 1 && commits == 1 && order_ok);
     /* Beyond what was committed here, a byte counts as a character. */
-    l->delete_surrounding_text(d, NULL, 4, 0);       /* "he" + 2 unknown */
-    l->done(d, NULL, 3);
+    l->delete_surrounding_text(MW_FORGE_PTR(XPointer, d), MW_FORGE_PTR(struct zwp_text_input_v3 *, 0), 4, 0);       /* "he" + 2 unknown */
+    l->done(MW_FORGE_PTR(XPointer, d), MW_FORGE_PTR(struct zwp_text_input_v3 *, 0), 3);
     backs = 0;
-    while (XCheckMaskEvent(d, KeyPressMask, &ev)) if (ev.xkey.keycode == bs) backs++;
+    while (XCheckMaskEvent(d, KeyPressMask, &ev))
+        if (MW_FORGE_PTR(const XKeyEvent *, &ev)->keycode == bs) backs++;
     CHECK(backs == 4);
     drain(d);
     XSelectInput(d, w, wa.your_event_mask);
@@ -693,7 +699,7 @@ static void check_xim(Display *d, Window w)
     /* Closing the IM destroys its ICs and detaches text input. */
     XCloseIM(im);
     CHECK(MWD(d)->text_input_ic == NULL);
- }}
+}
 
 /* Reloading the cursor theme (XcursorSetDefaultSize/SetTheme, which GDK
  * calls on an XSETTINGS change) frees the old theme's wl_cursors; existing

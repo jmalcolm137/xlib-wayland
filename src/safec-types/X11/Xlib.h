@@ -401,6 +401,8 @@ int XAllocColorCells(Display *dpy, Colormap cmap, Bool contig,
 char *_Nullable XGetIMValues(XIM im, ...);
 char *_Nullable XSetIMValues(XIM im, ...);
 XIC _Nullable XCreateIC(XIM im, ...);
+Status XCloseIM(XIM im);
+void XSetICFocus(XIC xic);
 char *_Nullable XSetICValues(XIC ic, ...);
 char *_Nullable XGetICValues(XIC ic, ...);
 XVaNestedList _Nullable XVaCreateNestedList(int dummy, ...);
