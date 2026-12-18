@@ -51,7 +51,7 @@ typedef struct QuarkNode {
     struct QuarkNode *_Unchecked _Nullable next;
     unsigned long     hash;
     XrmQuark          quark;
-    char             *_Unchecked _Nullable name;
+    char             *__null_terminated _Nullable name;
 } QuarkNode;
 
 #define QUARK_BUCKETS 1024
@@ -104,39 +104,38 @@ grow_quarks(int need)
  * mutation stays together at this allocation boundary. */
 static XrmQuark
 intern(const char *__null_terminated s)
-{__unsafe { 
-    unsigned long h;
-    QuarkNode *__single n;
-    XrmQuark q;
-    char *__single copy;
-    QuarkNode *__single node;
-
+{
     if (!s)
         return NULLQUARK;
-
-    h = hash_string(s);
+    unsigned long h = hash_string(s);
     pthread_mutex_lock(&quark_lock);
-    for (n = ((QuarkNode * *__unsafe_indexable)(quark_buckets))[h % QUARK_BUCKETS]; n; n = n->next)
-        if (n->hash == h && strcmp(n->name, s) == 0) {
-            q = n->quark;
+    for (QuarkNode *__single n = *RES_AT(QuarkNode *, quark_buckets,
+                                           h % QUARK_BUCKETS);
+         n; n = MW_FORGE_PTR(QuarkNode *, n->next))
+        if (n->hash == h && n->name && strcmp(n->name, s) == 0) {
+            XrmQuark q = n->quark;
             pthread_mutex_unlock(&quark_lock);
             return q;
         }
 
-    q = (XrmQuark)(quark_count + 1);
+    XrmQuark q = (XrmQuark)(quark_count + 1);
     if (q >= quark_cap && !grow_quarks((int)q)) {
         pthread_mutex_unlock(&quark_lock);
         return NULLQUARK;
     }
 
-    copy = (char *)malloc(strlen(s) + 1);
+    const char *__bidi_indexable si = __null_terminated_to_indexable(s);
+    size_t len = 0;
+    while (si[len]) len++;
+    char *__single _Nullable copy = malloc(len + 1);
     if (!copy) {
         pthread_mutex_unlock(&quark_lock);
         return NULLQUARK;
     }
-    strcpy(copy, s);
+    for (size_t i = 0; i <= len; i++)
+        *MW_AT(char, copy, i) = si[i];
 
-    node = (QuarkNode *)malloc(sizeof(*node));
+    QuarkNode *__single _Nullable node = malloc(sizeof *node);
     if (!node) {
         free(copy);
         pthread_mutex_unlock(&quark_lock);
@@ -144,14 +143,15 @@ intern(const char *__null_terminated s)
     }
     node->hash = h;
     node->quark = q;
-    node->name = copy;
-    node->next = ((QuarkNode * *__unsafe_indexable)(quark_buckets))[h % QUARK_BUCKETS];
-    ((QuarkNode * *__unsafe_indexable)(quark_buckets))[h % QUARK_BUCKETS] = node;
-    ((char * *__unsafe_indexable)(quark_names))[q] = copy;
+    node->name = MW_FORGE_PTR(char *__null_terminated, copy);
+    node->next = *RES_AT(QuarkNode *, quark_buckets, h % QUARK_BUCKETS);
+    *RES_AT(QuarkNode *, quark_buckets, h % QUARK_BUCKETS) = node;
+    if (quark_names)
+        *RES_AT(char *, quark_names, (int)q) = copy;
     quark_count = (int)q;
     pthread_mutex_unlock(&quark_lock);
     return q;
- }}
+}
 
 static pthread_once_t xrm_once = PTHREAD_ONCE_INIT;
 
