@@ -191,10 +191,9 @@ char *XGetDefault(Display *d, _Xconst char *prog, _Xconst char *name)
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (!prog || !name) return NULL;
     if (!dp->defaults_db) {
-        /* The legacy Xrm declaration has no noescape contract for the
-         * display's raw resource string; keep the one-time database setup
-         * in this small audited call boundary. */
-        __unsafe { dp->defaults_db = XrmGetStringDatabase(dp->xdefaults ? dp->xdefaults : ""); }
+        const char *__null_terminated ds = dp->xdefaults ?
+            MW_FORGE_PTR(const char *__null_terminated, dp->xdefaults) : "";
+        dp->defaults_db = XrmGetStringDatabase(ds);
         if (!dp->defaults_db) return NULL;
     }
     const char *slash = strrchr(prog, '/');
