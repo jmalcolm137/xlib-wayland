@@ -172,6 +172,9 @@ unsigned long XLastKnownRequestProcessed(Display *dpy);
 int XPending(Display *dpy);
 int XReparentWindow(Display *dpy, Window w, Window parent, int x, int y);
 int (*XSetErrorHandler(int (*handler)(Display *, XErrorEvent *)))(Display *, XErrorEvent *);
+int (*_Nullable XSynchronize(Display *dpy, Bool on))(Display *);
+int (*_Nullable XSetAfterFunction(Display *dpy,
+                                  int (*proc)(Display *)))(Display *);
 
 Bool XGetEventData(Display *dpy, XGenericEventCookie *cookie);
 void XFreeEventData(Display *dpy, XGenericEventCookie *cookie);

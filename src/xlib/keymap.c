@@ -213,7 +213,7 @@ char *_Nullable XKeysymToString(KeySym ks)
 
 /* Initializes xkbcommon keymap/state and the display's legacy XKB slots;
  * xkbcommon constructors take unannotated rule structs/string buffers. */
-void mw_keymap_init(Display *d, const char *keymap_str)
+void mw_keymap_init(Display *d, const char *_Nullable keymap_str)
 {
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (dp->keymap_inited) return;

@@ -1,5 +1,4 @@
    1 src/wayland/wl.c
-   3 src/xlib/display.c
    2 src/xlib/fdio.c
   18 src/xlib/mw_safe.h
   17 src/xlib/safec.h

@@ -44,7 +44,7 @@ void      mw_global_xy(MwWindow *w, int x, int y, int *gx, int *gy);
 unsigned int mw_all_mods(Display *d);
 
 /* Keymap (keymap.c) */
-void         mw_keymap_init(Display *d, const char *keymap_str);
+void         mw_keymap_init(Display *d, const char *_Nullable keymap_str);
 void         mw_keymap_init_fd(Display *d, int fd, uint32_t size, uint32_t format);
 void         mw_keymap_fini(Display *d);
 KeySym       mw_keycode_to_keysym(Display *d, KeyCode kc, int index);

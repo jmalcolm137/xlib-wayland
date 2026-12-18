@@ -184,7 +184,7 @@ static const struct wl_output_listener output_listener = {
     .description = output_description,
 };
 
-int mw_wl_connect(XDisplayImpl *dp, const char *name)
+int mw_wl_connect(XDisplayImpl *dp, const char *_Nullable name)
 {
     struct wl_display *disp = wl_display_connect(name);
     if (!disp) return -1;

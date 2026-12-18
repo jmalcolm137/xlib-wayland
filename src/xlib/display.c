@@ -209,8 +209,8 @@ static XID mw_display_resource_alloc(Display *d)
 
 /* Display construction initializes the Xlib ABI prefix, fixed screen/visual
  * arrays, output buffer and pthread lock in one ordered lifecycle block. */
-Display *XOpenDisplay(_Xconst char *display_name)
-{__unsafe { 
+Display *_Nullable XOpenDisplay(_Xconst char *__null_terminated _Nullable display_name)
+{
     if (mw_raster_init() != 0) return NULL;
 
     /* Xlib reports an X display string ("host:display.screen") through
@@ -222,25 +222,31 @@ Display *XOpenDisplay(_Xconst char *display_name)
      * Derive the name from XOpenDisplay's argument, then $DISPLAY, then a
      * local ":0", and use it as the open-display key so repeated opens of the
      * same display still return the same Display. */
-    const char *__single env = mw_cstr(mw_getenv("DISPLAY"));
-    const char *__single resolved;
-    if (display_name && *display_name) resolved = mw_cstr(display_name);
-    else if (env && *env) resolved = mw_cstr(env);
-    else resolved = mw_cstr(":0");
+    const char *__single _Nullable env_raw = mw_getenv("DISPLAY");
+    const char *__null_terminated _Nullable env = env_raw ?
+        MW_FORGE_PTR(const char *__null_terminated, env_raw) : NULL;
+    const char *__null_terminated resolved;
+    if (display_name && *display_name) resolved = display_name;
+    else if (env && *env) resolved = env;
+    else resolved = ":0";
 
     pthread_mutex_lock(&display_list_lock);
-    for (XDisplayImpl *__single e = ((XDisplayImpl *__single)(open_displays)); e; e = e->open_next) {
-        if (e->display_name && strcmp(e->display_name, resolved) == 0) {
-            e->refcnt++;
-            pthread_mutex_unlock(&display_list_lock);
-            return (Display *)e;
+    for (XDisplayImpl *__single _Nullable e = open_displays; e; e = e->open_next) {
+        if (e->display_name) {
+            const char *__null_terminated ename =
+                MW_FORGE_PTR(const char *__null_terminated, e->display_name);
+            if (strcmp(ename, resolved) == 0) {
+                e->refcnt++;
+                pthread_mutex_unlock(&display_list_lock);
+                return MW_FORGE_PTR(Display *, e);
+            }
         }
     }
     pthread_mutex_unlock(&display_list_lock);
 
-    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(calloc(1, sizeof *dp)));
+    XDisplayImpl *__single dp = calloc(1, sizeof *dp);
     if (!dp) return NULL;
-    Display *__single d = ((Display *__single)((Display *)dp));
+    Display *__single d = MW_FORGE_PTR(Display *, dp);
 
     /* -1, not 0: the wake thread must not poll stdin before the session socket
      * is set up. */
@@ -256,12 +262,11 @@ Display *XOpenDisplay(_Xconst char *display_name)
     dp->bitmap_bit_order = LSBFirst;
     dp->max_request_size = 65535;
     dp->resource_alloc = mw_display_resource_alloc;
-    dp->idlist_alloc = NULL;
     /* Output buffer: extension libraries (libXrender) build requests
      * directly into it through the Xlibint.h macros, so it must be real
      * memory. */
     {
-        char *__single ob = mw_v(calloc(1, 1u << 20));
+        char *__single ob = calloc(1, 1u << 20);
         if (!ob) {
             free(dp->vendor);
             free(dp);
@@ -270,7 +275,7 @@ Display *XOpenDisplay(_Xconst char *display_name)
         dp->last_req = ob;
         dp->buffer = ob;
         dp->bufptr = ob;
-        dp->bufmax = ((char *)mw_forge((( (char *__unsafe_indexable)(ob)) + ((1u << 20)))));
+        dp->bufmax = MW_FORGE_PTR(char *, (uintptr_t)ob + (1u << 20));
     }
     {
         pthread_mutexattr_t ma;
@@ -316,7 +321,7 @@ Display *XOpenDisplay(_Xconst char *display_name)
         free(dp);
         return NULL;
     }
-    Screen *scr = ((Screen *)mw_forge(&((Screen *__unsafe_indexable)(dp->screens))[0]));
+    Screen *scr = MW_FORGE_PTR(Screen *, dp->screens);
     dp->screen = scr;
 
     int sw = dp->output_w > 0 ? dp->output_w : MW_DEFAULT_W;
@@ -331,26 +336,26 @@ Display *XOpenDisplay(_Xconst char *display_name)
     dp->visual.bits_per_rgb = 8;
     dp->visual.map_entries = 256;
 
-    ((Depth *__unsafe_indexable)(dp->depths))[0].depth = 24;
-    ((Depth *__unsafe_indexable)(dp->depths))[0].nvisuals = 1;
-    ((Depth *__unsafe_indexable)(dp->depths))[0].visuals = &dp->visual;
+    dp->depths[0].depth = 24;
+    dp->depths[0].nvisuals = 1;
+    dp->depths[0].visuals = &dp->visual;
 
     /* A 32-bit ARGB visual so GDK can offer an RGBA colormap and GTK can
      * request transparent windows; the Wayland compositor blends the alpha. */
     dp->visual32 = dp->visual;
     dp->visual32.visualid = 0x22;
-    ((Depth *__unsafe_indexable)(dp->depths))[1].depth = 32;
-    ((Depth *__unsafe_indexable)(dp->depths))[1].nvisuals = 1;
-    ((Depth *__unsafe_indexable)(dp->depths))[1].visuals = &dp->visual32;
+    dp->depths[1].depth = 32;
+    dp->depths[1].nvisuals = 1;
+    dp->depths[1].visuals = &dp->visual32;
 
-    ((ScreenFormat *__unsafe_indexable)(dp->formats))[0].ext_data = NULL;
-    ((ScreenFormat *__unsafe_indexable)(dp->formats))[0].depth = 24;
-    ((ScreenFormat *__unsafe_indexable)(dp->formats))[0].bits_per_pixel = 32;
-    ((ScreenFormat *__unsafe_indexable)(dp->formats))[0].scanline_pad = 32;
-    ((ScreenFormat *__unsafe_indexable)(dp->formats))[1].ext_data = NULL;
-    ((ScreenFormat *__unsafe_indexable)(dp->formats))[1].depth = 32;
-    ((ScreenFormat *__unsafe_indexable)(dp->formats))[1].bits_per_pixel = 32;
-    ((ScreenFormat *__unsafe_indexable)(dp->formats))[1].scanline_pad = 32;
+    dp->formats[0].ext_data = NULL;
+    dp->formats[0].depth = 24;
+    dp->formats[0].bits_per_pixel = 32;
+    dp->formats[0].scanline_pad = 32;
+    dp->formats[1].ext_data = NULL;
+    dp->formats[1].depth = 32;
+    dp->formats[1].bits_per_pixel = 32;
+    dp->formats[1].scanline_pad = 32;
     dp->nformats = 2;
     dp->pixmap_format = dp->formats;
 
@@ -376,7 +381,7 @@ Display *XOpenDisplay(_Xconst char *display_name)
 
     /* Root window. */
     XSetWindowAttributes rattr;
-    mw_memset(&rattr, 0, sizeof rattr);
+    memset(&rattr, 0, sizeof rattr);
     rattr.background_pixel = scr->black_pixel;
     rattr.event_mask = 0;
     MwWindow *__single root = ((MwWindow *__single)(mw_create_window(d, None, 0, 0, sw, sh, 0, 24,
@@ -385,7 +390,8 @@ Display *XOpenDisplay(_Xconst char *display_name)
     if (!root) {                 /* out of memory: fail the open cleanly */
         mw_wl_disconnect(dp);
         if (dp->atom_names) {
-            for (int i = 0; i < dp->natoms; i++) free(((char * *__unsafe_indexable)(dp->atom_names))[i]);
+            for (int i = 0; i < dp->natoms; i++)
+                free(*MW_AT(char *, dp->atom_names, (size_t)i));
             free(dp->atom_names);
         }
         if (dp->display_lock_inited) pthread_mutex_destroy(&dp->display_lock);
@@ -454,13 +460,13 @@ Display *XOpenDisplay(_Xconst char *display_name)
     pthread_mutex_unlock(&display_list_lock);
 
     return d;
- }}
+}
 
 /* Teardown unwinds the ABI object table and subsystem close hooks in a strict
  * order while concurrently racing open-display list removal; keep the whole
  * lifecycle sequence in this audited block. */
 int XCloseDisplay(Display *d)
-{__unsafe { 
+{
     if (!d) return 1;
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
 
@@ -474,8 +480,18 @@ int XCloseDisplay(Display *d)
         pthread_mutex_unlock(&display_list_lock);
         return 1;
     }
-    for (XDisplayImpl **__single pp = ((XDisplayImpl **__single)(&open_displays)); *pp; pp = &(*pp)->open_next) {
-        if (*pp == dp) { *pp = dp->open_next; break; }
+    {
+        XDisplayImpl *__single _Nullable cur = open_displays;
+        XDisplayImpl *__single _Nullable prev = NULL;
+        while (cur) {
+            if (cur == dp) {
+                if (prev) prev->open_next = cur->open_next;
+                else open_displays = cur->open_next;
+                break;
+            }
+            prev = cur;
+            cur = cur->open_next;
+        }
     }
     pthread_mutex_unlock(&display_list_lock);
 
@@ -485,18 +501,19 @@ int XCloseDisplay(Display *d)
 
     /* Tear down remaining windows (top-levels first, then children). */
     for (size_t i = 0; i < dp->table_cap; i++) {
-        if (((MwEntry *__unsafe_indexable)(dp->table))[i].id && ((MwEntry *__unsafe_indexable)(dp->table))[i].kind == MW_OBJ_WINDOW) {
-            MwWindow *__single w = ((MwWindow *__single)(((MwEntry *__unsafe_indexable)(dp->table))[i].obj));
+        MwEntry *entry = MW_AT(MwEntry, dp->table, i);
+        if (entry->id && entry->kind == MW_OBJ_WINDOW) {
+            MwWindow *__single w = MW_FORGE_PTR(MwWindow *, entry->obj);
             if (w && w->tl) { mw_toplevel_destroy(w->tl); w->tl = NULL; }
         }
     }
     for (size_t i = 0; i < dp->table_cap; i++) {
-        MwEntry e = ((MwEntry *__unsafe_indexable)(dp->table))[i];
-        if (!e.id) continue;
-        switch (e.kind) {
+        MwEntry *entry = MW_AT(MwEntry, dp->table, i);
+        if (!entry->id) continue;
+        switch (entry->kind) {
         case MW_OBJ_WINDOW: {
-            MwWindow *__single w = ((MwWindow *__single)(e.obj));
-            if (w) { while (w->props) { MwProp *__single p = ((MwProp *__single)(w->props));
+            MwWindow *__single w = MW_FORGE_PTR(MwWindow *, entry->obj);
+            if (w) { while (w->props) { MwProp *__single p = MW_FORGE_PTR(MwProp *, w->props);
                                          w->props = p->next;
                                          free(p->data); free(p); }
                      if (w->surface) mw_surface_destroy(w->surface);
@@ -504,11 +521,11 @@ int XCloseDisplay(Display *d)
                      free(w); }
             break; }
         case MW_OBJ_PIXMAP: {
-            MwPixmap *__single p = ((MwPixmap *__single)(e.obj));
+            MwPixmap *__single p = MW_FORGE_PTR(MwPixmap *, entry->obj);
             if (p) { if (p->surface) mw_surface_destroy(p->surface); free(p); }
             break; }
         case MW_OBJ_GC: {
-            struct _XGC *__single gc = ((struct _XGC *__single)(e.obj));
+            struct _XGC *__single gc = MW_FORGE_PTR(struct _XGC *, entry->obj);
             if (gc) {
                 free(gc->clip_rects);
                 free(gc->dash_list);
@@ -517,7 +534,7 @@ int XCloseDisplay(Display *d)
             }
             break; }
         case MW_OBJ_FONT: {
-            MwXFont *__single f = ((MwXFont *__single)(e.obj));
+            MwXFont *__single f = MW_FORGE_PTR(MwXFont *, entry->obj);
             if (f) {
                 if (f->fs) { free(f->fs->per_char); free(f->fs); }
                 if (f->rfont) mw_font_destroy(f->rfont);
@@ -525,9 +542,9 @@ int XCloseDisplay(Display *d)
                 free(f);
             }
             break; }
-        case MW_OBJ_COLORMAP: free(mw_forge(e.obj)); break;
+        case MW_OBJ_COLORMAP: free(MW_FORGE_PTR(void *__single, entry->obj)); break;
         case MW_OBJ_CURSOR: {
-            MwCursor *__single c = ((MwCursor *__single)(e.obj));
+            MwCursor *__single c = MW_FORGE_PTR(MwCursor *, entry->obj);
             if (c) {
                 if (c->img_buffer) wl_buffer_destroy(c->img_buffer);
                 if (c->surface && c->created_surface) wl_surface_destroy(c->surface);
@@ -539,7 +556,12 @@ int XCloseDisplay(Display *d)
     }
     /* Every object is freed: empty the table so a lookup by the fini hooks
      * below finds nothing instead of a dangling pointer. */
-    mw_memset(dp->table, 0, dp->table_cap * sizeof *dp->table);
+    for (size_t i = 0; i < dp->table_cap; i++) {
+        MwEntry *entry = MW_AT(MwEntry, dp->table, i);
+        entry->id = 0;
+        entry->kind = MW_OBJ_FREE;
+        entry->obj = NULL;
+    }
     dp->table_used = 0;
 
     /* Stop the broker before stopping the wake thread: broker_thread writes
@@ -565,15 +587,20 @@ int XCloseDisplay(Display *d)
     mw_wl_disconnect(dp);
 
     if (dp->atom_names) {
-        for (int i = 0; i < dp->natoms; i++) free(((char * *__unsafe_indexable)(dp->atom_names))[i]);
+        for (int i = 0; i < dp->natoms; i++)
+            free(*MW_AT(char *, dp->atom_names, (size_t)i));
         free(dp->atom_names);
     }
     if (dp->defaults_db) XrmDestroyDatabase(dp->defaults_db);
     free(dp->cookie_unclaimed);
     /* Cookie data still queued was never handed out. */
     for (int i = 0; i < dp->qcount; i++) {
-        XEvent *e = ((XEvent *)mw_forge(&((XEvent *__unsafe_indexable)(dp->queue))[(dp->qhead + i) % dp->qcap]));
-        if (e->type == GenericEvent) free(e->xcookie.data);
+        XEvent *e = MW_AT(XEvent, dp->queue,
+                          (size_t)((dp->qhead + i) % dp->qcap));
+        if (e->type == GenericEvent) {
+            XGenericEventCookie *c = MW_FORGE_PTR(XGenericEventCookie *, e);
+            free(c->data);
+        }
     }
     free(dp->errq);
     free(dp->render_reply_data);
@@ -587,11 +614,11 @@ int XCloseDisplay(Display *d)
     free(dp->vendor);
     free(dp->display_name);
     free(dp->xdefaults);
-    for (int i = 0; i < 8; i++) free(((unsigned char * *__unsafe_indexable)(dp->cutbuf))[i]);
+    for (int i = 0; i < 8; i++) free(dp->cutbuf[i]);
     if (dp->display_lock_inited) pthread_mutex_destroy(&dp->display_lock);
     free(dp);
     return 1;
- }}
+}
 
 /* --------------------------------------------------------- misc server ops */
 
@@ -672,14 +699,14 @@ static int mw_sync_after_fn(Display *d)
 
 /* The legacy after_function hook is stored as a nullable function pointer
  * slot; toggling it off (NULL) will move with a field nullability update. */
-int (*XSynchronize(Display *d, Bool on)) (Display *)
-{__unsafe {
+int (*_Nullable XSynchronize(Display *d, Bool on))(Display *)
+{
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
-    int (*old)(Display *) = dp->after_fn;
+    int (*_Nullable old)(Display *) = dp->after_fn;
     dp->syncing = on;
     dp->after_fn = on ? mw_sync_after_fn : NULL;
     return old;
- }}
+}
 
 int (*XSetErrorHandler(int (*handler)(Display *, XErrorEvent *)))(Display *, XErrorEvent *)
 {

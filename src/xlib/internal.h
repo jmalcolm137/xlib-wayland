@@ -861,7 +861,7 @@ typedef struct _XDisplay {
 
     /* server state */
     bool                        syncing;
-    int                       (*after_fn)(Display *);
+    int                       (*_Nullable after_fn)(Display *);
     bool                        closed;
     bool                        event_loop_dispatched;
     unsigned long               serial;
@@ -1077,7 +1077,7 @@ static inline Screen *mw_display_screen(Display *d, int scr)
 
 
 /* wayland connection lifecycle (wayland/wl.c) */
-int  mw_wl_connect(XDisplayImpl *dp, const char *name);
+int  mw_wl_connect(XDisplayImpl *dp, const char *_Nullable name);
 void mw_wl_disconnect(XDisplayImpl *dp);
 
 /* ------------------------------------------------------------------- atoms */
