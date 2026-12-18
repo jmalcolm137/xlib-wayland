@@ -81,32 +81,42 @@ void XcursorImagesSetName(XcursorImages *images, const char *__null_terminated _
  }
 
 /* As in libXcursor, the text follows the struct in the same block. */
-__unsafe static char *__null_terminated comment_tail(XcursorComment *comment)
+static char *__null_terminated comment_tail(XcursorComment *comment)
 {
     /* The public API defines comment->comment as text allocated immediately
      * after the XcursorComment object; forging that interior offset is ABI. */
-    char *p = (char *)mw_forge(((XcursorComment *__unsafe_indexable)comment) + 1);
-    return __unsafe_forge_null_terminated(char *, p);
+    return MW_FORGE_PTR(char *__null_terminated,
+                        (uintptr_t)comment + sizeof *comment);
 }
 
-__unsafe static int xcur_comment_read(XcursorFile *file, char *__null_terminated comment, int len)
+static int xcur_comment_read(XcursorFile *file, char *__null_terminated comment,
+                             int len)
 {
-    unsigned char *__unsafe_indexable buf =
-        (unsigned char *__unsafe_indexable)comment;
-    int r = (*file->read)(file,
-        __unsafe_forge_bidi_indexable(unsigned char *, buf, (size_t)len), len);
-    if (r == len) ((char *__unsafe_indexable)comment)[len] = 0;
+    if (len <= 0) return 0;
+    unsigned char *__bidi_indexable buf = malloc((size_t)len);
+    if (!buf) return -1;
+    int r = (*file->read)(file, buf, len);
+    if (r == len) {
+        for (int i = 0; i < len; i++)
+            *MW_AT(char, comment, (size_t)i) = (char)buf[i];
+        *MW_AT(char, comment, (size_t)len) = 0;
+    }
+    free(buf);
     return r;
 }
 
-__unsafe static int xcur_comment_write(XcursorFile *file,
-                                       char *__null_terminated comment,
-                                       int len)
+static int xcur_comment_write(XcursorFile *file,
+                              char *__null_terminated comment,
+                              int len)
 {
-    unsigned char *__unsafe_indexable buf =
-        (unsigned char *__unsafe_indexable)comment;
-    return (*file->write)(file,
-        __unsafe_forge_bidi_indexable(unsigned char *, buf, (size_t)len), len);
+    if (len <= 0) return 0;
+    unsigned char *__bidi_indexable buf = malloc((size_t)len);
+    if (!buf) return 0;
+    for (int i = 0; i < len; i++)
+        buf[i] = (unsigned char)*MW_AT(const char, comment, (size_t)i);
+    int r = (*file->write)(file, buf, len);
+    free(buf);
+    return r;
 }
 
 XcursorComment *XcursorCommentCreate(XcursorUInt comment_type, int length)

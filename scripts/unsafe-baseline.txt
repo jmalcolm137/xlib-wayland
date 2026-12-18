@@ -1,5 +1,4 @@
    1 src/wayland/wl.c
-   3 src/xcursor/xcursor.c
    3 src/xlib/display.c
    2 src/xlib/fdio.c
    3 src/xlib/image.c
