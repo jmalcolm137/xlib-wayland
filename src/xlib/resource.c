@@ -40,10 +40,7 @@
 
 /* Raw quark-array accessor used by checked resource paths after their own
  * bounds checks. */
-#define RES_AT(type, base, i) \
-    ({ type *__single __r; \
-       __unsafe { __r = __unsafe_forge_single(type *, &((type *__unsafe_indexable)(base))[(i)]); } \
-       __r; })
+#define RES_AT(type, base, i) MW_AT(type, base, i)
 
 /* ================================================================== quarks */
 
