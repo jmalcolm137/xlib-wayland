@@ -33,7 +33,6 @@
    1 tests/test_popup.c
    7 tests/test_security.c
    3 tests/test_xcursor_xft.c
-   1 tests/test_xrandr.c
    1 tests/test_xutil.c
    2 tools/hc.h
    4 tools/hc_capture.c

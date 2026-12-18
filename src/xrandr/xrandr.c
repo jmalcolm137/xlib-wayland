@@ -483,7 +483,7 @@ void XRRDeleteOutputMode(Display *dpy, RROutput output, RRMode mode)
 /* The CRTC is never transformed: report identity with no filter.  Like Xorg
  * the attributes are one allocation, released with XFree. */
 Status XRRGetCrtcTransform(Display *dpy, RRCrtc crtc,
-                           XRRCrtcTransformAttributes **attributes)
+                           XRRCrtcTransformAttributes *_Nullable *attributes)
 {__unsafe {
     (void)dpy; (void)crtc;
     if (!attributes) return False;

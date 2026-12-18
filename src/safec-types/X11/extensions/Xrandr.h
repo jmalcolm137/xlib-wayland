@@ -12,4 +12,24 @@ int XRRGetOutputProperty(Display *dpy, RROutput output, Atom property,
                          unsigned char *_Nullable *prop);
 void XRRFreeOutputInfo(XRROutputInfo *o);
 void XRRFreeGamma(XRRCrtcGamma *gamma);
+XRROutputInfo *_Nullable XRRGetOutputInfo(Display *dpy,
+                                          XRRScreenResources *res,
+                                          RROutput out);
+XRRCrtcInfo *_Nullable XRRGetCrtcInfo(Display *dpy,
+                                      XRRScreenResources *res,
+                                      RRCrtc crtc);
+void XRRFreeCrtcInfo(XRRCrtcInfo *crtcInfo);
+void XRRFreeMonitors(XRRMonitorInfo *monitors);
+RRMode XRRCreateMode(Display *dpy, Window window, XRRModeInfo *modeInfo);
+void XRRFreeModeInfo(XRRModeInfo *modeInfo);
+Status XRRGetCrtcTransform(Display *dpy, RRCrtc crtc,
+                           XRRCrtcTransformAttributes *_Nullable *attributes);
+XRRPanning *_Nullable XRRGetPanning(Display *dpy,
+                                    XRRScreenResources *resources,
+                                    RRCrtc crtc);
+void XRRFreePanning(XRRPanning *panning);
+Status XRRSetPanning(Display *dpy, XRRScreenResources *resources,
+                     RRCrtc crtc, XRRPanning *panning);
+Atom *_Nullable XRRListOutputProperties(Display *dpy, RROutput output,
+                                        int *nprop);
 #endif

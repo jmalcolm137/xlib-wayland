@@ -11,7 +11,8 @@
 #include "harness.h"
 
 int main(void)
-{__unsafe { 
+{
+
     Display *__single d = ((Display *__single)(XOpenDisplay(NULL)));
     if (!d)
         return mw_no_display();
@@ -29,9 +30,10 @@ int main(void)
     XRRScreenResources *__single res = ((XRRScreenResources *__single)(XRRGetScreenResources(d, root)));
     CHECK(res && res->noutput >= 1 && res->ncrtc >= 1 && res->nmode >= 1);
     if (res && res->noutput >= 1) {
-        XRROutputInfo *out = XRRGetOutputInfo(d, res, ((RROutput *__unsafe_indexable)(res->outputs))[0]);
+        XRROutputInfo *out = XRRGetOutputInfo(d, res, *MW_AT(RROutput, res->outputs, 0));
         CHECK(out && out->connection == RR_Connected && out->crtc != None);
-        CHECK(out && out->name && out->nameLen == (int)strlen(out->name));
+        CHECK(out && out->name &&
+              out->nameLen == (int)strlen(MW_FORGE_PTR(const char *__null_terminated, out->name)));
         CHECK(out && out->mm_width > 0 && out->mm_height > 0);
         if (out && out->crtc) {
             XRRCrtcInfo *__single crtc = XRRGetCrtcInfo(d, res, out->crtc);
@@ -61,12 +63,14 @@ int main(void)
     XRRMonitorInfo *__single am = ((XRRMonitorInfo *__single)(XRRAllocateMonitor(d, 3)));
     CHECK(am && am->noutput == 3 && am->outputs);
     if (am) {
-        ((RROutput *__unsafe_indexable)(am->outputs))[2] = 3;
+        *MW_AT(RROutput, am->outputs, 2) = 3;
         XRRFreeMonitors(am);
     }
 
     XRRModeInfo *__single mi = ((XRRModeInfo *__single)(XRRAllocModeInfo("800x600", 7)));
-    CHECK(mi && mi->nameLength == 7 && strcmp(mi->name, "800x600") == 0);
+    CHECK(mi && mi->nameLength == 7 &&
+          strcmp(MW_FORGE_PTR(const char *__null_terminated, mi->name),
+                 "800x600") == 0);
     CHECK(mi && XRRCreateMode(d, root, mi) == None);
     if (mi) XRRFreeModeInfo(mi);
 
@@ -108,23 +112,25 @@ int main(void)
     /* Transform, panning and properties of the single CRTC and output. */
     XRRScreenResources *__single r2 = ((XRRScreenResources *__single)(XRRGetScreenResources(d, root)));
     if (r2 && r2->ncrtc >= 1) {
-        RRCrtc crtc = ((RRCrtc *__unsafe_indexable)(r2->crtcs))[0];
+        RRCrtc crtc = *MW_AT(RRCrtc, r2->crtcs, 0);
         XRRCrtcTransformAttributes *__single ta = ((XRRCrtcTransformAttributes *__single)(NULL));
         CHECK(XRRGetCrtcTransform(d, crtc, &ta) && ta);
         if (ta) {
             int identity = 1;
+            XFixed *matrix = MW_FORGE_PTR(XFixed *, &ta->currentTransform.matrix);
             for (int i = 0; i < 3; i++)
                 for (int j = 0; j < 3; j++)
-                    if (((XFixed *__unsafe_indexable)(((XFixed (*__unsafe_indexable)[3])(ta->currentTransform.matrix))[i]))[j] !=
+                    if (*MW_AT(XFixed, matrix, (size_t)(i * 3 + j)) !=
                         (i == j ? XDoubleToFixed(1) : 0))
                         identity = 0;
             CHECK(identity && ta->currentFilter && ta->currentNparams == 0);
-            XFree(ta);
+            XFree(MW_FORGE_PTR(char *, ta));
         }
         CHECK(XRRGetCrtcGammaSize(d, crtc) == 256);
         XRRCrtcGamma *__single gam = ((XRRCrtcGamma *__single)(XRRGetCrtcGamma(d, crtc)));
-        CHECK(gam && gam->size == 256 && gam->red[0] == 0 &&
-              ((__typeof__(*(gam->green)) *__unsafe_indexable)(gam->green))[255] == 65535 && ((__typeof__(*(gam->blue)) *__unsafe_indexable)(gam->blue))[128] > 32000);
+        CHECK(gam && gam->size == 256 && *MW_AT(unsigned short, gam->red, 0) == 0 &&
+              *MW_AT(unsigned short, gam->green, 255) == 65535 &&
+              *MW_AT(unsigned short, gam->blue, 128) > 32000);
         if (gam) XRRFreeGamma(gam);
         XRRPanning *__single pan = ((XRRPanning *__single)(XRRGetPanning(d, r2, crtc)));
         CHECK(pan && pan->width == 0 && pan->height == 0 &&
@@ -137,7 +143,7 @@ int main(void)
             XRRFreePanning(pan);
         }
         int nprop = -1;
-        Atom *props = XRRListOutputProperties(d, ((RROutput *__unsafe_indexable)(r2->outputs))[0], &nprop);
+        Atom *props = XRRListOutputProperties(d, *MW_AT(RROutput, r2->outputs, 0), &nprop);
         CHECK(nprop == 0);
         if (props) XFree(props);
         CHECK(XRRQueryOutputProperty(d, r2->outputs[0],
@@ -151,4 +157,4 @@ int main(void)
 
     XCloseDisplay(d);
     return mw_test_done();
- }}
+}
