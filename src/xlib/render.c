@@ -43,21 +43,17 @@
  * bounded by the request length. */
 #define REQ_VIEW(type, b, len) ({ \
     const type *__single __r = NULL; \
-    __unsafe { if ((len) >= sizeof(type)) __r = (const type *)(const void *)(b); } \
+    if ((len) >= sizeof(type)) __r = MW_FORGE_PTR(const type *, b); \
     __r; })
 
 /* Forged-pointer cast helper for checked Render paths. */
-#define RENDER_FORGE(type, p) \
-    ({ type *__single __r; \
-       __unsafe { __r = __unsafe_forge_single(type *, (void *)(uintptr_t)(p)); } \
-       __r; })
+#define RENDER_FORGE(type, p) MW_FORGE_PTR(type *, p)
 
-__unsafe static const unsigned char *req_payload(const unsigned char *b,
-                                                 size_t len, size_t off)
+static const unsigned char *_Nullable req_payload(const unsigned char *b,
+                                        size_t len, size_t off)
 {
     if (off > len) return NULL;
-    return __unsafe_forge_single(const unsigned char *,
-        ((const unsigned char *__unsafe_indexable)b) + off);
+    return MW_AT(const unsigned char, b, off);
 }
 
 /* Packed little-endian wire byte accessor for Render request arrays. */
@@ -1483,8 +1479,9 @@ static void req_create_picture(Display *d, const unsigned char *b, size_t len)
                 (unsigned long)r->pid, (unsigned long)r->drawable,
                 (void *)mw_window(d, r->drawable),
                 (void *)mw_pixmap(d, r->drawable));
-    apply_values(p, r->mask, req_payload(b, len, sz_xRenderCreatePictureReq),
-                 len - sz_xRenderCreatePictureReq);
+    const unsigned char *payload = req_payload(b, len, sz_xRenderCreatePictureReq);
+    if (!payload) return;
+    apply_values(p, r->mask, payload, len - sz_xRenderCreatePictureReq);
  }
 
 static void req_change_picture(Display *d, const unsigned char *b, size_t len)
@@ -1493,8 +1490,9 @@ static void req_change_picture(Display *d, const unsigned char *b, size_t len)
     if (!r) return;
     MwRenderPicture *__single p = ((MwRenderPicture *__single)(pic(d, r->picture)));
     if (!p) return;
-    apply_values(p, r->mask, req_payload(b, len, sz_xRenderChangePictureReq),
-                 len - sz_xRenderChangePictureReq);
+    const unsigned char *payload = req_payload(b, len, sz_xRenderChangePictureReq);
+    if (!payload) return;
+    apply_values(p, r->mask, payload, len - sz_xRenderChangePictureReq);
  }
 
 static void req_free_picture(Display *d, const unsigned char *b, size_t len)
@@ -1585,8 +1583,9 @@ static void req_create_linear(Display *d, const unsigned char *b, size_t len)
     MwRenderPicture *__single p = ((MwRenderPicture *__single)(new_picture(d, r->pid, FMT_ARGB32, PK_LINEAR)));
     if (!p) return;
     p->p1 = r->p1; p->p2 = r->p2;
-    parse_stops(p, req_payload(b, len, sz_xRenderCreateLinearGradientReq), r->nStops,
-                len - sz_xRenderCreateLinearGradientReq);
+    const unsigned char *payload = req_payload(b, len, sz_xRenderCreateLinearGradientReq);
+    if (!payload) return;
+    parse_stops(p, payload, r->nStops, len - sz_xRenderCreateLinearGradientReq);
  }
 
 static void req_create_radial(Display *d, const unsigned char *b, size_t len)
@@ -1597,8 +1596,9 @@ static void req_create_radial(Display *d, const unsigned char *b, size_t len)
     if (!p) return;
     p->inner = r->inner; p->outer = r->outer;
     p->inner_radius = r->inner_radius; p->outer_radius = r->outer_radius;
-    parse_stops(p, req_payload(b, len, sz_xRenderCreateRadialGradientReq), r->nStops,
-                len - sz_xRenderCreateRadialGradientReq);
+    const unsigned char *payload = req_payload(b, len, sz_xRenderCreateRadialGradientReq);
+    if (!payload) return;
+    parse_stops(p, payload, r->nStops, len - sz_xRenderCreateRadialGradientReq);
  }
 
 static void req_create_conical(Display *d, const unsigned char *b, size_t len)
@@ -1608,8 +1608,9 @@ static void req_create_conical(Display *d, const unsigned char *b, size_t len)
     MwRenderPicture *__single p = ((MwRenderPicture *__single)(new_picture(d, r->pid, FMT_ARGB32, PK_CONICAL)));
     if (!p) return;
     p->center = r->center; p->angle = r->angle;
-    parse_stops(p, req_payload(b, len, sz_xRenderCreateConicalGradientReq), r->nStops,
-                len - sz_xRenderCreateConicalGradientReq);
+    const unsigned char *payload = req_payload(b, len, sz_xRenderCreateConicalGradientReq);
+    if (!payload) return;
+    parse_stops(p, payload, r->nStops, len - sz_xRenderCreateConicalGradientReq);
  }
 
 static void req_set_transform(Display *d, const unsigned char *b, size_t len)
