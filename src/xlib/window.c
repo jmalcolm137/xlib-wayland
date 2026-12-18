@@ -318,12 +318,12 @@ MwWindow *mw_create_window(Display *d, Window parent, int x, int y, int w, int h
         }
         if (par && (par->event_mask & SubstructureNotifyMask)) {
             XCreateWindowEvent ce;
-            mw_memset(&ce, 0, sizeof ce);
+            memset(&ce, 0, sizeof ce);
             ce.type = CreateNotify; ce.display = d; ce.parent = par->id;
             ce.window = win->id; ce.x = x; ce.y = y;
             ce.width = w; ce.height = h; ce.border_width = border_width;
             ce.override_redirect = win->override_redirect;
-            mw_put_event(d, (XEvent *)&ce);
+            mw_put_event(d, MW_FORGE_PTR(XEvent *, &ce));
         }
     }
     return win;
@@ -373,7 +373,7 @@ void mw_destroy_window(Display *d, MwWindow *win)
 /* `top` is the window XDestroyWindow named; the rest are its inferiors.
  * Tree teardown also assembles FocusOut/DestroyNotify XEvent union records. */
 static void destroy_tree(Display *d, MwWindow *win, bool top)
-{__unsafe { 
+{
     if (!win) return;
     if (MW_TRACE())
         fprintf(stderr, "MW: destroy 0x%lx override=%d toplevel=%d\n",
@@ -459,17 +459,17 @@ static void destroy_tree(Display *d, MwWindow *win, bool top)
     MwWindow *__single par = ((MwWindow *__single)(win->parent));
     if (par && (par->event_mask & SubstructureNotifyMask)) {
         XDestroyWindowEvent de;
-        mw_memset(&de, 0, sizeof de);
+        memset(&de, 0, sizeof de);
         de.type = DestroyNotify; de.display = d; de.event = par->id;
         de.window = win->id;
-        mw_put_event(d, (XEvent *)&de);
+        mw_put_event(d, MW_FORGE_PTR(XEvent *, &de));
     }
     if (win->event_mask & StructureNotifyMask) {
         XDestroyWindowEvent de;
-        mw_memset(&de, 0, sizeof de);
+        memset(&de, 0, sizeof de);
         de.type = DestroyNotify; de.display = d; de.event = win->id;
         de.window = win->id;
-        mw_put_event(d, (XEvent *)&de);
+        mw_put_event(d, MW_FORGE_PTR(XEvent *, &de));
     }
 
     unlink_child(win);
@@ -482,7 +482,7 @@ static void destroy_tree(Display *d, MwWindow *win, bool top)
     if (win->has_shape) pixman_region32_fini(&win->shape);
     mw_unregister(d, win->id);
     free(win);
- }}
+ }
 
 /* Move the keyboard focus, reporting it with FocusOut / FocusIn as the X
  * server does; publishing the typed FocusChangeEvent as XEvent is the

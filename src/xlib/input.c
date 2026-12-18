@@ -21,13 +21,13 @@
 /* Wayland surfaces carry a type-erased MwWindow user-data pointer; restore
  * the concrete window type at this audited callback boundary. */
 MwWindow *mw_input_window_for_surface(Display *d, struct wl_surface *s)
-{__unsafe { 
+{
     if (!s) return NULL;
-    MwWindow *__single w = ((MwWindow *__single)(wl_surface_get_user_data(s)));
+    MwWindow *__single w = MW_FORGE_PTR(MwWindow *, wl_surface_get_user_data(s));
     if (w && w->d == d && w->tl && w->tl->surface == s)
         return w;
     return NULL;
- }}
+ }
 
 /* The core state of the keyboard: all eight modifiers (Lock, Num Lock and
  * AltGr included, which X clients see in event state) and the group. */

@@ -124,18 +124,18 @@ bool mw_grow(void *_Unchecked *ptr, size_t *cap, size_t need, size_t elem_size)
 
 void mw_send_selection_notify(Display *d, Window requestor, Atom selection,
                               Atom target, Atom property, Time time)
-{__unsafe {
-    XEvent ev;
-    memset(&ev, 0, sizeof ev);
-    ev.xselection.type = SelectionNotify;
-    ev.xselection.display = d;
-    ev.xselection.requestor = requestor;
-    ev.xselection.selection = selection;
-    ev.xselection.target = target;
-    ev.xselection.property = property;
-    ev.xselection.time = time;
-    mw_put_event(d, &ev);
-}}
+{
+    XSelectionEvent se;
+    memset(&se, 0, sizeof se);
+    se.type = SelectionNotify;
+    se.display = d;
+    se.requestor = requestor;
+    se.selection = selection;
+    se.target = target;
+    se.property = property;
+    se.time = time;
+    mw_put_event(d, MW_FORGE_PTR(XEvent *, &se));
+ }
 
 /* ------------------------------------------------- Wayland string sanitiser */
 
