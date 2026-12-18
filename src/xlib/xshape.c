@@ -55,7 +55,7 @@ void mw_shape_combine_rectangles(Display *d, Window dest, int kind, int x_off,
 
 void mw_shape_combine_mask(Display *d, Window dest, int kind, int x_off, int y_off,
                        Pixmap src, int op)
-{__unsafe {
+{
     MwWindow *__single w = ((MwWindow *__single)(mw_window(d, dest)));
     if (!w) return;
     if (kind != ShapeBounding && kind != ShapeClip) return;
@@ -73,27 +73,28 @@ void mw_shape_combine_mask(Display *d, Window dest, int kind, int x_off, int y_o
     mw_surface_flush(pm->surface);
     int pw = mw_surface_width(pm->surface);
     int ph = mw_surface_height(pm->surface);
-    const uint32_t *__single px = ((const uint32_t *__single)((const uint32_t *)mw_surface_data(pm->surface)));
+    const uint32_t *__single px = MW_FORGE_PTR(const uint32_t *, mw_surface_data(pm->surface));
     int stride = mw_surface_stride(pm->surface) / 4;
     if (!px || pw <= 0 || ph <= 0 || stride <= 0) return;
 
-    XRectangle *__single rects = ((XRectangle *__single)(NULL));
+    XRectangle *__single rects = NULL;
     size_t nrects = 0, cap = 0;
     for (int y = 0; y < ph; y++) {
-        const uint32_t *row = ((const uint32_t *)mw_forge((( (const uint32_t *__unsafe_indexable)(px)) + ((size_t)y * (size_t)stride))));
+        const uint32_t *__single row = MW_AT(const uint32_t, px, (size_t)y * (size_t)stride);
         int x = 0;
         while (x < pw) {
-            if (((const uint32_t *__unsafe_indexable)(row))[x] & 1u) {
+            if (*MW_AT(const uint32_t, row, (size_t)x) & 1u) {
                 int x0 = x;
-                while (x < pw && (((const uint32_t *__unsafe_indexable)(row))[x] & 1u)) x++;
+                while (x < pw && (*MW_AT(const uint32_t, row, (size_t)x) & 1u)) x++;
                 if (!MW_GROW(rects, cap, nrects + 1)) {
                     free(rects);
                     return;
                 }
-                ((XRectangle *__unsafe_indexable)(rects))[nrects].x = (short)x0;
-                ((XRectangle *__unsafe_indexable)(rects))[nrects].y = (short)y;
-                ((XRectangle *__unsafe_indexable)(rects))[nrects].width = (unsigned short)(x - x0);
-                ((XRectangle *__unsafe_indexable)(rects))[nrects].height = 1;
+                XRectangle *ri = MW_AT(XRectangle, rects, nrects);
+                ri->x = (short)x0;
+                ri->y = (short)y;
+                ri->width = (unsigned short)(x - x0);
+                ri->height = 1;
                 nrects++;
             } else {
                 x++;
@@ -103,23 +104,25 @@ void mw_shape_combine_mask(Display *d, Window dest, int kind, int x_off, int y_o
     mw_shape_combine_rectangles(d, dest, kind, x_off, y_off,
                                 rects, (int)nrects, op, YXBanded);
     free(rects);
-}}
+}
 
 void mw_shape_combine_shape(Display *d, Window dest, int kind, int x_off, int y_off,
                         Window src, int src_kind, int op)
-{__unsafe {
+{
     (void)src_kind;
     MwWindow *s = mw_window(d, src);
     if (s && s->has_shape) {
         int n = 0;
         pixman_box32_t *__single boxes = ((pixman_box32_t *__single)(pixman_region32_rectangles(&s->shape, &n)));
-        XRectangle *__single rects = ((XRectangle *__single)(n > 0 ? malloc((size_t)n * sizeof *rects) : NULL));
+        XRectangle *__single rects = n > 0 ? MW_FORGE_PTR(XRectangle *, malloc((size_t)n * sizeof *rects)) : NULL;
         if (n > 0 && !rects) return;
         for (int i = 0; i < n; i++) {
-            ((XRectangle *__unsafe_indexable)(rects))[i].x = (short)((pixman_box32_t *__unsafe_indexable)(boxes))[i].x1;
-            ((XRectangle *__unsafe_indexable)(rects))[i].y = (short)((pixman_box32_t *__unsafe_indexable)(boxes))[i].y1;
-            ((XRectangle *__unsafe_indexable)(rects))[i].width = (unsigned short)(((pixman_box32_t *__unsafe_indexable)(boxes))[i].x2 - ((pixman_box32_t *__unsafe_indexable)(boxes))[i].x1);
-            ((XRectangle *__unsafe_indexable)(rects))[i].height = (unsigned short)(((pixman_box32_t *__unsafe_indexable)(boxes))[i].y2 - ((pixman_box32_t *__unsafe_indexable)(boxes))[i].y1);
+            const pixman_box32_t *box = MW_AT(const pixman_box32_t, boxes, (size_t)i);
+            XRectangle *ri = MW_AT(XRectangle, rects, (size_t)i);
+            ri->x = (short)box->x1;
+            ri->y = (short)box->y1;
+            ri->width = (unsigned short)(box->x2 - box->x1);
+            ri->height = (unsigned short)(box->y2 - box->y1);
         }
         mw_shape_combine_rectangles(d, dest, kind, x_off, y_off, rects, n, op, YXBanded);
         free(rects);
@@ -128,7 +131,7 @@ void mw_shape_combine_shape(Display *d, Window dest, int kind, int x_off, int y_
     XRectangle box = { (short)x_off, (short)y_off,
                        (unsigned short)(s ? s->w : 0), (unsigned short)(s ? s->h : 0) };
     mw_shape_combine_rectangles(d, dest, kind, 0, 0, &box, 1, op, 0);
-}}
+}
 
 void mw_shape_offset_shape(Display *d, Window dest, int kind, int x_off, int y_off)
 {
@@ -169,9 +172,9 @@ Status mw_shape_query_extents(Display *d, Window w, Bool *bounding_shaped,
     return 1;
 }
 
-XRectangle *mw_shape_get_rectangles(Display *d, Window w, int kind, int *count,
+XRectangle *_Nullable mw_shape_get_rectangles(Display *d, Window w, int kind, int *count,
                                 int *ordering)
-{__unsafe {
+{
     (void)kind;
     MwWindow *win = mw_window(d, w);
     if (count) *count = 0;
@@ -184,15 +187,17 @@ XRectangle *mw_shape_get_rectangles(Display *d, Window w, int kind, int *count,
     else pixman_region32_init_rect(&reg, 0, 0, (unsigned)win->w, (unsigned)win->h);
     int n = 0;
     pixman_box32_t *__single boxes = ((pixman_box32_t *__single)(pixman_region32_rectangles(&reg, &n)));
-    XRectangle *__single out = ((XRectangle *__single)(n ? malloc(sizeof(XRectangle) * n) : NULL));
+    XRectangle *__single out = n ? MW_FORGE_PTR(XRectangle *, malloc(sizeof(XRectangle) * n)) : NULL;
     if (n && !out) n = 0;
     for (int i = 0; i < n; i++) {
-        ((XRectangle *__unsafe_indexable)(out))[i].x = (short)((pixman_box32_t *__unsafe_indexable)(boxes))[i].x1;
-        ((XRectangle *__unsafe_indexable)(out))[i].y = (short)((pixman_box32_t *__unsafe_indexable)(boxes))[i].y1;
-        ((XRectangle *__unsafe_indexable)(out))[i].width = (unsigned short)(((pixman_box32_t *__unsafe_indexable)(boxes))[i].x2 - ((pixman_box32_t *__unsafe_indexable)(boxes))[i].x1);
-        ((XRectangle *__unsafe_indexable)(out))[i].height = (unsigned short)(((pixman_box32_t *__unsafe_indexable)(boxes))[i].y2 - ((pixman_box32_t *__unsafe_indexable)(boxes))[i].y1);
+        const pixman_box32_t *box = MW_AT(const pixman_box32_t, boxes, (size_t)i);
+        XRectangle *ri = MW_AT(XRectangle, out, (size_t)i);
+        ri->x = (short)box->x1;
+        ri->y = (short)box->y1;
+        ri->width = (unsigned short)(box->x2 - box->x1);
+        ri->height = (unsigned short)(box->y2 - box->y1);
     }
     if (count) *count = n;
     pixman_region32_fini(&reg);
     return out;
-}}
+}

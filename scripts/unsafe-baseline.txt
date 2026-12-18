@@ -14,7 +14,6 @@
    3 src/xlib/xi2.c
    3 src/xlib/xkb.c
    1 src/xlib/xresources.c
-   3 src/xlib/xshape.c
    1 src/xlib/xtcompat.c
    3 src/xrandr/xrandr.c
    1 tests/clip_wl.c

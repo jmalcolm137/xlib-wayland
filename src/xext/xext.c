@@ -192,7 +192,7 @@ Status XShapeQueryExtents(Display *dpy, Window w, Bool *bounding_shaped,
                                   clip_shaped, xcs, ycs, wcs, hcs);
 }
 
-XRectangle *XShapeGetRectangles(Display *dpy, Window w, int kind, int *count,
+XRectangle *_Nullable XShapeGetRectangles(Display *dpy, Window w, int kind, int *count,
                                 int *ordering)
 { return mw_shape_get_rectangles(dpy, w, kind, count, ordering); }
 

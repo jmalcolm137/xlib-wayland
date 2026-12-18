@@ -108,7 +108,7 @@ MW_EXPORT Status      mw_shape_query_extents(Display *d, Window w, Bool *boundin
                                              unsigned int *hbs, Bool *clip_shaped,
                                              int *xcs, int *ycs, unsigned int *wcs,
                                              unsigned int *hcs);
-MW_EXPORT XRectangle *mw_shape_get_rectangles(Display *d, Window w, int kind,
+MW_EXPORT XRectangle *_Nullable mw_shape_get_rectangles(Display *d, Window w, int kind,
                                               int *count, int *ordering);
 
 /* Xinerama / RandR output bridge */
