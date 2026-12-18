@@ -666,102 +666,88 @@ XrmPutStringResource(XrmDatabase _Nullable *pdb, _Xconst char *__null_terminated
  * NUL-terminated string and advances *pp past the consumed input. */
 /* Parses continuation/escape lines with raw input-pointer advancement and a
  * growable malloc byte buffer. */
-static char *
+static char *_Nullable
 read_logical_line(const char **pp)
-{__unsafe { 
-    const char *__single p = mw_cstr(*pp);
-    size_t cap = 128;
-    size_t len = 0;
-    char *__single b = mw_cstr((char *)malloc(cap));
-
+{
+    const char *__bidi_indexable p = __null_terminated_to_indexable(*pp);
+    size_t cap = 128, len = 0, i = 0;
+    char *__single _Nullable b = malloc(cap);
     if (!b) {
-        *pp = ((const char *)mw_forge((( (const char *__unsafe_indexable)(p)) + (strlen(p)))));
+        *pp = MW_FORGE_PTR(const char *__null_terminated, (uintptr_t)*pp + i);
         return NULL;
     }
-
     for (;;) {
-        unsigned char c = (unsigned char)*p;
-        if (c == '\0')
-            break;
-        if (c == '\n') {
-            ({ const char * __mw_old = (p); (p) = ((const char *)mw_forge((( (const char *__unsafe_indexable)(p)) + (1)))); __mw_old; });
-            break;
-        }
-        if (c == '\r') {
-            ({ const char * __mw_old = (p); (p) = ((const char *)mw_forge((( (const char *__unsafe_indexable)(p)) + (1)))); __mw_old; });
-            continue;
-        }
+        unsigned char c = (unsigned char)p[i];
+        if (c == '\0') break;
+        if (c == '\n') { i++; break; }
+        if (c == '\r') { i++; continue; }
         if (c == '\\') {
-            if (((const char *__unsafe_indexable)(p))[1] == '\n') {
-                (p = ((const char *)mw_forge((( (const char *__unsafe_indexable)(p)) + (2)))));
-                while (*p == ' ' || *p == '\t')
-                    ({ const char * __mw_old = (p); (p) = ((const char *)mw_forge((( (const char *__unsafe_indexable)(p)) + (1)))); __mw_old; });
+            if (p[i + 1] == '\n') {
+                i += 2;
+                while (p[i] == ' ' || p[i] == '\t') i++;
                 continue;
             }
-            if (((const char *__unsafe_indexable)(p))[1] == '\r' && ((const char *__unsafe_indexable)(p))[2] == '\n') {
-                (p = ((const char *)mw_forge((( (const char *__unsafe_indexable)(p)) + (3)))));
-                while (*p == ' ' || *p == '\t')
-                    ({ const char * __mw_old = (p); (p) = ((const char *)mw_forge((( (const char *__unsafe_indexable)(p)) + (1)))); __mw_old; });
+            if (p[i + 1] == '\r' && p[i + 2] == '\n') {
+                i += 3;
+                while (p[i] == ' ' || p[i] == '\t') i++;
                 continue;
             }
         }
         if (len + 2 > cap) {
             size_t ncap = cap * 2;
-            char *__single nb = mw_cstr((char *)realloc(b, ncap));
+            char *__single nb = realloc(b, ncap);
             if (!nb) {
                 free(b);
-                *pp = p;
+                *pp = MW_FORGE_PTR(const char *__null_terminated, (uintptr_t)*pp + i);
                 return NULL;
             }
             b = nb;
             cap = ncap;
         }
-        ((char *__unsafe_indexable)(b))[len++] = (char)c;
-        ({ const char * __mw_old = (p); (p) = ((const char *)mw_forge((( (const char *__unsafe_indexable)(p)) + (1)))); __mw_old; });
+        *MW_AT(char, b, len++) = (char)c;
+        i++;
     }
-    ((char *__unsafe_indexable)(b))[len] = '\0';
-    *pp = p;
+    *MW_AT(char, b, len) = '\0';
+    *pp = MW_FORGE_PTR(const char *__null_terminated, (uintptr_t)*pp + i);
     return b;
- }}
+}
 
 /* Process backslash escapes in a value in place; returns the same pointer. */
 /* Escape expansion with in-place raw read/write character pointers. */
 static char *
-unescape_inplace(char *s)
-{__unsafe { 
-    char *__single r = mw_cstr(s);
-    char *__single w = mw_cstr(s);
-
-    while (*r) {
-        if (*r == '\\') {
-            ({ char * __mw_old = (r); (r) = ((char *)mw_forge((( (char *__unsafe_indexable)(r)) + (1)))); __mw_old; });
-            if (*r == 'n') {
-                *(({ char *__mw_old = (w); (w) = ((char *)mw_forge((( (char *__unsafe_indexable)(w)) + (1)))); __mw_old; })) = '\n';
-                ({ char * __mw_old = (r); (r) = ((char *)mw_forge((( (char *__unsafe_indexable)(r)) + (1)))); __mw_old; });
-            } else if (*r == '\\') {
-                *(({ char *__mw_old = (w); (w) = ((char *)mw_forge((( (char *__unsafe_indexable)(w)) + (1)))); __mw_old; })) = '\\';
-                ({ char * __mw_old = (r); (r) = ((char *)mw_forge((( (char *__unsafe_indexable)(r)) + (1)))); __mw_old; });
-            } else if (*r >= '0' && *r <= '7') {
-                int v = 0;
-                int k = 0;
-                while (k < 3 && *r >= '0' && *r <= '7') {
-                    v = v * 8 + (*r - '0');
-                    ({ char * __mw_old = (r); (r) = ((char *)mw_forge((( (char *__unsafe_indexable)(r)) + (1)))); __mw_old; });
+unescape_inplace(char *__null_terminated s)
+{
+    char *__bidi_indexable p = __null_terminated_to_indexable(s);
+    size_t r = 0, w = 0;
+    while (p[r]) {
+        if (p[r] == '\\') {
+            r++;
+            if (p[r] == 'n') {
+                p[w++] = '\n';
+                r++;
+            } else if (p[r] == '\\') {
+                p[w++] = '\\';
+                r++;
+            } else if (p[r] >= '0' && p[r] <= '7') {
+                int v = 0, k = 0;
+                while (k < 3 && p[r] >= '0' && p[r] <= '7') {
+                    v = v * 8 + (p[r] - '0');
+                    r++;
                     k++;
                 }
-                *(({ char *__mw_old = (w); (w) = ((char *)mw_forge((( (char *__unsafe_indexable)(w)) + (1)))); __mw_old; })) = (char)v;
-            } else if (*r == '\0') {
+                p[w++] = (char)v;
+            } else if (p[r] == '\0') {
                 break;
             } else {
-                *(({ char *__mw_old = (w); (w) = ((char *)mw_forge((( (char *__unsafe_indexable)(w)) + (1)))); __mw_old; })) = *(({ char *__mw_old = (r); (r) = ((char *)mw_forge((( (char *__unsafe_indexable)(r)) + (1)))); __mw_old; }));
+                p[w++] = p[r++];
             }
         } else {
-            *(({ char *__mw_old = (w); (w) = ((char *)mw_forge((( (char *__unsafe_indexable)(w)) + (1)))); __mw_old; })) = *(({ char *__mw_old = (r); (r) = ((char *)mw_forge((( (char *__unsafe_indexable)(r)) + (1)))); __mw_old; }));
+            p[w++] = p[r++];
         }
     }
-    *w = '\0';
-    return s;
- }}
+    p[w] = '\0';
+    return MW_FORGE_PTR(char *, s);
+}
 
 /* Destructive resource-line tokenizer using strchr/pointer trimming. */
 static void
