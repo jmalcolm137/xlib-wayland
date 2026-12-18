@@ -18,7 +18,6 @@
    3 src/xlib/utf8.h
    1 src/xlib/util.c
    3 src/xlib/xcursor_io.h
-   1 src/xlib/xftbridge.c
    3 src/xlib/xi2.c
    3 src/xlib/xkb.c
    1 src/xlib/xresources.c

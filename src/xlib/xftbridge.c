@@ -7,28 +7,22 @@
 
 #include <stdlib.h>
 
-/* Xft bridge APIs carry opaque font handles as void *; restore MwFont *. */
-__unsafe static MwFont *xft_font_ptr(const void *font)
-{
-    return (MwFont *)font;
-}
-
 void *_Nullable mw_xft_font_open(const void *fc_pattern, int pixel_size_hint, int antialias)
 {  return mw_font_create_fc(fc_pattern, pixel_size_hint, antialias);  }
 
-void mw_xft_font_close(void *font) {  mw_font_destroy(xft_font_ptr(font));  }
+void mw_xft_font_close(void *font) {  mw_font_destroy(MW_FORGE_PTR(MwFont *, font));  }
 
-int mw_xft_ascent(const void *font)      {  return mw_font_ascent(xft_font_ptr(font));  }
-int mw_xft_descent(const void *font)     {  return mw_font_descent(xft_font_ptr(font));  }
-int mw_xft_max_advance(const void *font) {  return mw_font_max_width(xft_font_ptr(font));  }
+int mw_xft_ascent(const void *font)      {  return mw_font_ascent(MW_FORGE_PTR(MwFont *, font));  }
+int mw_xft_descent(const void *font)     {  return mw_font_descent(MW_FORGE_PTR(MwFont *, font));  }
+int mw_xft_max_advance(const void *font) {  return mw_font_max_width(MW_FORGE_PTR(MwFont *, font));  }
 int mw_xft_char_width(const void *font, unsigned int ucs4)
-{  return mw_font_char_width(xft_font_ptr(font), ucs4);  }
+{  return mw_font_char_width(MW_FORGE_PTR(MwFont *, font), ucs4);  }
 int mw_xft_text_width(const void *font,
                       const char *__sized_by(len) utf8, int len)
-{  return mw_font_text_width_utf8(xft_font_ptr(font), utf8, len);  }
+{  return mw_font_text_width_utf8(MW_FORGE_PTR(MwFont *, font), utf8, len);  }
 unsigned int mw_xft_char_index(const void *font, unsigned int ucs4)
-{  return (unsigned int)mw_font_char_index(xft_font_ptr(font), ucs4);  }
-void *_Nullable mw_xft_face(const void *font) {  return mw_font_ft_face(xft_font_ptr(font));  }
+{  return (unsigned int)mw_font_char_index(MW_FORGE_PTR(MwFont *, font), ucs4);  }
+void *_Nullable mw_xft_face(const void *font) {  return mw_font_ft_face(MW_FORGE_PTR(MwFont *, font));  }
 
 static MwCanvas *_Nullable xft_canvas(Display *dpy, Drawable dr,
                                       const XRectangle *_Nullable clip, int nclip)
@@ -60,7 +54,7 @@ void mw_xft_draw_utf8(Display *dpy, Drawable dr, void *font, int x, int y,
     MwCanvas *__single c = ((MwCanvas *__single)(xft_canvas(dpy, dr, clip, nclip)));
     if (!c) return;
     mw_set_source_argb(c, argb);
-    mw_show_utf8(c, xft_font_ptr(font), utf8, len, x, y);
+    mw_show_utf8(c, MW_FORGE_PTR(MwFont *, font), utf8, len, x, y);
     mw_canvas_end(c);
     xft_damage(dpy, dr);
  }
@@ -94,7 +88,7 @@ void mw_xft_draw_glyphs(Display *dpy, Drawable dr, void *font,
     MwCanvas *__single c = ((MwCanvas *__single)(xft_canvas(dpy, dr, clip, nclip)));
     if (!c) return;
     mw_set_source_argb(c, argb);
-    mw_show_glyphs(c, xft_font_ptr(font), glyphs, xs, ys, n);
+    mw_show_glyphs(c, MW_FORGE_PTR(MwFont *, font), glyphs, xs, ys, n);
     mw_canvas_end(c);
     xft_damage(dpy, dr);
  }
