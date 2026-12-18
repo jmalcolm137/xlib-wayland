@@ -39,7 +39,6 @@
    1 tests/test_props.c
    1 tests/test_repeat.c
    7 tests/test_security.c
-   1 tests/test_session.c
    1 tests/test_wheel.c
    3 tests/test_xcursor_xft.c
    1 tests/test_xext.c
@@ -48,7 +47,6 @@
    1 tests/test_xftrender.c
    1 tests/test_xi2_events.c
    1 tests/test_xi2_touch.c
-   1 tests/test_xinerama.c
    1 tests/test_xrandr.c
    1 tests/test_xutil.c
    2 tools/hc.h

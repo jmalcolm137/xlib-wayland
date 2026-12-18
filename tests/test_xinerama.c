@@ -14,8 +14,8 @@
 #include <unistd.h>
 
 int main(void)
-{__unsafe { 
-    setbuf(stdout, NULL);
+{
+
     Display *__single d = ((Display *__single)(XOpenDisplay(NULL)));
     if (!d) { fprintf(stderr, "test_xinerama: no display\n"); return 77;  /* skipped: no display */ }
 
@@ -30,13 +30,15 @@ int main(void)
     int rw = XDisplayWidth(d, XDefaultScreen(d));
     int rh = XDisplayHeight(d, XDefaultScreen(d));
 
-    int ok = ext && ver && active && n >= 1 && s &&
-             ((XineramaScreenInfo *__unsafe_indexable)(s))[0].width == rw && ((XineramaScreenInfo *__unsafe_indexable)(s))[0].height == rh &&
-             ((XineramaScreenInfo *__unsafe_indexable)(s))[0].x_org == 0 && ((XineramaScreenInfo *__unsafe_indexable)(s))[0].y_org == 0;
+    XineramaScreenInfo *s0 = s ? MW_AT(XineramaScreenInfo, s, 0) : NULL;
+    int ok = ext && ver && active && n >= 1 && s0 &&
+             s0->width == rw && s0->height == rh &&
+             s0->x_org == 0 && s0->y_org == 0;
 
     /* The older PanoramiX calls describe the same screen. */
     Window root = XDefaultRootWindow(d);
-    XPanoramiXInfo *__single pi = ((XPanoramiXInfo *__single)(XPanoramiXAllocInfo()));
+    XPanoramiXInfo *__single _Nullable pi_raw = XPanoramiXAllocInfo();
+    XPanoramiXInfo *pi = pi_raw ? MW_FORGE_PTR(XPanoramiXInfo *, pi_raw) : NULL;
     ok = ok && pi && XPanoramiXQueryExtension(d, &eb, &er) &&
          XPanoramiXGetState(d, root, pi) && pi->State &&
          XPanoramiXGetScreenCount(d, root, pi) && pi->ScreenCount == n &&
@@ -46,8 +48,8 @@ int main(void)
 
     printf("XINERAMA:ext=%d ver=%d.%d active=%d n=%d screen0=%dx%d+%d+%d root=%dx%d\n",
            ext, maj, min, active, n,
-           s ? ((XineramaScreenInfo *__unsafe_indexable)(s))[0].width : 0, s ? ((XineramaScreenInfo *__unsafe_indexable)(s))[0].height : 0,
-           s ? ((XineramaScreenInfo *__unsafe_indexable)(s))[0].x_org : 0, s ? ((XineramaScreenInfo *__unsafe_indexable)(s))[0].y_org : 0, rw, rh);
+           s0 ? s0->width : 0, s0 ? s0->height : 0,
+           s0 ? s0->x_org : 0, s0 ? s0->y_org : 0, rw, rh);
     if (s) XFree(s);
     return ok ? 0 : 1;
- }}
+}

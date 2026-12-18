@@ -11,8 +11,8 @@
 #include <unistd.h>
 
 int main(void)
-{__unsafe { 
-    setbuf(stdout, NULL);
+{
+
     Display *__single d = ((Display *__single)(XOpenDisplay(NULL)));
     if (!d) { fprintf(stderr, "test_session: no display\n"); return 77;  /* skipped: no display */ }
 
@@ -26,24 +26,31 @@ int main(void)
     XMapWindow(d, w);
     XFlush(d);
     printf("SESSION:READY\n");
+    fflush(stdout);
 
     int save_got = 0, del_got = 0;
     for (int i = 0; i < 600 && !(save_got && del_got); i++) {
         while (XPending(d)) {
             XEvent e;
             XNextEvent(d, &e);
-            if (e.type != ClientMessage || e.xclient.message_type != wmproto)
-                continue;
-            if (((long *__unsafe_indexable)(e.xclient.data.l))[0] == (long)save) {
+            if (e.type != ClientMessage) continue;
+            XClientMessageEvent *ce = MW_FORGE_PTR(XClientMessageEvent *, &e);
+            if (ce->message_type != wmproto) continue;
+            long *cdata = MW_FORGE_PTR(long *, &ce->data);
+            long first = *MW_AT(long, cdata, 0);
+            if (first == (long)save) {
                 save_got = 1;
                 printf("SESSION:SAVE\n");
-            } else if (((long *__unsafe_indexable)(e.xclient.data.l))[0] == (long)del) {
+                fflush(stdout);
+            } else if (first == (long)del) {
                 del_got = 1;
                 printf("SESSION:CLOSE\n");
+                fflush(stdout);
             }
         }
         if (!(save_got && del_got)) usleep(20000);
     }
     printf("SESSION:RESULT save=%d close=%d\n", save_got, del_got);
+    fflush(stdout);
     return (save_got && del_got) ? 0 : 1;
- }}
+}
