@@ -1416,7 +1416,7 @@ MwFont *_Nullable mw_font_create_fc(const void *fcpat, int pixel_size_hint, int 
 
 /* Releases Cairo/FreeType font handles through their legacy C lifetime APIs. */
 void mw_font_destroy(MwFont *f)
-{__unsafe { 
+{
     if (!f) return;
     if (f->scaled) cairo_scaled_font_destroy(f->scaled);
     if (f->face)   cairo_font_face_destroy(f->face);
@@ -1425,7 +1425,7 @@ void mw_font_destroy(MwFont *f)
     if (f->ft && !f->ft_owned_by_cairo) FT_Done_Face(f->ft);
     pthread_mutex_unlock(&g_ft_lock);
     free(f);
- }}
+}
 
 int mw_font_ascent(const MwFont *f)    {  return f ? f->ascent : 0;  }
 int mw_font_descent(const MwFont *f)   {  return f ? f->descent : 0;  }
