@@ -363,37 +363,60 @@ int XwcTextListToTextProperty(Display *d, wchar_t **list, int count,
 
 int XwcTextPropertyToTextList(Display *d, const XTextProperty *tp,
                               wchar_t ***list, int *count)
-{__unsafe { 
+{
     if (!tp || !list || !count) return XConverterNotFound;
     if (tp->format != 8 && tp->nitems) return XConverterNotFound;
     bool utf8 = d && tp->encoding == XInternAtom(d, "UTF8_STRING", True);
     /* NUL-separated, and the last string need not end in a NUL (WM_NAME as
      * XStoreName writes it). */
     int n = 1;
-    for (unsigned long i = 0; i < tp->nitems; i++) if (((unsigned char *__unsafe_indexable)(tp->value))[i] == 0) n++;
-    wchar_t **__single v = ((wchar_t **__single)(calloc((size_t)n + 1, sizeof(wchar_t *))));
+    for (unsigned long i = 0; i < tp->nitems; i++)
+        if (*MW_AT(const unsigned char, tp->value, i) == 0) n++;
+    wchar_t *_Nullable *__single _Nullable v =
+        calloc((size_t)n + 1, sizeof(wchar_t *));
     if (!v) return XNoMemory;
     int i = 0;
     unsigned long start = 0;
     for (unsigned long k = 0; k <= tp->nitems; k++) {
-        if (k < tp->nitems && ((unsigned char *__unsafe_indexable)(tp->value))[k] != 0) continue;
+        if (k < tp->nitems &&
+            *MW_AT(const unsigned char, tp->value, k) != 0) continue;
         if (k == tp->nitems && start == k && k != 0) break;   /* ended in NUL */
-        const char *p = ((const char *)mw_forge((( (const char *__unsafe_indexable)((const char *)tp->value)) + (start))));
-        const char *end = ((const char *)mw_forge((( (const char *__unsafe_indexable)((const char *)tp->value)) + (k))));
-        wchar_t *__single w = ((wchar_t *__single)(calloc((size_t)(k - start) + 1, sizeof(wchar_t))));
-        if (!w) { XwcFreeStringList(v); return XNoMemory; }
+        wchar_t *__single _Nullable w =
+            calloc((size_t)(k - start) + 1, sizeof(wchar_t));
+        if (!w) {
+            for (int q = 0; q < i; q++)
+                free(*MW_AT(wchar_t *, v, (size_t)q));
+            free(v);
+            return XNoMemory;
+        }
+        size_t off = start;
         int j = 0;
-        while (p < end)
-            ((wchar_t *__unsafe_indexable)(w))[j++] = utf8 ? (wchar_t)utf8_next_ptr(&p, end)
-                          : (wchar_t)(unsigned char)*({ const char *__mw_old = (p); (p) = ((const char *)mw_forge((( (const char *__unsafe_indexable)(p)) + (1)))); __mw_old; });      /* Latin-1 */
-        ((wchar_t * *__unsafe_indexable)(v))[i++] = w;
+        while (off < k) {
+            if (utf8) {
+                const unsigned char *__single p =
+                    MW_FORGE_PTR(const unsigned char *,
+                                 (uintptr_t)tp->value + off);
+                const unsigned char *__single end =
+                    MW_FORGE_PTR(const unsigned char *,
+                                 (uintptr_t)tp->value + k);
+                uint32_t cp = mw_utf8_next(&p, end);
+                size_t next = (size_t)((uintptr_t)p - (uintptr_t)tp->value);
+                if (next <= off) next = off + 1;
+                *MW_AT(wchar_t, w, (size_t)j++) = (wchar_t)cp;
+                off = next;
+            } else {
+                *MW_AT(wchar_t, w, (size_t)j++) = (wchar_t)(unsigned char)
+                    *MW_AT(const unsigned char, tp->value, off++);
+            }
+        }
+        *MW_AT(wchar_t *, v, (size_t)i++) = w;
         start = k + 1;
     }
-    ((wchar_t * *__unsafe_indexable)(v))[i] = NULL;
+    *MW_AT(wchar_t *_Nullable, v, (size_t)i) = NULL;
     *list = v;
     *count = i;
     return Success;
- }}
+}
 
 void XwcFreeStringList(wchar_t **__null_terminated _Nullable list)
 {
