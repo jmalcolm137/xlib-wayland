@@ -295,7 +295,7 @@ XImage *_Nullable XGetSubImage(Display *d, Drawable dr, int x, int y,
 int XPutImage(Display *d, Drawable dr, GC gc, XImage *img,
               int src_x, int src_y, int dest_x, int dest_y,
               unsigned int width, unsigned int height)
-{__unsafe { 
+{
     if (!img) return 0;
     /* As in libX11, the source rectangle is clipped to the image; a negative
      * source offset moves the destination with it.  Work in long long so the
@@ -349,16 +349,24 @@ int XPutImage(Display *d, Drawable dr, GC gc, XImage *img,
         if (cx + cw > dw) cw = dw - cx;
         if (cy + ch > dh) ch = dh - cy;
         if (cw > 0 && ch > 0) {
-            uint32_t *__single dst = ((uint32_t *__single)((uint32_t *)mw_surface_data(dsurf)));
+            uint32_t *__single dst =
+                MW_FORGE_PTR(uint32_t *, mw_surface_data(dsurf));
             int dstride = mw_surface_stride(dsurf) / 4;
             for (int j = 0; j < ch; j++) {
-                const uint32_t *__single srow = ((const uint32_t *__single)(((const uint32_t *)mw_forge((( (const uint32_t *__unsafe_indexable)(((const char *__unsafe_indexable)(img->data)) + ((size_t)(csy + j) * img->bytes_per_line))) + (csx))))));
-                uint32_t *__single drow = ((uint32_t *__single)(((uint32_t *)mw_forge((( (uint32_t *__unsafe_indexable)(((uint32_t *)mw_forge((( (uint32_t *__unsafe_indexable)(dst)) + ((size_t)(cy + j) * dstride)))))) + (cx))))));
+                const uint32_t *__single srow = MW_FORGE_PTR(const uint32_t *,
+                    (uintptr_t)img->data +
+                    (size_t)(csy + j) * (size_t)img->bytes_per_line +
+                    (size_t)csx * 4);
+                uint32_t *__single drow = MW_AT(uint32_t, dst,
+                    (size_t)(cy + j) * (size_t)dstride + (size_t)cx);
                 if (keep_alpha) {
-                    mw_memcpy(drow, srow, (size_t)cw * 4);
+                    for (int i = 0; i < cw; i++)
+                        *MW_AT(uint32_t, drow, (size_t)i) =
+                            *MW_AT(const uint32_t, srow, (size_t)i);
                 } else {
                     for (int i = 0; i < cw; i++)
-                        ((uint32_t *__unsafe_indexable)(drow))[i] = 0xff000000u | (((const uint32_t *__unsafe_indexable)(srow))[i] & 0xffffffu);
+                        *MW_AT(uint32_t, drow, (size_t)i) = 0xff000000u |
+                            (*MW_AT(const uint32_t, srow, (size_t)i) & 0xffffffu);
                 }
             }
             mw_surface_mark_dirty(dsurf);
@@ -369,13 +377,14 @@ int XPutImage(Display *d, Drawable dr, GC gc, XImage *img,
     }
 
     MwSurface *__single tmp = ((MwSurface *__single)(mw_surface_create((int)width, (int)height)));
-    uint32_t *__single td = ((uint32_t *__single)(tmp ? (uint32_t *)mw_surface_data(tmp) : NULL));
+    if (!tmp) return 0;
+    uint32_t *__single td = MW_FORGE_PTR(uint32_t *, mw_surface_data(tmp));
     if (!td) { mw_surface_destroy(tmp); return 0; }
     int tstride = mw_surface_stride(tmp) / 4;
     for (unsigned int j = 0; j < height; j++)
         for (unsigned int i = 0; i < width; i++) {
             unsigned long px = img_get_pixel(img, src_x + (int)i, src_y + (int)j);
-            ((uint32_t *__unsafe_indexable)(td))[(size_t)j * tstride + i] = onebit
+            *MW_AT(uint32_t, td, (size_t)j * (size_t)tstride + i) = onebit
                 ? (px ? fg : bg)
                 : (alpha_only ? (((uint32_t)px & 0xffu) << 24)
                               : (keep_alpha ? (uint32_t)px
@@ -391,8 +400,7 @@ int XPutImage(Display *d, Drawable dr, GC gc, XImage *img,
     MwWindow *__single win = ((MwWindow *__single)(mw_window(d, dr)));
     if (win) mw_window_damage_rect(win, dest_x, dest_y, (int)width, (int)height);
     return 1;
- }}
-
+}
 /* ---------------------------------------------------------------- pixmaps */
 
 /* Allocates/registers a pixmap object and its raster surface. */
@@ -487,61 +495,104 @@ Pixmap XCreatePixmapFromBitmapData(Display *d, Drawable dr, char *data,
 
 /* -------------------------------------------------------- XBM file I/O */
 
+/* Parse the integer following the first occurrence of key in line. */
+static bool xbm_key_value(const char *__null_terminated line _Noescape,
+                          const char *__null_terminated key _Noescape,
+                          int *out)
+{
+    const char *__bidi_indexable l = __null_terminated_to_indexable(line);
+    const char *__bidi_indexable k = __null_terminated_to_indexable(key);
+    size_t klen = strlen(key);
+    for (size_t i = 0; l[i]; i++) {
+        size_t j = 0;
+        while (j < klen && l[i + j] && l[i + j] == k[j]) j++;
+        if (j == klen) {
+            char rest[512];
+            size_t p = i + klen, r = 0;
+            while (l[p] && r + 1 < sizeof rest) rest[r++] = l[p++];
+            rest[r] = 0;
+            int v;
+            if (sscanf(rest, "%d", &v) == 1) { *out = v; return true; }
+            return false;
+        }
+    }
+    return false;
+}
+
 /* Parses legacy XBM text with raw string/pointer scans and hex conversion. */
 static int parse_xbm(_Xconst char *__null_terminated data _Noescape, int *w,
                      int *h, char *_Nullable *bits_out, int *xhot, int *yhot)
-{__unsafe { 
-    const char *__single p = mw_cstr(data);
+{
+    const char *__bidi_indexable in = __null_terminated_to_indexable(data);
     int bw = 0, bh = 0, nbytes = 0, xh = -1, yh = -1;
     /* find the _width / _height (and optional _x_hot / _y_hot) defines */
-    const char *__single l = mw_cstr(p);
-    while (l && *l) {
-        const char *__single nl = mw_cstr(strchr(l, '\n'));
-        int len = nl ? (int)(nl - l) : (int)strlen(l);
+    size_t pos = 0;
+    int more = 1;
+    while (more && in[pos]) {
+        size_t line_start = pos;
+        while (in[pos] && in[pos] != '\n') pos++;
+        size_t len = pos - line_start;
         char line[512];
-        int n = len < 511 ? len : 511;
-        mw_memcpy(line, l, n); ((char *__unsafe_indexable)(line))[n] = 0;
+        int n = len < 511 ? (int)len : 511;
+        for (int i = 0; i < n; i++) line[i] = in[line_start + (size_t)i];
+        line[n] = 0;
         int v;
-        if (sscanf(line, "#define %*s _width %d", &v) == 1 ||
-            (strstr(line, "_width") && sscanf(((char *)mw_forge((( (char *__unsafe_indexable)(strstr(line, "_width"))) + (6)))), "%d", &v) == 1))
-            bw = v;
-        else if (sscanf(line, "#define %*s _height %d", &v) == 1 ||
-                 (strstr(line, "_height") && sscanf(((char *)mw_forge((( (char *__unsafe_indexable)(strstr(line, "_height"))) + (7)))), "%d", &v) == 1))
-            bh = v;
-        else if (strstr(line, "_x_hot") && sscanf(((char *)mw_forge((( (char *__unsafe_indexable)(strstr(line, "_x_hot"))) + (6)))), "%d", &v) == 1)
-            xh = v;
-        else if (strstr(line, "_y_hot") && sscanf(((char *)mw_forge((( (char *__unsafe_indexable)(strstr(line, "_y_hot"))) + (6)))), "%d", &v) == 1)
-            yh = v;
+        if (xbm_key_value(line, "_width", &v)) bw = v;
+        else if (xbm_key_value(line, "_height", &v)) bh = v;
+        else if (xbm_key_value(line, "_x_hot", &v)) xh = v;
+        else if (xbm_key_value(line, "_y_hot", &v)) yh = v;
         (void)bits_out; (void)nbytes;
-        if (!nl) break;
-        l = ((const char *)mw_forge((( (const char *__unsafe_indexable)(nl)) + (1))));
+        if (!in[pos]) {
+            more = 0;
+        } else {
+            pos++;
+        }
     }
     if (bw <= 0 || bh <= 0 || bw > 32767 || bh > 32767) return -1;
     nbytes = (bw + 7) / 8 * bh;
-    char *__single bits = mw_v(calloc((size_t)nbytes, 1));
+    char *__single bits = calloc((size_t)nbytes, 1);
     if (!bits) return -1;
     /* collect hex bytes from the braces */
     int idx = 0;
     int in_braces = 0;
-    for (const char *__single q = mw_cstr(data); *q;
-         (q) = ((const char *)mw_forge((( (const char *__unsafe_indexable)(q)) + (1))))) {
-        if (*q == '{') { in_braces = 1; continue; }
-        if (*q == '}') { in_braces = 0; continue; }
-        if (!in_braces) continue;
-        if (((const char *__unsafe_indexable)(q))[0] == '0' && (((const char *__unsafe_indexable)(q))[1] == 'x' || ((const char *__unsafe_indexable)(q))[1] == 'X')) {
-            char *__single end = mw_cstr(NULL);
-            unsigned long byte = strtoul(q, &end, 16);
-            if (end > ((const char *)mw_forge((( (const char *__unsafe_indexable)(q)) + (2)))) && idx < nbytes) {
-                ((char *__unsafe_indexable)(bits))[idx++] = (char)(byte & 0xffu);
-                q = ((char *)mw_forge((( (char *__unsafe_indexable)(end)) - (1))));
+    pos = 0;
+    while (in[pos]) {
+        char ch = in[pos];
+        if (ch == '{') { in_braces = 1; pos++; continue; }
+        if (ch == '}') { in_braces = 0; pos++; continue; }
+        if (!in_braces) { pos++; continue; }
+        if (ch == '0' && (in[pos + 1] == 'x' || in[pos + 1] == 'X')) {
+            size_t p = pos + 2;
+            unsigned long byte = 0;
+            int any = 0;
+            while (in[p]) {
+                char c = in[p];
+                int d;
+                if (c >= '0' && c <= '9') d = c - '0';
+                else if (c >= 'a' && c <= 'f') d = c - 'a' + 10;
+                else if (c >= 'A' && c <= 'F') d = c - 'A' + 10;
+                else break;
+                if (byte > (ULONG_MAX - (unsigned long)d) / 16)
+                    byte = ULONG_MAX;
+                else
+                    byte = byte * 16 + (unsigned long)d;
+                any = 1;
+                p++;
+            }
+            if (any && idx < nbytes) {
+                *MW_AT(char, bits, (size_t)idx) = (char)(byte & 0xffu);
+                idx++;
+                pos = p;
+                continue;
             }
         }
+        pos++;
     }
     *w = bw; *h = bh; *bits_out = bits;
     if (xhot) *xhot = xh;
     if (yhot) *yhot = yh;
     return 0;
- }}
+}
 
 /* Reads a bounded XBM file into a raw byte buffer and parses it. */
 int XReadBitmapFileData(_Xconst char *__null_terminated filename, unsigned int *width,
@@ -588,9 +639,8 @@ int XReadBitmapFile(Display *d, Drawable dr, _Xconst char *filename,
 /* Writes raw bitmap pixels as legacy XBM text. */
 int XWriteBitmapFile(Display *d, _Xconst char *filename, Pixmap bitmap,
                      unsigned int width, unsigned int height, int x_hot, int y_hot)
-{__unsafe { 
-    (void)d;
-    FILE *__single f = ((FILE *__single)(fopen(filename, "w")));
+{
+    FILE *__single f = fopen(MW_FORGE_PTR(const char *__null_terminated, filename), "w");
     if (!f) return BitmapOpenFailed;
     fprintf(f, "#define image_width %u\n#define image_height %u\n", width, height);
     /* As libX11: the hotspot as defines the reader (any XBM reader) parses. */
@@ -599,28 +649,33 @@ int XWriteBitmapFile(Display *d, _Xconst char *filename, Pixmap bitmap,
     fprintf(f, "static unsigned char image_bits[] = {\n");
     MwPixmap *__single pm = ((MwPixmap *__single)(mw_pixmap(d, bitmap)));
     int stride = (int)((width + 7) / 8);
-    unsigned char *__single row = ((unsigned char *__single)(calloc(stride ? stride : 1, 1)));
+    unsigned char *__single row = calloc(stride ? (size_t)stride : 1u, 1);
     if (!row) { fclose(f); return BitmapNoMemory; }
     for (unsigned int y = 0; y < height; y++) {
-        mw_memset(row, 0, stride);
+        for (int z = 0; z < stride; z++) *MW_AT(unsigned char, row, (size_t)z) = 0;
         for (unsigned int x = 0; x < width; x++) {
             uint32_t px = 0;
             if (pm && pm->surface) {
-                uint32_t *__single s = ((uint32_t *__single)((uint32_t *)mw_surface_data(pm->surface)));
+                uint32_t *__single s =
+                    MW_FORGE_PTR(uint32_t *, mw_surface_data(pm->surface));
                 int ss = mw_surface_stride(pm->surface) / 4;
-                if ((int)x < pm->w && (int)y < pm->h)
-                    px = ((uint32_t *__unsafe_indexable)(s))[(size_t)y * ss + x];
+                if (s && (int)x < pm->w && (int)y < pm->h)
+                    px = *MW_AT(uint32_t, s, (size_t)y * (size_t)ss + x);
             }
-            if (px & 0xffffff) ((unsigned char *__unsafe_indexable)(row))[x >> 3] |= 1 << (x & 7);
+            if (px & 0xffffff)
+                *MW_AT(unsigned char, row, (size_t)(x >> 3)) |=
+                    (unsigned char)(1u << (x & 7));
         }
-        for (int i = 0; i < stride; i++) fprintf(f, "0x%02x, ", ((unsigned char *__unsafe_indexable)(row))[i]);
+        for (int i = 0; i < stride; i++)
+            fprintf(f, "0x%02x, ",
+                    (unsigned int)*MW_AT(const unsigned char, row, (size_t)i));
         fprintf(f, "\n");
     }
     free(row);
     fprintf(f, "};\n");
     fclose(f);
     return BitmapSuccess;
- }}
+}
 
 /* Function entry points for the XImage macros in <X11/Xutil.h>.  Real libX11
  * exports both the macros and these functions; binaries built with -z now or
