@@ -99,15 +99,17 @@ void XRRFreeScreenResources(XRRScreenResources *r)
 }
 
 XRRModeInfo * _Nullable XRRAllocModeInfo(const char *name, int nameLength)
-{__unsafe {
+{
     if (nameLength < 0) return NULL;
-    XRRModeInfo *__single m = ((XRRModeInfo *__single)(calloc(1, sizeof *m + (size_t)nameLength + 1)));
+    XRRModeInfo *__single m = calloc(1, sizeof *m + (size_t)nameLength + 1);
     if (!m) return NULL;
-    m->name = (char *)(((XRRModeInfo *)mw_forge((( (XRRModeInfo *__unsafe_indexable)(m)) + (1)))));
+    m->name = MW_FORGE_PTR(char *, (uintptr_t)m + sizeof *m);
     m->nameLength = (unsigned)nameLength;
-    if (name && nameLength) mw_memcpy(m->name, name, (size_t)nameLength);
+    if (name && nameLength)
+        for (int i = 0; i < nameLength; i++)
+            *MW_AT(char, m->name, (size_t)i) = *MW_AT(const char, name, (size_t)i);
     return m;
-}}
+}
 
 void XRRFreeModeInfo(XRRModeInfo *m) { free(m); }
 
@@ -247,15 +249,18 @@ XRRMonitorInfo * _Nullable XRRGetMonitors(Display *d, Window w, Bool get_active,
 /* As in Xorg, a monitor and its outputs are one allocation, so either
  * XRRFreeMonitors or XFree releases it. */
 XRRMonitorInfo * _Nullable XRRAllocateMonitor(Display *dpy, int noutput)
-{__unsafe {
+{
     (void)dpy;
     if (noutput < 0) return NULL;
-    XRRMonitorInfo *__single m = ((XRRMonitorInfo *__single)(calloc(1, sizeof *m + (size_t)noutput * sizeof(RROutput))));
+    if ((size_t)noutput > (SIZE_MAX - sizeof(XRRMonitorInfo)) / sizeof(RROutput))
+        return NULL;
+    XRRMonitorInfo *__single m =
+        calloc(1, sizeof *m + (size_t)noutput * sizeof(RROutput));
     if (!m) return NULL;
-    m->outputs = (RROutput *)(((XRRMonitorInfo *)mw_forge((( (XRRMonitorInfo *__unsafe_indexable)(m)) + (1)))));
+    m->outputs = MW_FORGE_PTR(RROutput *, (uintptr_t)m + sizeof *m);
     m->noutput = noutput;
     return m;
-}}
+}
 
 void XRRFreeMonitors(XRRMonitorInfo *monitors) { free(monitors); }
 
@@ -484,21 +489,22 @@ void XRRDeleteOutputMode(Display *dpy, RROutput output, RRMode mode)
  * the attributes are one allocation, released with XFree. */
 Status XRRGetCrtcTransform(Display *dpy, RRCrtc crtc,
                            XRRCrtcTransformAttributes *_Nullable *attributes)
-{__unsafe {
+{
     (void)dpy; (void)crtc;
     if (!attributes) return False;
-    XRRCrtcTransformAttributes *__single a = ((XRRCrtcTransformAttributes *__single)(calloc(1, sizeof *a + 1)));
+    XRRCrtcTransformAttributes *__single a =
+        calloc(1, sizeof *a + 1);
     if (!a) return False;
-    char *empty = (char *)(((XRRCrtcTransformAttributes *)mw_forge((( (XRRCrtcTransformAttributes *__unsafe_indexable)(a)) + (1)))));
+    char *empty = MW_FORGE_PTR(char *, (uintptr_t)a + sizeof *a);
     for (int i = 0; i < 3; i++) {
-        ((XFixed *__unsafe_indexable)(((XFixed *)mw_forge(&((XFixed *__unsafe_indexable)(a->pendingTransform.matrix[0]))[0]))))[i * 3 + i] = XDoubleToFixed(1);
-        ((XFixed *__unsafe_indexable)(((XFixed *)mw_forge(&((XFixed *__unsafe_indexable)(a->currentTransform.matrix[0]))[0]))))[i * 3 + i] = XDoubleToFixed(1);
+        a->pendingTransform.matrix[i][i] = XDoubleToFixed(1);
+        a->currentTransform.matrix[i][i] = XDoubleToFixed(1);
     }
     a->pendingFilter = a->currentFilter = empty;
-    a->pendingParams = a->currentParams = (XFixed *)NULL;
+    a->pendingParams = a->currentParams = NULL;
     *attributes = a;
     return True;
-}}
+}
 
 void XRRSetCrtcTransform(Display *dpy, RRCrtc crtc, XTransform *transform,
                          _Xconst char *filter, XFixed *params, int nparams)
