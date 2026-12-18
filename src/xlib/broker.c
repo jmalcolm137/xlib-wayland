@@ -402,33 +402,47 @@ void mw_broker_owner_changed(Display *d, Atom selection, Window owner)
 /* Start the conversion for one request.  Returns true when it is in flight (or
  * was handed off); false when it cannot be served at all (no local/registered
  * owner). */
-/* Starts an outbound Unix-socket conversion with raw sockaddr/string
- * buffers. */
+static void mwb_free_name(char *__null_terminated _Nullable s)
+{
+    if (s) XFree(MW_FORGE_PTR(XPointer, s));
+}
+
+/* Starts an outbound Unix-socket conversion with checked path/sockaddr
+ * assembly and owned request buffers. */
 static bool xfer_start(Display *d, Atom selection, Atom target, Atom property,
                        Window requestor, Time time)
-{__unsafe { 
+{
     MwBroker *__single b = ((MwBroker *__single)(MWD(d)->broker));
     if (!b || b->xfer.active) return false;
 
-    const char *__single selname = mw_cstr(XGetAtomName(d, selection));
+    char *__null_terminated _Nullable selname = mwb_atom_name(d, selection);
     if (!selname) return false;
     int owner_pid = reg_get(b, selname);
     TR("convert begin %s shared=%d owner_pid=%d mypid=%d\n", selname,
        atom_is_shared(b, d, selection), owner_pid, b->mypid);
-    if (owner_pid <= 0 || owner_pid == b->mypid) { XFree((char *)selname); return false; }
+    if (owner_pid <= 0 || owner_pid == b->mypid) {
+        mwb_free_name(selname);
+        return false;
+    }
 
     char path[224];
-    int pl = snprintf(path, sizeof path, "%s/sel-%d.sock", b->dir, owner_pid);
+    const char *__null_terminated dir =
+        MW_FORGE_PTR(const char *__null_terminated, b->dir);
+    int pl = snprintf(path, sizeof path, "%s/sel-%d.sock", dir, owner_pid);
     struct sockaddr_un sa;
-    if (pl < 0 || (size_t)pl >= sizeof sa.sun_path) { XFree((char *)selname); return false; }
+    if (pl < 0 || (size_t)pl >= sizeof sa.sun_path) {
+        mwb_free_name(selname);
+        return false;
+    }
     int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
-    if (fd < 0) { XFree((char *)selname); return false; }
-    mw_memset(&sa, 0, sizeof sa);
+    if (fd < 0) { mwb_free_name(selname); return false; }
+    memset(&sa, 0, sizeof sa);
     sa.sun_family = AF_UNIX;
-    mw_memcpy(sa.sun_path, path, (size_t)pl + 1);
-    if (connect(fd, (struct sockaddr *)&sa, sizeof sa) != 0) {
+    for (int i = 0; i <= pl; i++)
+        *MW_AT(char, sa.sun_path, i) = *MW_AT(const char, path, i);
+    if (connect(fd, MW_FORGE_PTR(const struct sockaddr *, &sa), sizeof sa) != 0) {
         close(fd);
-        XFree((char *)selname);
+        mwb_free_name(selname);
         return false;
     }
     fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
@@ -436,20 +450,28 @@ static bool xfer_start(Display *d, Atom selection, Atom target, Atom property,
     TR("convert %s: prev active=%d fd=%d newfd=%d\n", selname,
        b->xfer.active, b->xfer.fd, fd);
 
-    const char *__single tname = mw_cstr(XGetAtomName(d, target));
-    const char *__single pname = mw_cstr(XGetAtomName(d, property == None ? target : property));
+    char *__null_terminated _Nullable tname = mwb_atom_name(d, target);
+    char *__null_terminated _Nullable pname =
+        mwb_atom_name(d, property == None ? target : property);
     char hs[512], ht[512], hp[512];
     hexenc_str(selname, hs, sizeof hs);
-    hexenc_str(tname ? tname : "", ht, sizeof ht);
-    hexenc_str(pname ? pname : "", hp, sizeof hp);
+    hexenc_str(tname, ht, sizeof ht);
+    hexenc_str(pname, hp, sizeof hp);
     char msg[1700];
     unsigned id = ++b->xfer_id_seq;
     int  mlen = snprintf(msg, sizeof msg, "C %u %s %s %s\n", id, hs, ht, hp);
+    if (mlen < 0 || (size_t)mlen >= sizeof msg) {
+        close(fd);
+        mwb_free_name(selname);
+        mwb_free_name(tname);
+        mwb_free_name(pname);
+        return false;
+    }
     ssize_t wn = send(fd, msg, (size_t)mlen, MSG_NOSIGNAL);
     TR("convert %s -> pid %d\n", selname, owner_pid);
-    XFree((char *)selname);
-    if (tname) XFree((char *)tname);
-    if (pname) XFree((char *)pname);
+    mwb_free_name(selname);
+    mwb_free_name(tname);
+    mwb_free_name(pname);
     if (wn != mlen) { close(fd); return false; }
 
     b->xfer.active = true;
@@ -467,7 +489,7 @@ static bool xfer_start(Display *d, Atom selection, Atom target, Atom property,
     mw_io_update_wake(d);
     poke(b);
     return true;
- }}
+}
 
 /* Start the next queued conversion, or refuse it so the waiting client is not
  * left without a SelectionNotify. */
