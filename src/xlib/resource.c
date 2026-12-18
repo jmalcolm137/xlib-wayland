@@ -1410,20 +1410,17 @@ XrmEnumerateDatabase(XrmDatabase db, XrmNameList name_prefix,
 /* Walks raw binding/quark arrays while printing resource names. */
 static void
 dump_binding_quarks(FILE *f, XrmBindingList bindings, XrmQuarkList quarks)
-
-{__unsafe { 
+{
     Bool seen = False;
-    for (; *quarks;
-         bindings = (XrmBinding *)mw_forge((( (XrmBinding *__unsafe_indexable)(bindings)) + (1))),
-         quarks = (XrmQuark *)mw_forge((( (XrmQuark *__unsafe_indexable)(quarks)) + (1)))) {
-        if (*bindings == XrmBindLoosely)
+    for (int i = 0; *RES_AT(const XrmQuark, quarks, i) != NULLQUARK; i++) {
+        if (*RES_AT(const XrmBinding, bindings, i) == XrmBindLoosely)
             fputc('*', f);
         else if (seen)
             fputc('.', f);
         seen = True;
-        fputs(XrmQuarkToString(*quarks), f);
+        fputs(XrmQuarkToString(*RES_AT(const XrmQuark, quarks, i)), f);
     }
- }}
+}
 
 /* Prints a resource value from its legacy addr/size pair. */
 static void
