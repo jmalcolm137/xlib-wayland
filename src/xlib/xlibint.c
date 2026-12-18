@@ -52,58 +52,77 @@ void _XFlushGCCache(Display *d, GC gc) { (void)d; (void)gc; }
  * the buffer grow/advance arithmetic in these audited helpers; request size
  * validation and dispatch stay checked in the callers.
  */
-__unsafe static char *outbuf_grow(Display *d, XDisplayImpl *dp, size_t need)
+static char *_Nullable outbuf_grow(Display *d, XDisplayImpl *dp, size_t need)
 {
-    char *buffer = dp->buffer;
-    char *bufptr = dp->bufptr;
-    char *bufmax = dp->bufmax;
+    char *__single _Nullable buffer = MW_FORGE_PTR(char *, dp->buffer);
+    char *__single _Nullable bufptr = MW_FORGE_PTR(char *, dp->bufptr);
+    char *__single _Nullable bufmax = MW_FORGE_PTR(char *, dp->bufmax);
     if (!buffer) return NULL;
-    if ((size_t)(bufmax - bufptr) < need) {
+    size_t avail = (bufptr && bufmax &&
+                    (uintptr_t)bufmax > (uintptr_t)bufptr)
+        ? (size_t)((uintptr_t)bufmax - (uintptr_t)bufptr) : 0;
+    if (avail < need) {
         mw_render_drain(d);
-        buffer = dp->buffer;
-        bufptr = dp->bufptr;
-        bufmax = dp->bufmax;
-        size_t used = (size_t)(bufptr - buffer);
-        size_t last_off = dp->last_req ? (size_t)(dp->last_req - buffer) : 0;
+        buffer = MW_FORGE_PTR(char *, dp->buffer);
+        bufptr = MW_FORGE_PTR(char *, dp->bufptr);
+        bufmax = MW_FORGE_PTR(char *, dp->bufmax);
+        if (!buffer || !bufptr) return NULL;
+        size_t used = (uintptr_t)bufptr >= (uintptr_t)buffer
+            ? (size_t)((uintptr_t)bufptr - (uintptr_t)buffer) : 0;
+        size_t last_off = 0;
+        if (dp->last_req)
+            last_off = (uintptr_t)dp->last_req >= (uintptr_t)buffer
+                ? (size_t)((uintptr_t)dp->last_req - (uintptr_t)buffer) : 0;
         ptrdiff_t xi2_off = -1;
-        if (dp->xi2_req && (char *)dp->xi2_req >= buffer && (char *)dp->xi2_req <= bufmax)
-            xi2_off = (char *)dp->xi2_req - buffer;
+        if (dp->xi2_req && bufmax &&
+            (uintptr_t)dp->xi2_req >= (uintptr_t)buffer &&
+            (uintptr_t)dp->xi2_req <= (uintptr_t)bufmax)
+            xi2_off = (ptrdiff_t)((uintptr_t)dp->xi2_req - (uintptr_t)buffer);
         if (need > MW_OUTBUF_MAX || used > MW_OUTBUF_MAX) return NULL;
         size_t ncap = used + need + (1u << 16);
-        char *nb = realloc(buffer, ncap);
+        char *__single _Nullable nb = realloc(buffer, ncap);
         if (!nb) return NULL;
-        dp->last_req = nb + last_off;
+        dp->last_req = MW_FORGE_PTR(char *, (uintptr_t)nb + last_off);
         dp->buffer = nb;
-        dp->bufptr = nb + used;
-        dp->bufmax = nb + ncap;
-        if (xi2_off >= 0) { dp->xi2_req_len = dp->xi2_req_len; dp->xi2_req = (unsigned char *)(nb + xi2_off); }
-        bufptr = nb + used;
+        dp->bufptr = MW_FORGE_PTR(char *, (uintptr_t)nb + used);
+        dp->bufmax = MW_FORGE_PTR(char *, (uintptr_t)nb + ncap);
+        if (xi2_off >= 0) {
+            unsigned char *__single _Nullable nreq =
+                MW_FORGE_PTR(unsigned char *,
+                             (uintptr_t)nb + (size_t)xi2_off);
+            _Set(dp->xi2_req, dp->xi2_req_len, nreq, dp->xi2_req_len);
+        }
+        bufptr = MW_FORGE_PTR(char *, (uintptr_t)nb + used);
     }
     return bufptr;
 }
 
-__unsafe static int outbuf_append(Display *d, XDisplayImpl *dp,
-                                  const char *data, size_t size)
+static int outbuf_append(Display *d, XDisplayImpl *dp,
+                         const char *data, size_t size)
 {
-    char *p = outbuf_grow(d, dp, size);
+    char *__single _Nullable p =
+        MW_FORGE_PTR(char *, outbuf_grow(d, dp, size));
     if (!p) return 0;
-    __builtin_memcpy(p, (const void *)__unsafe_forge_single(const void *, data), size);
-    dp->bufptr = p + size;
+    for (size_t i = 0; i < size; i++)
+        *MW_AT(char, p, i) = *MW_AT(const char, data, i);
+    dp->bufptr = MW_FORGE_PTR(char *, (uintptr_t)p + size);
     return 1;
 }
 
-__unsafe static char *_Nullable outbuf_begin_request(Display *d, XDisplayImpl *dp,
-                                           unsigned char type, size_t len)
+static char *_Nullable outbuf_begin_request(Display *d, XDisplayImpl *dp,
+                                            unsigned char type, size_t len)
 {
-    char *req = outbuf_grow(d, dp, len);
+    char *__single _Nullable req =
+        MW_FORGE_PTR(char *, outbuf_grow(d, dp, len));
     if (!req) return NULL;
-    dp->bufptr = req + len;
+    dp->bufptr = MW_FORGE_PTR(char *, (uintptr_t)req + len);
     dp->last_req = req;
-    __builtin_memset(req, 0, len);
-    req[0] = (char)type;
+    for (size_t i = 0; i < len; i++)
+        *MW_AT(char, req, i) = 0;
+    *MW_AT(char, req, 0) = (char)type;
     unsigned int w = (unsigned int)(len >> 2);
-    req[2] = (char)(w & 0xff);
-    req[3] = (char)((w >> 8) & 0xff);
+    *MW_AT(char, req, 2) = (char)(w & 0xff);
+    *MW_AT(char, req, 3) = (char)((w >> 8) & 0xff);
     return req;
 }
 
