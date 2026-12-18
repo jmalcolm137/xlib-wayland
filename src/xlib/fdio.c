@@ -39,12 +39,6 @@ bool mw_wait_readable(int fd, int timeout_ms)
     return fd_poll_readable(fd, timeout_ms) == 1;
 }
 
-__unsafe static int fd_getsockopt(int fd, int level, int optname, void *optval,
-                                  socklen_t *optlen)
-{
-    return getsockopt(fd, level, optname, optval, optlen);
-}
-
 static uint64_t mono_ms(void)
 {
     struct timespec ts;
@@ -226,7 +220,7 @@ bool mw_peer_is_self(int fd)
     struct ucred cred;
     socklen_t clen = sizeof cred;
     return fd >= 0 &&
-           fd_getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &cred, &clen) == 0 &&
+           getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &cred, &clen) == 0 &&
            clen == sizeof cred && cred.uid == getuid();
  }
 

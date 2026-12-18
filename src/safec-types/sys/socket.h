@@ -4,4 +4,6 @@
 #pragma clang safe_c types
 int bind(int sockfd, const struct sockaddr *__sized_by(addrlen) addr _Noescape,
          socklen_t addrlen);
+int getsockopt(int sockfd, int level, int optname, void *optval _Noescape,
+               socklen_t *optlen);
 #endif
