@@ -151,6 +151,9 @@ char *_Nullable XScreenResourceString(Screen *screen);
 int XInternalConnectionNumbers(Display *dpy,
                                int *_Nullable *_Nullable fd, int *_Nullable n);
 int XNextEvent(Display *dpy, XEvent *event_return);
+int XConnectionNumber(Display *dpy);
+int XWindowEvent(Display *dpy, Window w, long event_mask,
+                 XEvent *event_return);
 Bool XFilterEvent(XEvent *event, Window w);
 int XCheckIfEvent(Display *dpy, XEvent *event_return,
                   Bool (*pred)(Display *, XEvent *, XPointer), XPointer arg);

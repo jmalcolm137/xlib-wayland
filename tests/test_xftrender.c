@@ -15,8 +15,8 @@
 #include <unistd.h>
 
 int main(void)
-{__unsafe { 
-    setbuf(stdout, NULL);
+{
+
     Display *__single d = ((Display *__single)(XOpenDisplay(NULL)));
     if (!d) { fprintf(stderr, "test_xftrender: no display\n"); return 77;  /* skipped: no display */ }
     int scr = XDefaultScreen(d);
@@ -48,7 +48,7 @@ int main(void)
 
     FT_UInt glyph = XftCharIndex(d, font, 'M');
     XftGlyphSpec spec;
-    mw_memset(&spec, 0, sizeof spec);
+    memset(&spec, 0, sizeof spec);
     spec.glyph = glyph;
     spec.x = 8;
     spec.y = 40;
@@ -76,4 +76,4 @@ int main(void)
     printf("XFT:glyph=%u red=%d nonblack=%d maxrgb=%u,%u,%u\n",
            (unsigned)glyph, hit, nonblack, maxr, maxg, maxb);
     return (glyph && hit) ? 0 : 1;
- }}
+}

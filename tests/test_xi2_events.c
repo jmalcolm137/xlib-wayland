@@ -14,8 +14,8 @@
 #include <unistd.h>
 
 int main(void)
-{__unsafe { 
-    setbuf(stdout, NULL);
+{
+
     Display *__single d = ((Display *__single)(XOpenDisplay(NULL)));
     if (!d) { fprintf(stderr, "test_xi2_events: no display\n"); return 77;  /* skipped: no display */ }
 
@@ -30,7 +30,7 @@ int main(void)
     for (;;) { XEvent e; XNextEvent(d, &e); if (e.type == Expose) break; }
 
     unsigned char mask[(XI_LASTEVENT + 7) / 8];
-    mw_memset(mask, 0, sizeof mask);
+    memset(mask, 0, sizeof mask);
     XISetMask(mask, XI_Motion);
     XISetMask(mask, XI_ButtonPress);
     XISetMask(mask, XI_ButtonRelease);
@@ -49,19 +49,21 @@ int main(void)
         while (XPending(d)) {
             XEvent e;
             XNextEvent(d, &e);
-            if (e.type != GenericEvent || e.xcookie.extension != opcode)
+            if (e.type != GenericEvent)
                 continue;
-            XGenericEventCookie *__single c = ((XGenericEventCookie *__single)(&e.xcookie));
+            XGenericEventCookie *c = MW_FORGE_PTR(XGenericEventCookie *, &e);
+            if (c->extension != opcode)
+                continue;
             if (!XGetEventData(d, c))
                 continue;
             int et = c->evtype;
             if (et == XI_Enter) {
-                XIEnterEvent *__single xe = ((XIEnterEvent *__single)(c->data));
+                XIEnterEvent *xe = MW_FORGE_PTR(XIEnterEvent *, c->data);
                 enter = 1;
                 printf("XI2EV:enter mode=%d detail=%d x=%.0f y=%.0f\n",
                        xe->mode, xe->detail, xe->event_x, xe->event_y);
             } else {
-                XIDeviceEvent *__single de = ((XIDeviceEvent *__single)(c->data));
+                XIDeviceEvent *de = MW_FORGE_PTR(XIDeviceEvent *, c->data);
                 printf("XI2EV:evtype=%d device=%d detail=%d x=%.0f y=%.0f\n",
                        et, de->deviceid, de->detail, de->event_x, de->event_y);
                 if (et == XI_Motion) motion = 1;
@@ -78,4 +80,4 @@ int main(void)
     printf("XI2EV:RESULT motion=%d button=%d release=%d key=%d enter=%d\n",
            motion, bpress, brelease, kpress, enter);
     return (motion && bpress && kpress) ? 0 : 1;
- }}
+}

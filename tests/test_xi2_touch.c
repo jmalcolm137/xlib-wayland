@@ -14,8 +14,8 @@
 #include <unistd.h>
 
 int main(void)
-{__unsafe { 
-    setbuf(stdout, NULL);
+{
+
     Display *__single d = ((Display *__single)(XOpenDisplay(NULL)));
     if (!d) { fprintf(stderr, "test_xi2_touch: no display\n"); return 77;  /* skipped: no display */ }
 
@@ -28,12 +28,18 @@ int main(void)
 
     /* The touch device comes from the Wayland seat's touch capability. */
     int ndev = 0;
-    XIDeviceInfo *__single devs = ((XIDeviceInfo *__single)(XIQueryDevice(d, XIAllDevices, &ndev)));
+    XIDeviceInfo *__single _Nullable devs_raw = XIQueryDevice(d, XIAllDevices, &ndev);
+    XIDeviceInfo *devs = devs_raw ? MW_FORGE_PTR(XIDeviceInfo *, devs_raw) : NULL;
     int touchdev = 0;
-    for (int i = 0; i < ndev; i++)
-        for (int c = 0; c < ((XIDeviceInfo *__unsafe_indexable)(devs))[i].num_classes; c++)
-            if (((XIAnyClassInfo * *__unsafe_indexable)(((XIDeviceInfo *__unsafe_indexable)(devs))[i].classes))[c]->type == XITouchClass)
-                touchdev = ((XIDeviceInfo *__unsafe_indexable)(devs))[i].deviceid;
+    if (devs)
+        for (int i = 0; i < ndev; i++) {
+            XIDeviceInfo *di = MW_AT(XIDeviceInfo, devs, (size_t)i);
+            for (int c = 0; c < di->num_classes; c++) {
+                XIAnyClassInfo *ci = *MW_AT(XIAnyClassInfo *, di->classes, (size_t)c);
+                if (ci->type == XITouchClass)
+                    touchdev = di->deviceid;
+            }
+        }
     printf("XI2:devices=%d touchdevice=%d\n", ndev, touchdev);
 
     Window w = XCreateSimpleWindow(d, XDefaultRootWindow(d), 0, 0, 64, 64, 0, 0, 0);
@@ -42,7 +48,7 @@ int main(void)
     for (;;) { XEvent e; XNextEvent(d, &e); if (e.type == Expose) break; }
 
     unsigned char mask[(XI_LASTEVENT + 7) / 8];
-    mw_memset(mask, 0, sizeof mask);
+    memset(mask, 0, sizeof mask);
     XISetMask(mask, XI_TouchBegin);
     XISetMask(mask, XI_TouchUpdate);
     XISetMask(mask, XI_TouchEnd);
@@ -58,12 +64,14 @@ int main(void)
         while (XPending(d)) {
             XEvent e;
             XNextEvent(d, &e);
-            if (e.type != GenericEvent || e.xcookie.extension != opcode)
+            if (e.type != GenericEvent)
                 continue;
-            XGenericEventCookie *__single c = ((XGenericEventCookie *__single)(&e.xcookie));
+            XGenericEventCookie *c = MW_FORGE_PTR(XGenericEventCookie *, &e);
+            if (c->extension != opcode)
+                continue;
             if (!XGetEventData(d, c))
                 continue;
-            XIDeviceEvent *__single de = ((XIDeviceEvent *__single)(c->data));
+            XIDeviceEvent *de = MW_FORGE_PTR(XIDeviceEvent *, c->data);
             if (de->evtype == XI_TouchBegin) begin = 1;
             else if (de->evtype == XI_TouchUpdate) update = 1;
             else if (de->evtype == XI_TouchEnd) end = 1;
@@ -77,4 +85,4 @@ int main(void)
 
     printf("XI2:RESULT begin=%d update=%d end=%d\n", begin, update, end);
     return (touchdev && begin && update && end) ? 0 : 1;
- }}
+}

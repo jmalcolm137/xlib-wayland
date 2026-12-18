@@ -23,7 +23,8 @@ static long now_ms(void)
  }
 
 int main(void)
-{__unsafe { 
+{
+
     Display *__single d = ((Display *__single)(XOpenDisplay(NULL)));
     if (!d) { printf("test_wheel: no display\n"); return 77;  /* skipped: no display */ }
     int screen = XDefaultScreen(d);
@@ -41,7 +42,8 @@ int main(void)
             XNextEvent(d, &e);
             if (e.type != ButtonPress)
                 continue;
-            switch (e.xbutton.button) {
+            XButtonEvent *be = MW_FORGE_PTR(XButtonEvent *, &e);
+            switch (be->button) {
             case 4: up++;    break;
             case 5: down++;  break;
             case 6: left++;  break;
@@ -60,4 +62,4 @@ int main(void)
     printf("FAIL: up=%d down=%d left=%d right=%d other=%d\n",
            up, down, left, right, other);
     return 1;
- }}
+}

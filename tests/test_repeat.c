@@ -14,9 +14,9 @@
 #include "mw_safe.h"
 #include <X11/Xlib.h>
 #include <stdio.h>
-#include <sys/select.h>
 #include <sys/time.h>
 #include <unistd.h>
+#include "mw_wait.h"
 
 static long now_ms(void)
 {
@@ -27,7 +27,8 @@ static long now_ms(void)
  }
 
 int main(void)
-{__unsafe { 
+{
+
     Display *__single d = ((Display *__single)(XOpenDisplay(NULL)));
     if (!d) { printf("test_repeat: no display\n"); return 77;  /* skipped: no display */ }
     int screen = XDefaultScreen(d);
@@ -38,23 +39,18 @@ int main(void)
     XFlush(d);
 
     /* As libXt does: wait on the connection fd itself, then drain Xlib. */
-    int fd = ConnectionNumber(d);
     int presses = 0, releases = 0;
     long last = 0, max_gap = 0;
     long start = now_ms();
     while (now_ms() - start < 3200) {
-        fd_set r;
-        FD_ZERO(&r);
-        FD_SET(fd, &r);
-        struct timeval tv = { 0, 200000 };
-        if (select(fd + 1, &r, NULL, NULL, &tv) < 0)
-            break;
+        mw_test_wait(d, 200);
         while (XPending(d)) {
             XEvent e;
             XNextEvent(d, &e);
             if (e.type != KeyPress && e.type != KeyRelease)
                 continue;
-            if (e.xkey.keycode != 38)   /* evdev 30 + 8 */
+            XKeyEvent *ke = MW_FORGE_PTR(XKeyEvent *, &e);
+            if (ke->keycode != 38)   /* evdev 30 + 8 */
                 continue;
             if (e.type == KeyRelease) { releases++; continue; }
             long t = now_ms();
@@ -75,4 +71,4 @@ int main(void)
     printf("FAIL: presses=%d releases=%d max_gap=%ldms\n",
            presses, releases, max_gap);
     return 1;
- }}
+}

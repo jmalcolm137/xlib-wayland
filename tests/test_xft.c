@@ -29,7 +29,8 @@
 #include "mw_wait.h"
 
 int main(void)
-{__unsafe { 
+{
+
     Display *__single d = ((Display *__single)(XOpenDisplay(NULL)));
     if (!d) { printf("XFT:NODISPLAY\n"); return 77;  /* skipped: no display */ }
 
@@ -44,8 +45,10 @@ int main(void)
     for (;;) {
         XEvent e;
         if (XNextEvent(d, &e) != 0) { printf("XFT:NEXTEVENT-RET\n"); return 2; }
-        if (e.type == Expose && e.xexpose.count == 0)
-            break;
+        if (e.type == Expose) {
+            XExposeEvent *xe = MW_FORGE_PTR(XExposeEvent *, &e);
+            if (xe->count == 0) break;
+        }
     }
 
     XftDraw *__single draw = ((XftDraw *__single)(XftDrawCreate(d, w, XDefaultVisual(d, s), XDefaultColormap(d, s))));
@@ -61,10 +64,10 @@ int main(void)
     }
 
     XGlyphInfo gi;
-    XftTextExtents8(d, font, (FcChar8 *)"Hello", 5, &gi);
+    XftTextExtents8(d, font, (const FcChar8 *)"Hello", 5, &gi);
 
     /* 1. text through the glyph path */
-    XftDrawString8(draw, &black, font, 10, 40, (FcChar8 *)"Hello Xft", 9);
+    XftDrawString8(draw, &black, font, 10, 40, (const FcChar8 *)"Hello Xft", 9);
 
     /* 2. an Xft-filled rectangle, red */
     XftDrawRect(draw, &red, 10, 60, 80, 20);
@@ -106,4 +109,4 @@ int main(void)
         mw_test_wait(d, 200);
     }
     return 0;
- }}
+}

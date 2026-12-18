@@ -17,7 +17,8 @@
 typedef struct { Window windowId; long lockLevel; } LockRec;
 
 int main(void)
-{__unsafe { 
+{
+
     Display *__single d = ((Display *__single)(XOpenDisplay(NULL)));
     if (!d)
         return mw_no_display();
@@ -35,8 +36,9 @@ int main(void)
     CHECK(XGetWindowProperty(d, root, prop, 0, 100, False, AnyPropertyType,
                              &at, &af, &ni, &ba, &data) == Success);
     CHECK(af == 32 && ni == 2);
-    CHECK(data && ((long *)data)[0] == 0x11223344L);
-    CHECK(data && ((__typeof__(*(((long *)data))) *__unsafe_indexable)(((long *)data)))[1] == 0x4011c5L);
+    long *lvals = data ? MW_FORGE_PTR(long *, data) : NULL;
+    CHECK(lvals && *MW_AT(long, lvals, 0) == 0x11223344L);
+    CHECK(lvals && *MW_AT(long, lvals, 1) == 0x4011c5L);
     if (data) XFree(data);
 
     /* 2. The Motif lock record shape: {Window, long}.  Packing raw bytes
@@ -53,8 +55,10 @@ int main(void)
                              &at, &af, &ni, &ba, &data) == Success);
     CHECK(data && ni == 2);
     if (data) {
+        long *rvals = MW_FORGE_PTR(long *, data);
         LockRec out;
-        mw_memcpy(&out, data, sizeof out);
+        out.windowId = (Window)*MW_AT(long, rvals, 0);
+        out.lockLevel = *MW_AT(long, rvals, 1);
         CHECK(out.windowId == 0x4011c5);
         CHECK(out.lockLevel == 1);
         XFree(data);
@@ -71,10 +75,11 @@ int main(void)
     XChangeProperty(d, root, timeAtom, timeAtom, 8, PropModeAppend, NULL, 0);
     XFlush(d);
     XEvent ev;
-    mw_memset(&ev, 0, sizeof ev);
+    memset(&ev, 0, sizeof ev);
     CHECK(XWindowEvent(d, root, PropertyChangeMask, &ev) == 1);
     CHECK(ev.type == PropertyNotify);
-    CHECK(ev.xproperty.window == root);
+    XPropertyEvent *pe = MW_FORGE_PTR(XPropertyEvent *, &ev);
+    CHECK(pe->window == root);
 
     /* 4. A SelectionClear must carry a rising, non-zero serial.  libXt only
      *    stops answering a selection itself (and forwards the paste to the real
@@ -87,17 +92,19 @@ int main(void)
         Window w1 = XCreateSimpleWindow(d, root, 0, 0, 10, 10, 0, 0, 0);
         Window w2 = XCreateSimpleWindow(d, root, 0, 0, 10, 10, 0, 0, 0);
         XEvent ev;
-        mw_memset(&ev, 0, sizeof ev);
+        memset(&ev, 0, sizeof ev);
 
         XSetSelectionOwner(d, clipsel, w1, CurrentTime);
         XSetSelectionOwner(d, clipsel, w2, CurrentTime);   /* clears w1 */
         CHECK(XCheckTypedWindowEvent(d, w1, SelectionClear, &ev) == 1);
-        CHECK(ev.xselectionclear.serial > 0);
-        unsigned long s1 = ev.xselectionclear.serial;
+        XSelectionClearEvent *sce = MW_FORGE_PTR(XSelectionClearEvent *, &ev);
+        CHECK(sce->serial > 0);
+        unsigned long s1 = sce->serial;
 
         XSetSelectionOwner(d, clipsel, w1, CurrentTime);   /* clears w2 */
         CHECK(XCheckTypedWindowEvent(d, w2, SelectionClear, &ev) == 1);
-        CHECK(ev.xselectionclear.serial > s1);
+        sce = MW_FORGE_PTR(XSelectionClearEvent *, &ev);
+        CHECK(sce->serial > s1);
 
         XSetSelectionOwner(d, clipsel, None, CurrentTime);
         XDestroyWindow(d, w1);
@@ -126,8 +133,10 @@ int main(void)
         XMoveResizeWindow(d, c, 0, 0, 90, 70);
         XSync(d, False);
         int covered = 0;
-        while (XCheckTypedWindowEvent(d, c, Expose, &ev))
-            covered += (int)ev.xexpose.width * (int)ev.xexpose.height;
+        while (XCheckTypedWindowEvent(d, c, Expose, &ev)) {
+            XExposeEvent *xe = MW_FORGE_PTR(XExposeEvent *, &ev);
+            covered += (int)xe->width * (int)xe->height;
+        }
         CHECK(covered == 90 * 70);
 
         /* A move on its own keeps the contents: no Expose. */
@@ -140,4 +149,4 @@ int main(void)
 
     XCloseDisplay(d);
     return mw_test_done();
- }}
+}
