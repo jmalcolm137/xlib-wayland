@@ -1479,19 +1479,27 @@ dump_value(FILE *f, XrmRepresentation type, XrmValue *value)
 static Bool
 dump_proc(XrmDatabase *db, XrmBindingList bindings, XrmQuarkList quarks,
           XrmRepresentation *type, XrmValue *value, XPointer closure)
-{__unsafe { 
-    FILE *__single f = ((FILE *__single)((FILE *)closure));
+{
+    FILE *__single f = MW_FORGE_PTR(FILE *, closure);
 
     (void)db;
     dump_binding_quarks(f, bindings, quarks);
     if (*type == quark_String)
         fputs(":\t", f);
-    else
-        fprintf(f, "=%s:\t", XrmQuarkToString(*type));
+    else {
+        fputc('=', f);
+        const char *ts = XrmQuarkToString(*type);
+        for (size_t i = 0;; i++) {
+            char c = *MW_AT(const char, ts, i);
+            if (!c) break;
+            fputc(c, f);
+        }
+        fputs(":\t", f);
+    }
     dump_value(f, *type, value);
     fputc('\n', f);
     return ferror(f) != 0;
- }}
+}
 
 /* Opens the output file and enumerates raw entries through dump_proc. */
 void
