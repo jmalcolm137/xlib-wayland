@@ -778,21 +778,21 @@ static bool conn_ready(Display *d, int ms)
 
 /* Let compositor traffic settle so the fd starts out quiet. */
 static bool settle(Display *d)
-{__unsafe { 
-    for (int i = 0; i < 20; i++) {
+{
+for (int i = 0; i < 20; i++) {
         XSync(d, False);
         mw_wakeup_drain(MWD(d));
         if (!conn_ready(d, 50)) return true;
     }
     return false;
- }}
+}
 
 /* The fd Xt selects on (ConnectionNumber) must wake for a paste's data and
  * for a transfer's timeout -- and a ready fd nobody reads must be signalled
  * once, not in a loop. */
 static void check_wakeup(Display *d)
-{__unsafe { 
-    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
+{
+XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (!dp->wake.running) { NOTE("no wakeup multiplexer"); return; }
     CHECK(dp->fd == dp->wake.epfd);
     int p[2];
@@ -817,20 +817,22 @@ static void check_wakeup(Display *d)
     close(p[0]); close(p[1]);
     CHECK(!conn_ready(d, 30));
     mw_wakeup_watch(dp, -1, -1, 0);
- }}
+}
 
 /* A serve to a peer that has not read yet is queued and written as the pipe
  * drains -- on the event loop, so a reader in the same thread (a drag
  * between two of our own windows) gets everything, without a stall. */
 static void check_async_serve(Display *d)
-{__unsafe { 
+{
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     int p[2];
     CHECK(pipe(p) == 0);
     fcntl(p[0], F_SETFL, O_NONBLOCK);
     size_t total = 1 << 20;
-    unsigned char *__single data = ((unsigned char *__single)(malloc(total)));
-    for (size_t i = 0; i < total; i++) ((unsigned char *__unsafe_indexable)(data))[i] = (unsigned char)(i * 7);
+    unsigned char *__single data = malloc(total);
+    if (!data) { close(p[0]); close(p[1]); return; }
+    for (size_t i = 0; i < total; i++)
+        *MW_AT(unsigned char, data, i) = (unsigned char)(i * 7);
     MwClipServe *__single sv = ((MwClipServe *__single)(&dp->clip_serve));
     CHECK(!sv->active);
     sv->active = true;
@@ -848,7 +850,7 @@ static void check_async_serve(Display *d)
         ssize_t n;
         while ((n = read(p[0], buf, sizeof buf)) > 0) {
             for (ssize_t i = 0; i < n; i++)
-                if (((unsigned char *__unsafe_indexable)(buf))[i] != (unsigned char)((got + (size_t)i) * 7)) same = false;
+                if (buf[i] != (unsigned char)((got + (size_t)i) * 7)) same = false;
             got += (size_t)n;
         }
     }
@@ -856,7 +858,7 @@ static void check_async_serve(Display *d)
     CHECK(mw_now() - t0 < 2000);
     CHECK(!sv->active && sv->pend == NULL);       /* finished, fd closed */
     close(p[0]);
- }}
+}
 
 /* With SIGPIPE blocked by the application, the EPIPE's SIGPIPE stays
  * pending for it, as a plain write would leave it. */
@@ -998,8 +1000,8 @@ static int lookup(Display *d, Window w, KeyCode kc, unsigned int state, int type
 /* The keysym comes from the key's type and the full modifier state, as on
  * X: Caps Lock, Num Lock and AltGr choose levels too (only Shift did). */
 static void check_key_levels(Display *d, Window w)
-{__unsafe { 
-    char buf[16];
+{
+char buf[16];
     KeySym ks;
     load_layout(d, "us");
     KeyCode a = XKeysymToKeycode(d, XK_a);
@@ -1021,8 +1023,10 @@ static void check_key_levels(Display *d, Window w)
     /* The core keysym table has the AltGr level where Xorg puts it:
      * G1L1 G1L2 G2L1 G2L2 G1L3 ... */
     int per = 0;
-    KeySym *__single map = ((KeySym *__single)(XGetKeyboardMapping(d, q, 1, &per)));
-    CHECK(map && per >= 6 && ((__typeof__(*(map)) *__unsafe_indexable)(map))[0] == XK_q && ((__typeof__(*(map)) *__unsafe_indexable)(map))[1] == XK_Q && ((__typeof__(*(map)) *__unsafe_indexable)(map))[4] == XK_at);
+    KeySym *__single _Nullable map = XGetKeyboardMapping(d, q, 1, &per);
+    CHECK(map && per >= 6 && *MW_AT(const KeySym, map, 0) == XK_q &&
+          *MW_AT(const KeySym, map, 1) == XK_Q &&
+          *MW_AT(const KeySym, map, 4) == XK_at);
     XFree(map);
     /* The deprecated entry point is still part of the ABI clients use. */
 #pragma GCC diagnostic push
@@ -1058,7 +1062,7 @@ static void check_key_levels(Display *d, Window w)
         NOTE("no compose table; skipping the compose check");
     }
     load_layout(d, "us");
- }}
+}
 
 static void check_case_and_modifiers(void)
 {__unsafe { 

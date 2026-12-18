@@ -3,6 +3,13 @@
 #ifdef __SAFE_C__
 #pragma clang safe_c types
 void XkbFreeKeyboard(XkbDescPtr xkb, unsigned int which, Bool freeDesc);
+KeySym XKeycodeToKeysym(Display *dpy, KeyCode keycode, int index);
+Bool XkbLookupKeySym(Display *dpy, KeyCode keycode, unsigned int modifiers,
+                     unsigned int *mods_rtrn, KeySym *keysym_rtrn);
+XkbDescPtr _Nullable XkbGetMap(Display *dpy, unsigned int which, unsigned int device_spec);
+Bool XkbTranslateKeyCode(XkbDescPtr xkb, KeyCode keycode, unsigned int mods,
+                         unsigned int *mods_rtrn, KeySym *keysym_rtrn);
+
 int XkbTranslateKeySym(Display *dpy, KeySym *sym_return,
                        unsigned int modifiers,
                        char *__sized_by_or_null(nbytes) buffer,
