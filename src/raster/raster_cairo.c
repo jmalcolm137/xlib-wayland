@@ -36,14 +36,8 @@ struct MwSurface {
 
 /* Raw static-buffer accessor used by checked raster paths after explicit
  * index/bounds checks. */
-#define AT_PTR(type, base, i) \
-    ({ type *__single __r; \
-       __unsafe { __r = __unsafe_forge_single(type *, &((type *__unsafe_indexable)(base))[(i)]); } \
-       __r; })
-#define FORGE_PTR(type, p) \
-    ({ type *__single __r; \
-       __unsafe { __r = __unsafe_forge_single(type *, (void *)(uintptr_t)(p)); } \
-       __r; })
+#define AT_PTR(type, base, i) MW_AT(type, base, i)
+#define FORGE_PTR(type, p) MW_FORGE_PTR(type *, p)
 static uint32_t *image_px(cairo_surface_t *cs)
 {
     return FORGE_PTR(uint32_t, cairo_image_surface_get_data(cs));
@@ -54,7 +48,7 @@ static unsigned char *image_bytes(cairo_surface_t *cs)
 }
 /* Legacy cairo glyph-array and FreeType metric calls have unsized C ABI
  * pointers; keep those calls at documented audited boundaries. */
-__unsafe static void cairo_draw_glyphs(cairo_t *_Nullable cr, const cairo_glyph_t *g, int n, bool outline)
+static void cairo_draw_glyphs(cairo_t *_Nullable cr, const cairo_glyph_t *g, int n, bool outline)
 {
     if (!cr) return;
     if (outline) cairo_glyph_path(cr, g, n);
@@ -64,11 +58,11 @@ static size_t utf8_input_len(const char *__sized_by(len) s _Noescape, int len)
 {
     return len < 0 ? strlen(s) : (size_t)len;
 }
-__unsafe static FT_UInt ft_char_index(FT_Face face, FT_ULong ch)
+static FT_UInt ft_char_index(FT_Face face, FT_ULong ch)
 {
     return FT_Get_Char_Index(face, ch);
 }
-__unsafe static int ft_load_glyph(FT_Face face, FT_UInt gi, int flags)
+static int ft_load_glyph(FT_Face face, FT_UInt gi, int flags)
 {
     return FT_Load_Glyph(face, gi, flags);
 }
