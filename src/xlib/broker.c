@@ -406,7 +406,7 @@ static bool xfer_start(Display *d, Atom selection, Atom target, Atom property,
 /* Pops raw queued conversion requests and posts SelectionNotify events
  * through the untagged XEvent union. */
 static void xfer_next(Display *d)
-{__unsafe { 
+{
     MwBroker *__single b = ((MwBroker *__single)(MWD(d)->broker));
     if (!b) return;
     while (b->xfer_queue && !b->xfer.active) {
@@ -418,7 +418,7 @@ static void xfer_next(Display *d)
             return;
         }
         XSelectionEvent se;
-        mw_memset(&se, 0, sizeof se);
+        memset(&se, 0, sizeof se);
         se.type = SelectionNotify;
         se.display = d;
         se.requestor = r->requestor;
@@ -426,10 +426,10 @@ static void xfer_next(Display *d)
         se.target = r->target;
         se.property = None;
         se.time = r->time;
-        mw_put_event(d, (XEvent *)&se);
+        mw_put_event(d, MW_FORGE_PTR(XEvent *, &se));
         free(r);
     }
- }}
+}
 
 bool mw_broker_convert(Display *d, Atom selection, Atom target, Atom property,
                        Window requestor, Time time)
@@ -504,11 +504,14 @@ static void serve_close(Display *d)
  * altogether is given up on. */
 /* Writes raw outgoing reply buffers to the peer socket. */
 static void serve_send(Display *d)
-{__unsafe { 
+{
     MwBroker *__single b = ((MwBroker *__single)(MWD(d)->broker));
+    if (!b) return;
     if (!b->serve.sending) return;
+    if (!b->serve.out) { serve_close(d); return; }
     while (b->serve.out_off < b->serve.out_len) {
-        ssize_t n = mw_write_some(b->serve.fd, ((char *)mw_forge((( (char *__unsafe_indexable)(b->serve.out)) + (b->serve.out_off)))),
+        ssize_t n = mw_write_some(b->serve.fd,
+                                  MW_AT(const char, b->serve.out, b->serve.out_off),
                                   b->serve.out_len - b->serve.out_off);
         if (n < 0) { serve_close(d); return; }       /* the peer went away */
         if (n == 0) break;                            /* full: wait */
@@ -523,7 +526,7 @@ static void serve_send(Display *d)
     atomic_store_explicit(&b->send_fd, b->serve.fd, memory_order_seq_cst);
     broker_rearm(b);
     mw_io_update_wake(d);
- }}
+}
 
 /* Build the reply (the data, or a refusal) and start sending it. */
 /* Builds the hex-encoded reply from raw property data and atom names. */
@@ -731,7 +734,7 @@ static void serve_read(Display *d)
 bool mw_broker_capture_prop(Display *d, Window w, Atom property, Atom type,
                             int format, const unsigned char *data,
                             unsigned long nitems)
-{__unsafe { 
+{
     MwBroker *__single b = ((MwBroker *__single)(MWD(d)->broker));
     if (!b || !b->serve.active || b->serve.sending) return false;
     if (w != b->serve.proxy_win || property != b->proxy_prop) return false;
@@ -742,8 +745,14 @@ bool mw_broker_capture_prop(Display *d, Window w, Atom property, Atom type,
         size_t unit = (size_t)format / 8;
         if (nitems <= MWB_PROP_MAX / unit) {
             size_t bytes = unit * nitems;
-            b->serve.pdata = malloc(bytes ? bytes : 1);
-            if (b->serve.pdata) { mw_memcpy(b->serve.pdata, data, bytes); b->serve.pnbytes = bytes; }
+            unsigned char *__single _Nullable copy = malloc(bytes ? bytes : 1);
+            if (copy) {
+                for (size_t i = 0; i < bytes; i++)
+                    *MW_AT(unsigned char, copy, i) =
+                        *MW_AT(const unsigned char, data, i);
+                b->serve.pdata = copy;
+                b->serve.pnbytes = bytes;
+            }
         }
     }
     b->serve.ptype = type;
@@ -758,7 +767,7 @@ bool mw_broker_capture_prop(Display *d, Window w, Atom property, Atom type,
        (unsigned long)w, (unsigned long)property, (unsigned long)type, format,
        nitems);
     return true;
- }}
+}
 
 /* The owner's converter sent the SelectionNotify: finish the transfer. */
 bool mw_broker_serve_notify(Display *d, XSelectionEvent *se)
