@@ -17,7 +17,7 @@
 typedef struct { char *_Unchecked _Nullable name; long value; } MwArg;
 
 void *XVaCreateNestedList(int dummy, ...)
-{__unsafe { 
+{
     (void)dummy;
     va_list ap;
     va_start(ap, dummy);
@@ -25,18 +25,21 @@ void *XVaCreateNestedList(int dummy, ...)
     size_t cap = 8, n = 0;
     MwArg *__single list = ((MwArg *__single)(malloc(cap * sizeof(MwArg))));
     char *__single name;
-    while ((name = __unsafe_forge_single(char *, va_arg(ap, char *))) != NULL) {
-        long value = va_arg(ap, long);
+    while ((name = MW_UNSAFE_EXPR(char *__single,
+                __unsafe_forge_single(char *, va_arg(ap, char *)))) != NULL) {
+        long value = MW_UNSAFE_EXPR(long, va_arg(ap, long));
         if (!list) continue;               /* drain the varargs, then fail */
         if (!MW_GROW(list, cap, n + 2)) { free(list); list = NULL; continue; }
-        ((MwArg *__unsafe_indexable)(list))[n].name = name;
-        ((MwArg *__unsafe_indexable)(list))[n].value = value;
+        MwArg *__single slot = MW_AT(MwArg, list, n);
+        slot->name = name;
+        slot->value = value;
         n++;
     }
     va_end(ap);
 
     if (!list) return NULL;
-    ((MwArg *__unsafe_indexable)(list))[n].name = NULL;
-    ((MwArg *__unsafe_indexable)(list))[n].value = 0;
-    return list;
- }}
+    MwArg *__single end = MW_AT(MwArg, list, n);
+    end->name = NULL;
+    end->value = 0;
+    return MW_UNSAFE_EXPR(void *__single, __unsafe_forge_single(void *, list));
+}

@@ -42,7 +42,7 @@
     MW_UNSAFE_EXPR_IMPL(type, expr, \
         MW_UNSAFE_CAT(__mw_safe_r_, __COUNTER__))
 #define MW_UNSAFE_VOID(stmt) \
-    do { __unsafe { stmt; } } while (0)
+    ((void)MW_UNSAFE_EXPR(int, ((stmt), 0)))
 
 /* Indexed view of raw array storage after explicit bounds checks. */
 #define MW_AT(type, base, i) \

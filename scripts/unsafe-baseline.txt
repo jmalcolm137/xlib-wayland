@@ -1,3 +1,2 @@
-   2 src/xlib/mw_safe.h
+   1 src/xlib/mw_safe.h
   17 src/xlib/safec.h
-   1 src/xlib/xtcompat.c
