@@ -2,7 +2,6 @@
    3 src/xlib/display.c
    2 src/xlib/fdio.c
    3 src/xlib/image.c
-   3 src/xlib/internal.h
   18 src/xlib/mw_safe.h
    3 src/xlib/region.c
   17 src/xlib/safec.h

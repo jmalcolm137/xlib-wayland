@@ -1090,20 +1090,25 @@ void  mw_init_atoms(Display *d);
 /* Type-erased object-table lookup with explicit result type.  The cast
  * boundary is confined to this macro and each caller supplies its own tag. */
 #define MW_LOOKUP_TYPED(type, d, id, kind) \
-    ({ type *__single __mw_lookup_r; \
-       __unsafe { __mw_lookup_r = (type *__single)mw_lookup((d), (id), (kind)); } \
+    ({ type *__single __mw_lookup_r = NULL; \
+       const void *__single _Nullable __mw_lookup_p = mw_lookup((d), (id), (kind)); \
+       if (__mw_lookup_p) \
+           __mw_lookup_r = MW_FORGE_PTR(type *, __mw_lookup_p); \
        __mw_lookup_r; })
 
 /* XFontSet is ABI-identical to the internal MwXFont pointer in this shim. */
 #define MW_FONTSET_XFONT(fs) \
     ({ MwXFont *__single _Nullable __mw_fs_font = NULL; \
-       __unsafe { if (fs) __mw_fs_font = __unsafe_forge_single(MwXFont *, (void *)(fs)); } \
+       if (fs) __mw_fs_font = MW_FORGE_PTR(MwXFont *, fs); \
        __mw_fs_font; })
 
 /* Typed view of a live display object-table slot at scan index i. */
 #define MW_TABLE_TYPED(type, d, i, kindp, idp) \
     ({ type *__single _Nullable __mw_table_r = NULL; \
-       __unsafe { __mw_table_r = (type *__single _Nullable)mw_table_entry((d), (i), (kindp), (idp)); } \
+       const void *__single _Nullable __mw_table_p = \
+           mw_table_entry((d), (i), (kindp), (idp)); \
+       if (__mw_table_p) \
+           __mw_table_r = MW_FORGE_PTR(type *, __mw_table_p); \
        __mw_table_r; })
 
 char *__null_terminated _Nullable mw_strdup_term(const char *__null_terminated _Nullable s _Noescape);
