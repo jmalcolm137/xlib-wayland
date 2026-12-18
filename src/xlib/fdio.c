@@ -233,6 +233,7 @@ bool mw_peer_is_self(int fd)
 /* libc's secure_getenv has no safe-C terminator annotation; this wrapper
  * restores the NUL-terminated result contract. */
 const char *__null_terminated _Nullable mw_secure_getenv(const char *__null_terminated name)
-{__unsafe {
-    return __unsafe_forge_null_terminated(const char *, secure_getenv(name));
- }}
+{
+    const char *__single _Nullable s = secure_getenv(name);
+    return s ? MW_FORGE_PTR(const char *__null_terminated, s) : NULL;
+}
