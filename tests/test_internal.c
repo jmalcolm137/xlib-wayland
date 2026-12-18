@@ -786,10 +786,9 @@ static void check_write_all(void)
  }
 
 static bool conn_ready(Display *d, int ms)
-{__unsafe { 
-    struct pollfd pfd = { .fd = ConnectionNumber(d), .events = POLLIN };
-    return poll(&pfd, 1, ms) == 1;
- }}
+{
+    return mw_wait_readable(MWD(d)->fd, ms);
+}
 
 /* Let compositor traffic settle so the fd starts out quiet. */
 static bool settle(Display *d)

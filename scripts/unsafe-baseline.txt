@@ -15,7 +15,7 @@
    4 src/xlib/display.c
    9 src/xlib/dnd.c
    4 src/xlib/event.c
-   5 src/xlib/fdio.c
+   6 src/xlib/fdio.c
    3 src/xlib/font.c
    3 src/xlib/image.c
    5 src/xlib/internal.h
@@ -26,7 +26,6 @@
   12 src/xlib/resource.c
   17 src/xlib/safec.h
    1 src/xlib/selection.c
-   1 src/xlib/session.c
    2 src/xlib/smprops.c
    3 src/xlib/utf8.h
    1 src/xlib/util.c
@@ -57,7 +56,7 @@
   13 tests/test_core.c
    2 tests/test_draw.c
    2 tests/test_ext.c
-  11 tests/test_internal.c
+  10 tests/test_internal.c
    1 tests/test_popup.c
    1 tests/test_props.c
    6 tests/test_render_extra.c

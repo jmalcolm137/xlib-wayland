@@ -137,14 +137,6 @@ static void session_deliver(Display *d, Atom msg)
     }
 }
 
-/* poll(2) is a POSIX syscall boundary whose libc declaration has no Safe C
- * access contract; keep the call in this small audited wrapper. */
-__unsafe static int session_wait_readable(int fd, int timeout_ms)
-{
-    struct pollfd pfd = { .fd = fd, .events = POLLIN };
-    return poll(&pfd, 1, timeout_ms);
-}
-
 void mw_session_handle_ready(Display *d)
 {
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
@@ -158,7 +150,7 @@ void mw_session_handle_ready(Display *d)
      * drop it. */
     char buf[64];
     ssize_t n = -1;
-    if (session_wait_readable(fd, 200) == 1)
+    if (mw_wait_readable(fd, 200))
         do n = read(fd, buf, sizeof buf - 1); while (n < 0 && errno == EINTR);
     close(fd);
     if (n <= 0) return;

@@ -1158,6 +1158,7 @@ ssize_t   mw_write_some(int fd, const void *buf, size_t len);
 bool      mw_runtime_dir(char *__counted_by(n) buf, size_t n);
 /* True when fd is a regular file owned by this user (shared state files). */
 bool      mw_fd_owned_regular(int fd);
+bool      mw_wait_readable(int fd, int timeout_ms);
 /* Open a shared state file safely (O_NOFOLLOW | O_CLOEXEC, owner/regular
  * check, optional flock: 0, LOCK_SH or LOCK_EX).  Returns fd or -1. */
 int       mw_state_open(const char *__null_terminated path _Noescape, int flags, int lock_op);

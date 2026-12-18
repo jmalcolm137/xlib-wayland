@@ -26,6 +26,19 @@ __unsafe static int fd_mkdir(char *__counted_by(n) path, size_t n, mode_t mode)
     return mkdir(path, mode);
 }
 
+/* poll(2) is a POSIX syscall boundary whose libc declaration has no Safe C
+ * access contract; keep the call in this small audited wrapper. */
+__unsafe static int fd_poll_readable(int fd, int timeout_ms)
+{
+    struct pollfd pfd = { .fd = fd, .events = POLLIN };
+    return poll(&pfd, 1, timeout_ms);
+}
+
+bool mw_wait_readable(int fd, int timeout_ms)
+{
+    return fd_poll_readable(fd, timeout_ms) == 1;
+}
+
 __unsafe static int fd_getsockopt(int fd, int level, int optname, void *optval,
                                   socklen_t *optlen)
 {
