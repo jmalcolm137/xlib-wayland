@@ -199,12 +199,16 @@ static int buf_alloc(MwBuf *b, MwToplevel *tl, int idx,
 
 /* Manages growable Wayland shm buffers through raw buffer-array indexing. */
 static int buffer_create(MwToplevel *tl, int w, int h)
-{__unsafe { 
+{
+
     if (w <= 0 || h <= 0) return -1;
-    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(tl->win->d)));
+    MwWindow *__single _Nullable win = tl->win;
+    if (!win || !win->d) return -1;
+    Display *__single d = MW_FORGE_PTR(Display *, win->d);
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (!dp->wl_shm) return -1;
 
-    int sc = mw_display_scale(tl->win->d);
+    int sc = mw_display_scale(d);
     if (sc < 1) sc = 1;
     if (w > 32767 / sc || h > 32767 / sc) return -1;
     int pw = w * sc, ph = h * sc;
@@ -214,11 +218,12 @@ static int buffer_create(MwToplevel *tl, int w, int h)
         tl->viewport = wp_viewporter_get_viewport(dp->viewporter, tl->surface);
     bool crop = tl->viewport != NULL;
 
-    bool keep = crop && ((MwBuf *__unsafe_indexable)(tl->bufs))[0].buffer && tl->buf_scale == sc &&
+    MwBuf *b0 = MW_AT(MwBuf, tl->bufs, 0);
+    MwBuf *b1 = MW_AT(MwBuf, tl->bufs, 1);
+    bool keep = crop && b0->buffer && tl->buf_scale == sc &&
                 tl->cap_w >= pw && tl->cap_h >= ph;
     if (keep && (tl->cap_w > MW_BUF_QUANTUM || tl->cap_h > MW_BUF_QUANTUM) &&
         (size_t)pw * (size_t)ph * 4 < (size_t)tl->cap_w * (size_t)tl->cap_h) {
-        /* Shrink back down after e.g. un-maximizing from 4K. */
         keep = false;
     }
     if (!keep) {
@@ -228,9 +233,9 @@ static int buffer_create(MwToplevel *tl, int w, int h)
             ch = (ph + MW_BUF_QUANTUM - 1) / MW_BUF_QUANTUM * MW_BUF_QUANTUM;
         }
         buffer_destroy(tl);
-        if (buf_alloc(((MwBuf *)mw_forge(&((MwBuf *__unsafe_indexable)(tl->bufs))[0])), tl, 0, cw, ch, sc) != 0) return -1;
-        if (buf_alloc(((MwBuf *)mw_forge(&((MwBuf *__unsafe_indexable)(tl->bufs))[1])), tl, 1, cw, ch, sc) != 0) {
-            buf_free(((MwBuf *)mw_forge(&((MwBuf *__unsafe_indexable)(tl->bufs))[0])));
+        if (buf_alloc(b0, tl, 0, cw, ch, sc) != 0) return -1;
+        if (buf_alloc(b1, tl, 1, cw, ch, sc) != 0) {
+            buf_free(b0);
             return -1;
         }
         tl->cap_w = cw;
@@ -248,7 +253,7 @@ static int buffer_create(MwToplevel *tl, int w, int h)
         wp_viewport_set_destination(tl->viewport, w, h);
     }
     return 0;
- }}
+}
 
 /* ------------------------------------------------------------- popups */
 
