@@ -92,20 +92,25 @@ static bool atom_file_path(char *__counted_by(sz) path, size_t sz)
 /* Grows the display's raw _Unchecked char** atom-name array with explicit
  * reallocation and NULL slot initialisation. */
 static bool atom_table_ensure(Display *d, int id)
-{__unsafe { 
+{
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (id < 0 || id >= MW_ATOM_ID_MAX) return false;
     if (id < dp->atoms_cap) return true;
     int cap = dp->atoms_cap > 0 ? dp->atoms_cap : 512;
     while (id >= cap && cap < MW_ATOM_ID_MAX) cap *= 2;
     if (cap > MW_ATOM_ID_MAX) cap = MW_ATOM_ID_MAX;
-    char **__single nb = ((char **__single)(realloc(dp->atom_names, (size_t)cap * sizeof(char *))));
+    char *__null_terminated _Nullable *__single nb =
+        calloc((size_t)cap, sizeof(char *));
     if (!nb) return false;
     int oldcap = dp->atoms_cap;
+    for (int i = 0; i < oldcap; i++)
+        *MW_AT(char *__null_terminated _Nullable, nb, i) =
+            *MW_AT(char *__null_terminated _Nullable, dp->atom_names, i);
+    free(dp->atom_names);
     _Set(dp->atom_names, dp->atoms_cap, nb, cap);
-    for (int i = oldcap; i < cap; i++) ((char * *__unsafe_indexable)(dp->atom_names))[i] = NULL;
+    for (int i = oldcap; i < cap; i++) atom_name_set(dp, i, NULL);
     return true;
- }}
+}
 /* Loads the shared atom table file; line parsing, strchr/strcspn scans and
  * raw name-slot writes stay together in this audited file-format boundary. */
 static void atom_file_load(Display *d)
