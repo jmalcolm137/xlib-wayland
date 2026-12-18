@@ -65,10 +65,10 @@ static uint64_t now_ms(void)
 
 /* Hex-encodes a legacy C string into a caller buffer through raw char pointers. */
 /* Restores the NUL-terminated contract for XGetAtomName's allocated copy. */
-__unsafe static char *__null_terminated _Nullable mwb_atom_name(Display *d, Atom a)
+static char *__null_terminated _Nullable mwb_atom_name(Display *d, Atom a)
 {
     char *n = XGetAtomName(d, a);
-    return n ? __unsafe_forge_null_terminated(char *, n) : NULL;
+    return n ? MW_FORGE_PTR(char *__null_terminated, n) : NULL;
 }
 
 /* Returns a prefix-set entry from the raw char** array. */
@@ -167,7 +167,7 @@ static void reg_set(MwBroker *b, const char *__null_terminated name, int pid)
 /* Scans the shared selection-registry file using raw line/socket/file
  * parsing. */
 static int reg_get(MwBroker *b, const char *name)
-{__unsafe { 
+{
     int fd = open(b->reg_path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
     if (fd < 0) return 0;
     if (!mw_fd_owned_regular(fd)) { close(fd); return 0; }
@@ -177,16 +177,28 @@ static int reg_get(MwBroker *b, const char *name)
     char line[512];
     int  pid = 0;
     size_t nlen = strlen(name);
-    while (fgets(line, sizeof line, f)) {
-        if (strncmp(line, name, nlen) == 0 && ((char *__unsafe_indexable)(line))[nlen] == '\t') {
-            pid = mw_parse_int(((char *)mw_forge((( (char *__unsafe_indexable)(((char *)mw_forge((( (char *__unsafe_indexable)(line)) + (nlen)))))) + (1)))));
-            break;
+    if (nlen + 1 < sizeof line) {
+        while (fgets(line, sizeof line, f)) {
+            bool equal = true;
+            for (size_t i = 0; i < nlen; i++)
+                if (*MW_AT(const char, line, i) !=
+                    *MW_AT(const char, name, i)) {
+                    equal = false;
+                    break;
+                }
+            if (equal && *MW_AT(const char, line, nlen) == '\t') {
+                const char *__null_terminated rest =
+                    MW_FORGE_PTR(const char *__null_terminated,
+                                 (uintptr_t)line + nlen + 1);
+                pid = mw_parse_int(rest);
+                break;
+            }
         }
     }
     flock(fd, LOCK_UN);
     fclose(f);
     return pid;
- }}
+}
 
 /* --------------------------------------------------------------- helpers */
 
