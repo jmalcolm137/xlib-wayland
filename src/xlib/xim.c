@@ -774,11 +774,11 @@ Display *_Nullable XDisplayOfIM(XIM im) { return im ? im->display : NULL; }
 /* Returns the locale string from setlocale; the legacy const/mutable string
  * cast stays at this audited boundary. */
 char *XLocaleOfIM(XIM im)
-{__unsafe {
+{
     (void)im;
-    const char *__single loc = mw_cstr(setlocale(LC_CTYPE, NULL));
-    return (char *)(loc ? loc : "C");
- }}
+    const char *__single loc = setlocale(LC_CTYPE, NULL);
+    return MW_FORGE_PTR(char *, loc ? loc : "C");
+}
 /* Pack XIMStyles and its array into a single allocation so the caller's
  * single XFree() frees everything without leaking. */
 /* Packs XIMStyles and its inline style array into one caller-freed block. */
@@ -1050,7 +1050,7 @@ XIM _Nullable XIMOfIC(XIC ic) { return ic ? ic->im : NULL; }
  * (used by XIM servers such as ibus-x11), consulted by XFilterEvent as in
  * libX11: newest first, and the first one matching the window and either the
  * event's mask or its type range decides. */
-typedef Bool (*MwFilterFunc)(Display *, Window, XEvent *, XPointer);
+typedef Bool (*MwFilterFunc)(Display *, Window, XEvent *, XPointer _Nullable);
 typedef struct MwFilter {
     struct MwFilter *_Nullable next;
     Display *_Nullable display;
@@ -1170,30 +1170,31 @@ static unsigned long event_to_mask(int type)
 /* Reads XEvent type/window/display from the untagged XEvent union and
  * invokes a registered legacy filter callback. */
 Bool XFilterEvent(XEvent *event, Window w)
-{__unsafe { 
+{
     /* Keys the IME consumes never reach this process: the compositor routes
      * them to the input method and forwards only what it declines.  A commit
      * (and every ordinary key) must therefore pass through untouched; the
      * commit synthesised in ti_commit_event() is read by XmbLookupString().
      * Only explicitly registered filters can claim an event. */
     if (!event) return False;
-    Window win = w ? w : event->xany.window;
-    unsigned long mask = event_to_mask(event->type);
+    const XAnyEvent *any = MW_FORGE_PTR(const XAnyEvent *, event);
+    Window win = w ? w : any->window;
+    unsigned long mask = event_to_mask(any->type);
     MwFilter match = { 0 };
     pthread_mutex_lock(&filters_lock);
     for (MwFilter *__single f = ((MwFilter *__single)(filters)); f; f = f->next) {
-        if (f->display == event->xany.display && f->window == win &&
+        if (f->display == any->display && f->window == win &&
             ((mask & f->mask) ||
-             (event->type >= f->start_type && event->type <= f->end_type))) {
+             (any->type >= f->start_type && any->type <= f->end_type))) {
             match = *f;
             break;
         }
     }
     pthread_mutex_unlock(&filters_lock);
     /* Called unlocked: a filter may register or remove filters. */
-    return match.func ? match.func(event->xany.display, match.window, event,
+    return match.func ? match.func(any->display, match.window, event,
                                    match.data) : False;
- }}
+}
 /* ------------------------------------------------------ string lookup / reset */
 
 /* XLookupString yields Latin-1 for keysyms 0xA0-0xFF (é, ü, £ ...); the
