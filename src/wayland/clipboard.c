@@ -65,32 +65,34 @@ static char *__null_terminated clip_strdup_suffix(
 
 /* View a NUL-terminated text result as the byte buffer with known length
  * used by the selection transfer code. */
-__unsafe static unsigned char *clip_str_bytes(const char *__null_terminated s,
-                                              size_t n)
+static const unsigned char *__bidi_indexable clip_str_bytes(
+    const char *__null_terminated s, size_t n)
 {
     (void)n;
-    return __unsafe_forge_bidi_indexable(unsigned char *, s, n);
+    return (const unsigned char *)__null_terminated_to_indexable(s);
 }
 
 /* X property data comes back as longs for format 32 (repacked here into
  * wire-order 32-bit words) or packed bytes for formats 8/16. */
-__unsafe static void clip_prop_copy(unsigned char *__bidi_indexable dst,
-                                    size_t dst_len,
-                                    const unsigned char *src, int format,
-                                    unsigned long n)
+static void clip_prop_copy(unsigned char *__bidi_indexable dst,
+                           size_t dst_len,
+                           const unsigned char *src, int format,
+                           unsigned long n)
 {
     if (format == 32) {
-        const long *__unsafe_indexable s = (const long *__unsafe_indexable)src;
+        const long *s = MW_FORGE_PTR(const long *, src);
         for (unsigned long i = 0; i < n && (size_t)i * 4 + 4 <= dst_len; i++) {
-            uint32_t v = (uint32_t)s[i];
-            mw_memcpy(dst + (size_t)i * 4, &v, 4);
+            uint32_t v = (uint32_t)*MW_AT(const long, s, (size_t)i);
+            dst[(size_t)i * 4] = (unsigned char)v;
+            dst[(size_t)i * 4 + 1] = (unsigned char)(v >> 8);
+            dst[(size_t)i * 4 + 2] = (unsigned char)(v >> 16);
+            dst[(size_t)i * 4 + 3] = (unsigned char)(v >> 24);
         }
     } else {
         size_t unit = format == 16 ? 2 : 1;
         if (n > dst_len / unit) n = (unsigned long)(dst_len / unit);
-        const unsigned char *__unsafe_indexable s =
-            (const unsigned char *__unsafe_indexable)src;
-        for (size_t i = 0; i < (size_t)n * unit; i++) dst[i] = s[i];
+        for (size_t i = 0; i < (size_t)n * unit; i++)
+            dst[i] = *MW_AT(const unsigned char, src, i);
     }
 }
 
@@ -1117,7 +1119,7 @@ static void fetch_finish(Display *d)
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     MwClipFetch *__single f = ((MwClipFetch *__single)(&dp->clip_fetch));
 
-    unsigned char *out = f->data;
+    const unsigned char *out = f->data;
     size_t outlen = f->len;
     char *__null_terminated _Nullable conv = NULL;
     Atom type = f->target;
@@ -1463,7 +1465,7 @@ bool mw_clipboard_serve_notify(Display *d, XSelectionEvent *se)
             char *__null_terminated _Nullable enc =
                 mw_clipboard_to_utf8(bytes, blen, &olen);
             free(bytes);
-            bytes = enc ? clip_str_bytes(enc, olen) : NULL;
+            bytes = enc ? (unsigned char *)__null_terminated_to_indexable(enc) : NULL;
             blen = enc ? olen : 0;
         }
         if (bytes && blen) {
