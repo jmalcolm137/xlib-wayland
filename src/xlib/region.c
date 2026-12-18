@@ -688,12 +688,12 @@ static void mw_free_sll(MwScanLineBlock *b)
 /* Inserts a raw edge into scanline-list block arrays. */
 static int mw_insert_edge(MwEdgeTable *et, MwEdge *ete, int scanline,
                           MwScanLineBlock **sll_block, int *i_sll_block)
-{__unsafe { 
+{
     MwEdge *__single start;
     MwEdge *__single prev;
     MwScanLine *__single psll;
     MwScanLine *__single pprevsll;
-    MwScanLineBlock *__single tmp;
+    MwScanLineBlock *tmp;
 
     pprevsll = &et->scanlines;
     psll = pprevsll->next;
@@ -712,7 +712,9 @@ static int mw_insert_edge(MwEdgeTable *et, MwEdge *ete, int scanline,
             *sll_block = tmp;
             *i_sll_block = 0;
         }
-        psll = __unsafe_forge_single(MwScanLine *, &((MwScanLine *__unsafe_indexable)((*sll_block)->SLLs))[(*i_sll_block)++]);
+        psll = MW_AT(MwScanLine, (*sll_block)->SLLs,
+                     (size_t)(*i_sll_block));
+        (*i_sll_block)++;
         psll->next = pprevsll->next;
         psll->edgelist = (MwEdge *)NULL;
         pprevsll->next = psll;
@@ -731,19 +733,21 @@ static int mw_insert_edge(MwEdgeTable *et, MwEdge *ete, int scanline,
     else
         psll->edgelist = ete;
     return 1;
- }}
+}
 
 /* Builds raw edge-table arrays from polygon point/vertex buffers. */
 static int mw_create_et(int count, XPoint *pts, MwEdgeTable *et, MwEdge *aet,
                         MwEdge *etes, MwScanLineBlock *sll_block)
-{__unsafe { 
+{
     XPoint *__single top;
     XPoint *__single bottom;
     XPoint *__single prevpt;
     XPoint *__single currpt;
     int i_sll_block = 0;
+    int n = count;
+    size_t eidx = 0;
 
-    if (count < 2)
+    if (n < 2)
         return 1;
 
     aet->next = (MwEdge *)NULL;
@@ -756,40 +760,41 @@ static int mw_create_et(int count, XPoint *pts, MwEdgeTable *et, MwEdge *aet,
     et->ymin = MW_LARGE_COORD;
     sll_block->next = (MwScanLineBlock *)NULL;
 
-    prevpt = ((XPoint *)mw_forge(&((XPoint *__unsafe_indexable)(pts))[count - 1]));
-    while (count--) {
-        currpt = ({ XPoint * __mw_old = (pts); (pts) = ((XPoint *)mw_forge((( (XPoint *__unsafe_indexable)(pts)) + (1)))); __mw_old; });
+    prevpt = MW_AT(XPoint, pts, (size_t)(n - 1));
+    for (int idx = 0; idx < n; idx++) {
+        currpt = MW_AT(XPoint, pts, (size_t)idx);
+        MwEdge *__single e = MW_AT(MwEdge, etes, eidx);
 
         if (prevpt->y > currpt->y) {
             bottom = prevpt;
             top = currpt;
-            etes->ClockWise = 0;
+            e->ClockWise = 0;
         } else {
             bottom = currpt;
             top = prevpt;
-            etes->ClockWise = 1;
+            e->ClockWise = 1;
         }
 
         if (bottom->y != top->y) {
             int dy;
 
-            etes->ymax = bottom->y - 1;
+            e->ymax = bottom->y - 1;
             dy = bottom->y - top->y;
-            MW_BRESINITPGONSTRUCT(dy, top->x, bottom->x, etes->bres);
+            MW_BRESINITPGONSTRUCT(dy, top->x, bottom->x, e->bres);
 
-            if (!mw_insert_edge(et, etes, top->y, &sll_block, &i_sll_block))
+            if (!mw_insert_edge(et, e, top->y, &sll_block, &i_sll_block))
                 return 0;
 
             if (prevpt->y > et->ymax)
                 et->ymax = prevpt->y;
             if (prevpt->y < et->ymin)
                 et->ymin = prevpt->y;
-            (etes) = ((MwEdge *)mw_forge((( (MwEdge *__unsafe_indexable)(etes)) + (1))));
+            eidx++;
         }
         prevpt = currpt;
     }
     return 1;
- }}
+}
 
 /* Loads active edges from raw edge arrays. */
 static void mw_load_aet(MwEdge *aet, MwEdge *etes)
@@ -903,15 +908,16 @@ static int mw_ptbuf_push(MwPtBuf *b, int x, int y)
 }
 
 /* Scan-converts a raw polygon point array into a pixman region. */
-Region XPolygonRegion(XPoint *__counted_by(n) points, int n, int fill_rule)
-{__unsafe { 
+Region _Nullable XPolygonRegion(XPoint *__counted_by(n) points, int n,
+                                int fill_rule)
+{
     Region region;
     MwEdgeTable et;
     MwEdge aet;
-    MwEdge *__single etes;
+    MwEdge *__single etes = NULL;
     MwScanLineBlock sll;
     MwPtBuf buf;
-    pixman_box32_t *__single boxes;
+    pixman_box32_t *__single boxes = NULL;
     size_t nspans;
     size_t m;
     size_t i;
@@ -924,42 +930,49 @@ Region XPolygonRegion(XPoint *__counted_by(n) points, int n, int fill_rule)
         return (Region)NULL;
 
     /* Fast path for axis-aligned rectangles, as in Xlib. */
-    if (((n == 4) ||
-         ((n == 5) && (((XPoint *__unsafe_indexable)(points))[4].x == ((XPoint *__unsafe_indexable)(points))[0].x) &&
-          (((XPoint *__unsafe_indexable)(points))[4].y == ((XPoint *__unsafe_indexable)(points))[0].y))) &&
-        (((((XPoint *__unsafe_indexable)(points))[0].y == ((XPoint *__unsafe_indexable)(points))[1].y) &&
-          (((XPoint *__unsafe_indexable)(points))[1].x == ((XPoint *__unsafe_indexable)(points))[2].x) &&
-          (((XPoint *__unsafe_indexable)(points))[2].y == ((XPoint *__unsafe_indexable)(points))[3].y) &&
-          (((XPoint *__unsafe_indexable)(points))[3].x == ((XPoint *__unsafe_indexable)(points))[0].x)) ||
-         ((((XPoint *__unsafe_indexable)(points))[0].x == ((XPoint *__unsafe_indexable)(points))[1].x) &&
-          (((XPoint *__unsafe_indexable)(points))[1].y == ((XPoint *__unsafe_indexable)(points))[2].y) &&
-          (((XPoint *__unsafe_indexable)(points))[2].x == ((XPoint *__unsafe_indexable)(points))[3].x) &&
-          (((XPoint *__unsafe_indexable)(points))[3].y == ((XPoint *__unsafe_indexable)(points))[0].y)))) {
-        int x1 = MW_MIN(((XPoint *__unsafe_indexable)(points))[0].x, ((XPoint *__unsafe_indexable)(points))[2].x);
-        int y1 = MW_MIN(((XPoint *__unsafe_indexable)(points))[0].y, ((XPoint *__unsafe_indexable)(points))[2].y);
-        int x2 = MW_MAX(((XPoint *__unsafe_indexable)(points))[0].x, ((XPoint *__unsafe_indexable)(points))[2].x);
-        int y2 = MW_MAX(((XPoint *__unsafe_indexable)(points))[0].y, ((XPoint *__unsafe_indexable)(points))[2].y);
-
-        if (x1 != x2 && y1 != y2) {
-            pixman_box32_t box;
-
-            box.x1 = x1;
-            box.y1 = y1;
-            box.x2 = x2;
-            box.y2 = y2;
-            (void)mw_set_boxes(region, &box, 1);
-        } else {
-            (void)mw_set_boxes(region, (const pixman_box32_t *)NULL, 0);
+    if (n == 4 || n == 5) {
+        XPoint *p0 = MW_AT(XPoint, points, 0);
+        XPoint *p1 = MW_AT(XPoint, points, 1);
+        XPoint *p2 = MW_AT(XPoint, points, 2);
+        XPoint *p3 = MW_AT(XPoint, points, 3);
+        int closed = 1;
+        if (n == 5) {
+            XPoint *p4 = MW_AT(XPoint, points, 4);
+            closed = p4->x == p0->x && p4->y == p0->y;
         }
-        return region;
+        if (closed &&
+            ((p0->y == p1->y && p1->x == p2->x &&
+              p2->y == p3->y && p3->x == p0->x) ||
+             (p0->x == p1->x && p1->y == p2->y &&
+              p2->x == p3->x && p3->y == p0->y))) {
+            int x1 = MW_MIN(p0->x, p2->x);
+            int y1 = MW_MIN(p0->y, p2->y);
+            int x2 = MW_MAX(p0->x, p2->x);
+            int y2 = MW_MAX(p0->y, p2->y);
+
+            if (x1 != x2 && y1 != y2) {
+                pixman_box32_t box;
+
+                box.x1 = x1;
+                box.y1 = y1;
+                box.x2 = x2;
+                box.y2 = y2;
+                (void)mw_set_boxes(region, &box, 1);
+            } else {
+                pixman_box32_t none = {0};
+                (void)mw_set_boxes(region, &none, 0);
+            }
+            return region;
+        }
     }
 
     if (n < 2) {
-        (void)mw_set_boxes(region, (const pixman_box32_t *)NULL, 0);
+        pixman_box32_t none = {0};
+        (void)mw_set_boxes(region, &none, 0);
         return region;
     }
 
-    etes = malloc((size_t)n * sizeof *etes);
+    etes = MW_FORGE_PTR(MwEdge *, malloc((size_t)n * sizeof *etes));
     if (!etes) {
         XDestroyRegion(region);
         return (Region)NULL;
@@ -980,10 +993,10 @@ Region XPolygonRegion(XPoint *__counted_by(n) points, int n, int fill_rule)
     fix_waet = 0;
 
     if (fill_rule == MW_RULE_EVENODD) {
-        MwScanLine *__single psll = ((MwScanLine *__single)(et.scanlines.next));
+        MwScanLine *__single _Nullable psll = et.scanlines.next;
 
         for (y = et.ymin; y < et.ymax; y++) {
-            MwEdge *__single paet;
+            MwEdge *__single _Nullable paet;
             MwEdge *__single pprevaet;
 
             if (psll && y == psll->scanline) {
@@ -1004,12 +1017,12 @@ Region XPolygonRegion(XPoint *__counted_by(n) points, int n, int fill_rule)
             (void)mw_insertion_sort(&aet);
         }
     } else {
-        MwScanLine *__single psll = ((MwScanLine *__single)(et.scanlines.next));
+        MwScanLine *__single _Nullable psll = et.scanlines.next;
 
         for (y = et.ymin; y < et.ymax; y++) {
-            MwEdge *__single paet;
+            MwEdge *__single _Nullable paet;
             MwEdge *__single pprevaet;
-            MwEdge *__single pwete;
+            MwEdge *__single _Nullable pwete;
 
             if (psll && y == psll->scanline) {
                 mw_load_aet(&aet, psll->edgelist);
@@ -1020,7 +1033,7 @@ Region XPolygonRegion(XPoint *__counted_by(n) points, int n, int fill_rule)
             paet = aet.next;
             pwete = paet;
             while (paet) {
-                if (pwete == paet) {
+                if (pwete && pwete == paet) {
                     if (!mw_ptbuf_push(&buf, paet->bres.minor_axis, y)) {
                         ok = 0;
                         break;
@@ -1047,9 +1060,9 @@ Region XPolygonRegion(XPoint *__counted_by(n) points, int n, int fill_rule)
     }
 
     nspans = buf.n / 2;
-    boxes = (pixman_box32_t *)NULL;
     if (nspans > 0) {
-        boxes = malloc(nspans * sizeof *boxes);
+        boxes = MW_FORGE_PTR(pixman_box32_t *,
+                             malloc(nspans * sizeof *boxes));
         if (!boxes) {
             free(buf.pts);
             free(etes);
@@ -1061,26 +1074,30 @@ Region XPolygonRegion(XPoint *__counted_by(n) points, int n, int fill_rule)
 
     m = 0;
     for (i = 0; i + 1 < buf.n; i += 2) {
-        int xl = ((MwPt *__unsafe_indexable)(buf.pts))[i].x;
-        int xr = ((MwPt *__unsafe_indexable)(buf.pts))[i + 1].x;
-        int yy = ((MwPt *__unsafe_indexable)(buf.pts))[i].y;
+        MwPt *pl = MW_AT(MwPt, buf.pts, i);
+        MwPt *pr = MW_AT(MwPt, buf.pts, i + 1);
+        int xl = pl->x;
+        int xr = pr->x;
+        int yy = pl->y;
 
         if (xl == xr)
             continue;
-        ((pixman_box32_t *__unsafe_indexable)(boxes))[m].x1 = xl;
-        ((pixman_box32_t *__unsafe_indexable)(boxes))[m].y1 = yy;
-        ((pixman_box32_t *__unsafe_indexable)(boxes))[m].x2 = xr;
-        ((pixman_box32_t *__unsafe_indexable)(boxes))[m].y2 = yy + 1;
+        pixman_box32_t *box = MW_AT(pixman_box32_t, boxes, m);
+        box->x1 = xl;
+        box->y1 = yy;
+        box->x2 = xr;
+        box->y2 = yy + 1;
         m++;
     }
 
-    (void)mw_set_boxes(region, boxes, m);
+    if (m > 0 && boxes)
+        (void)mw_set_boxes(region, boxes, m);
     free(boxes);
     free(buf.pts);
     free(etes);
     mw_free_sll(sll.next);
     return region;
- }}
+}
 
 /* The region's rectangles as XRectangles (for XSetRegion).  Returns the
  * count, with *out malloc'd (NULL when empty), or -1 on allocation failure. */
