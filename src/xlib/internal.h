@@ -1119,7 +1119,7 @@ void  mw_init_atoms(Display *d);
        __unsafe { __mw_table_r = (type *__single _Nullable)mw_table_entry((d), (i), (kindp), (idp)); } \
        __mw_table_r; })
 
-char *__null_terminated _Nullable mw_strdup_term(const char *__null_terminated _Nullable s);
+char *__null_terminated _Nullable mw_strdup_term(const char *__null_terminated _Nullable s _Noescape);
 
 /* -------------------------------------------------------------- object table */
 

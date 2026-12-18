@@ -328,21 +328,22 @@ static bool xsettings_owns(MwXSettings *x)
 
 /* Resolves the config path from the process environment, writing generated
  * paths into the caller buffer; environment strings are legacy pointer scans. */
-__unsafe static const char *__null_terminated _Nullable
-xsettings_path(char *__counted_by(sz) buf, size_t sz)
+static bool xsettings_path(char *__counted_by(sz) buf, size_t sz)
 {
-    const char *__single p = mw_cstr(mw_secure_getenv("XLIB_WAYLAND_XSETTINGS"));
-    if (p && *p) return __unsafe_forge_null_terminated(const char *, p);
-
-    const char *__single xdg = mw_cstr(mw_getenv("XDG_CONFIG_HOME"));
-    if (xdg && *xdg) {
-        snprintf(buf, sz, "%s/xlib-wayland/xsettings", xdg);
-        return __unsafe_forge_null_terminated(const char *, buf);
+    const char *__null_terminated _Nullable p = getenv("XLIB_WAYLAND_XSETTINGS");
+    if (p && p[0]) {
+        int n = snprintf(buf, sz, "%s", p);
+        return n > 0 && (size_t)n < sz;
     }
-    const char *__single home = mw_cstr(mw_getenv("HOME"));
-    if (!home || !*home) return NULL;
-    snprintf(buf, sz, "%s/.config/xlib-wayland/xsettings", home);
-    return __unsafe_forge_null_terminated(const char *, buf);
+    const char *__null_terminated _Nullable xdg = getenv("XDG_CONFIG_HOME");
+    if (xdg && xdg[0]) {
+        int n = snprintf(buf, sz, "%s/xlib-wayland/xsettings", xdg);
+        return n > 0 && (size_t)n < sz;
+    }
+    const char *__null_terminated _Nullable home = getenv("HOME");
+    if (!home || !home[0]) return false;
+    int n = snprintf(buf, sz, "%s/.config/xlib-wayland/xsettings", home);
+    return n > 0 && (size_t)n < sz;
 }
 
 /* A high XID the sequential allocator will never reach, so creating the
@@ -381,9 +382,7 @@ void mw_xsettings_init(Display *d)
 
     x->win = xsettings_make_window(d);
     char pathbuf[1024];
-    const char *__null_terminated _Nullable path =
-        xsettings_path(pathbuf, sizeof pathbuf);
-    x->path = path ? mw_strdup_term(path) : NULL;
+    x->path = xsettings_path(pathbuf, sizeof pathbuf) ? strndup(pathbuf, sizeof pathbuf) : NULL;
 
     xsettings_load(x);
     XSetSelectionOwner(d, x->sel, x->win, CurrentTime);
