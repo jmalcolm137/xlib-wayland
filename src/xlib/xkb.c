@@ -108,14 +108,14 @@ XkbDescPtr _Nullable XkbGetKeyboardByName(Display *dpy, unsigned int deviceSpec,
 /* xkbcommon returns a pointer into the keymap plus a count; the pointed-to
  * symbol list has no standalone Safe C bound, so this one-call ABI helper
  * extracts the first symbol for checked callers. */
-__unsafe static KeySym xkb_first_keysym(struct xkb_keymap *km, xkb_keycode_t kc,
-                                         xkb_layout_index_t group,
-                                         xkb_level_index_t level)
+static KeySym xkb_first_keysym(struct xkb_keymap *km, xkb_keycode_t kc,
+                               xkb_layout_index_t group,
+                               xkb_level_index_t level)
 {
-    const xkb_keysym_t *syms = NULL;
-    int n = xkb_keymap_key_get_syms_by_level(km, kc, group, level,
-        __unsafe_forge_single(const xkb_keysym_t **, &syms));
-    return (n > 0 && syms) ? (KeySym)syms[0] : NoSymbol;
+    const xkb_keysym_t *__single _Nullable syms = NULL;
+    int n = xkb_keymap_key_get_syms_by_level(km, kc, group, level, &syms);
+    return (n > 0 && syms) ? (KeySym)*MW_AT(const xkb_keysym_t, syms, 0)
+                           : NoSymbol;
 }
 
 KeySym XkbKeycodeToKeysym(Display *dpy, KeyCode kc, int group, int level)
@@ -722,13 +722,11 @@ void XkbFreeKeyboard(XkbDescPtr xkb, unsigned int which, Bool freeDesc)
          * header with no Safe C bounds annotation; this teardown follows its
          * documented layout and frees each key type's owned submaps. */
         if (xkb->map->types)
-            __unsafe {
-                struct _XkbKeyType *__unsafe_indexable types =
-                    (struct _XkbKeyType *__unsafe_indexable)(xkb->map->types);
-                for (int i = 0; i < xkb->map->num_types; i++) {
-                    free(types[i].map);
-                    free(types[i].preserve);
-                }
+            for (int i = 0; i < xkb->map->num_types; i++) {
+                XkbKeyTypeRec *kt =
+                    MW_AT(XkbKeyTypeRec, xkb->map->types, (size_t)i);
+                free(kt->map);
+                free(kt->preserve);
             }
         free(xkb->map->types);
         free(xkb->map->syms);
@@ -806,18 +804,20 @@ Bool XkbTranslateKeyCode(XkbDescPtr xkb, KeyCode keycode, unsigned int modifiers
      * header without Safe C bounds annotations; follow those fields here
      * after XkbKeycodeInRange bounds the keycode to 0..255. */
     KeySym ks = NoSymbol;
-    __unsafe {
-        XkbSymMapPtr ksm = xkb->map->key_sym_map;
-        KeySym *syms = xkb->map->syms;
-        int ng = XkbNumGroups(ksm[keycode].group_info);
+    if (xkb->map && xkb->map->key_sym_map && xkb->map->syms) {
+        const XkbSymMapRec *ksm =
+            MW_AT(const XkbSymMapRec, xkb->map->key_sym_map, (size_t)keycode);
+        int ng = XkbNumGroups(ksm->group_info);
         if (ng >= 1) {
-            int width = ksm[keycode].width;
+            int width = ksm->width;
             if (width < 1) width = 1;
             int group = XkbGroupForCoreState(modifiers);
             if (group >= ng) group %= ng;
             int level = (modifiers & ShiftMask) ? 1 : 0;   /* core shift -> level 1 */
             if (level >= width) level = 0;
-            ks = syms[ksm[keycode].offset + (width * group) + level];
+            ks = *MW_AT(const KeySym, xkb->map->syms,
+                        (size_t)ksm->offset + (size_t)(width * group) +
+                        (size_t)level);
         }
     }
     if (keysym_return) *keysym_return = ks;

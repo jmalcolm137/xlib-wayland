@@ -11,7 +11,6 @@
    1 src/xlib/util.c
    3 src/xlib/xcursor_io.h
    3 src/xlib/xi2.c
-   3 src/xlib/xkb.c
    1 src/xlib/xresources.c
    1 src/xlib/xtcompat.c
    1 tests/clip_wl.c
