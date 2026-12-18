@@ -119,7 +119,6 @@ struct _XIC {
 };
 
 /* Wayland protocol listener registration takes type-erased callback data. */
-#define XIM_ADD_LISTENER(fn, ...) do { __unsafe { (void)fn(__VA_ARGS__); } } while (0)
 
 /* Display's active text-input IC is stored as a type-erased void * slot. */
 static struct _XIC *_Nullable xim_display_ic(Display *d)
@@ -733,7 +732,7 @@ static void text_input_ensure(Display *d)
     dp->text_input = zwp_text_input_manager_v3_get_text_input(dp->text_input_mgr,
                                                               dp->wl_seat);
     if (dp->text_input) {
-        XIM_ADD_LISTENER(zwp_text_input_v3_add_listener, dp->text_input, &ti_listener, d);
+        MW_ADD_LISTENER(zwp_text_input_v3_add_listener, dp->text_input, &ti_listener, d);
         if (MW_TRACE()) fprintf(stderr, "MW: XIM text_input created\n");
     }
  }

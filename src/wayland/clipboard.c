@@ -103,7 +103,6 @@ static ssize_t clip_read_fd(int fd, unsigned char *__bidi_indexable buf,
 
 /* Wayland protocol wrappers register type-erased listeners and void * callback
  * data; keep the registration cast at this audited boundary. */
-#define CLIP_ADD_LISTENER(fn, ...) do { __unsafe { (void)fn(__VA_ARGS__); } } while (0)
 
 /* CLIPBOARD is not one of the predefined atoms (those stop at WM_TRANSIENT_FOR),
  * so it has to be interned like any other name. */
@@ -388,7 +387,7 @@ static void pd_data_offer(void *data, struct zwp_primary_selection_device_v1 *dd
     if (!o) return;
     o->offer = id;
     o->d = d;
-    CLIP_ADD_LISTENER(zwp_primary_selection_offer_v1_add_listener, id,
+    MW_ADD_LISTENER(zwp_primary_selection_offer_v1_add_listener, id,
                       &prim_offer_listener, o);
     prim_offer_free(dp->primary_pending);
     dp->primary_pending = o;
@@ -731,7 +730,7 @@ struct wl_data_source *_Nullable mw_clipboard_make_source(Display *d,
     if (!dp->dnd_mgr) return NULL;
     struct wl_data_source *__single src = wl_data_device_manager_create_data_source(dp->dnd_mgr);
     if (!src) return NULL;
-    CLIP_ADD_LISTENER(wl_data_source_add_listener, src, &source_listener, d);
+    MW_ADD_LISTENER(wl_data_source_add_listener, src, &source_listener, d);
     MwWlSource *__single s = ((MwWlSource *__single)(calloc(1, sizeof *s)));
     if (!s) { wl_data_source_destroy(src); return NULL; }
     s->data_source = src;
@@ -812,7 +811,7 @@ static void dd_data_offer(void *data, struct wl_data_device *dd, struct wl_data_
     if (!o) { wl_data_offer_destroy(id); return; }
     o->offer = id;
     o->d = d;
-    CLIP_ADD_LISTENER(wl_data_offer_add_listener, id, &offer_listener, o);
+    MW_ADD_LISTENER(wl_data_offer_add_listener, id, &offer_listener, o);
     /* selected offers are promoted in dd_selection(); anything left here when
      * the next offer arrives was not selected. */
     offer_free(dp->pending_offer);
@@ -861,7 +860,7 @@ static void dd_enter(void *data, struct wl_data_device *dd, uint32_t serial,
             if (o) {
                 o->offer = offer;
                 o->d = d;
-                CLIP_ADD_LISTENER(wl_data_offer_add_listener, offer,
+                MW_ADD_LISTENER(wl_data_offer_add_listener, offer,
                                   &offer_listener, o);
             }
         }
@@ -1051,14 +1050,14 @@ void mw_clipboard_init(Display *d)
     if (dp->dnd_mgr && dp->wl_seat && !dp->data_device) {
         dp->data_device = wl_data_device_manager_get_data_device(dp->dnd_mgr, dp->wl_seat);
         if (dp->data_device)
-            CLIP_ADD_LISTENER(wl_data_device_add_listener, dp->data_device,
+            MW_ADD_LISTENER(wl_data_device_add_listener, dp->data_device,
                               &device_listener, d);
     }
     if (dp->primary_mgr && dp->wl_seat && !dp->primary_device) {
         dp->primary_device = zwp_primary_selection_device_manager_v1_get_device(
                                  dp->primary_mgr, dp->wl_seat);
         if (dp->primary_device)
-            CLIP_ADD_LISTENER(zwp_primary_selection_device_v1_add_listener,
+            MW_ADD_LISTENER(zwp_primary_selection_device_v1_add_listener,
                               dp->primary_device,
                               &primary_device_listener, d);
     }
@@ -1565,12 +1564,12 @@ void mw_clipboard_owner_changed(Display *d, Atom selection, Window owner)
     if (is_prim) {
         s->primary_source = zwp_primary_selection_device_manager_v1_create_source(dp->primary_mgr);
         if (!s->primary_source) { free(s); return; }
-        CLIP_ADD_LISTENER(zwp_primary_selection_source_v1_add_listener,
+        MW_ADD_LISTENER(zwp_primary_selection_source_v1_add_listener,
                           s->primary_source, &prim_source_listener, d);
     } else {
         s->data_source = wl_data_device_manager_create_data_source(dp->dnd_mgr);
         if (!s->data_source) { free(s); return; }
-        CLIP_ADD_LISTENER(wl_data_source_add_listener, s->data_source,
+        MW_ADD_LISTENER(wl_data_source_add_listener, s->data_source,
                           &source_listener, d);
     }
     for (int i = 0; mime_priority[i]; i++) source_offer(s, mime_priority[i]);

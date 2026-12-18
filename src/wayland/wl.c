@@ -17,10 +17,6 @@
     __unsafe { (field) = (__typeof__(field))wl_registry_bind(reg, name, &(iface), (uint32_t)(version)); } \
 } while (0)
 
-#define WL_ADD_LISTENER(fn, proxy, listener, data) do { \
-    __unsafe { (void)fn((proxy), &(listener), (void *)(data)); } \
-} while (0)
-
 /* poll(2) takes a pollfd array whose length is only a separate argument; this
  * wrapper carries the checked count into the syscall boundary. */
 __unsafe static int wl_poll(struct pollfd *__counted_by(n) fds, nfds_t n,
@@ -196,21 +192,21 @@ int mw_wl_connect(XDisplayImpl *dp, const char *name)
     dp->fd = dp->wl_fd;
 
     dp->wl_registry = wl_display_get_registry(disp);
-    WL_ADD_LISTENER(wl_registry_add_listener, dp->wl_registry,
-                    registry_listener, dp);
+    MW_ADD_LISTENER(wl_registry_add_listener, dp->wl_registry,
+                    &registry_listener, dp);
     wl_display_roundtrip(disp);
 
     if (dp->wl_output)
-        WL_ADD_LISTENER(wl_output_add_listener, dp->wl_output,
-                        output_listener, dp);
+        MW_ADD_LISTENER(wl_output_add_listener, dp->wl_output,
+                        &output_listener, dp);
     wl_display_roundtrip(disp);
 
     if (!dp->wl_compositor || !dp->wl_shm || !dp->wm_base) {
         mw_wl_disconnect(dp);
         return -1;
     }
-    WL_ADD_LISTENER(xdg_wm_base_add_listener, dp->wm_base,
-                    wm_base_listener, dp);
+    MW_ADD_LISTENER(xdg_wm_base_add_listener, dp->wm_base,
+                    &wm_base_listener, dp);
     mw_wakeup_start(dp);
     return 0;
  }

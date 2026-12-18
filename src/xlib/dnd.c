@@ -139,7 +139,6 @@ __unsafe static const unsigned char *dnd_str_bytes(const char *__null_terminated
 }
 
 /* Wayland protocol wrappers register type-erased listener callbacks. */
-#define DND_ADD_LISTENER(fn, ...) do { __unsafe { (void)fn(__VA_ARGS__); } } while (0)
 
 /* ------------------------------------------------- Motif tables */
 
@@ -849,7 +848,7 @@ void mw_dnd_maybe_start(Display *d)
     struct wl_data_source *__single src =
         wl_data_device_manager_create_data_source(dp->dnd_mgr);
     if (!src) return;
-    DND_ADD_LISTENER(wl_data_source_add_listener, src, &dnd_source_listener, d);
+    MW_ADD_LISTENER(wl_data_source_add_listener, src, &dnd_source_listener, d);
 
     /* The private MIME names the initiator's selection and targets; the text
      * MIMEs let a plain Wayland application accept a text drag too. */

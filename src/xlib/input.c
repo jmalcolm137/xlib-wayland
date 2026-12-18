@@ -16,7 +16,6 @@
 /* ------------------------------------------------------------- utilities */
 
 /* Wayland protocol listener registration takes type-erased callback data. */
-#define INPUT_ADD_LISTENER(fn, ...) do { __unsafe { (void)fn(__VA_ARGS__); } } while (0)
 
 /* Wayland surfaces carry a type-erased MwWindow user-data pointer; restore
  * the concrete window type at this audited callback boundary. */
@@ -78,58 +77,53 @@ void mw_input_origin_rel(MwWindow *w, int *ox, int *oy)
 
 #define MW_NO_XI2 1
 
-/* Fills the untagged XEvent union via its legacy button/crossing union
- * members; keep the event-construction boundary together here. */
+/* Fill an untagged XEvent union via typed member views forged at this
+ * audited event-construction boundary. */
 static void pt_event(Display *d, MwWindow *w, XEvent *ev, int type,
                      int rx, int ry, unsigned int state, int detail,
                      int mode, int kind)
-{__unsafe { 
+{
     int wx, wy;
     mw_input_origin_rel(w, &wx, &wy);
-    mw_memset(ev, 0, sizeof *ev);
-    ev->xany.type = type;
-    ev->xany.display = d;
-    ev->xany.serial = MWD(d)->serial++;
-    ev->xany.send_event = False;
-    ev->xbutton.root = MWSCR(d)->root;
-    ev->xbutton.subwindow = None;
-    ev->xbutton.time = mw_now();
-    ev->xbutton.x = rx - wx;
-    ev->xbutton.y = ry - wy;
-    /* x_root/y_root must be *screen* (root-relative) coordinates, not
-     * coordinates within the toplevel.  Motif's _XmGetPointVisibility()
-     * translates the widget's position to root coordinates and checks that the
-     * event lands inside it, so a release whose x_root misses by the window's
-     * own origin is treated as "outside the widget" and the gadget's activate
-     * callback is never called: dialog buttons armed but did nothing, which is
-     * exactly what NEdit's File -> Exit dialog did.  NEdit positions its
-     * dialogs with XtNx/XtNy (centred on the pointer), so the missing offset
-     * was hundreds of pixels. */
+    memset(ev, 0, sizeof *ev);
+    XAnyEvent *any = MW_FORGE_PTR(XAnyEvent *, ev);
+    XButtonEvent *be = MW_FORGE_PTR(XButtonEvent *, ev);
+    any->type = type;
+    any->display = d;
+    any->serial = MWD(d)->serial++;
+    any->send_event = False;
+    be->root = MWSCR(d)->root;
+    be->subwindow = None;
+    be->time = mw_now();
+    be->x = rx - wx;
+    be->y = ry - wy;
+    /* x_root/y_root must be screen (root-relative) coordinates, not
+     * coordinates within the toplevel: Motif translates widget positions to
+     * root coordinates when checking visibility, so a missing origin offset
+     * makes dialog buttons fail to activate. */
     {
         int ax, ay;
         mw_window_origin(w, &ax, &ay);
-        ev->xbutton.x_root = ax + ev->xbutton.x;
-        ev->xbutton.y_root = ay + ev->xbutton.y;
+        be->x_root = ax + be->x;
+        be->y_root = ay + be->y;
     }
-    ev->xbutton.state = state;
-    ev->xbutton.button = (unsigned int)detail;
-    ev->xbutton.same_screen = True;
+    be->state = state;
+    be->button = (unsigned int)detail;
+    be->same_screen = True;
     if (type == EnterNotify || type == LeaveNotify) {
         /* XCrossingEvent's same_screen/focus/state follow a different layout
-         * from XButtonEvent's: fill them through the right member. */
-        /* focus: the event window is the focus window or inside it. */
+         * from XButtonEvent's, so fill them through the crossing member. */
         MwWindow *__single f = ((MwWindow *__single)(MWD(d)->kbd_focus));
         bool in_focus = false;
         for (MwWindow *__single a = ((MwWindow *__single)(w)); f && a; a = a->parent)
             if (a == f) { in_focus = true; break; }
-        ev->xcrossing.same_screen = True;
-        ev->xcrossing.focus = in_focus;
-        ev->xcrossing.state = state;
+        XCrossingEvent *ce = MW_FORGE_PTR(XCrossingEvent *, ev);
+        ce->same_screen = True;
+        ce->focus = in_focus;
+        ce->state = state;
     }
-
-    /* Mirror the event as XInput2 for windows that selected it (the XI mask is
-     * independent of the core event mask).  4/5 = ButtonPress/Release,
-     * 6 = Motion, 7/8 = Enter/Leave. */
+    /* Mirror the event as XInput2 for windows that selected it (4/5 =
+     * ButtonPress/Release, 6 = Motion, 7/8 = Enter/Leave). */
     {
         int xi = 0, cross = 0;
         switch (type) {
@@ -140,19 +134,17 @@ static void pt_event(Display *d, MwWindow *w, XEvent *ev, int type,
         case LeaveNotify:   xi = 8; cross = 1; break;
         default: break;
         }
-        /* kind == MW_NO_XI2: the caller mirrors XI2 itself (or not at
-         * all, for a virtual crossing). */
         if (xi && kind != MW_NO_XI2) {
             if (cross)
                 mw_xi2_crossing(d, w->id, xi, mode, detail, 2, 2, 0,
-                                ev->xbutton.x, ev->xbutton.y, ev->xbutton.time);
+                                be->x, be->y, be->time);
             else
                 mw_xi2_event(d, w->id, xi, detail, 2, 2,
-                             ev->xbutton.x, ev->xbutton.y, ev->xbutton.time);
+                             be->x, be->y, be->time);
         }
     }
     (void)mode;
- }}
+}
 
 static MwToplevel *_Nullable win_toplevel(MwWindow *_Nullable w)
 {
@@ -195,28 +187,28 @@ static int win_depth(MwWindow *w)
  }
 
 /* One crossing event, reported only to `w` itself (crossing events do not
- * propagate).  Assembles the XEvent crossing union fields directly. */
+ * propagate). */
 static void cross_one(Display *d, MwWindow *_Nullable w, int type, int mode, int detail,
                       int rx, int ry, Window subwindow)
-{__unsafe { 
+{
     if (!w) return;
     if (MW_TRACE())
         fprintf(stderr, "MW: crossing %s -> 0x%lx at %d,%d mode=%d detail=%d\n",
                 type == EnterNotify ? "Enter" : "Leave", w->id, rx, ry, mode, detail);
     XEvent ev;
-    /* XI2 sees one Enter/Leave for the window itself, not the virtual ones
-     * for the windows in between. */
     bool virt = detail == NotifyVirtual || detail == NotifyNonlinearVirtual;
     pt_event(d, w, &ev, type, rx, ry, mw_input_current_mods(d) | MWD(d)->ptr_state,
              detail, mode, virt ? MW_NO_XI2 : 0);
-    ev.xcrossing.mode = mode;
-    ev.xcrossing.detail = detail;
-    ev.xcrossing.subwindow = subwindow;
+    XCrossingEvent *ce = MW_FORGE_PTR(XCrossingEvent *, &ev);
+    ce->mode = mode;
+    ce->detail = detail;
+    ce->subwindow = subwindow;
     if (!(w->event_mask & (type == EnterNotify ? EnterWindowMask : LeaveWindowMask)))
         return;
-    ev.xany.window = w->id;
+    XAnyEvent *any = MW_FORGE_PTR(XAnyEvent *, &ev);
+    any->window = w->id;
     mw_put_event(d, &ev);
- }}
+}
 
 static bool inside(MwWindow *a, MwWindow *_Nullable w)
 {
@@ -460,10 +452,10 @@ static void crossing(Display *d, MwWindow *_Nullable w, int type, int mode,
  * implicit grab (the press window) is a grab without owner_events whose mask
  * is that window's own selection; with no grab the event propagates up from
  * the window under the pointer.  Returns the window it went to, or NULL. */
-static MwWindow *pointer_deliver(Display *d, MwWindow *_Nullable deep, int type,
+static MwWindow *_Nullable pointer_deliver(Display *d, MwWindow *_Nullable deep, int type,
                                  int rx, int ry, unsigned int state,
                                  int detail, long mask)
-{__unsafe { 
+{
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     MwWindow *__single t = ((MwWindow *__single)(NULL));
     Window sub = None;
@@ -500,11 +492,11 @@ static MwWindow *pointer_deliver(Display *d, MwWindow *_Nullable deep, int type,
     if (!deep || !mw_input_same_toplevel(t, deep)) ptr_in_win_space(d, t, &ex, &ey);
     XEvent ev;
     pt_event(d, t, &ev, type, ex, ey, state, detail, NotifyNormal, MW_NO_XI2);
-    ev.xbutton.subwindow = sub;
-    ev.xany.window = t->id;
+    MW_FORGE_PTR(XButtonEvent *, &ev)->subwindow = sub;
+    MW_FORGE_PTR(XAnyEvent *, &ev)->window = t->id;
     mw_put_event(d, &ev);
     return t;
- }}
+}
 
 static void ptr_motion(void *data, struct wl_pointer *p, uint32_t time,
                        wl_fixed_t sx, wl_fixed_t sy)
@@ -660,7 +652,7 @@ static void ptr_button(void *data, struct wl_pointer *p, uint32_t serial,
  * stay active with the pointer grabbed.  This gives it the release that ends
  * the drag through the legacy XEvent button union. */
 void mw_pointer_synthetic_release(Display *d, unsigned int xbutton)
-{__unsafe { 
+{
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     /* Only buttons 1-5 have a state bit. */
     unsigned int btn_mask = (xbutton >= 1 && xbutton <= 5)
@@ -679,7 +671,7 @@ void mw_pointer_synthetic_release(Display *d, unsigned int xbutton)
     XEvent ev;
     pt_event(d, target, &ev, ButtonRelease, dp->ptr_x, dp->ptr_y,
              mw_input_current_mods(d) | dp->ptr_state, (int)xbutton, NotifyNormal, 0);
-    if (want) { ev.xbutton.window = target->id; mw_put_event(d, &ev); }
+    if (want) { MW_FORGE_PTR(XButtonEvent *, &ev)->window = target->id; mw_put_event(d, &ev); }
     if (MW_TRACE())
         fprintf(stderr, "MW: synthetic ButtonRelease -> 0x%lx\n", target->id);
 
@@ -688,7 +680,7 @@ void mw_pointer_synthetic_release(Display *d, unsigned int xbutton)
         dp->ptr_grab_temporary = false;
     }
     dp->implicit_grab = NULL;
- }}
+}
 
 /* One wheel click as the X button clients expect: 4/5 vertical, 6/7 horizontal.
  * Wayland's positive direction is down/right, which X reports as 5 and 7. */
@@ -868,7 +860,7 @@ static void seat_caps(void *data, struct wl_seat *seat, uint32_t caps)
     if ((caps & WL_SEAT_CAPABILITY_KEYBOARD) && !dp->wl_keyboard) {
         dp->wl_keyboard = wl_seat_get_keyboard(seat);
         if (dp->wl_keyboard)
-            INPUT_ADD_LISTENER(wl_keyboard_add_listener, dp->wl_keyboard, &mw_keyboard_listener, d);
+            MW_ADD_LISTENER(wl_keyboard_add_listener, dp->wl_keyboard, &mw_keyboard_listener, d);
     } else if (!(caps & WL_SEAT_CAPABILITY_KEYBOARD) && dp->wl_keyboard) {
         wl_keyboard_destroy(dp->wl_keyboard);
         dp->wl_keyboard = NULL;
@@ -876,7 +868,7 @@ static void seat_caps(void *data, struct wl_seat *seat, uint32_t caps)
     if ((caps & WL_SEAT_CAPABILITY_POINTER) && !dp->wl_pointer) {
         dp->wl_pointer = wl_seat_get_pointer(seat);
         if (dp->wl_pointer) {
-            INPUT_ADD_LISTENER(wl_pointer_add_listener, dp->wl_pointer, &pointer_listener, d);
+            MW_ADD_LISTENER(wl_pointer_add_listener, dp->wl_pointer, &pointer_listener, d);
             if (dp->global_ptr_observe)
                 mw_input_ensure_observers(d);
         }
@@ -888,7 +880,7 @@ static void seat_caps(void *data, struct wl_seat *seat, uint32_t caps)
     if ((caps & WL_SEAT_CAPABILITY_TOUCH) && !dp->wl_touch) {
         dp->wl_touch = wl_seat_get_touch(seat);
         if (dp->wl_touch)
-            INPUT_ADD_LISTENER(wl_touch_add_listener, dp->wl_touch, &touch_listener, d);
+            MW_ADD_LISTENER(wl_touch_add_listener, dp->wl_touch, &touch_listener, d);
     } else if (!(caps & WL_SEAT_CAPABILITY_TOUCH) && dp->wl_touch) {
         wl_touch_destroy(dp->wl_touch);
         dp->wl_touch = NULL;
@@ -906,7 +898,7 @@ static const struct wl_seat_listener seat_listener = {
 void mw_input_init(Display *d, struct wl_seat *seat)
 {
     MWD(d)->seat_caps = 0;
-    INPUT_ADD_LISTENER(wl_seat_add_listener, seat, &seat_listener, d);
+    MW_ADD_LISTENER(wl_seat_add_listener, seat, &seat_listener, d);
  }
 
 void mw_input_fini(Display *d)
@@ -1168,7 +1160,7 @@ void mw_input_observe_toplevel(Display *d, MwToplevel *tl)
     tl->ptr_observer = ext_input_observation_manager_v1_create_pointer_observer(
         dp->input_observation_mgr, dp->wl_pointer, tl->surface);
     if (!tl->ptr_observer) return;
-    INPUT_ADD_LISTENER(ext_input_position_observer_v1_add_listener,
+    MW_ADD_LISTENER(ext_input_position_observer_v1_add_listener,
                        tl->ptr_observer, &obs_listener, d);
  }
 
@@ -1256,7 +1248,7 @@ Bool XQueryPointer(Display *d, Window w, Window *_Nullable root,
  * target, and GTK's client-side-window hit test finds no window.  Emits the
  * synthetic motion through the untagged XEvent union. */
 static void ptr_warp(Display *d, int root_x, int root_y)
-{__unsafe { 
+{
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     MwWindow *__single root = mw_window(d, MWSCR(d)->root);
     if (!root) return;
@@ -1283,11 +1275,12 @@ static void ptr_warp(Display *d, int root_x, int root_y)
         XEvent ev;
         pt_event(d, deep, &ev, MotionNotify, rx, ry, mw_input_current_mods(d),
                  0, NotifyNormal, 0);
-        ev.xmotion.window = deep->id;
+        MW_FORGE_PTR(XMotionEvent *, &ev)->window = deep->id;
         mw_put_event(d, &ev);
     }
     mw_pointer_update_cursor(d, deep);
- }}
+
+ }
 
 int XWarpPointer(Display *d, Window src, Window dest, int sx, int sy,
                  unsigned int sw, unsigned int sh, int dx, int dy)

@@ -27,7 +27,6 @@ static uint32_t proxy_version(void *p) {__unsafe {
  }}
 
 /* Wayland protocol listener registration takes type-erased callback data. */
-#define SURF_ADD_LISTENER(fn, ...) do { __unsafe { (void)fn(__VA_ARGS__); } } while (0)
 
 static int buffer_create(MwToplevel *tl, int w, int h);
 
@@ -128,7 +127,7 @@ static void mw_toplevel_request_frame(MwToplevel *tl)
     if (!tl || tl->frame_cb || !tl->surface) return;
     tl->frame_cb = wl_surface_frame(tl->surface);
     if (tl->frame_cb)
-        SURF_ADD_LISTENER(wl_callback_add_listener, tl->frame_cb, &frame_listener, tl);
+        MW_ADD_LISTENER(wl_callback_add_listener, tl->frame_cb, &frame_listener, tl);
  }
 
 /* --------------------------------------------------------------- buffers */
