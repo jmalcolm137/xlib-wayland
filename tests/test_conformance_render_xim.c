@@ -174,15 +174,15 @@ static void test_render_ops_and_transforms(Display *d)
     XFreePixmap(d, src_pm);
 }
 
-static void dummy_preedit_cb(XIC ic, XPointer client_data, XPointer call_data)
+static void dummy_preedit_cb(XIM im, XPointer client_data, XPointer call_data)
 {
 
-    (void)ic; (void)client_data; (void)call_data;
+    (void)im; (void)client_data; (void)call_data;
  }
 
 static void test_xim_and_xic(Display *d)
-{__unsafe { 
-    setlocale(LC_ALL, "");
+{
+    mw_setlocale(LC_ALL, "");
     XSetLocaleModifiers("");
 
     Window root = XDefaultRootWindow(d);
@@ -204,27 +204,29 @@ static void test_xim_and_xic(Display *d)
     CHECK(styles != NULL && styles->count_styles > 0);
     CHECK(im_vals != NULL && im_vals->count_values > 0);
     CHECK(ic_vals != NULL && ic_vals->count_values > 0);
-    XFree(styles);
-    XFree(im_vals);
-    XFree(ic_vals);
+    free(styles);
+    free(im_vals);
+    free(ic_vals);
 
     /* XSetIMValues */
-    XIMCallback destroy_cb = { NULL, (XIMProc)dummy_preedit_cb };
+    XIMCallback destroy_cb = { NULL, dummy_preedit_cb };
     CHECK(XSetIMValues(im, XNDestroyCallback, &destroy_cb, NULL) == NULL);
 
     /* Create font set for preedit/status attributes */
-    char **__single missing = ((char **__single)(NULL)); int nmissing = 0; char *__single def = mw_cstr(NULL);
+    char **__single _Nullable missing = NULL; int nmissing = 0;
+    char *__single _Nullable def = NULL;
     XFontSet fs = XCreateFontSet(d, "fixed", &missing, &nmissing, &def);
-    if (missing) XFreeStringList(missing);
+    if (missing) XFreeStringList(MW_FORGE_PTR(char **__null_terminated, missing));
     CHECK(fs != NULL);
+    if (!fs) return;
 
     /* Nested preedit & status attributes via XVaCreateNestedList */
     XPoint spot = { 15, 25 };
     XRectangle area = { 5, 10, 80, 30 };
-    XIMCallback pe_start = { __unsafe_forge_single(XPointer, (void *)(uintptr_t)0x1), (XIMProc)dummy_preedit_cb };
-    XIMCallback pe_done  = { __unsafe_forge_single(XPointer, (void *)(uintptr_t)0x2), (XIMProc)dummy_preedit_cb };
-    XIMCallback pe_draw  = { __unsafe_forge_single(XPointer, (void *)(uintptr_t)0x3), (XIMProc)dummy_preedit_cb };
-    XIMCallback pe_caret = { __unsafe_forge_single(XPointer, (void *)(uintptr_t)0x4), (XIMProc)dummy_preedit_cb };
+    XIMCallback pe_start = { MW_FORGE_PTR(XPointer, (uintptr_t)0x1), dummy_preedit_cb };
+    XIMCallback pe_done  = { MW_FORGE_PTR(XPointer, (uintptr_t)0x2), dummy_preedit_cb };
+    XIMCallback pe_draw  = { MW_FORGE_PTR(XPointer, (uintptr_t)0x3), dummy_preedit_cb };
+    XIMCallback pe_caret = { MW_FORGE_PTR(XPointer, (uintptr_t)0x4), dummy_preedit_cb };
     XVaNestedList __single preedit_in = XVaCreateNestedList(0,
         XNSpotLocation, &spot,
         XNArea, &area,
@@ -294,21 +296,24 @@ static void test_xim_and_xic(Display *d)
 
     /* XGetICValues must return the name of an unknown attribute */
     int dummy_val = 0;
-    char *__single unk = mw_cstr(XGetICValues(ic, "nonExistentICAttr", &dummy_val, NULL));
-    CHECK(unk != NULL && strcmp(unk, "nonExistentICAttr") == 0);
+    char *__single _Nullable unk = XGetICValues(ic, "nonExistentICAttr", &dummy_val, NULL);
+    CHECK(unk != NULL);
+    if (unk)
+        CHECK(strcmp(MW_FORGE_PTR(const char *__null_terminated, unk),
+                     "nonExistentICAttr") == 0);
 
     /* Focus, Reset (mb, wc, utf8), and LookupString (mb, wc, utf8) */
     XSetICFocus(ic);
-    char *__single mb_reset = mw_cstr(XmbResetIC(ic));
+    char *__single _Nullable mb_reset = XmbResetIC(ic);
     if (mb_reset) XFree(mb_reset);
-    wchar_t *__single wc_reset = (wchar_t *)mw_v(XwcResetIC(ic));
+    wchar_t *__single _Nullable wc_reset = XwcResetIC(ic);
     if (wc_reset) XFree(wc_reset);
-    char *__single u8_reset = mw_cstr(Xutf8ResetIC(ic));
+    char *__single _Nullable u8_reset = Xutf8ResetIC(ic);
     if (u8_reset) XFree(u8_reset);
     CHECK(1);
 
     XKeyEvent kev;
-    mw_memset(&kev, 0, sizeof kev);
+    memset(&kev, 0, sizeof kev);
     kev.type = KeyPress;
     kev.display = d;
     kev.window = w;
@@ -330,7 +335,7 @@ static void test_xim_and_xic(Display *d)
     XFreeFontSet(d, fs);
     XCloseIM(im);
     XDestroyWindow(d, w);
- }}
+}
 
 static int after_fn(Display *d)
 {

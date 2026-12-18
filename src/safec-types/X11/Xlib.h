@@ -506,6 +506,9 @@ Status XCloseIM(XIM im);
 void XSetICFocus(XIC xic);
 char *_Nullable XSetICValues(XIC ic, ...);
 char *_Nullable XGetICValues(XIC ic, ...);
+char *_Nullable XmbResetIC(XIC ic);
+wchar_t *_Nullable XwcResetIC(XIC ic);
+char *_Nullable Xutf8ResetIC(XIC ic);
 XVaNestedList _Nullable XVaCreateNestedList(int dummy, ...);
 KeySym XStringToKeysym(_Xconst char *__null_terminated s);
 int (*_Nullable XESetCloseDisplay(Display *dpy, int extension,
