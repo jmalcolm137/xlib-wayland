@@ -1551,7 +1551,7 @@ static int capture_timer_func(void *data)
 
 /* Reads stdin notification bytes through the legacy raw fd/buffer ABI. */
 static int stdin_func(int fd, uint32_t mask, void *data)
-{__unsafe { 
+{
 	struct mw_compositor *__single comp = HC_FORGE_PTR(struct mw_compositor *, data);
 	char buf[512];
 	ssize_t n;
@@ -1567,7 +1567,7 @@ static int stdin_func(int fd, uint32_t mask, void *data)
 		}
 	}
 	return 0;
- }}
+}
 
 static int signal_func(int signal_number, void *data)
 {
