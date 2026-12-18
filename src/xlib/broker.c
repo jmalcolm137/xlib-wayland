@@ -105,7 +105,7 @@ static void hexenc_str(const char *__null_terminated _Nullable s,
 /* Rewrites the shared selection-registry file under flock using raw file
  * buffers/string scans. */
 static void reg_set(MwBroker *b, const char *__null_terminated name, int pid)
-{__unsafe { 
+{
     if (!name || !*name || strpbrk(name, "\t\r\n")) return;
     int fd = open(b->reg_path, O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0600);
     if (fd < 0) return;
@@ -113,46 +113,81 @@ static void reg_set(MwBroker *b, const char *__null_terminated name, int pid)
     flock(fd, LOCK_EX);
 
     /* Read the whole file (bounded). */
-    char  *__single text = mw_cstr(NULL);
+    char *__single _Nullable text = NULL;
     size_t cap = 0, len = 0;
-    char   chunk[512];
+    char chunk[512];
     ssize_t n;
     bool oom = false;
     while ((n = read(fd, chunk, sizeof chunk)) > 0) {
         if (len + (size_t)n + 1 > MWB_REG_MAX) { oom = true; break; }
         if (len + (size_t)n + 1 > cap) {
             cap = (len + (size_t)n + 1) * 2;
-            char *__single nt = mw_v(realloc(text, cap));
+            char *__single _Nullable nt = realloc(text, cap);
             if (!nt) { oom = true; break; }
             text = nt;
         }
-        mw_memcpy(((char *)mw_forge((( (char *__unsafe_indexable)(text)) + (len)))), chunk, (size_t)n);
+        for (ssize_t i = 0; i < n; i++)
+            *MW_AT(char, text, len + (size_t)i) =
+                *MW_AT(const char, chunk, i);
         len += (size_t)n;
     }
     if (oom) { free(text); flock(fd, LOCK_UN); close(fd); return; }
-    if (!text) { text = malloc(1); if (!text) { flock(fd, LOCK_UN); close(fd); return; } }
-    ((char *__unsafe_indexable)(text))[len] = 0;
+    if (!text) {
+        text = malloc(1);
+        if (!text) { flock(fd, LOCK_UN); close(fd); return; }
+    }
+    *MW_AT(char, text, len) = 0;
 
     /* Rewrite it without any existing entry for this name. */
     size_t nlen = strlen(name);
     size_t ocap = len + nlen + 32;
-    char  *__single out = mw_v(malloc(ocap));
+    char *__single _Nullable out = malloc(ocap);
     if (!out) { free(text); flock(fd, LOCK_UN); close(fd); return; }
     size_t olen = 0;
-    char  *__single p = mw_cstr(text);
-    while (*p) {
-        char  *__single nl = mw_cstr(strchr(p, '\n'));
-        size_t ll = nl ? (size_t)(nl - p) : strlen(p);
-        if (!(ll > nlen && ((char *__unsafe_indexable)(p))[nlen] == '\t' && strncmp(p, name, nlen) == 0)) {
-            mw_memcpy(((char *)mw_forge((( (char *__unsafe_indexable)(out)) + (olen)))), p, ll);
-            olen += ll;
-            ((char *__unsafe_indexable)(out))[olen++] = '\n';
+    size_t pos = 0;
+    while (pos < len && *MW_AT(char, text, pos)) {
+        size_t line_end = pos;
+        while (line_end < len &&
+               *MW_AT(char, text, line_end) != '\n' &&
+               *MW_AT(char, text, line_end) != 0)
+            line_end++;
+        size_t ll = line_end - pos;
+        bool skip = false;
+        if (ll > nlen && *MW_AT(char, text, pos + nlen) == '\t') {
+            skip = true;
+            for (size_t i = 0; i < nlen; i++)
+                if (*MW_AT(char, text, pos + i) !=
+                    *MW_AT(const char, name, i)) {
+                    skip = false;
+                    break;
+                }
         }
-        p = nl ? ((char *)mw_forge((( (char *__unsafe_indexable)(nl)) + (1)))) : ((char *)mw_forge((( (char *__unsafe_indexable)(p)) + (ll))));
+        if (!skip) {
+            for (size_t i = 0; i < ll; i++)
+                *MW_AT(char, out, olen + i) =
+                    *MW_AT(const char, text, pos + i);
+            olen += ll;
+            *MW_AT(char, out, olen++) = '\n';
+        }
+        if (line_end < len && *MW_AT(char, text, line_end) == '\n')
+            pos = line_end + 1;
+        else
+            pos = line_end;
     }
     if (pid > 0) {
-        int w = snprintf(((char *)mw_forge((( (char *__unsafe_indexable)(out)) + (olen)))), ocap - olen, "%s\t%d\n", name, pid);
-        if (w > 0 && (size_t)w < ocap - olen) olen += (size_t)w;
+        char num[32];
+        int w = snprintf(num, sizeof num, "%d", pid);
+        if (w > 0 && (size_t)w < sizeof num) {
+            size_t extra = nlen + 1 + (size_t)w + 1;
+            if (extra < ocap - olen) {
+                for (size_t i = 0; i < nlen; i++)
+                    *MW_AT(char, out, olen++) = *MW_AT(const char, name, i);
+                *MW_AT(char, out, olen++) = '\t';
+                for (int i = 0; i < w; i++)
+                    *MW_AT(char, out, olen++) = *MW_AT(const char, num, i);
+                *MW_AT(char, out, olen++) = '\n';
+            }
+        }
     }
     if (ftruncate(fd, 0) != 0) { /* best effort */ }
     lseek(fd, 0, SEEK_SET);
@@ -162,7 +197,7 @@ static void reg_set(MwBroker *b, const char *__null_terminated name, int pid)
     free(text);
     flock(fd, LOCK_UN);
     close(fd);
- }}
+}
 
 /* Scans the shared selection-registry file using raw line/socket/file
  * parsing. */
