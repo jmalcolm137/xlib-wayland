@@ -739,34 +739,42 @@ Bool XPeekIfEvent(Display *d, XEvent *event, Bool (*pred)(Display *, XEvent *, X
  * delivered event's common header, and inspecting ClientMessage arms all
  * require the legacy untagged-union access kept in this audited function. */
 int XSendEvent(Display *d, Window w, Bool propagate, long event_mask, XEvent *event_in)
-{__unsafe { 
+{
     /* The caller's event is not ours to modify (send_event is set on the
      * copy that is delivered). */
+    unsigned int etype = MW_FORGE_PTR(const XAnyEvent *, event_in)->type & 0x7f;
     XEvent copy;
-    mw_memset(&copy, 0, sizeof copy);
-    /* Callers pass the specific struct (an XClientMessageEvent on the stack,
-     * say), not a whole XEvent: copy only that type's size. */
-    mw_memcpy(&copy, event_in, mw_event_size(event_in->type & 0x7f));
+    memset(&copy, 0, sizeof copy);
+    /* Callers pass the specific event structure, smaller than an XEvent;
+     * copy only that type's size. */
+    size_t evsz = mw_event_size((int)etype);
+    for (size_t i = 0; i < evsz; i++)
+        *MW_AT(unsigned char, &copy, i) = *MW_AT(const unsigned char, event_in, i);
     /* A cookie's data pointer is the sender's memory; the queue would free
      * it once the event is taken. */
-    if ((copy.type & 0x7f) == GenericEvent) copy.xcookie.data = NULL;
-    XEvent *__single event = ((XEvent *__single)(&copy));
+    if (etype == GenericEvent)
+        MW_FORGE_PTR(XGenericEventCookie *, &copy)->data = NULL;
+    XEvent *event = &copy;
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     /* PointerWindow and InputFocus name the window under the pointer and
      * the focus window -- or the pointer's window when it is inside the
      * focus window, as X defines InputFocus. */
     if (w == PointerWindow) {
-        w = dp->ptr_focus ? dp->ptr_focus->id : None;
+        MwWindow *__single _Nullable pf = MW_FORGE_PTR(MwWindow *, dp->ptr_focus);
+        w = pf ? pf->id : None;
     } else if (w == InputFocus) {
-        MwWindow *__single f = ((MwWindow *__single)(dp->kbd_focus)), *p = dp->ptr_focus;
-        MwWindow *__single t = ((MwWindow *__single)(f));
-        for (MwWindow *__single a = ((MwWindow *__single)(p)); f && a; a = a->parent) if (a == f) { t = p; break; }
+        MwWindow *__single _Nullable f = MW_FORGE_PTR(MwWindow *, dp->kbd_focus);
+        MwWindow *__single _Nullable p = MW_FORGE_PTR(MwWindow *, dp->ptr_focus);
+        MwWindow *__single _Nullable t = f;
+        for (MwWindow *__single _Nullable a = p; f && a; a = MW_FORGE_PTR(MwWindow *, a->parent))
+            if (a == f) { t = p; break; }
         w = t ? t->id : None;
     }
-    MwWindow *__single win = ((MwWindow *__single)(mw_window(d, w)));
+    MwWindow *__single _Nullable win = mw_window(d, w);
     if (MW_TRACE())
         fprintf(stderr, "MW: XSendEvent win=0x%lx prop=%d mask=0x%lx type=%d win_valid=%d\n",
-                (unsigned long)w, propagate, event_mask, event->xany.type, win != NULL);
+                (unsigned long)w, propagate, event_mask,
+                MW_FORGE_PTR(const XAnyEvent *, &copy)->type, win != NULL);
     if (!win) return 0;
     /* A window the DnD bridge created stands in for a client in another
      * process, so an event addressed to it has left this process: do not loop
@@ -779,36 +787,37 @@ int XSendEvent(Display *d, Window w, Bool propagate, long event_mask, XEvent *ev
     /* Our synthetic XDND source window: the drop site's XdndStatus/XdndFinished
      * comes here; consume it rather than looping it back. */
     if (mw_xdnd_owns_window(d, w)) {
-        if (event->type == ClientMessage)
-            mw_xdnd_client_message(d, &event->xclient);
+        if (etype == ClientMessage)
+            mw_xdnd_client_message(d, MW_FORGE_PTR(XClientMessageEvent *, event));
         return 1;
     }
     /* A client asking the window manager to change a window state sends an
      * EWMH _NET_WM_STATE ClientMessage to the root window; we *are* the
      * window manager, so consume it and act on it rather than handing it
      * back to the client. */
-    if (event->type == ClientMessage && w == MWSCR(d)->root &&
-        event->xclient.message_type ==
+    if (etype == ClientMessage && w == MWSCR(d)->root &&
+        MW_FORGE_PTR(XClientMessageEvent *, event)->message_type ==
             mw_intern_atom(d, "_NET_WM_STATE", True)) {
-        mw_wm_net_wm_state(d, &event->xclient);
+        mw_wm_net_wm_state(d, MW_FORGE_PTR(XClientMessageEvent *, event));
         return 1;
     }
     /* Likewise _NET_WM_MOVERESIZE: a client-side-decorated window asks us to
      * start an interactive move/resize (this is how a Firefox title-bar drag
      * reaches the compositor). */
-    if (event->type == ClientMessage && w == MWSCR(d)->root &&
-        event->xclient.message_type ==
+    if (etype == ClientMessage && w == MWSCR(d)->root &&
+        MW_FORGE_PTR(XClientMessageEvent *, event)->message_type ==
             mw_intern_atom(d, "_NET_WM_MOVERESIZE", True)) {
-        mw_wm_moveresize(d, &event->xclient);
+        mw_wm_moveresize(d, MW_FORGE_PTR(XClientMessageEvent *, event));
         return 1;
     }
-    event->xany.send_event = True;
-    event->xany.display = d;
+    XAnyEvent *any = MW_FORGE_PTR(XAnyEvent *, event);
+    any->send_event = True;
+    any->display = d;
     (void)propagate; (void)event_mask;
     /* Deliver unconditionally: this is an in-process server. */
     mw_put_event(d, event);
     return 1;
- }}
+}
 
 int XAllowEvents(Display *d, int mode, Time time)
 {  (void)d; (void)mode; (void)time; return 1;  }
