@@ -266,10 +266,12 @@ static void broker_sync_wake(MwBroker *b)
 /* Initializes broker state, parses environment prefixes and creates the
  * Unix listener socket from raw string/path buffers. */
 void mw_broker_init(Display *d)
-{__unsafe { 
+{
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
-    const char *__single env = mw_cstr(mw_getenv("XLIB_WAYLAND_SHARE_SELECTIONS"));
+    const char *env = mw_getenv("XLIB_WAYLAND_SHARE_SELECTIONS");
     if (!env || !*env) return;              /* sharing off by default */
+    const char *__null_terminated envs =
+        MW_FORGE_PTR(const char *__null_terminated, env);
 
     MwBroker *__single b = ((MwBroker *__single)(calloc(1, sizeof *b)));
     if (!b) return;
@@ -283,40 +285,58 @@ void mw_broker_init(Display *d)
     b->serve.fd = -1;
 
     /* parse the comma-separated prefix list */
-    char *__single list = mw_cstr(mw_strdup(env));
-    if (!list) { free(b); return; }
-    char *__single save_tok = mw_cstr(NULL);
-    for (char *__single tok = mw_cstr(strtok_r(list, ",", &save_tok)); tok; tok = strtok_r(NULL, ",", &save_tok)) {
-        while (*tok == ' ')
-            (tok) = ((char *)mw_forge((( (char *__unsafe_indexable)(tok)) + (1))));
-        if (!*tok) continue;
-        char **__single ns = ((char **__single)(realloc(b->sets, sizeof(char *) * (size_t)(b->nsets + 1))));
-        char *__single dup = mw_cstr(ns ? mw_strdup(tok) : NULL);
-        if (!ns || !dup) { free(dup); if (ns) { b->nsets = b->nsets; b->sets = ns; } break; }
-        b->sets = ns;
-        ((char * *__unsafe_indexable)(b->sets))[b->nsets++] = dup;
+    size_t elen = strlen(envs);
+    size_t pos = 0;
+    while (pos < elen) {
+        while (pos < elen && *MW_AT(const char, envs, pos) == ',') pos++;
+        if (pos >= elen) break;
+        size_t start = pos;
+        while (pos < elen && *MW_AT(const char, envs, pos) != ',') pos++;
+        size_t tstart = start;
+        while (tstart < pos && *MW_AT(const char, envs, tstart) == ' ')
+            tstart++;
+        if (tstart >= pos) continue;
+        size_t tlen = pos - tstart;
+        char *__single _Nullable dup = malloc(tlen + 1);
+        if (!dup) break;
+        for (size_t i = 0; i < tlen; i++)
+            *MW_AT(char, dup, i) =
+                *MW_AT(const char, envs, tstart + i);
+        *MW_AT(char, dup, tlen) = 0;
+        char *__null_terminated _Nullable dupt =
+            MW_FORGE_PTR(char *__null_terminated, dup);
+        char *__null_terminated _Nullable *__single ns =
+            MW_FORGE_PTR(char *__null_terminated _Nullable *__single,
+                         realloc(b->sets,
+                                 sizeof(char *) * (size_t)(b->nsets + 1)));
+        if (!ns) { free(dupt); break; }
+        *MW_AT(char *__null_terminated _Nullable, ns, b->nsets) = dupt;
+        _Set(b->sets, b->nsets, ns, b->nsets + 1);
     }
-    free(list);
-
     if (!mw_runtime_dir(b->dir, sizeof b->dir)) {     /* no safe directory */
-        for (int i = 0; i < b->nsets; i++) free(((char * *__unsafe_indexable)(b->sets))[i]);
+        if (b->sets)
+            for (int i = 0; i < b->nsets; i++) free(b->sets[i]);
         free(b->sets);
         free(b);
         return;
     }
-    snprintf(b->sock_path, sizeof b->sock_path, "%s/sel-%d.sock", b->dir, b->mypid);
-    snprintf(b->reg_path, sizeof b->reg_path, "%s/selections", b->dir);
+    const char *__null_terminated dir =
+        MW_FORGE_PTR(const char *__null_terminated, b->dir);
+    snprintf(b->sock_path, sizeof b->sock_path, "%s/sel-%d.sock", dir, b->mypid);
+    snprintf(b->reg_path, sizeof b->reg_path, "%s/selections", dir);
 
     struct sockaddr_un sa;
-    mw_memset(&sa, 0, sizeof sa);
+    memset(&sa, 0, sizeof sa);
     sa.sun_family = AF_UNIX;
     size_t spl = strlen(b->sock_path);
     if (spl < sizeof sa.sun_path) {
-        mw_memcpy(sa.sun_path, b->sock_path, spl + 1);
+        for (size_t i = 0; i <= spl; i++)
+            *MW_AT(char, sa.sun_path, i) =
+                *MW_AT(const char, b->sock_path, i);
         unlink(b->sock_path);
         b->listen_fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
         if (b->listen_fd < 0 ||
-            bind(b->listen_fd, (struct sockaddr *)&sa, sizeof sa) != 0 ||
+            bind(b->listen_fd, MW_FORGE_PTR(struct sockaddr *, &sa), sizeof sa) != 0 ||
             chmod(b->sock_path, 0600) != 0 ||
             listen(b->listen_fd, 8) != 0) {
             if (b->listen_fd >= 0) close(b->listen_fd);
@@ -327,7 +347,7 @@ void mw_broker_init(Display *d)
     TR("init pid=%d sock=%s sets=%d\n", b->mypid, b->sock_path, b->nsets);
     dp->broker = b;
     broker_sync_wake(b);
- }}
+}
 
 /* Releases raw broker queues, pointer arrays and socket resources. */
 void mw_broker_fini(Display *d)
