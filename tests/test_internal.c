@@ -894,21 +894,23 @@ static void write_text(const char *path, const char *text)
  * are served on the root only, with the usual offset/length/type rules, and
  * an append republishes the whole property. */
 static void check_shared_store(Display *d, Window w)
-{__unsafe { 
+{
     char dir[256], path[300];
     CHECK(mw_runtime_dir(dir, sizeof dir));
     snprintf(path, sizeof path, "%s/smprops", dir);
-    setenv("XLIB_WAYLAND_SHARE_PROPERTIES", "MW_SHARED_", 1);
+    MwSavedEnv env;
+    mw_env_set(&env, "XLIB_WAYLAND_SHARE_PROPERTIES", "MW_SHARED_");
     write_text(path,
         "MW_SHARED_BIG\tSTRING\t32\t4611686018427387905\t00000000\n"
         "MW_SHARED_ODD\tSTRING\t7\t3\t616263\n"
         "MW_SHARED_SHORT\tSTRING\t8\t5\t616263\n"
         "MW_SHARED_OK\tSTRING\t8\t5\t68656c6c6f\n");
     Window root = XDefaultRootWindow(d);
-    Atom at; int af; unsigned long ni, ba; unsigned char *__single data = ((unsigned char *__single)(NULL));
+    Atom at; int af; unsigned long ni, ba;
+    unsigned char *__single _Nullable data = NULL;
     const char *bad[] = { "MW_SHARED_BIG", "MW_SHARED_ODD", "MW_SHARED_SHORT" };
     for (int i = 0; i < 3; i++) {
-        XGetWindowProperty(d, root, XInternAtom(d, ((const char * *__unsafe_indexable)(bad))[i], False), 0, 100, False,
+        XGetWindowProperty(d, root, XInternAtom(d, bad[i], False), 0, 100, False,
                            AnyPropertyType, &at, &af, &ni, &ba, &data);
         CHECK(at == None && ni == 0 && data == NULL);
         XFree(data); data = NULL;
@@ -916,12 +918,17 @@ static void check_shared_store(Display *d, Window w)
     Atom ok = XInternAtom(d, "MW_SHARED_OK", False);
     XGetWindowProperty(d, root, ok, 0, 100, False, AnyPropertyType,
                        &at, &af, &ni, &ba, &data);
-    CHECK(at == XA_STRING && ni == 5 && data && !mw_memcmp(data, "hello", 5));
+    bool hello = data && ni >= 5;
+    static const char hello_want[] = "hello";
+    for (int i = 0; hello && i < 5; i++)
+        if (*MW_AT(const unsigned char, data, i) != (unsigned char)hello_want[i])
+            hello = false;
+    CHECK(at == XA_STRING && ni == 5 && hello);
     XFree(data); data = NULL;
     /* offset/length and type apply as to a local property */
     XGetWindowProperty(d, root, ok, 1, 1, False, AnyPropertyType,
                        &at, &af, &ni, &ba, &data);
-    CHECK(ni == 1 && ba == 0 && data && data[0] == 'o');
+    CHECK(ni == 1 && ba == 0 && data && *MW_AT(const unsigned char, data, 0) == 'o');
     XFree(data); data = NULL;
     XGetWindowProperty(d, root, ok, 0, 100, False, XA_ATOM,
                        &at, &af, &ni, &ba, &data);
@@ -937,11 +944,21 @@ static void check_shared_store(Display *d, Window w)
                     (const unsigned char *)"ab", 2);
     XChangeProperty(d, root, ap, XA_STRING, 8, PropModeAppend,
                     (const unsigned char *)"cd", 2);
-    FILE *__single f = ((FILE *__single)(fopen(path, "r")));
+    FILE *__single f = fopen(path, "r");
     char buf[4096] = "";
-    if (f) { size_t n = fread(buf, 1, sizeof buf - 1, f); ((char *__unsafe_indexable)(buf))[n] = 0; fclose(f); }
-    CHECK(strstr(buf, "MW_SHARED_APPEND\tSTRING\t8\t4\t61626364") != NULL);
-    unsetenv("XLIB_WAYLAND_SHARE_PROPERTIES");
+    size_t got = 0;
+    if (f) { got = fread(buf, 1, sizeof buf - 1, f); buf[got] = 0; fclose(f); }
+    static const char append_want[] = "MW_SHARED_APPEND\tSTRING\t8\t4\t61626364";
+    size_t want_len = sizeof append_want - 1;
+    bool found = false;
+    for (size_t i = 0; i + want_len <= got && !found; i++) {
+        bool match = true;
+        for (size_t j = 0; j < want_len; j++)
+            if (buf[i + j] != append_want[j]) { match = false; break; }
+        if (match) found = true;
+    }
+    CHECK(found);
+    mw_env_restore(&env);
     unlink(path);
 
     /* A runtime directory open to others is not used. */
@@ -949,7 +966,7 @@ static void check_shared_store(Display *d, Window w)
     CHECK(!mw_runtime_dir(dir, sizeof dir));
     chmod(dir, 0700);
     CHECK(mw_runtime_dir(dir, sizeof dir));
- }}
+}
 
 /* Extension event numbers are distinct and below 128 (bit 7 of a type is
  * the send_event flag). */
