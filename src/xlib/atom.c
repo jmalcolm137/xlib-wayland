@@ -142,29 +142,42 @@ static void atom_file_load(Display *d)
 /* Return the shared id for a name, or 0 if it has none.  */
 /* Scans the shared atom table file for a name; audited line-format parser. */
 static int atom_file_lookup(const char *__null_terminated name)
-{__unsafe { 
+{
     char path[1024];
     if (!atom_file_path(path, sizeof path)) return 0;
     int fd = mw_state_open(path, O_RDONLY, LOCK_SH);
     if (fd < 0) return 0;
-    FILE *__single f = ((FILE *__single)(fdopen(fd, "r")));
+    FILE *__single f = fdopen(fd, "r");
     if (!f) { flock(fd, LOCK_UN); close(fd); return 0; }
     char line[1024];
+    const char *__bidi_indexable np = __null_terminated_to_indexable(name);
     int found = 0;
     while (fgets(line, sizeof line, f)) {
-        char *__single sp = mw_cstr(strchr(line, ' '));
-        if (!sp) continue;
-        *sp = 0;
-        long id = mw_parse_long(line);
-        char *nm = ((char *)mw_forge((( (char *__unsafe_indexable)(sp)) + (1))));
-        ((char *__unsafe_indexable)(nm))[strcspn(nm, "\r\n")] = 0;
-        if (id > MW_ATOM_LAST_PREDEF && id < MW_ATOM_ID_MAX &&
-            strcmp(nm, name) == 0) { found = (int)id; break; }
+        size_t sp = 0;
+        while (line[sp] && line[sp] != ' ') sp++;
+        if (!line[sp] || sp == 0) continue;
+        long id = 0;
+        bool ok = true;
+        for (size_t i = 0; i < sp; i++) {
+            char c = line[i];
+            if (c < '0' || c > '9') { ok = false; break; }
+            if (id > (MW_ATOM_ID_MAX - (c - '0')) / 10) { ok = false; break; }
+            id = id * 10 + (c - '0');
+        }
+        if (!ok) continue;
+        size_t n0 = sp + 1;
+        size_t nlen = n0;
+        while (line[nlen] && line[nlen] != '\r' && line[nlen] != '\n') nlen++;
+        if (id > MW_ATOM_LAST_PREDEF && id < MW_ATOM_ID_MAX) {
+            size_t j = 0;
+            while (n0 + j < nlen && np[j] && line[n0 + j] == np[j]) j++;
+            if (n0 + j == nlen && np[j] == 0) { found = (int)id; break; }
+        }
     }
     flock(fd, LOCK_UN);
     fclose(f);
     return found;
- }}
+}
 
 /* Allocate the shared id for a name (adding it if new).  Returns 0 on failure
  * (e.g. no runtime dir), in which case the caller falls back to a local id. */
@@ -270,29 +283,43 @@ Atom mw_intern_atom(Display *d, const char *__null_terminated _Nullable name,
 /* Resolve an id added by another process after this one loaded the table. */
 /* Resolves an atom id through the shared file; audited line-format parser. */
 static char *__null_terminated _Nullable atom_file_lookup_id(int id)
-{__unsafe { 
+{
     char path[1024];
     if (!atom_file_path(path, sizeof path)) return NULL;
     int fd = mw_state_open(path, O_RDONLY, LOCK_SH);
     if (fd < 0) return NULL;
-    FILE *__single f = ((FILE *__single)(fdopen(fd, "r")));
+    FILE *__single f = fdopen(fd, "r");
     if (!f) { flock(fd, LOCK_UN); close(fd); return NULL; }
     char line[1024];
     char *__null_terminated _Nullable result = NULL;
     while (fgets(line, sizeof line, f)) {
-        char *__single sp = mw_cstr(strchr(line, ' '));
-        if (!sp) continue;
-        *sp = 0;
-        if (mw_parse_int(line) == id) {
-            char *nm = ((char *)mw_forge((( (char *__unsafe_indexable)(sp)) + (1))));
-            ((char *__unsafe_indexable)(nm))[strcspn(nm, "\r\n")] = 0;
-            result = mw_strdup_term(nm);
-            break;
+        size_t sp = 0;
+        while (line[sp] && line[sp] != ' ') sp++;
+        if (!line[sp] || sp == 0) continue;
+        long parsed = 0;
+        bool ok = true;
+        for (size_t i = 0; i < sp; i++) {
+            char c = line[i];
+            if (c < '0' || c > '9') { ok = false; break; }
+            if (parsed > (MW_ATOM_ID_MAX - (c - '0')) / 10) { ok = false; break; }
+            parsed = parsed * 10 + (c - '0');
         }
+        if (!ok || parsed != id) continue;
+        size_t n0 = sp + 1;
+        size_t nlen = n0;
+        while (line[nlen] && line[nlen] != '\r' && line[nlen] != '\n') nlen++;
+        size_t len = nlen - n0;
+        char *__single _Nullable out = malloc(len + 1);
+        if (!out) break;
+        for (size_t j = 0; j < len; j++)
+            *MW_AT(char, out, j) = line[n0 + j];
+        *MW_AT(char, out, len) = 0;
+        result = MW_FORGE_PTR(char *__null_terminated, out);
+        break;
     }
     fclose(f);
     return result;
- }}
+}
 
 char *__null_terminated _Nullable mw_atom_name(Display *d, Atom a)
 {
