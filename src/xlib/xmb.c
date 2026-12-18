@@ -515,9 +515,10 @@ static unsigned int text_next_at(const unsigned char *__single base,
     return c;
 }
 
-static int text_list_to_property(Display *d, char **list, int count,
-                                 XICCEncodingStyle style, XTextProperty *tp,
-                                 bool utf8_in)
+static int text_list_to_property(
+    Display *d,
+    char *__null_terminated _Nullable *__counted_by(count) list, int count,
+    XICCEncodingStyle style, XTextProperty *tp, bool utf8_in)
 {
     if (!tp) return XNoMemory;
     bool all_latin1 = true;
@@ -585,8 +586,9 @@ static int text_list_to_property(Display *d, char **list, int count,
     return unconvertible;
 }
 
-static int text_property_to_list(Display *d, const XTextProperty *tp,
-                                 char **_Nullable *list, int *count,
+static int text_property_to_list(Display *d, _Xconst XTextProperty *tp,
+                                 char **_Nullable *list,
+                                 int *_Nullable count,
                                  bool utf8_out)
 {
     if (!tp || !list || !count) return XConverterNotFound;
@@ -650,18 +652,20 @@ static int text_property_to_list(Display *d, const XTextProperty *tp,
     return unconvertible;
 }
 
-int XmbTextListToTextProperty(Display *d, char **list, int count,
-                              XICCEncodingStyle style, XTextProperty *tp)
+int XmbTextListToTextProperty(
+    Display *d, char *__null_terminated _Nullable *__counted_by(count) list,
+    int count, XICCEncodingStyle style, XTextProperty *tp)
 {  return text_list_to_property(d, list, count, style, tp, locale_is_utf8());  }
 
-int Xutf8TextListToTextProperty(Display *d, char **list, int count,
-                                XICCEncodingStyle style, XTextProperty *tp)
+int Xutf8TextListToTextProperty(
+    Display *d, char *__null_terminated _Nullable *__counted_by(count) list,
+    int count, XICCEncodingStyle style, XTextProperty *tp)
 {  return text_list_to_property(d, list, count, style, tp, true);  }
 
-int XmbTextPropertyToTextList(Display *d, const XTextProperty *tp, char ***list,
-                              int *count)
+int XmbTextPropertyToTextList(Display *d, _Xconst XTextProperty *tp,
+                              char **_Nullable *list, int *_Nullable count)
 {  return text_property_to_list(d, tp, list, count, locale_is_utf8());  }
 
-int Xutf8TextPropertyToTextList(Display *d, const XTextProperty *tp, char ***list,
-                                int *count)
+int Xutf8TextPropertyToTextList(Display *d, _Xconst XTextProperty *tp,
+                                char **_Nullable *list, int *_Nullable count)
 {  return text_property_to_list(d, tp, list, count, true);  }

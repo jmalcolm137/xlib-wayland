@@ -53,7 +53,7 @@
    1 tests/test_xi2_touch.c
    1 tests/test_xinerama.c
    1 tests/test_xrandr.c
-   5 tests/test_xutil.c
+   1 tests/test_xutil.c
    2 tools/hc.h
    4 tools/hc_capture.c
    3 tools/hc_script.c

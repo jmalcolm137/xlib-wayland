@@ -1087,7 +1087,7 @@ static MwFilter *_Nullable filters;
 static pthread_mutex_t filters_lock = PTHREAD_MUTEX_INITIALIZER;
 
 static void filter_add(Display *d, Window w, unsigned long mask, int start,
-                       int end, MwFilterFunc func, XPointer data)
+                       int end, MwFilterFunc func, XPointer _Nullable data)
 {
     MwFilter *__single f = ((MwFilter *__single)(calloc(1, sizeof *f)));
     if (!f) return;
@@ -1106,16 +1106,17 @@ static void filter_add(Display *d, Window w, unsigned long mask, int start,
  }
 
 MW_EXPORT void _XRegisterFilterByMask(Display *d, Window w, unsigned long mask,
-                                      MwFilterFunc func, XPointer data)
+                                      MwFilterFunc func,
+                                      XPointer _Nullable data)
 {  filter_add(d, w, mask, 0, -1, func, data);  }
 
 MW_EXPORT void _XRegisterFilterByType(Display *d, Window w, int start_type,
                                       int end_type, MwFilterFunc func,
-                                      XPointer data)
+                                      XPointer _Nullable data)
 {  filter_add(d, w, 0, start_type, end_type, func, data);  }
 
 MW_EXPORT void _XUnregisterFilter(Display *d, Window w, MwFilterFunc func,
-                                  XPointer data)
+                                  XPointer _Nullable data)
 {
     pthread_mutex_lock(&filters_lock);
     MwFilter *__single prev = NULL;

@@ -46,6 +46,18 @@ XWMHints *_Nullable XAllocWMHints(void);
 Status XGetNormalHints(Display *dpy, Window w, XSizeHints *hints_return);
 Status XGetWMNormalHints(Display *dpy, Window w, XSizeHints *hints_return,
                          long *_Nullable supplied_return);
+int Xutf8TextListToTextProperty(Display *dpy,
+    char *__null_terminated _Nullable *__counted_by(count) list, int count,
+    XICCEncodingStyle style, XTextProperty *text_prop_return);
+int Xutf8TextPropertyToTextList(Display *dpy, _Xconst XTextProperty *text_prop,
+                                char **_Nullable *list_return,
+                                int *_Nullable count_return);
+int XmbTextListToTextProperty(Display *dpy,
+    char *__null_terminated _Nullable *__counted_by(count) list, int count,
+    XICCEncodingStyle style, XTextProperty *text_prop_return);
+int XmbTextPropertyToTextList(Display *dpy, _Xconst XTextProperty *text_prop,
+                              char **_Nullable *list_return,
+                              int *_Nullable count_return);
 Status XGetClassHint(Display *dpy, Window w, XClassHint *class_hints_return);
 int XSetClassHint(Display *dpy, Window w, XClassHint *class_hints);
 int XSetWMHints(Display *dpy, Window w, XWMHints *wm_hints);

@@ -109,14 +109,15 @@ Bool          XkbTranslateKey(Display *dpy, KeyCode key, unsigned int mods,
                               unsigned int *mods_rtrn, KeySym *keysym_rtrn);
 
 /* Event filter registration (xim.c) */
-typedef Bool (*MwXFilterFunc)(Display *, Window, XEvent *, XPointer);
+typedef Bool (*MwXFilterFunc)(Display *, Window, XEvent *, XPointer _Nullable);
 void          _XRegisterFilterByMask(Display *d, Window w, unsigned long mask,
-                                     MwXFilterFunc func, XPointer data);
+                                     MwXFilterFunc func,
+                                     XPointer _Nullable data);
 void          _XRegisterFilterByType(Display *d, Window w, int start_type,
                                      int end_type, MwXFilterFunc func,
-                                     XPointer data);
+                                     XPointer _Nullable data);
 void          _XUnregisterFilter(Display *d, Window w, MwXFilterFunc func,
-                                 XPointer data);
+                                 XPointer _Nullable data);
 
 #pragma GCC visibility pop
 

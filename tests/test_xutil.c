@@ -106,57 +106,90 @@ static void check_bitmap_files(Display *d, Window root)
 /* Text properties round-trip through every list API, Latin-1 as STRING and
  * anything else as UTF8_STRING or COMPOUND_TEXT. */
 static void check_text_properties(Display *d)
-{__unsafe { 
-    char *latin[] = { "caf\xc3\xa9", "two" };               /* UTF-8 input */
-    char *__single wide_src = mw_cstr("\xe4\xbd\xa0\xe5\xa5\xbd");            /* 你好 */
+{
+    char latin0[] = "caf\xc3\xa9", latin1[] = "two";        /* UTF-8 input */
+    char *__null_terminated latin[2];
+    latin[0] = MW_FORGE_PTR(char *__null_terminated, latin0);
+    latin[1] = MW_FORGE_PTR(char *__null_terminated, latin1);
+    static const char wide_src[] = "\xe4\xbd\xa0\xe5\xa5\xbd";  /* 你好 */
     XTextProperty tp;
-    char **__single out = ((char **__single)(NULL));
+    char **__single _Nullable out = NULL;
     int n = 0;
 
     CHECK(Xutf8TextListToTextProperty(d, latin, 2, XStdICCTextStyle, &tp) == Success);
     CHECK(tp.encoding == XA_STRING && tp.format == 8);
-    CHECK(tp.nitems == 8 && ((__typeof__(*(tp.value)) *__unsafe_indexable)(tp.value))[3] == 0xe9);      /* Latin-1, not UTF-8 */
+    CHECK(tp.nitems == 8 && *MW_AT(unsigned char, tp.value, 3) == 0xe9);      /* Latin-1, not UTF-8 */
     CHECK(Xutf8TextPropertyToTextList(d, &tp, &out, &n) == Success);
-    CHECK(n == 2 && out && strcmp(((__typeof__(*(out)) *__unsafe_indexable)(out))[0], latin[0]) == 0 && strcmp(((__typeof__(*(out)) *__unsafe_indexable)(out))[1], "two") == 0);
-    if (out) XFreeStringList(out);
+    CHECK(n == 2 && out &&
+          strcmp(MW_FORGE_PTR(const char *__null_terminated,
+                              *MW_AT(char *, out, 0)), latin0) == 0 &&
+          strcmp(MW_FORGE_PTR(const char *__null_terminated,
+                              *MW_AT(char *, out, 1)), "two") == 0);
+    if (out) XFreeStringList(MW_FORGE_PTR(char **__null_terminated, out));
+    out = NULL;
     XFree(tp.value);
 
-    char *cjk[] = { wide_src };
+    char *__null_terminated cjk[1];
+    cjk[0] = MW_FORGE_PTR(char *__null_terminated, wide_src);
     CHECK(Xutf8TextListToTextProperty(d, cjk, 1, XUTF8StringStyle, &tp) == Success);
     CHECK(tp.encoding == XInternAtom(d, "UTF8_STRING", False));
     CHECK(Xutf8TextPropertyToTextList(d, &tp, &out, &n) == Success);
-    CHECK(n == 1 && out && strcmp(out[0], wide_src) == 0);
-    if (out) XFreeStringList(out);
+    CHECK(n == 1 && out &&
+          strcmp(MW_FORGE_PTR(const char *__null_terminated,
+                              *MW_AT(char *, out, 0)), wide_src) == 0);
+    if (out) XFreeStringList(MW_FORGE_PTR(char **__null_terminated, out));
+    out = NULL;
     XFree(tp.value);
 
     CHECK(XmbTextListToTextProperty(d, cjk, 1, XStdICCTextStyle, &tp) >= Success);
     CHECK(tp.encoding != XA_STRING);                 /* not representable */
     CHECK(XmbTextPropertyToTextList(d, &tp, &out, &n) >= Success);
-    CHECK(n == 1 && out && strcmp(out[0], wide_src) == 0);
-    if (out) XFreeStringList(out);
+    CHECK(n == 1 && out &&
+          strcmp(MW_FORGE_PTR(const char *__null_terminated,
+                              *MW_AT(char *, out, 0)), wide_src) == 0);
+    if (out) XFreeStringList(MW_FORGE_PTR(char **__null_terminated, out));
+    out = NULL;
     XFree(tp.value);
 
     wchar_t w1[] = L"wide \u00e9";
     wchar_t *wl[] = { w1 };
-    wchar_t **__single wout = ((wchar_t **__single)(NULL));
+    wchar_t **__single _Nullable wout = NULL;
     CHECK(XwcTextListToTextProperty(d, wl, 1, XStdICCTextStyle, &tp) >= Success);
     CHECK(XwcTextPropertyToTextList(d, &tp, &wout, &n) >= Success);
-    CHECK(n == 1 && wout && wcscmp(wout[0], w1) == 0);
-    if (wout) XwcFreeStringList(wout);
+    int wok = (n == 1 && wout != NULL);
+    if (wok) {
+        wchar_t *ws = *MW_AT(wchar_t *, wout, 0);
+        wok = ws != NULL;
+        for (int i = 0; wok && i < 8; i++) {
+            wchar_t a = *MW_AT(wchar_t, ws, (size_t)i);
+            wchar_t b = *MW_AT(wchar_t, w1, (size_t)i);
+            if (a != b) wok = 0;
+            else if (a == 0) break;
+        }
+    }
+    CHECK(wok);
+    if (wout) XwcFreeStringList(MW_FORGE_PTR(wchar_t **__null_terminated, wout));
     XFree(tp.value);
 
     /* The Xlib-classic pair. */
-    char *plain[] = { "alpha", "beta" };
+    char plain0[] = "alpha", plain1[] = "beta";
+    char *__null_terminated plain[2];
+    plain[0] = MW_FORGE_PTR(char *__null_terminated, plain0);
+    plain[1] = MW_FORGE_PTR(char *__null_terminated, plain1);
     CHECK(XStringListToTextProperty(plain, 2, &tp));
     CHECK(XTextPropertyToStringList(&tp, &out, &n));
-    CHECK(n == 2 && out && strcmp(((__typeof__(*(out)) *__unsafe_indexable)(out))[1], "beta") == 0);
-    if (out) XFreeStringList(out);
+    CHECK(n == 2 && out &&
+          strcmp(MW_FORGE_PTR(const char *__null_terminated,
+                              *MW_AT(char *, out, 1)), "beta") == 0);
+    if (out) XFreeStringList(MW_FORGE_PTR(char **__null_terminated, out));
     XFree(tp.value);
- }}
+}
+
 
 /* An input context takes and reports its values. */
 static void check_ic_values(Display *d, Window w)
-{__unsafe { 
+{
+
     XIM im = XOpenIM(d, NULL, NULL, NULL);
     CHECK(im != NULL);
     if (!im) return;
@@ -180,54 +213,68 @@ static void check_ic_values(Display *d, Window w)
     CHECK(style == (XIMPreeditNothing | XIMStatusNothing));
 
     /* An unknown attribute is named back, as Xlib does. */
-    char *__single bad = mw_cstr(XSetICValues(ic, "noSuchAttribute", 1, NULL));
-    CHECK(bad != NULL && strcmp(bad, "noSuchAttribute") == 0);
+    char *__single _Nullable bad = XSetICValues(ic, "noSuchAttribute", 1, NULL);
+    CHECK(bad != NULL &&
+          strcmp(MW_FORGE_PTR(const char *__null_terminated, bad),
+                 "noSuchAttribute") == 0);
 
     XSetICFocus(ic);
     XUnsetICFocus(ic);
     XDestroyIC(ic);
     XCloseIM(im);
- }}
+}
+
 
 /* libX11-internal, used by XIM servers (ibus-x11); no public header. */
-typedef Bool (*FilterFunc)(Display *, Window, XEvent *, XPointer);
-void _XRegisterFilterByType(Display *, Window, int, int, FilterFunc, XPointer);
-void _XRegisterFilterByMask(Display *, Window, unsigned long, FilterFunc, XPointer);
-void _XUnregisterFilter(Display *, Window, FilterFunc, XPointer);
+typedef Bool (*FilterFunc)(Display *, Window, XEvent *, XPointer _Nullable);
+void _XRegisterFilterByType(Display *, Window, int, int, FilterFunc, XPointer _Nullable);
+void _XRegisterFilterByMask(Display *, Window, unsigned long, FilterFunc, XPointer _Nullable);
+void _XUnregisterFilter(Display *, Window, FilterFunc, XPointer _Nullable);
 
 static int filtered;
-static Bool count_filter(Display *d, Window w, XEvent *ev, XPointer data)
-{__unsafe { 
+static Bool count_filter(Display *d, Window w, XEvent *ev,
+                         XPointer _Nullable data)
+{
+
     (void)d; (void)w; (void)ev;
     filtered++;
     return data != NULL;
- }}
+}
+
 
 /* Registered filters claim matching events in XFilterEvent; others pass. */
 static void check_filters(Display *d, Window w)
-{__unsafe { 
-    XEvent ev = { 0 };
-    ev.xkey.type = KeyPress;
-    ev.xkey.display = d;
-    ev.xkey.window = w;
-    CHECK(!XFilterEvent(&ev, None));
+{
 
-    _XRegisterFilterByType(d, w, KeyPress, KeyRelease, count_filter, __unsafe_forge_single(XPointer, (void *)(uintptr_t)1));
-    CHECK(XFilterEvent(&ev, None) && filtered == 1);
-    ev.xkey.type = ButtonPress;
-    CHECK(!XFilterEvent(&ev, None) && filtered == 1);        /* out of range */
-    ev.xkey.type = KeyRelease;
-    CHECK(XFilterEvent(&ev, w) && filtered == 2);
-    CHECK(!XFilterEvent(&ev, w + 1) && filtered == 2);       /* other window */
-    _XUnregisterFilter(d, w, count_filter, __unsafe_forge_single(XPointer, (void *)(uintptr_t)1));
-    CHECK(!XFilterEvent(&ev, None) && filtered == 2);
+    XKeyEvent keyev = { 0 };
+    keyev.type = KeyPress;
+    keyev.display = d;
+    keyev.window = w;
+    XEvent *ev = MW_FORGE_PTR(XEvent *, &keyev);
+    CHECK(!XFilterEvent(ev, None));
+
+    XPointer marker = MW_FORGE_PTR(XPointer, 1);
+    _XRegisterFilterByType(d, w, KeyPress, KeyRelease, count_filter, marker);
+    CHECK(XFilterEvent(ev, None) && filtered == 1);
+    keyev.type = ButtonPress;
+    CHECK(!XFilterEvent(ev, None) && filtered == 1);        /* out of range */
+    keyev.type = KeyRelease;
+    CHECK(XFilterEvent(ev, w) && filtered == 2);
+    CHECK(!XFilterEvent(ev, w + 1) && filtered == 2);       /* other window */
+    _XUnregisterFilter(d, w, count_filter, marker);
+    CHECK(!XFilterEvent(ev, None) && filtered == 2);
 
     /* By mask; a filter returning False lets the event through. */
     _XRegisterFilterByMask(d, w, ExposureMask, count_filter, NULL);
-    ev.xexpose.type = Expose;
-    CHECK(!XFilterEvent(&ev, None) && filtered == 3);
+    XExposeEvent exev = { 0 };
+    exev.type = Expose;
+    exev.display = d;
+    exev.window = w;
+    ev = MW_FORGE_PTR(XEvent *, &exev);
+    CHECK(!XFilterEvent(ev, None) && filtered == 3);
     _XUnregisterFilter(d, w, count_filter, NULL);
- }}
+}
+
 
 /* The repeat rate is the compositor's (wl_keyboard.repeat_info), and setting
  * it changes this client's repeat. */
@@ -249,9 +296,16 @@ static void check_repeat_rate(Display *d)
     CHECK(!XkbSetAutoRepeatRate(d, XkbUseCoreKbd, 300, 0));
  }
 
-int main(void)
-{__unsafe { 
+/* setlocale changes process-global state; Safe C requires this eager
+ * initialization escape before any threads are started. */
+static void init_test_locale(void)
+{__unsafe {
     setlocale(LC_ALL, "C.UTF-8");
+}}
+
+int main(void)
+{
+    init_test_locale();
     Display *__single d = ((Display *__single)(XOpenDisplay(NULL)));
     if (!d)
         return mw_no_display();
@@ -268,4 +322,5 @@ int main(void)
     XDestroyWindow(d, w);
     XCloseDisplay(d);
     return mw_test_done();
- }}
+}
+
