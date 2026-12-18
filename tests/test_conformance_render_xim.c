@@ -36,7 +36,7 @@ static uint32_t get_px(Display *d, Pixmap pm, int x, int y)
  }
 
 static void test_render_ops_and_transforms(Display *d)
-{__unsafe { 
+{
     Window root = XDefaultRootWindow(d);
     XRenderPictFormat *__single argb32 = ((XRenderPictFormat *__single)(XRenderFindStandardFormat(d, PictStandardARGB32)));
     XRenderPictFormat *__single rgb24 = ((XRenderPictFormat *__single)(XRenderFindStandardFormat(d, PictStandardRGB24)));
@@ -64,13 +64,13 @@ static void test_render_ops_and_transforms(Display *d)
         PictOpAtop, PictOpAtopReverse, PictOpXor, PictOpAdd, PictOpSaturate
     };
     int pd_ok = 1;
-    for (size_t i = 0; i < sizeof(pd_ops) / sizeof(((const int *__unsafe_indexable)(pd_ops))[0]); i++) {
+    for (size_t i = 0; i < sizeof(pd_ops) / sizeof(pd_ops[0]); i++) {
         XRenderFillRectangle(d, PictOpSrc, dst, &blue50, 0, 0, 16, 16);
-        XRenderComposite(d, ((const int *__unsafe_indexable)(pd_ops))[i], src, None, dst, 0, 0, 0, 0, 0, 0, 16, 16);
+        XRenderComposite(d, pd_ops[i], src, None, dst, 0, 0, 0, 0, 0, 0, 16, 16);
         uint32_t px = get_px(d, dst_pm, 8, 8);
-        if (((const int *__unsafe_indexable)(pd_ops))[i] == PictOpClear && px != 0) pd_ok = 0;
-        if (((const int *__unsafe_indexable)(pd_ops))[i] == PictOpSrc && ((px >> 16) & 0xff) < 0x70) pd_ok = 0;
-        if (((const int *__unsafe_indexable)(pd_ops))[i] == PictOpDst && (px & 0xff) < 0x70) pd_ok = 0;
+        if (pd_ops[i] == PictOpClear && px != 0) pd_ok = 0;
+        if (pd_ops[i] == PictOpSrc && ((px >> 16) & 0xff) < 0x70) pd_ok = 0;
+        if (pd_ops[i] == PictOpDst && (px & 0xff) < 0x70) pd_ok = 0;
     }
     CHECK(pd_ok);
 
@@ -88,17 +88,17 @@ static void test_render_ops_and_transforms(Display *d)
         PictOpConjointAtop, PictOpConjointAtopReverse, PictOpConjointXor
     };
     int dc_ok = 1;
-    for (size_t i = 0; i < sizeof(dc_ops) / sizeof(((const int *__unsafe_indexable)(dc_ops))[0]); i++) {
+    for (size_t i = 0; i < sizeof(dc_ops) / sizeof(dc_ops[0]); i++) {
         XRenderFillRectangle(d, PictOpSrc, dst, &blue50, 0, 0, 16, 16);
-        XRenderComposite(d, ((const int *__unsafe_indexable)(dc_ops))[i], src, msk, dst, 0, 0, 0, 0, 0, 0, 16, 16);
+        XRenderComposite(d, dc_ops[i], src, msk, dst, 0, 0, 0, 0, 0, 0, 16, 16);
         uint32_t px = get_px(d, dst_pm, 8, 8);
-        if ((((const int *__unsafe_indexable)(dc_ops))[i] == PictOpDisjointClear || ((const int *__unsafe_indexable)(dc_ops))[i] == PictOpConjointClear) &&
+        if ((dc_ops[i] == PictOpDisjointClear || dc_ops[i] == PictOpConjointClear) &&
             (px & 0xffffff) != 0) {
             /* With 50% mask, clear partially clears; test unmasked clear too */
         }
         XRenderFillRectangle(d, PictOpSrc, dst, &blue50, 0, 0, 16, 16);
-        XRenderFillRectangle(d, ((const int *__unsafe_indexable)(dc_ops))[i], dst, &red50, 2, 2, 12, 12);
-        if (((const int *__unsafe_indexable)(dc_ops))[i] == PictOpDisjointClear || ((const int *__unsafe_indexable)(dc_ops))[i] == PictOpConjointClear) {
+        XRenderFillRectangle(d, dc_ops[i], dst, &red50, 2, 2, 12, 12);
+        if (dc_ops[i] == PictOpDisjointClear || dc_ops[i] == PictOpConjointClear) {
             if (get_px(d, dst_pm, 8, 8) != 0) dc_ok = 0;
         }
     }
@@ -110,15 +110,15 @@ static void test_render_ops_and_transforms(Display *d)
         { XDoubleToFixed(0.0), XDoubleToFixed(1.0), XDoubleToFixed(0.0) },
         { XDoubleToFixed(0.0), XDoubleToFixed(0.0), XDoubleToFixed(1.0) },
     }};
-    ((XFixed *__unsafe_indexable)(((XFixed (*__unsafe_indexable)[3])(xform.matrix))[0]))[0] = XDoubleToFixed(2.0);
-    ((XFixed *__unsafe_indexable)(((XFixed (*__unsafe_indexable)[3])(xform.matrix))[1]))[1] = XDoubleToFixed(2.0);
+    xform.matrix[0][0] = XDoubleToFixed(2.0);
+    xform.matrix[1][1] = XDoubleToFixed(2.0);
     XRenderSetPictureTransform(d, dst, &xform);
     XRenderFillRectangle(d, PictOpSrc, dst, &blue50, 0, 0, 16, 16);
     XRenderComposite(d, PictOpDisjointOver, src, msk, dst, 0, 0, 0, 0, 0, 0, 16, 16);
     XRenderComposite(d, PictOpOver, src, msk, dst, 0, 0, 0, 0, 0, 0, 16, 16);
     /* Reset transform to identity */
-    ((XFixed *__unsafe_indexable)(((XFixed (*__unsafe_indexable)[3])(xform.matrix))[0]))[0] = XDoubleToFixed(1.0);
-    ((XFixed *__unsafe_indexable)(((XFixed (*__unsafe_indexable)[3])(xform.matrix))[1]))[1] = XDoubleToFixed(1.0);
+    xform.matrix[0][0] = XDoubleToFixed(1.0);
+    xform.matrix[1][1] = XDoubleToFixed(1.0);
     XRenderSetPictureTransform(d, dst, &xform);
     CHECK(1);
 
@@ -172,7 +172,7 @@ static void test_render_ops_and_transforms(Display *d)
     XFreePixmap(d, msk_pm);
     XFreePixmap(d, dst_pm);
     XFreePixmap(d, src_pm);
- }}
+}
 
 static void dummy_preedit_cb(XIC ic, XPointer client_data, XPointer call_data)
 {
@@ -360,7 +360,7 @@ static int trap_err_cb(Display *d, XErrorEvent *ev)
  }
 
 static void test_xlib_internals_and_errors(Display *d)
-{__unsafe { 
+{
     /* Error trap sequence number matching (NextRequest == XErrorEvent.serial)
      * and synchronous error delivery under XSynchronize(d, True). */
     XErrorHandler prev_eh = XSetErrorHandler(trap_err_cb);
@@ -379,8 +379,10 @@ static void test_xlib_internals_and_errors(Display *d)
     XSetErrorHandler(prev_eh);
 
     /* XDisplayName */
-    const char *__single dn = mw_cstr(XDisplayName(":99"));
-    CHECK(dn != NULL && strcmp(dn, ":99") == 0);
+    char *__single _Nullable dn = XDisplayName(":99");
+    CHECK(dn != NULL);
+    if (dn)
+        CHECK(strcmp(MW_FORGE_PTR(const char *__null_terminated, dn), ":99") == 0);
 
     /* XGetErrorText & XGetErrorDatabaseText */
     char ebuf[128] = { 0 };
@@ -391,9 +393,9 @@ static void test_xlib_internals_and_errors(Display *d)
     CHECK(dbuf[0] != '\0');
 
     /* XSynchronize / XSetAfterFunction */
-    int (*prev_after)(Display *) = XSetAfterFunction(d, after_fn);
+    int (*_Nullable prev_after)(Display *) = XSetAfterFunction(d, after_fn);
     (void)prev_after;
-    int (*prev_sync)(Display *) = XSynchronize(d, True);
+    int (*_Nullable prev_sync)(Display *) = XSynchronize(d, True);
     CHECK(prev_sync == after_fn);
     XSynchronize(d, False);
 
@@ -413,23 +415,24 @@ static void test_xlib_internals_and_errors(Display *d)
     XFree(fmts);
 
     XVisualInfo vtmpl;
-    mw_memset(&vtmpl, 0, sizeof vtmpl);
+    memset(&vtmpl, 0, sizeof vtmpl);
     vtmpl.screen = XDefaultScreen(d);
     int nvis = 0;
     XVisualInfo *__single vlist = ((XVisualInfo *__single)(XGetVisualInfo(d, VisualScreenMask, &vtmpl, &nvis)));
     CHECK(vlist != NULL && nvis > 0);
-    XFree(vlist);
+    free(vlist);
 
     XVisualInfo vmatch;
     CHECK(XMatchVisualInfo(d, XDefaultScreen(d), XDefaultDepth(d, XDefaultScreen(d)),
                            TrueColor, &vmatch) != 0);
 
     /* Extension registration hooks (XAddExtension + XESetCloseDisplay) */
-    XExtCodes *__single ec = ((XExtCodes *__single)(XAddExtension(d)));
+    XExtCodes *__single _Nullable ec = ((XExtCodes *__single)(XAddExtension(d)));
     CHECK(ec != NULL && ec->extension > 0);
+    if (!ec) return;
     XESetCloseDisplay(d, ec->extension, ext_close_cb);
     g_ext_closed = 0;
- }}
+}
 
 int main(void)
 {

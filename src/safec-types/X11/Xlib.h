@@ -444,6 +444,10 @@ char *_Nullable XFetchBytes(Display *dpy, int *_Nullable nbytes);
 char *_Nullable XFetchBuffer(Display *dpy, int *_Nullable nbytes, int buffer);
 int XRotateBuffers(Display *dpy, int rotate);
 int XFree(void *__single _Nullable data);
+long XMaxRequestSize(Display *dpy);
+long XExtendedMaxRequestSize(Display *dpy);
+XExtCodes *_Nullable XAddExtension(Display *dpy);
+int XDefaultDepth(Display *dpy, int screen);
 int XWriteBitmapFile(Display *dpy, _Xconst char *__null_terminated filename,
                      Pixmap bitmap, unsigned int width, unsigned int height,
                      int x_hot, int y_hot);

@@ -70,4 +70,20 @@ void XRenderSetPictureClipRectangles(Display *dpy, Picture picture, int xOrigin,
                                      int yOrigin,
                                      _Xconst XRectangle *__counted_by_or_null(n) rects,
                                      int n);
+void XRenderSetPictureTransform(Display *dpy, Picture picture,
+                                XTransform *transform);
+void XRenderComposite(Display *dpy, int op, Picture src, Picture mask,
+                      Picture dst, int src_x, int src_y, int mask_x, int mask_y,
+                      int dst_x, int dst_y, unsigned int width,
+                      unsigned int height);
+void XRenderCompositeTriStrip(Display *dpy, int op, Picture src, Picture dst,
+                              _Xconst XRenderPictFormat *_Nullable maskFormat,
+                              int xSrc, int ySrc,
+                              _Xconst XPointFixed *__counted_by(npoint) points,
+                              int npoint);
+void XRenderCompositeTriFan(Display *dpy, int op, Picture src, Picture dst,
+                            _Xconst XRenderPictFormat *_Nullable maskFormat,
+                            int xSrc, int ySrc,
+                            _Xconst XPointFixed *__counted_by(npoint) points,
+                            int npoint);
 #endif

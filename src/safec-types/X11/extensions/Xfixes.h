@@ -18,4 +18,8 @@ PointerBarrier XFixesCreatePointerBarrier(
     Display *dpy, Window w, int x1, int y1, int x2, int y2,
     int directions, int num_devices,
     int *__counted_by_or_null(num_devices) _Nullable devices);
+void XFixesDestroyRegion(Display *dpy, XserverRegion region);
+void XFixesSetPictureClipRegion(Display *dpy, XID picture,
+                                int clip_x_origin, int clip_y_origin,
+                                XserverRegion region);
 #endif
