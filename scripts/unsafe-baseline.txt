@@ -14,7 +14,7 @@
    2 src/xlib/cursor.c
    4 src/xlib/display.c
    9 src/xlib/dnd.c
-   8 src/xlib/event.c
+   4 src/xlib/event.c
    5 src/xlib/fdio.c
    5 src/xlib/font.c
    7 src/xlib/image.c

@@ -18,12 +18,11 @@
 static _Atomic(XErrorHandler)   g_error_handler;
 static _Atomic(XIOErrorHandler) g_io_handler;
 
-/* XEvent is an untagged union; these small audited accessors read/write the
- * common header fields without teaching every checked callsite about the
- * union's arm types. */
-__unsafe static int ev_type(const XEvent *e) { return e->type; }
-__unsafe static Window ev_window(const XEvent *e) { return e->xany.window; }
-__unsafe static int ev_send_event(const XEvent *e) { return e->xany.send_event; }
+/* XEvent is an untagged union; these accessors view the common header arm
+ * through the audited union conversion so callsites stay checked. */
+static int ev_type(const XEvent *e) { return MW_FORGE_PTR(const XAnyEvent *, e)->type; }
+static Window ev_window(const XEvent *e) { return MW_FORGE_PTR(const XAnyEvent *, e)->window; }
+static int ev_send_event(const XEvent *e) { return MW_FORGE_PTR(const XAnyEvent *, e)->send_event; }
 
 void mw_set_error_handler(XErrorHandler h)
 {
@@ -477,8 +476,8 @@ int XPutBackEvent(Display *d, XEvent *event)
 /* Mask matching reads the common XAnyEvent header and, for motion, the
  * XMotionEvent state arm of the legacy untagged XEvent union. */
 static bool matches_mask(XEvent *e, long mask)
-{__unsafe { 
-    if (mask == 0) return false;          /* libX11: an empty mask matches nothing */
+{
+if (mask == 0) return false;          /* libX11: an empty mask matches nothing */
     /* Xlib answers mask-based requests through a type-to-mask table, because
      * the event type number is not the mask bit: a PropertyNotify is type 28
      * but is selected by PropertyChangeMask (bit 22).  Shifting the type only
@@ -520,22 +519,24 @@ static bool matches_mask(XEvent *e, long mask)
         [PropertyNotify]    = PropertyChangeMask,
         [ColormapNotify]    = ColormapChangeMask,
     };
-    long m = (e->xany.type > 0 && e->xany.type < LASTEvent)
-                 ? ((const long *__unsafe_indexable)(tbl))[e->xany.type] : 0;
+    const XAnyEvent *any = MW_FORGE_PTR(const XAnyEvent *, e);
+    long m = (any->type > 0 && any->type < LASTEvent)
+                 ? *MW_AT(const long, tbl, any->type) : 0;
     if (!(m & mask)) return false;
     /* A MotionNotify is also answered by a ButtonNMotionMask, but only when the
      * event's state reports that button held (libX11 masks it the same way). */
-    if (e->xany.type == MotionNotify) {
+    if (any->type == MotionNotify) {
         const long all_pointers = PointerMotionMask | PointerMotionHintMask |
                                   ButtonMotionMask;
         const long all_buttons = Button1MotionMask | Button2MotionMask |
                                  Button3MotionMask | Button4MotionMask |
                                  Button5MotionMask;
-        if (!(mask & all_pointers) && !(mask & all_buttons & e->xmotion.state))
+        const XMotionEvent *me = MW_FORGE_PTR(const XMotionEvent *, e);
+        if (!(mask & all_pointers) && !(mask & all_buttons & me->state))
             return false;
     }
     return true;
- }}
+}
 
 int XMaskEvent(Display *d, long mask, XEvent *event)
 {
