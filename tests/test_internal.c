@@ -1148,8 +1148,8 @@ static int on_error(Display *d, XErrorEvent *e) {
  }
 
 static void check_core_odds(Display *d, Window root)
-{__unsafe { 
-    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
+{
+XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     Window top = XCreateSimpleWindow(d, root, 0, 0, 100, 100, 0, 0, 0);
     Window kid = XCreateSimpleWindow(d, top, 10, 10, 20, 20, 0, 0, 0);
     drain(d);
@@ -1159,33 +1159,36 @@ static void check_core_odds(Display *d, Window root)
     XSetInputFocus(d, kid, RevertToParent, CurrentTime);
     drain(d);
     XEvent ev;
-    mw_memset(&ev, 0, sizeof ev);
-    ev.xclient.type = ClientMessage;
-    ev.xclient.format = 32;
-    ev.xclient.window = 0;
+    memset(&ev, 0, sizeof ev);
+    XClientMessageEvent *ce = ev_client(&ev);
+    ce->type = ClientMessage;
+    ce->format = 32;
+    ce->window = 0;
     CHECK(XSendEvent(d, InputFocus, False, NoEventMask, &ev));
-    CHECK(ev.xclient.send_event == False);
+    CHECK(ce->send_event == False);
     XEvent got;
-    CHECK(XCheckTypedEvent(d, ClientMessage, &got) && got.xclient.send_event);
+    CHECK(XCheckTypedEvent(d, ClientMessage, &got) && ev_client(&got)->send_event);
     mw_pointer_move_to(d, mw_window(d, top));
     drain(d);
     CHECK(XSendEvent(d, PointerWindow, False, NoEventMask, &ev));
     CHECK(XCheckTypedEvent(d, ClientMessage, &got));
     /* Callers pass the specific event structure, smaller than an XEvent;
      * only that much is read (ASan caught a whole-XEvent copy). */
-    XClientMessageEvent *__single small = ((XClientMessageEvent *__single)(malloc(sizeof *small)));
-    mw_memset(small, 0, sizeof *small);
-    small->type = ClientMessage; small->format = 32; small->window = top;
-    ((long *__unsafe_indexable)(small->data.l))[0] = 42;
-    CHECK(XSendEvent(d, top, False, NoEventMask, (XEvent *)small));
-    CHECK(XCheckTypedEvent(d, ClientMessage, &got) && got.xclient.data.l[0] == 42);
-    free(small);
+    XClientMessageEvent *__single _Nullable small = malloc(sizeof *small);
+    if (small) {
+        memset(small, 0, sizeof *small);
+        small->type = ClientMessage; small->format = 32; small->window = top;
+        small->data.l[0] = 42;
+        CHECK(XSendEvent(d, top, False, NoEventMask, MW_FORGE_PTR(XEvent *, small)));
+        CHECK(XCheckTypedEvent(d, ClientMessage, &got) && ev_client(&got)->data.l[0] == 42);
+        free(small);
+    }
     mw_pointer_move_to(d, NULL);
 
     /* XSync(True) discards the queue; XNextRequest only looks. */
     put_client_message(d, top, 1);
     XSync(d, True);
-    CHECK(QLength(d) == 0 && dp->qcount == 0);
+    CHECK(dp->qlen == 0 && dp->qcount == 0);
     unsigned long r1 = XNextRequest(d), r2 = XNextRequest(d);
     CHECK(r1 == r2);
 
@@ -1207,7 +1210,7 @@ static void check_core_odds(Display *d, Window root)
     CHECK(!XCheckTypedWindowEvent(d, top, Expose, &got));
     XClearArea(d, top, 90, 90, 20, 20, True);
     CHECK(XCheckTypedWindowEvent(d, top, Expose, &got) &&
-          got.xexpose.width == 10 && got.xexpose.height == 10);
+          ev_expose(&got)->width == 10 && ev_expose(&got)->height == 10);
 
     /* Unmapping the grab window releases the grab, as X does when a grab
      * window becomes unviewable. */
@@ -1219,7 +1222,7 @@ static void check_core_odds(Display *d, Window root)
     XSetErrorHandler(old);
     XDestroyWindow(d, top);
     drain(d);
- }}
+}
 
 static void check_round6(Display *d)
 {__unsafe { 

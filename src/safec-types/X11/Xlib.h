@@ -132,6 +132,10 @@ int XMoveResizeWindow(Display *dpy, Window w, int x, int y,
 int XMapSubwindows(Display *dpy, Window w);
 int XSetInputFocus(Display *dpy, Window focus, int revert_to, Time time);
 int XGetInputFocus(Display *dpy, Window *focus_return, int *revert_to_return);
+unsigned long XNextRequest(Display *dpy);
+int XReparentWindow(Display *dpy, Window w, Window parent, int x, int y);
+int (*XSetErrorHandler(int (*handler)(Display *, XErrorEvent *)))(Display *, XErrorEvent *);
+
 Bool XGetEventData(Display *dpy, XGenericEventCookie *cookie);
 void XFreeEventData(Display *dpy, XGenericEventCookie *cookie);
 
