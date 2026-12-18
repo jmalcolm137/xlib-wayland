@@ -7,19 +7,21 @@
 #ifndef MW_TEST_WAIT_H
 #define MW_TEST_WAIT_H
 
+#include "mw_safe.h"
+#include "mw_poll.h"
 #include <X11/Xlib.h>
 #include <poll.h>
 
 static void mw_test_wait(Display *d, int ms)
-{__unsafe { 
+{
     struct pollfd p;
     XFlush(d);
     if (XPending(d))
         return;
-    p.fd = ConnectionNumber(d);
+    p.fd = XConnectionNumber(d);
     p.events = POLLIN;
     p.revents = 0;
-    poll(&p, 1, ms);
- }}
+    (void)mw_poll(&p, 1, ms);
+}
 
 #endif

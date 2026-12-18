@@ -3,6 +3,7 @@
  * hang the X client. */
 #define _GNU_SOURCE
 #include "mw_safe.h"
+#include "mw_poll.h"
 #include "internal.h"
 
 #include <errno.h>
@@ -26,12 +27,11 @@ __unsafe static int fd_mkdir(char *__counted_by(n) path, size_t n, mode_t mode)
     return mkdir(path, mode);
 }
 
-/* poll(2) is a POSIX syscall boundary whose libc declaration has no Safe C
- * access contract; keep the call in this small audited wrapper. */
-__unsafe static int fd_poll(int fd, short events, int timeout_ms)
+/* Wait for one descriptor through the shared checked-count poll boundary. */
+static int fd_poll(int fd, short events, int timeout_ms)
 {
     struct pollfd pfd = { .fd = fd, .events = events };
-    return poll(&pfd, 1, timeout_ms);
+    return mw_poll(&pfd, 1, timeout_ms);
 }
 
 bool mw_wait_readable(int fd, int timeout_ms)

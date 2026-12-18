@@ -1,5 +1,6 @@
 /* wl.c — Wayland connection, registry and global binding. */
 #include "mw_safe.h"
+#include "mw_poll.h"
 #include "internal.h"
 #include "wl_protos.h"
 
@@ -17,14 +18,6 @@
     (field) = MW_FORGE_PTR(type *, \
         wl_registry_bind(reg, name, &(iface), (uint32_t)(version))); \
 } while (0)
-
-/* poll(2) takes a pollfd array whose length is only a separate argument; this
- * wrapper carries the checked count into the syscall boundary. */
-__unsafe static int wl_poll(struct pollfd *__counted_by(n) fds, nfds_t n,
-                            int timeout)
-{
-    return poll(fds, n, timeout);
-}
 
 static void registry_global(void *data, struct wl_registry *reg, uint32_t name,
                             const char *interface, uint32_t version)
@@ -360,7 +353,7 @@ void mw_block_for_events(Display *d)
     if (wl_display_flush(dp->wl_display) < 0 && errno == EAGAIN)
         pfd[0].events |= POLLOUT;
 
-    int r = wl_poll(pfd, (nfds_t)np, timeout);
+    int r = mw_poll(pfd, (nfds_t)np, timeout);
     if (r > 0 && (pfd[0].revents & (POLLIN | POLLHUP | POLLERR))) {
         if (wl_display_read_events(dp->wl_display) < 0) {
             mw_io_error(d, "Wayland connection closed");
@@ -406,7 +399,7 @@ void mw_process_events(Display *d, bool block)
         wl_display_flush(dp->wl_display);
         struct pollfd pfd[3 + MW_EVENT_SOURCE_COUNT];
         int n = collect_poll_fds(d, pfd, NULL);
-        int r = wl_poll(pfd, (nfds_t)n, 0);
+        int r = mw_poll(pfd, (nfds_t)n, 0);
         if (r > 0 && pfd[0].revents) {
             if (wl_display_read_events(dp->wl_display) < 0) {
                 mw_io_error(d, "Wayland connection closed");

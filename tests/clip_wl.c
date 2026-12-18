@@ -7,6 +7,7 @@
  * Links only wayland-client: it is the "other app" (mousepad/Konsole/...).
  */
 #include "mw_safe.h"
+#include "mw_poll.h"
 #include <wayland-client.h>
 #include "primary-selection-unstable-v1-client-protocol.h"
 #include <errno.h>
@@ -243,12 +244,11 @@ static const struct wl_data_source_listener src_listener = {
 
 /* ------------------------------------------------------------------ */
 
-/* poll(2) has no Safe C access contract; this audited wrapper keeps calls
- * through a single checked fd/timeout boundary. */
-__unsafe static int clip_poll(int fd, int timeout_ms)
+/* Poll one descriptor through the shared checked-count boundary. */
+static int clip_poll(int fd, int timeout_ms)
 {
     struct pollfd pfd = { fd, POLLIN, 0 };
-    return poll(&pfd, 1, timeout_ms);
+    return mw_poll(&pfd, 1, timeout_ms);
 }
 
 static int dispatch_timeout(struct wl_display *disp, int ms)

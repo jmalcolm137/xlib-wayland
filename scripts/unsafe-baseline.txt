@@ -1,13 +1,11 @@
-   1 src/wayland/wl.c
-   2 src/xlib/fdio.c
+   1 src/xlib/fdio.c
+   1 src/xlib/mw_poll.h
   19 src/xlib/mw_safe.h
   17 src/xlib/safec.h
    1 src/xlib/util.c
    1 src/xlib/xresources.c
    1 src/xlib/xtcompat.c
-   1 tests/clip_wl.c
    1 tests/dnd_target_wl.c
-   1 tests/mw_wait.h
    4 tests/test_conformance_core.c
    6 tests/test_conformance_input_draw.c
    3 tests/test_conformance_render_xim.c
