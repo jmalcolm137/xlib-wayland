@@ -14,11 +14,14 @@
 #include <string.h>
 #include <unistd.h>
 
-static Atom A(Display *d, const char *n) {__unsafe {  return XInternAtom(d, n, False);  }}
+static Atom A(Display *d, const char *__null_terminated n)
+{
+    return XInternAtom(d, n, False);
+}
 
 int main(void)
-{__unsafe { 
-    setbuf(stdout, NULL);
+{
+
     Display *__single d = ((Display *__single)(XOpenDisplay(NULL)));
     if (!d) { fprintf(stderr, "xdnd_target_x: no display\n"); return 77;  /* skipped: no display */ }
 
@@ -39,60 +42,71 @@ int main(void)
         XEvent e;
         XNextEvent(d, &e);
         if (e.type == Expose) {
-            if (e.xexpose.count == 0) XClearWindow(d, w);
+            XExposeEvent *ex = MW_FORGE_PTR(XExposeEvent *, &e);
+            if (ex->count == 0) XClearWindow(d, w);
             continue;
         }
         if (e.type == ClientMessage) {
-            Atom mt = e.xclient.message_type;
+            XClientMessageEvent *ce = MW_FORGE_PTR(XClientMessageEvent *, &e);
+            Atom mt = ce->message_type;
+            long *cel = MW_FORGE_PTR(long *, &ce->data);
             if (mt == A(d, "XdndEnter")) {
-                source = (Window)((long *__unsafe_indexable)(e.xclient.data.l))[0];
+                source = (Window)(*MW_AT(long, cel, 0));
             } else if (mt == A(d, "XdndPosition")) {
-                source = (Window)((long *__unsafe_indexable)(e.xclient.data.l))[0];
+                source = (Window)(*MW_AT(long, cel, 0));
                 XClientMessageEvent st;
-                mw_memset(&st, 0, sizeof st);
+                memset(&st, 0, sizeof st);
                 st.type = ClientMessage;
                 st.display = d;
                 st.window = source;
                 st.message_type = A(d, "XdndStatus");
                 st.format = 32;
-                ((long *__unsafe_indexable)(st.data.l))[0] = w;
-                ((long *__unsafe_indexable)(st.data.l))[1] = 1;                 /* accept */
-                ((long *__unsafe_indexable)(st.data.l))[4] = A(d, "XdndActionCopy");
-                XSendEvent(d, source, False, 0, (XEvent *)&st);
+                long *sl = MW_FORGE_PTR(long *, &st.data);
+                *MW_AT(long, sl, 0) = w;
+                *MW_AT(long, sl, 1) = 1;                 /* accept */
+                *MW_AT(long, sl, 4) = A(d, "XdndActionCopy");
+                XSendEvent(d, source, False, 0, MW_FORGE_PTR(XEvent *, &st));
                 XFlush(d);
             } else if (mt == A(d, "XdndDrop")) {
-                source = (Window)((long *__unsafe_indexable)(e.xclient.data.l))[0];
+                source = (Window)(*MW_AT(long, cel, 0));
                 XConvertSelection(d, A(d, "XdndSelection"), A(d, "text/uri-list"),
                                   A(d, "XDND_DATA"), w, CurrentTime);
                 XFlush(d);
             }
         } else if (e.type == SelectionNotify) {
-            if (e.xselection.property != None) {
+            XSelectionEvent *se = MW_FORGE_PTR(XSelectionEvent *, &e);
+            if (se->property != None) {
                 Atom type; int fmt; unsigned long n, ba;
-                unsigned char *__single data = ((unsigned char *__single)(NULL));
-                XGetWindowProperty(d, w, e.xselection.property, 0, 0x7fffffff,
+                unsigned char *__single _Nullable data = NULL;
+                XGetWindowProperty(d, w, se->property, 0, 0x7fffffff,
                                    True, AnyPropertyType, &type, &fmt, &n, &ba,
                                    &data);
-                printf("XDND:GOT %.*s\n", (int)n, data ? (char *)data : "");
+                printf("XDND:GOT ");
+                if (data)
+                    for (unsigned long i = 0; i < n; i++)
+                        putchar(*MW_AT(unsigned char, data, i));
+                putchar('\n');
                 if (data) XFree(data);
             } else {
                 printf("XDND:NONE\n");
             }
             if (source != None) {
                 XClientMessageEvent fi;
-                mw_memset(&fi, 0, sizeof fi);
+                memset(&fi, 0, sizeof fi);
                 fi.type = ClientMessage;
                 fi.display = d;
                 fi.window = source;
                 fi.message_type = A(d, "XdndFinished");
                 fi.format = 32;
-                ((long *__unsafe_indexable)(fi.data.l))[0] = w;
-                ((long *__unsafe_indexable)(fi.data.l))[1] = 1;             /* success */
-                ((long *__unsafe_indexable)(fi.data.l))[2] = A(d, "XdndActionCopy");
-                XSendEvent(d, source, False, 0, (XEvent *)&fi);
+                long *fl = MW_FORGE_PTR(long *, &fi.data);
+                *MW_AT(long, fl, 0) = w;
+                *MW_AT(long, fl, 1) = 1;             /* success */
+                *MW_AT(long, fl, 2) = A(d, "XdndActionCopy");
+                XSendEvent(d, source, False, 0, MW_FORGE_PTR(XEvent *, &fi));
                 XFlush(d);
             }
             return 0;
         }
     }
- }}
+}
+

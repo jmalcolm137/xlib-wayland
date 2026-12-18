@@ -57,8 +57,6 @@
    1 tests/test_xinerama.c
    1 tests/test_xrandr.c
    5 tests/test_xutil.c
-   2 tests/xdnd_source_x.c
-   2 tests/xdnd_target_x.c
    2 tools/hc.h
    4 tools/hc_capture.c
    3 tools/hc_script.c

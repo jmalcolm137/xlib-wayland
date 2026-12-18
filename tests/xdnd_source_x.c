@@ -14,11 +14,14 @@
 #include <stdlib.h>
 #include <unistd.h>
 
-static Atom A(Display *d, const char *n) {__unsafe {  return XInternAtom(d, n, False);  }}
+static Atom A(Display *d, const char *__null_terminated n)
+{
+    return XInternAtom(d, n, False);
+}
 
 int main(void)
-{__unsafe { 
-    setbuf(stdout, NULL);
+{
+
     Display *__single d = ((Display *__single)(XOpenDisplay(NULL)));
     if (!d) { fprintf(stderr, "xdnd_source_x: no display\n"); return 77;  /* skipped: no display */ }
     int scr = XDefaultScreen(d);
@@ -29,10 +32,10 @@ int main(void)
     XFlush(d);
 
     long types[4];
-    ((long *__unsafe_indexable)(types))[0] = A(d, "text/uri-list");
-    ((long *__unsafe_indexable)(types))[1] = A(d, "text/plain;charset=utf-8");
-    ((long *__unsafe_indexable)(types))[2] = A(d, "UTF8_STRING");
-    ((long *__unsafe_indexable)(types))[3] = A(d, "STRING");
+    types[0] = A(d, "text/uri-list");
+    types[1] = A(d, "text/plain;charset=utf-8");
+    types[2] = A(d, "UTF8_STRING");
+    types[3] = A(d, "STRING");
     XChangeProperty(d, w, A(d, "XdndTypeList"), XA_ATOM, 32, PropModeReplace,
                     (const unsigned char *)types, 4);
 
@@ -40,38 +43,40 @@ int main(void)
     XFlush(d);
     printf("SRC:DRAG %lu\n", (unsigned long)w);
 
-    const char *__single payload = mw_cstr("file:///tmp/from-x");
+    static const char payload[] = "file:///tmp/from-x";
     for (;;) {
         XEvent e;
         XNextEvent(d, &e);
         if (e.type == Expose) {
-            if (e.xexpose.count == 0) XClearWindow(d, w);
+            XExposeEvent *ex = MW_FORGE_PTR(XExposeEvent *, &e);
+            if (ex->count == 0) XClearWindow(d, w);
         } else if (e.type == SelectionRequest) {
-            Atom prop = e.xselectionrequest.property == None
-                            ? e.xselectionrequest.target
-                            : e.xselectionrequest.property;
-            Atom t = e.xselectionrequest.target;
+            XSelectionRequestEvent *rq =
+                MW_FORGE_PTR(XSelectionRequestEvent *, &e);
+            Atom prop = rq->property == None ? rq->target : rq->property;
+            Atom t = rq->target;
             if (t == A(d, "TARGETS")) {
                 long list[4] = { A(d, "TARGETS"), A(d, "text/uri-list"),
                                  A(d, "UTF8_STRING"), A(d, "STRING") };
-                XChangeProperty(d, e.xselectionrequest.requestor, prop, XA_ATOM,
+                XChangeProperty(d, rq->requestor, prop, XA_ATOM,
                                 32, PropModeReplace, (const unsigned char *)list, 4);
             } else {
-                XChangeProperty(d, e.xselectionrequest.requestor, prop, t, 8,
+                XChangeProperty(d, rq->requestor, prop, t, 8,
                                 PropModeReplace, (const unsigned char *)payload,
                                 (int)strlen(payload));
             }
             XSelectionEvent se;
-            mw_memset(&se, 0, sizeof se);
+            memset(&se, 0, sizeof se);
             se.type = SelectionNotify;
             se.display = d;
-            se.requestor = e.xselectionrequest.requestor;
-            se.selection = e.xselectionrequest.selection;
+            se.requestor = rq->requestor;
+            se.selection = rq->selection;
             se.target = t;
             se.property = prop;
-            se.time = e.xselectionrequest.time;
-            XSendEvent(d, e.xselectionrequest.requestor, False, 0, (XEvent *)&se);
+            se.time = rq->time;
+            XSendEvent(d, rq->requestor, False, 0, MW_FORGE_PTR(XEvent *, &se));
             XFlush(d);
         }
     }
- }}
+}
+
