@@ -53,8 +53,8 @@ int main(void)
                                 (size_t)img->bytes_per_line * img->height,
                                 IPC_CREAT | 0600);
             char *bad_addr = MW_FORGE_PTR(char *, (uintptr_t)-1);
-            info.shmaddr = info.shmid >= 0 ? mw_v(shmat(info.shmid, NULL, 0))
-                                           : bad_addr;
+            info.shmaddr = info.shmid >= 0 ?
+                MW_FORGE_PTR(char *, shmat(info.shmid, NULL, 0)) : bad_addr;
             if (info.shmaddr != bad_addr) {
                 info.readOnly = False;
                 img->data = info.shmaddr;

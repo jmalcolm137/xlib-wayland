@@ -33,20 +33,8 @@
 
 #include "safec.h"
 
-/* Convert an __unsafe_indexable pointer back to an ordinary single pointer.
- * The cast is checked to be inside __unsafe code by safecc; callers use only
- * after they have established their own bounds. */
-__unsafe static inline void *mw_forge(const void *__unsafe_indexable p)
-{
-    return __unsafe_forge_single(void *, p);
-}
-
 /* String-returning libc calls whose results are plain char pointers (the
  * Safe C string qualifiers stay at this boundary). */
-__unsafe static inline char *mw_v(void *p)
-{
-    return __unsafe_forge_single(char *, p);
-}
 __unsafe static inline char *mw_cstr(const char *s)
 {
     return __unsafe_forge_single(char *, s);
@@ -54,17 +42,6 @@ __unsafe static inline char *mw_cstr(const char *s)
 __unsafe static inline char *mw_strdup(const char *s)
 {
     char *r = strdup(s);
-    return __unsafe_forge_single(char *, r);
-}
-__unsafe static inline char *mw_strndup(const char *s, size_t n)
-{
-    const char *__unsafe_indexable q = (const char *__unsafe_indexable)s;
-    size_t k = 0;
-    while (k < n && q[k] != 0) k++;
-    char *__unsafe_indexable r = (char *__unsafe_indexable)malloc(k + 1);
-    if (!r) return NULL;
-    for (size_t i = 0; i < k; i++) r[i] = q[i];
-    r[k] = 0;
     return __unsafe_forge_single(char *, r);
 }
 __unsafe static inline char *_Nullable mw_getenv(const char *s)
@@ -145,20 +122,7 @@ __unsafe _No_bounds_checks static inline void mw_memcpy_impl(void *dst, const vo
     mw_memcpy_impl((void *)__unsafe_forge_single(void *, (dst)), \
                    (const void *)__unsafe_forge_single(const void *, (src)), (n))
 
-__unsafe _No_bounds_checks static inline void mw_memset_impl(void *dst, int c, size_t n)
-{
-    __builtin_memset(dst, c, n);
-}
-#define mw_memset(dst, c, n) \
-    mw_memset_impl((void *)__unsafe_forge_single(void *, (dst)), (c), (n))
 
-__unsafe _No_bounds_checks static inline int mw_memcmp_impl(const void *a, const void *b, size_t n)
-{
-    return __builtin_memcmp(a, b, n);
-}
-#define mw_memcmp(a, b, n) \
-    mw_memcmp_impl((const void *)__unsafe_forge_single(const void *, (a)), \
-                   (const void *)__unsafe_forge_single(const void *, (b)), (n))
 
 
 /* Wayland's list/array iteration macros do pointer arithmetic on plain
@@ -196,14 +160,7 @@ __unsafe _No_bounds_checks static inline int mw_memcmp_impl(const void *a, const
     __unsafe { (void)fn((proxy), (listener), (void *)(uintptr_t)(data)); } \
 } while (0)
 
-typedef size_t (*MwFreadFn)(void *, size_t, size_t, FILE *);
-__unsafe _No_bounds_checks static inline size_t mw_fread_impl(void *p, size_t sz, size_t n, FILE *f)
-{
-    MwFreadFn fn = (MwFreadFn)fread;
-    return fn(p, sz, n, f);
-}
-#define mw_fread(p, sz, n, f) \
-    mw_fread_impl((void *)__unsafe_forge_single(void *, (p)), (sz), (n), (f))
+
 
 /* Indexed view of raw array storage after explicit bounds checks. */
 #define MW_AT(type, base, i) \
