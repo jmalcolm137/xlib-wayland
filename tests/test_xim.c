@@ -43,16 +43,21 @@ static void preedit_done(XIM im, XPointer cd, XPointer call)
  }
 
 static void preedit_draw(XIM im, XPointer cd, XPointer call)
-{__unsafe { 
+{
+
     (void)im; (void)cd;
-    XIMPreeditDrawCallbackStruct *__single d = ((XIMPreeditDrawCallbackStruct *__single)((XIMPreeditDrawCallbackStruct *)call));
-    if (d->text && d->text->string.multi_byte)
-        printf("XIM:PREEDIT-DRAW %s\n", d->text->string.multi_byte);
+    XIMPreeditDrawCallbackStruct *d =
+        MW_FORGE_PTR(XIMPreeditDrawCallbackStruct *, call);
+    char **mbp = d->text ? MW_FORGE_PTR(char **, &d->text->string) : NULL;
+    if (mbp && *mbp)
+        printf("XIM:PREEDIT-DRAW %s\n",
+               MW_FORGE_PTR(const char *__null_terminated, *mbp));
     else
         printf("XIM:PREEDIT-DRAW -\n");
     fflush(stdout);
     got_draw = 1;
- }}
+}
+
 
 static void preedit_caret(XIM im, XPointer cd, XPointer call)
 {
@@ -106,15 +111,16 @@ static int run_position(Display *d)
  }
 
 static int run_callbacks(Display *d)
-{__unsafe { 
+{
+
     Window w = make_window(d);
     XIM im = XOpenIM(d, NULL, NULL, NULL);
     if (!im) { printf("XIM:NO-IM\n"); return 1; }
 
-    XIMCallback cb_start = { (XPointer)NULL, (XIMProc)preedit_start };
-    XIMCallback cb_done  = { (XPointer)NULL, (XIMProc)preedit_done };
-    XIMCallback cb_draw  = { (XPointer)NULL, (XIMProc)preedit_draw };
-    XIMCallback cb_caret = { (XPointer)NULL, (XIMProc)preedit_caret };
+    XIMCallback cb_start = { (XPointer)NULL, MW_FORGE_PTR(XIMProc, preedit_start) };
+    XIMCallback cb_done  = { (XPointer)NULL, MW_FORGE_PTR(XIMProc, preedit_done) };
+    XIMCallback cb_draw  = { (XPointer)NULL, MW_FORGE_PTR(XIMProc, preedit_draw) };
+    XIMCallback cb_caret = { (XPointer)NULL, MW_FORGE_PTR(XIMProc, preedit_caret) };
     XVaNestedList __single pa = XVaCreateNestedList(0,
         XNPreeditStartCallback, &cb_start,
         XNPreeditDrawCallback,  &cb_draw,
@@ -144,10 +150,12 @@ static int run_callbacks(Display *d)
             char buf[256];
             KeySym ks;
             Status st;
-            int n = XmbLookupString(ic, &ev.xkey, buf, sizeof buf, &ks, &st);
+            XKeyEvent *ke = MW_FORGE_PTR(XKeyEvent *, &ev);
+            int n = XmbLookupString(ic, ke, buf, sizeof buf, &ks, &st);
             if (n > 0 && (st == XLookupChars || st == XLookupBoth)) {
-                ((char *__unsafe_indexable)(buf))[n] = 0;
-                printf("XIM:COMMIT %s\n", buf);
+                *MW_AT(char, buf, (size_t)n) = 0;
+                printf("XIM:COMMIT %s\n",
+                       MW_FORGE_PTR(const char *__null_terminated, buf));
                 fflush(stdout);
                 commits++;
             }
@@ -159,7 +167,8 @@ static int run_callbacks(Display *d)
     printf("XIM:RESULT start=%d draw=%d done=%d caret=%d commits=%d\n",
            got_start, got_draw, got_done, got_caret, commits);
     return (got_start && got_draw && got_done && commits > 0) ? 0 : 1;
- }}
+}
+
 
 int main(int argc, const char *__null_terminated _Static const *__counted_by(argc) argv)
 {

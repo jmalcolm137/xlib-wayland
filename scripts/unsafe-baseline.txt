@@ -39,7 +39,6 @@
    5 tests/test_conformance_x11_core.c
    4 tests/test_conformance_xkb_misc.c
    2 tests/test_draw.c
-   2 tests/test_ext.c
    1 tests/test_popup.c
    1 tests/test_props.c
    1 tests/test_repeat.c
@@ -53,7 +52,6 @@
    1 tests/test_xftrender.c
    1 tests/test_xi2_events.c
    1 tests/test_xi2_touch.c
-   2 tests/test_xim.c
    1 tests/test_xinerama.c
    1 tests/test_xrandr.c
    5 tests/test_xutil.c

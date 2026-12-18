@@ -76,21 +76,24 @@ static void check_regions(Display *d)
 static int damage_base;
 
 static int count_damage(Display *d, Damage dm, XRectangle *last)
-{__unsafe { 
+{
+
     XSync(d, False);
     int n = 0;
     XEvent ev;
     while (XCheckTypedEvent(d, damage_base + XDamageNotify, &ev)) {
-        XDamageNotifyEvent *__single de = ((XDamageNotifyEvent *__single)((XDamageNotifyEvent *)&ev));
+        XDamageNotifyEvent *de = MW_FORGE_PTR(XDamageNotifyEvent *, &ev);
         if (de->damage != dm) continue;
         n++;
         if (last) *last = de->area;
     }
     return n;
- }}
+}
+
 
 static void check_damage(Display *d, Window root)
-{__unsafe { 
+{
+
     int err;
     CHECK(XDamageQueryExtension(d, &damage_base, &err));
     Window w = XCreateSimpleWindow(d, root, 0, 0, 100, 50, 0, 0, 0);
@@ -163,8 +166,10 @@ static void check_damage(Display *d, Window root)
     XSetSelectionOwner(d, sel, w, CurrentTime);
     XSync(d, False);
     XEvent fe;
+    XFixesSelectionNotifyEvent *fxev =
+        MW_FORGE_PTR(XFixesSelectionNotifyEvent *, &fe);
     CHECK(XCheckTypedEvent(d, fx_base + XFixesSelectionNotify, &fe) &&
-          ((XFixesSelectionNotifyEvent *)&fe)->subtype == XFixesSetSelectionOwnerNotify);
+          fxev->subtype == XFixesSetSelectionOwnerNotify);
     /* The owner's destruction is its own subtype, sent only to those who
      * asked for it. */
     Window watcher = XCreateSimpleWindow(d, root, 0, 0, 10, 10, 0, 0, 0);
@@ -174,8 +179,8 @@ static void check_damage(Display *d, Window root)
     XDestroyWindow(d, w);
     XSync(d, False);
     CHECK(XCheckTypedEvent(d, fx_base + XFixesSelectionNotify, &fe) &&
-          ((XFixesSelectionNotifyEvent *)&fe)->subtype == XFixesSelectionWindowDestroyNotify &&
-          ((XFixesSelectionNotifyEvent *)&fe)->window == watcher);
+          fxev->subtype == XFixesSelectionWindowDestroyNotify &&
+          fxev->window == watcher);
     CHECK(!XCheckTypedEvent(d, fx_base + XFixesSelectionNotify, &fe));
     XDestroyWindow(d, watcher);
     Window owner = XCreateSimpleWindow(d, root, 0, 0, 10, 10, 0, 0, 0);
@@ -184,7 +189,8 @@ static void check_damage(Display *d, Window root)
     XEvent ev;
     CHECK(!XCheckTypedEvent(d, fx_base + XFixesSelectionNotify, &ev));
     XDestroyWindow(d, owner);
- }}
+}
+
 
 static int closed;
 static int on_close(Display *d, XExtCodes *codes) {
