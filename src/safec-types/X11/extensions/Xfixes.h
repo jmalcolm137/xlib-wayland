@@ -11,4 +11,11 @@ void XFixesSetRegion(Display *dpy, XserverRegion region,
                      int nrectangles);
 void XFixesInvertRegion(Display *dpy, XserverRegion dst, XRectangle *rect,
                         XserverRegion src);
+XFixesCursorImage *_Nullable XFixesGetCursorImage(Display *dpy);
+const char *__null_terminated _Nullable XFixesGetCursorName(
+    Display *dpy, Cursor cursor, Atom *_Nullable atom);
+PointerBarrier XFixesCreatePointerBarrier(
+    Display *dpy, Window w, int x1, int y1, int x2, int y2,
+    int directions, int num_devices,
+    int *__counted_by_or_null(num_devices) _Nullable devices);
 #endif

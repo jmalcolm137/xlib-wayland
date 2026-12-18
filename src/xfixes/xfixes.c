@@ -18,6 +18,7 @@
 #pragma GCC visibility pop
 
 #include "mw_ext.h"
+#include "xlibint_decls.h"
 
 Bool XFixesQueryExtension(Display *dpy, int *event_base_return,
                           int *error_base_return)
@@ -188,7 +189,7 @@ void XFixesChangeSaveSet(Display *dpy, Window win, int mode, int target,
 void XFixesExpandRegion(Display *dpy, XserverRegion dst, XserverRegion src,
                         unsigned left, unsigned right, unsigned top,
                         unsigned bottom)
-{__unsafe {
+{
     Region d = reg(dpy, dst), s = reg(dpy, src);
     if (!d || !s) return;
     XRectangle *__single rects = ((XRectangle *__single)(NULL));
@@ -196,14 +197,15 @@ void XFixesExpandRegion(Display *dpy, XserverRegion dst, XserverRegion src,
     if (n < 0) return;
     region_set(d, NULL);
     for (int i = 0; i < n; i++) {
-        XRectangle r = { (short)(((XRectangle *__unsafe_indexable)(rects))[i].x - (int)left),
-                         (short)(((XRectangle *__unsafe_indexable)(rects))[i].y - (int)top),
-                         (unsigned short)(((XRectangle *__unsafe_indexable)(rects))[i].width + left + right),
-                         (unsigned short)(((XRectangle *__unsafe_indexable)(rects))[i].height + top + bottom) };
+        XRectangle *src_r = MW_AT(XRectangle, rects, (size_t)i);
+        XRectangle r = { (short)(src_r->x - (int)left),
+                         (short)(src_r->y - (int)top),
+                         (unsigned short)(src_r->width + left + right),
+                         (unsigned short)(src_r->height + top + bottom) };
         XUnionRectWithRegion(&r, d, d);
     }
     free(rects);
-}}
+}
 
 /* The set pixels of a depth-1 pixmap. */
 static void bitmap_to_region(Display *dpy, Pixmap bitmap, Region out)
@@ -270,42 +272,55 @@ void XFixesSetWindowShapeRegion(Display *dpy, Window win, int shape_kind,
 }
 
 /* One malloc block (struct, pixels, name), freed with XFree, as in libXfixes. */
-XFixesCursorImage *XFixesGetCursorImage(Display *dpy)
-{__unsafe {
+XFixesCursorImage *_Nullable XFixesGetCursorImage(Display *dpy)
+{
     int w = 0, h = 0, xhot = 0, yhot = 0;
     unsigned long serial = 0;
     Atom atom = None;
-    uint32_t *__single px = ((uint32_t *__single)(mw_xfixes_cursor_pixels(dpy, &w, &h, &xhot, &yhot, &serial,
-                                           &atom)));
-    if (!px) return NULL;
-    char *__single name = mw_cstr(atom != None ? XGetAtomName(dpy, atom) : NULL);
+    uint32_t *__single _Nullable px_raw =
+        mw_xfixes_cursor_pixels(dpy, &w, &h, &xhot, &yhot, &serial, &atom);
+    if (!px_raw) return NULL;
+    uint32_t *px = MW_FORGE_PTR(uint32_t *, px_raw);
+    char *__single _Nullable name = atom != None ? XGetAtomName(dpy, atom) : NULL;
+    const char *__null_terminated name_s =
+        name ? MW_FORGE_PTR(const char *__null_terminated, name) : "";
     size_t npix = (size_t)w * (size_t)h;
-    size_t nlen = name ? strlen(name) + 1 : 1;
-    XFixesCursorImage *__single ci = ((XFixesCursorImage *__single)(malloc(sizeof *ci + npix * sizeof(unsigned long) + nlen)));
-    if (ci) {
-        Window root, child;
-        int rx = 0, ry = 0, wx, wy;
-        unsigned int mask;
-        XQueryPointer(dpy, XDefaultRootWindow(dpy), &root, &child, &rx, &ry,
-                      &wx, &wy, &mask);
-        ci->x = (short)rx;
-        ci->y = (short)ry;
-        ci->width = (unsigned short)w;
-        ci->height = (unsigned short)h;
-        ci->xhot = (unsigned short)xhot;
-        ci->yhot = (unsigned short)yhot;
-        ci->cursor_serial = serial;
-        ci->pixels = (unsigned long *)(((XFixesCursorImage *)mw_forge((( (XFixesCursorImage *__unsafe_indexable)(ci)) + (1)))));
-        for (size_t i = 0; i < npix; i++) ((unsigned long *__unsafe_indexable)(ci->pixels))[i] = ((uint32_t *__unsafe_indexable)(px))[i];
-        char *n = (char *)(((unsigned long *)mw_forge((( (unsigned long *__unsafe_indexable)(ci->pixels)) + (npix)))));
-        strcpy(n, name ? name : "");
-        ci->atom = atom;
-        ci->name = n;
+    size_t nlen = strlen(name_s) + 1;
+    XFixesCursorImage *__single _Nullable ci_raw =
+        malloc(sizeof *ci_raw + npix * sizeof(unsigned long) + nlen);
+    if (!ci_raw) {
+        if (name) XFree(name);
+        free(px);
+        return NULL;
     }
+    XFixesCursorImage *ci = MW_FORGE_PTR(XFixesCursorImage *, ci_raw);
+    Window root, child;
+    int rx = 0, ry = 0, wx, wy;
+    unsigned int mask;
+    XQueryPointer(dpy, XDefaultRootWindow(dpy), &root, &child, &rx, &ry,
+                  &wx, &wy, &mask);
+    ci->x = (short)rx;
+    ci->y = (short)ry;
+    ci->width = (unsigned short)w;
+    ci->height = (unsigned short)h;
+    ci->xhot = (unsigned short)xhot;
+    ci->yhot = (unsigned short)yhot;
+    ci->cursor_serial = serial;
+    unsigned long *pixels = MW_FORGE_PTR(
+        unsigned long *, (uintptr_t)ci_raw + sizeof *ci_raw);
+    ci->pixels = pixels;
+    for (size_t i = 0; i < npix; i++)
+        *MW_AT(unsigned long, pixels, i) = (unsigned long)*MW_AT(uint32_t, px, i);
+    char *n = MW_FORGE_PTR(
+        char *, (uintptr_t)pixels + npix * sizeof(unsigned long));
+    for (size_t i = 0; i < nlen; i++)
+        *MW_AT(char, n, i) = *MW_AT(const char, name_s, i);
+    ci->atom = atom;
+    ci->name = MW_FORGE_PTR(const char *__null_terminated, n);
     if (name) XFree(name);
     free(px);
     return ci;
-}}
+}
 
 void XFixesHideCursor(Display *dpy, Window win)
 {
@@ -323,14 +338,26 @@ void XFixesSetCursorName(Display *dpy, Cursor cursor, const char *name)
 { if (name) mw_xfixes_set_cursor_name(dpy, cursor, XInternAtom(dpy, name, False)); }
 
 /* The caller owns the returned string, as with libXfixes. */
-const char *XFixesGetCursorName(Display *dpy, Cursor cursor, Atom *atom){__unsafe {
+const char *__null_terminated _Nullable XFixesGetCursorName(
+    Display *dpy, Cursor cursor, Atom *_Nullable atom)
+{
     Atom a = mw_xfixes_cursor_name(dpy, cursor);
     if (atom) *atom = a;
-    char *__single n = mw_cstr(a != None ? XGetAtomName(dpy, a) : NULL);
-    char *__single copy = mw_cstr(mw_strdup(n ? n : ""));
+    char *__single _Nullable n = a != None ? XGetAtomName(dpy, a) : NULL;
+    const char *__null_terminated src =
+        n ? MW_FORGE_PTR(const char *__null_terminated, n) : "";
+    size_t len = strlen(src) + 1;
+    char *__single _Nullable copy_raw = malloc(len);
+    if (!copy_raw) {
+        if (n) XFree(n);
+        return NULL;
+    }
+    char *copy = MW_FORGE_PTR(char *, copy_raw);
+    for (size_t i = 0; i < len; i++)
+        *MW_AT(char, copy, i) = *MW_AT(const char, src, i);
     if (n) XFree(n);
-    return copy;
-}}
+    return MW_FORGE_PTR(const char *__null_terminated, copy);
+}
 
 void XFixesChangeCursorByName(Display *dpy, Cursor source, const char *name)
 {
@@ -340,14 +367,15 @@ void XFixesChangeCursorByName(Display *dpy, Cursor source, const char *name)
 
 /* Wayland has no portable way to confine the pointer to a line: barriers get
  * an id callers can destroy, but are not enforced. */
-PointerBarrier XFixesCreatePointerBarrier(Display *dpy, Window w, int x1,
-                                          int y1, int x2, int y2,
-                                          int directions, int num_devices,
-                                          int *devices){__unsafe {
+PointerBarrier XFixesCreatePointerBarrier(
+    Display *dpy, Window w, int x1, int y1, int x2, int y2,
+    int directions, int num_devices,
+    int *__counted_by_or_null(num_devices) _Nullable devices)
+{
     (void)w; (void)x1; (void)y1; (void)x2; (void)y2; (void)directions;
     (void)num_devices; (void)devices;
-    return (PointerBarrier)XAllocID(dpy);
-}}
+    return (PointerBarrier)_XAllocID(dpy);
+}
 
 void XFixesDestroyPointerBarrier(Display *dpy, PointerBarrier b)
 { (void)dpy; (void)b; }
