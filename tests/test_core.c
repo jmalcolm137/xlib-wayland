@@ -204,12 +204,13 @@ static void check_properties(Display *d, Window win)
  }}
 
 static void check_text_apis(Display *d, Window win)
-{__unsafe { 
+{
     /* XListFonts' result is NULL-terminated for XFreeFontNames. */
     int n = 0;
-    char **__single names = ((char **__single)(XListFonts(d, "*", 100, &n)));
-    CHECK(names && n > 0 && ((__typeof__(*(names)) *__unsafe_indexable)(names))[n] == NULL);
-    XFreeFontNames(names);
+    char **__single _Nullable names = XListFonts(d, "*", 100, &n);
+    CHECK(names && n > 0 && *MW_AT(char *, names, (size_t)n) == NULL);
+    if (names)
+        XFreeFontNames(MW_FORGE_PTR(char **__null_terminated, names));
 
     /* The overall ink/logical returns are single rectangles; a too-small
      * per-character buffer fails with 0 (writing them per character used to
@@ -254,7 +255,7 @@ static void check_text_apis(Display *d, Window win)
         r1 = Xutf8LookupString(NULL, &ke, mb, sizeof mb, &ks, &st);
         CHECK(r1 == 1 && mb[0] == 'a' && st == XLookupBoth);
     }
- }}
+}
 
 static void check_drawing(Display *d, Window root)
 {
@@ -782,11 +783,13 @@ static void check_thin_line_ends(Display *d, Window root)
 
 /* Core font metrics, as Motif and Xaw lay text out with them. */
 static void check_font_metrics(Display *d)
-{__unsafe { 
-    XFontStruct *__single fs = ((XFontStruct *__single)(XLoadQueryFont(d, "fixed")));
+{
+    XFontStruct *__single _Nullable fs =
+        ((XFontStruct *__single _Nullable)(XLoadQueryFont(d, "fixed")));
     CHECK(fs && fs->per_char);
     if (!fs || !fs->per_char) return;
-    XCharStruct *W = ((XCharStruct *)mw_forge(&((XCharStruct *__unsafe_indexable)(fs->per_char))['W'])), *I = ((XCharStruct *)mw_forge(&((XCharStruct *__unsafe_indexable)(fs->per_char))['i']));
+    XCharStruct *W = MW_AT(XCharStruct, fs->per_char, 'W');
+    XCharStruct *I = MW_AT(XCharStruct, fs->per_char, 'i');
     /* rbearing is the ink's right edge from the origin (lbearing + ink
      * width), not the right side bearing. */
     CHECK(W->rbearing > W->lbearing);
@@ -795,7 +798,7 @@ static void check_font_metrics(Display *d)
     /* The font's bounds cover every character, not just 'x'. */
     int minw = 1 << 30, maxw = 0, maxr = -1000;
     for (int c = 32; c < 127; c++) {
-        XCharStruct *pc = ((XCharStruct *)mw_forge(&((XCharStruct *__unsafe_indexable)(fs->per_char))[c]));
+        XCharStruct *pc = MW_AT(XCharStruct, fs->per_char, c);
         if (pc->width < minw) minw = pc->width;
         if (pc->width > maxw) maxw = pc->width;
         if (pc->rbearing > maxr) maxr = pc->rbearing;
@@ -822,7 +825,7 @@ static void check_font_metrics(Display *d)
           all16.ascent == all.ascent);
     CHECK(XTextWidth16(fs, two, 2) == all.width);
     XFreeFont(d, fs);
- }}
+}
 
 /* The font-set accessors return storage owned by the set (Motif and Xaw
  * index the name list), each set has its own extents, and XFreeFontSet
