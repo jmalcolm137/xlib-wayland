@@ -22,7 +22,7 @@
    9 src/xlib/keymap.c
   14 src/xlib/mw_safe.h
    3 src/xlib/region.c
-   3 src/xlib/render.c
+   2 src/xlib/render.c
   12 src/xlib/resource.c
   17 src/xlib/safec.h
    1 src/xlib/selection.c

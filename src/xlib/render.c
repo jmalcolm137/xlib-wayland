@@ -2649,22 +2649,22 @@ int mw_render_reply(Display *d, void *rep)
  * fallback source picture that does not draw. */
 typedef struct MwAsyncHandler {
     struct MwAsyncHandler *_Unchecked _Nullable next;
-    Bool (*handler)(Display *, void *, char *, int, XPointer);
+    Bool (*handler)(Display *, void *, char *_Nullable, int, XPointer _Nullable);
     XPointer _Unchecked _Nullable data;
 } MwAsyncHandler;
 
-/* Pops raw pending queries and invokes legacy async handlers. */
+/* Pops pending queries and invokes legacy async handlers. */
 void mw_render_dispatch_async(Display *d)
-{__unsafe { 
+{
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     while (dp->render_npending > 1) {
-        int minor = ((int *__unsafe_indexable)(dp->render_pending))[0];
-        unsigned long seq = ((unsigned long *__unsafe_indexable)(dp->render_pending_seq))[0];
+        int minor = dp->render_pending[0];
+        unsigned long seq = dp->render_pending_seq[0];
         dp->render_npending--;
-        memmove(dp->render_pending, ((int *)mw_forge((( (int *__unsafe_indexable)(dp->render_pending)) + (1)))),
-                (size_t)dp->render_npending * sizeof ((int *__unsafe_indexable)(dp->render_pending))[0]);
-        memmove(dp->render_pending_seq, ((unsigned long *)mw_forge((( (unsigned long *__unsafe_indexable)(dp->render_pending_seq)) + (1)))),
-                (size_t)dp->render_npending * sizeof ((unsigned long *__unsafe_indexable)(dp->render_pending_seq))[0]);
+        for (int i = 0; i < dp->render_npending; i++) {
+            dp->render_pending[i] = dp->render_pending[i + 1];
+            dp->render_pending_seq[i] = dp->render_pending_seq[i + 1];
+        }
         unsigned char rep[32];
         mw_render_build(d, minor, rep);
         /* Xlib sets last_request_read to the sequence of the reply it is
@@ -2673,7 +2673,7 @@ void mw_render_dispatch_async(Display *d)
         if (MW_TRACE_RENDER())
             fprintf(stderr, "MW: dispatch minor=%d (request=%lu last_read=%lu)\n",
                     minor, dp->request, dp->last_request_read);
-        for (MwAsyncHandler *__single h = ((MwAsyncHandler *__single)(dp->async_handlers)), *next; h; h = next) {
+        for (MwAsyncHandler *__single h = MW_FORGE_PTR(MwAsyncHandler *, dp->async_handlers), *next; h; h = next) {
             next = h->next;
             Bool took = h->handler(d, rep, NULL, 0, h->data);
             if (MW_TRACE_RENDER())
@@ -2682,7 +2682,7 @@ void mw_render_dispatch_async(Display *d)
             if (took) break;
         }
     }
- }}
+}
 
 /* Serves raw variable-length reply payload bytes into the caller buffer. */
 int mw_render_read(Display *d, char *__sized_by_or_null(size) data, size_t size)
