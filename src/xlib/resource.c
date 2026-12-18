@@ -963,9 +963,8 @@ XrmGetStringDatabase(const char *__null_terminated data)
  * with raw read() offsets; audited file I/O boundary. */
 static char *__null_terminated _Nullable
 read_in_file(const char *filename)
-{__unsafe { 
+{
     struct stat st;
-    char *__single buf;
     size_t rd = 0;
     int fd;
 
@@ -981,13 +980,14 @@ read_in_file(const char *filename)
         close(fd);
         return NULL;
     }
-    buf = (char *)malloc((size_t)st.st_size + 1);
+    size_t size = (size_t)st.st_size;
+    char *__bidi_indexable buf = malloc(size + 1);
     if (!buf) {
         close(fd);
         return NULL;
     }
-    while (rd < (size_t)st.st_size) {
-        ssize_t r = read(fd, ((char *)mw_forge((( (char *__unsafe_indexable)(buf)) + (rd)))), (size_t)st.st_size - rd);
+    while (rd < size) {
+        ssize_t r = read(fd, &buf[rd], size - rd);
         if (r < 0 && errno == EINTR)
             continue;
         if (r <= 0)
@@ -995,9 +995,11 @@ read_in_file(const char *filename)
         rd += (size_t)r;
     }
     close(fd);
-    ((char *__unsafe_indexable)(buf))[rd] = '\0';
-    return buf;
- }}
+    buf[rd] = 0;
+    char *result = strndup(buf, rd);
+    free(buf);
+    return result;
+ }
 
 /* Loads a resource file and splits its directory via raw string pointers. */
 XrmDatabase

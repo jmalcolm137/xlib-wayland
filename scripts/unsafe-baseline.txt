@@ -27,7 +27,7 @@
   13 src/xlib/mw_safe.h
    7 src/xlib/region.c
    8 src/xlib/render.c
-  16 src/xlib/resource.c
+  15 src/xlib/resource.c
   17 src/xlib/safec.h
    4 src/xlib/selection.c
    5 src/xlib/session.c
@@ -85,7 +85,7 @@
    2 tests/test_xim.c
    1 tests/test_xinerama.c
    1 tests/test_xrandr.c
-   6 tests/test_xutil.c
+   5 tests/test_xutil.c
    2 tests/xdnd_source_x.c
    2 tests/xdnd_target_x.c
    2 tools/hc.h

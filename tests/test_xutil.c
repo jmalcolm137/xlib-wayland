@@ -49,7 +49,7 @@ static void check_colours(Display *d)
 /* XWriteBitmapFile and XReadBitmapFile round-trip a pattern, and
  * XReadBitmapFileData reads the same bits without a display. */
 static void check_bitmap_files(Display *d, Window root)
-{__unsafe { 
+{
     char dir[] = "/tmp/opencode-xbm-XXXXXX", path[256];
     if (!mkdtemp(dir)) { CHECK(!"mkdtemp"); return; }
     snprintf(path, sizeof path, "%s/pat.xbm", dir);
@@ -62,18 +62,26 @@ static void check_bitmap_files(Display *d, Window root)
 
     unsigned int w = 0, h = 0;
     int xh = -1, yh = -1;
-    unsigned char *__single data = ((unsigned char *__single)(NULL));
+    unsigned char *__single data = NULL;
     CHECK(XReadBitmapFileData(path, &w, &h, &data, &xh, &yh) == BitmapSuccess);
     CHECK(w == 10 && h == 3 && xh == 4 && yh == 1);
-    CHECK(data && ((__typeof__(*(data)) *__unsafe_indexable)(data))[0] == 0x01 && ((__typeof__(*(data)) *__unsafe_indexable)(data))[1] == 0x02 && ((__typeof__(*(data)) *__unsafe_indexable)(data))[2] == 0x02 &&
-          ((__typeof__(*(data)) *__unsafe_indexable)(data))[4] == 0x04);
-    if (data) XFree(data);
+    CHECK(data && data[0] == 0x01);
+    if (data) {
+        Pixmap from_data = XCreateBitmapFromData(d, root, (const char *)data, 10, 3);
+        CHECK(from_data != None);
+        XImage *__single dim = XGetImage(d, from_data, 0, 0, 10, 3, 1, XYPixmap);
+        CHECK(dim && XGetPixel(dim, 0, 0) && XGetPixel(dim, 9, 0) &&
+              XGetPixel(dim, 1, 1) && XGetPixel(dim, 2, 2) && !XGetPixel(dim, 1, 0));
+        if (dim) XDestroyImage(dim);
+        XFreePixmap(d, from_data);
+        XFree(data);
+    }
 
     Pixmap back = None;
     CHECK(XReadBitmapFile(d, root, path, &w, &h, &back, &xh, &yh) == BitmapSuccess);
     CHECK(back != None && w == 10 && h == 3);
     if (back) {
-        XImage *__single im = ((XImage *__single)(XGetImage(d, back, 0, 0, 10, 3, 1, XYPixmap)));
+        XImage *__single im = XGetImage(d, back, 0, 0, 10, 3, 1, XYPixmap);
         /* Row 0: bits 0 and 9; row 1: bit 1; row 2: bit 2. */
         CHECK(im && XGetPixel(im, 0, 0) && XGetPixel(im, 9, 0) &&
               XGetPixel(im, 1, 1) && XGetPixel(im, 2, 2) && !XGetPixel(im, 1, 0));
@@ -93,7 +101,7 @@ static void check_bitmap_files(Display *d, Window root)
     snprintf(path, sizeof path, "%s/pat.xbm", dir);
     unlink(path);
     rmdir(dir);
- }}
+ }
 
 /* Text properties round-trip through every list API, Latin-1 as STRING and
  * anything else as UTF8_STRING or COMPOUND_TEXT. */
