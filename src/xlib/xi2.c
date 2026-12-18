@@ -54,9 +54,9 @@
  * struct view is the audited wire boundary. */
 struct xi_reply { unsigned char b[32]; };
 
-__unsafe static struct xi_reply *xi_reply_view(void *repbuf)
+static struct xi_reply *xi_reply_view(void *repbuf)
 {
-    return (struct xi_reply *)repbuf;
+    return MW_FORGE_PTR(struct xi_reply *, repbuf);
 }
 
 static void put16(struct xi_reply *r, int off, unsigned v)
@@ -559,11 +559,11 @@ struct mw_xi_dev_event {
  * stay in this audited event boundary. */
 void mw_xi2_event(Display *d, Window win, int evtype, int detail,
                   int deviceid, int sourceid, double x, double y, Time time)
-{__unsafe {
+{
     Window target = xi_event_target(d, win, evtype);
     if (target == None) return;
 
-    struct mw_xi_dev_event *__single e = ((struct mw_xi_dev_event *__single)(calloc(1, sizeof *e)));
+    struct mw_xi_dev_event *__single e = calloc(1, sizeof *e);
     if (!e) return;
     XIDeviceEvent *__single ev = &e->ev;
     ev->type = GenericEvent;
@@ -586,26 +586,26 @@ void mw_xi2_event(Display *d, Window win, int evtype, int detail,
     ev->buttons.mask = NULL;
     ev->valuators.mask_len = 1;
     ev->valuators.mask = e->valuator_mask;
-    ((unsigned char *__unsafe_indexable)(e->valuator_mask))[0] = 0x3;
+    *MW_AT(unsigned char, e->valuator_mask, 0) = 0x3;
     ev->valuators.values = e->valuator_values;
-    ((double *__unsafe_indexable)(e->valuator_values))[0] = x;
-    ((double *__unsafe_indexable)(e->valuator_values))[1] = y;
+    *MW_AT(double, e->valuator_values, 0) = x;
+    *MW_AT(double, e->valuator_values, 1) = y;
     memset(&ev->mods, 0, sizeof ev->mods);
     memset(&ev->group, 0, sizeof ev->group);
 
     XEvent xev;
     memset(&xev, 0, sizeof xev);
-    XGenericEventCookie *__single c = ((XGenericEventCookie *__single)(&xev.xcookie));
+    XGenericEventCookie *__single c = MW_FORGE_PTR(XGenericEventCookie *, &xev);
     c->type = GenericEvent;
     c->extension = MW_XI_OPCODE;
     c->evtype = evtype;
-    c->data = e;
+    c->data = MW_FORGE_PTR(void *__single, e);
     mw_put_event(d, &xev);
 
     if (MW_TRACE())
         fprintf(stderr, "MW: XI event evtype=%d detail=%d win=0x%lx (%.0f,%.0f)\n",
                 evtype, detail, (unsigned long)target, x, y);
-}}
+}
 
 void mw_xi2_touch(Display *d, Window win, int evtype, int touchid, int deviceid,
                   int sourceid, double x, double y, Time time)
@@ -619,11 +619,12 @@ void mw_xi2_touch(Display *d, Window win, int evtype, int touchid, int deviceid,
 void mw_xi2_crossing(Display *d, Window win, int evtype, int mode, int detail,
                      int deviceid, int sourceid, int focus, double x, double y,
                      Time time)
-{__unsafe {
+{
     Window target = xi_event_target(d, win, evtype);
     if (target == None) return;
 
-    struct { XIEnterEvent ev; unsigned char bm[4]; } *e = calloc(1, sizeof *e);
+    struct { XIEnterEvent ev; unsigned char bm[4]; } *__single e =
+        calloc(1, sizeof *e);
     if (!e) return;
     XIEnterEvent *__single ev = &e->ev;
     ev->type = GenericEvent;
@@ -651,14 +652,14 @@ void mw_xi2_crossing(Display *d, Window win, int evtype, int mode, int detail,
 
     XEvent xev;
     memset(&xev, 0, sizeof xev);
-    XGenericEventCookie *__single c = ((XGenericEventCookie *__single)(&xev.xcookie));
+    XGenericEventCookie *__single c = MW_FORGE_PTR(XGenericEventCookie *, &xev);
     c->type = GenericEvent;
     c->extension = MW_XI_OPCODE;
     c->evtype = evtype;
-    c->data = e;
+    c->data = MW_FORGE_PTR(void *__single, e);
     mw_put_event(d, &xev);
 
     if (MW_TRACE())
         fprintf(stderr, "MW: XI crossing evtype=%d mode=%d detail=%d win=0x%lx\n",
                 evtype, mode, detail, (unsigned long)target);
-}}
+}
