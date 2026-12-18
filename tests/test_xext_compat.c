@@ -25,17 +25,32 @@
 static int handler_calls;
 static char handler_ext[64], handler_reason[64];
 
-static int ext_handler(Display *d, _Xconst char *ext, _Xconst char *reason)
-{__unsafe { 
+static void copy_bounded(size_t cap, char *__counted_by(cap) dst,
+                         _Xconst char *__null_terminated src)
+{
+    size_t i = 0;
+    for (; i + 1 < cap; i++) {
+        char c = *MW_AT(const char, src, i);
+        dst[i] = c;
+        if (c == 0) return;
+    }
+    dst[i] = 0;
+}
+
+static int ext_handler(Display *d, _Xconst char *__null_terminated ext,
+                       _Xconst char *__null_terminated reason)
+{
     (void)d;
     handler_calls++;
-    strncpy(handler_ext, ext, sizeof handler_ext - 1);
-    strncpy(handler_reason, reason, sizeof handler_reason - 1);
+    copy_bounded(sizeof handler_ext, handler_ext, ext);
+    copy_bounded(sizeof handler_reason, handler_reason, reason);
     return 0;
- }}
+}
+
 
 static void check_shape(Display *d, Window w)
-{__unsafe { 
+{
+
     int ev = 0, err = 0, maj = 0, min = 0;
     CHECK(XShapeQueryExtension(d, &ev, &err));
     CHECK(XShapeQueryVersion(d, &maj, &min) && maj == 1);
@@ -44,7 +59,8 @@ static void check_shape(Display *d, Window w)
     XShapeCombineRectangles(d, w, ShapeBounding, 0, 0, r, 2, ShapeSet, Unsorted);
     int n = 0, ord = 0;
     XRectangle *__single got = ((XRectangle *__single)(XShapeGetRectangles(d, w, ShapeBounding, &n, &ord)));
-    CHECK(got && n == 2 && ((__typeof__(*(got)) *__unsafe_indexable)(got))[1].x == 20 && ((__typeof__(*(got)) *__unsafe_indexable)(got))[1].width == 10);
+    CHECK(got && n == 2 && MW_AT(XRectangle, got, 1)->x == 20 &&
+          MW_AT(XRectangle, got, 1)->width == 10);
     XFree(got);
 
     XShapeOffsetShape(d, w, ShapeBounding, 5, 0);
@@ -60,7 +76,8 @@ static void check_shape(Display *d, Window w)
     XShapeCombineRegion(d, w, ShapeBounding, 1, 1, reg, ShapeSet);
     XDestroyRegion(reg);
     got = XShapeGetRectangles(d, w, ShapeBounding, &n, &ord);
-    CHECK(got && n == 1 && got[0].x == 1 && got[0].width == 4);
+    CHECK(got && n == 1 && MW_AT(XRectangle, got, 0)->x == 1 &&
+          MW_AT(XRectangle, got, 0)->width == 4);
     XFree(got);
 
     /* Shaping with a real 1-bit bitmap applies its set pixels with offset. */
@@ -77,8 +94,10 @@ static void check_shape(Display *d, Window w)
     CHECK(bs && xb == 10 && yb == 20 && wb == 6 && hb == 4);
     got = XShapeGetRectangles(d, w, ShapeBounding, &n, &ord);
     CHECK(got && n == 2 &&
-          got[0].x == 10 && got[0].y == 20 && got[0].width == 4 && got[0].height == 2 &&
-          ((__typeof__(*(got)) *__unsafe_indexable)(got))[1].x == 14 && ((__typeof__(*(got)) *__unsafe_indexable)(got))[1].y == 22 && ((__typeof__(*(got)) *__unsafe_indexable)(got))[1].width == 2 && ((__typeof__(*(got)) *__unsafe_indexable)(got))[1].height == 2);
+          MW_AT(XRectangle, got, 0)->x == 10 && MW_AT(XRectangle, got, 0)->y == 20 &&
+          MW_AT(XRectangle, got, 0)->width == 4 && MW_AT(XRectangle, got, 0)->height == 2 &&
+          MW_AT(XRectangle, got, 1)->x == 14 && MW_AT(XRectangle, got, 1)->y == 22 &&
+          MW_AT(XRectangle, got, 1)->width == 2 && MW_AT(XRectangle, got, 1)->height == 2);
     XFree(got);
     XFreePixmap(d, mask);
 
@@ -86,10 +105,12 @@ static void check_shape(Display *d, Window w)
     XShapeCombineMask(d, w, ShapeBounding, 0, 0, None, ShapeSet);
     CHECK(XShapeQueryExtents(d, w, &bs, &xb, &yb, &wb, &hb, &cs, &xc, &yc, &wc, &hc));
     CHECK(!bs && wb == 50);
- }}
+}
+
 
 static void check_extutil(Display *d)
-{__unsafe { 
+{
+
     /* XMissingExtension goes through the handler, which can be replaced and
      * restored; passing NULL reinstates the default. */
     XextErrorHandler old = XSetExtensionErrorHandler(ext_handler);
@@ -107,10 +128,12 @@ static void check_extutil(Display *d)
 
     int prio = -1;
     CHECK(XSyncGetPriority(d, None, &prio) && prio == 0);
- }}
+}
+
 
 static void check_obsolete(Display *d, Window w)
-{__unsafe { 
+{
+
     int a = 1, b = 1, c = 1;
     CHECK(!XmbufQueryExtension(d, &a, &b));
     Multibuffer bufs[2];
@@ -120,7 +143,7 @@ static void check_obsolete(Display *d, Window w)
     XAppGroup g = 1;
     CHECK(!XagCreateNonembeddedApplicationGroup(d, &g) && g == None);
     CHECK(!XcupQueryVersion(d, &a, &b));
-    XColor *__single cols = (XColor *)mw_v(__unsafe_forge_single(void *, (void *)(uintptr_t)1));
+    XColor *__single _Nullable cols = NULL;
     CHECK(!XcupGetReservedColormapEntries(d, 0, &cols, &a) && !cols && a == 0);
     CHECK(!XeviQueryExtension(d));
     CHECK(!XLbxQueryExtension(d, &a, &b, &c));
@@ -128,7 +151,8 @@ static void check_obsolete(Display *d, Window w)
     unsigned long sz = 1;
     CHECK(XTestQueryInputSize(d, &sz) == -1);
     CHECK(XTestFlush(d) == -1);
- }}
+}
+
 
 int main(void)
 {

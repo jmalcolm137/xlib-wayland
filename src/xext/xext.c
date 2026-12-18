@@ -125,7 +125,7 @@ static int default_extension_error(Display *dpy, _Xconst char *ext_name,
 
 static _Atomic(XextErrorHandler) extension_error = default_extension_error;
 
-XextErrorHandler XSetExtensionErrorHandler(XextErrorHandler handler)
+XextErrorHandler XSetExtensionErrorHandler(XextErrorHandler _Nullable handler)
 {
     XextErrorHandler next = handler ? handler : default_extension_error;
     return atomic_exchange_explicit(&extension_error, next, memory_order_acq_rel);
@@ -156,8 +156,9 @@ Status XShapeQueryVersion(Display *dpy, int *major, int *minor)
 }
 
 void XShapeCombineRectangles(Display *dpy, Window dest, int kind, int x_off,
-                             int y_off, XRectangle *rects, int n_rects,
-                             int op, int ordering)
+                             int y_off,
+                             XRectangle *__counted_by(n_rects) _Nullable rects,
+                             int n_rects, int op, int ordering)
 { mw_shape_combine_rectangles(dpy, dest, kind, x_off, y_off, rects, n_rects, op, ordering); }
 
 void XShapeCombineMask(Display *dpy, Window dest, int kind, int x_off, int y_off,
@@ -677,7 +678,8 @@ Bool XmbufQueryExtension(Display *dpy, int *e, int *r)
 Status XmbufGetVersion(Display *dpy, int *maj, int *min)
 { (void)dpy; if (maj) *maj = 0; if (min) *min = 0; return 0; }
 int XmbufCreateBuffers(Display *dpy, Window w, int count, int update_action,
-                       int update_hint, Multibuffer *buffers)
+                       int update_hint,
+                       Multibuffer *__counted_by(count) buffers)
 { (void)dpy; (void)w; (void)count; (void)update_action; (void)update_hint; (void)buffers; return 0; }
 void XmbufDestroyBuffers(Display *dpy, Window w) { (void)dpy; (void)w; }
 void XmbufDisplayBuffers(Display *dpy, int count, Multibuffer *buffers,

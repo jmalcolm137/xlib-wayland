@@ -51,7 +51,6 @@
    3 tests/test_xcursor_xft.c
    2 tests/test_xembed.c
    1 tests/test_xext.c
-   4 tests/test_xext_compat.c
    1 tests/test_xfixes.c
    1 tests/test_xft.c
    1 tests/test_xftrender.c
