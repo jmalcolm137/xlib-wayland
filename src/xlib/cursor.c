@@ -143,9 +143,9 @@ int XFreeCursor(Display *d, Cursor cursor)
 /* An ARGB cursor buffer for an XcursorImage (no libwayland-cursor theme). */
 /* Shared-memory cursor buffers use mmap/munmap and libwayland shm pools;
  * this syscall/ABI boundary stays in an audited helper. */
-__unsafe static struct wl_buffer *_Nullable
+static struct wl_buffer *_Nullable
 make_argb_buffer(Display *d, const uint32_t *pix, int w, int h)
-{ 
+{
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     /* Real cursors are at most a few hundred pixels; bound w*4 and size. */
     if (!dp->wl_shm || w <= 0 || h <= 0 || w > 1024 || h > 1024) return NULL;
@@ -153,17 +153,19 @@ make_argb_buffer(Display *d, const uint32_t *pix, int w, int h)
     int fd = memfd_create("mw-cursor", MFD_CLOEXEC);
     if (fd < 0) return NULL;
     if (ftruncate(fd, (off_t)size) < 0) { close(fd); return NULL; }
-    void *__single map = ((void *__single)(mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0)));
+    void *__single map = mw_shm_map(0, NULL, size, fd);
     if (map == MAP_FAILED) { close(fd); return NULL; }
-    mw_memcpy(map, pix, size);
+    unsigned char *dst = MW_FORGE_PTR(unsigned char *, map);
+    for (size_t i = 0; i < size; i++)
+        *MW_AT(unsigned char, dst, i) = *MW_AT(const unsigned char, pix, i);
     struct wl_shm_pool *__single pool = ((struct wl_shm_pool *__single)(wl_shm_create_pool(dp->wl_shm, fd, (int32_t)size)));
     struct wl_buffer *__single buf = ((struct wl_buffer *__single)(wl_shm_pool_create_buffer(pool, 0, w, h, w * 4,
                                                       WL_SHM_FORMAT_ARGB8888)));
     wl_shm_pool_destroy(pool);
-    munmap(map, size);
+    (void)mw_shm_map(1, map, size, -1);
     close(fd);
     return buf;
- }
+}
 
 static void apply_cursor(Display *d, MwCursor *c)
 { 

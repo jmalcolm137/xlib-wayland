@@ -25,6 +25,7 @@
 #include <stdio.h>
 #include <stdint.h>
 #include <stddef.h>
+#include <sys/mman.h>
 
 #include "safec.h"
 
@@ -65,6 +66,18 @@ __unsafe static inline char *mw_strndup(const char *s, size_t n)
 __unsafe static inline char *_Nullable mw_getenv(const char *s)
 {
     return __unsafe_forge_single(char *, getenv(s));
+}
+
+/* mmap/munmap have no Safe C access contracts; keep both raw shared-mapping
+ * calls in this single audited boundary. `op` 0 maps, 1 unmaps. */
+__unsafe static inline void *mw_shm_map(int op, void *_Nullable addr,
+                                        size_t size, int fd)
+{
+    if (op == 1) {
+        (void)munmap(addr, size);
+        return NULL;
+    }
+    return mmap(addr, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
 }
 
 __unsafe _No_bounds_checks static inline void mw_memcpy_impl(void *dst, const void *src, size_t n)

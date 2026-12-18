@@ -135,15 +135,15 @@ static void mw_toplevel_request_frame(MwToplevel *tl)
 
 /* Releases the shared-memory mapping and Wayland buffer/pool handles. */
 static void buf_free(MwBuf *b)
-{__unsafe {
+{
     if (b->buffer) { wl_buffer_destroy(b->buffer); b->buffer = NULL; }
     if (b->pool)   { wl_shm_pool_destroy(b->pool);   b->pool = NULL; }
     if (b->frame)  { mw_surface_destroy(b->frame);   b->frame = NULL; }
-    if (b->data)   { munmap(b->data, b->size);       b->data = NULL; }
+    if (b->data)   { (void)mw_shm_map(1, b->data, b->size, -1); b->data = NULL; }
     b->size = 0;
     b->frame_w = b->frame_h = b->frame_scale = 0;
     b->busy = false;
- }}
+}
 static void buffer_destroy(MwToplevel *tl)
 {
     buf_free(&tl->bufs[0]);
@@ -153,8 +153,12 @@ static void buffer_destroy(MwToplevel *tl)
 /* Allocates raw mmap shm storage and creates the Wayland buffer/pool pair. */
 static int buf_alloc(MwBuf *b, MwToplevel *tl, int idx,
                      int pw, int ph, int scale)
-{__unsafe { 
-    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(tl->win->d)));
+{
+
+    MwWindow *__single _Nullable win = tl->win;
+    if (!win || !win->d) return -1;
+    Display *__single d = MW_FORGE_PTR(Display *, win->d);
+    XDisplayImpl *__single dp = MW_FORGE_PTR(XDisplayImpl *, MWD(d));
     if (pw <= 0 || ph <= 0 || pw > 32768 || ph > 32768) return -1;
     uint64_t size64 = (uint64_t)pw * 4u * (uint64_t)ph;
     if (size64 > (uint64_t)INT32_MAX) return -1;
@@ -164,16 +168,16 @@ static int buf_alloc(MwBuf *b, MwToplevel *tl, int idx,
     int fd = memfd_create("motif-wl-shm", MFD_CLOEXEC);
     if (fd < 0) return -1;
     if (ftruncate(fd, (off_t)size) < 0) { close(fd); return -1; }
-    void *__single data = ((void *__single)(mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0)));
+    void *__single data = mw_shm_map(0, NULL, size, fd);
     if (data == MAP_FAILED) { close(fd); return -1; }
     struct wl_shm_pool *__single pool = ((struct wl_shm_pool *__single)(wl_shm_create_pool(dp->wl_shm, fd, (int32_t)size)));
     close(fd);
-    if (!pool) { munmap(data, size); return -1; }
+    if (!pool) { (void)mw_shm_map(1, data, size, -1); return -1; }
     struct wl_buffer *__single buf = ((struct wl_buffer *__single)(wl_shm_pool_create_buffer(pool, 0, pw, ph, stride,
                                                       WL_SHM_FORMAT_ARGB8888)));
     if (!buf) {
         wl_shm_pool_destroy(pool);
-        munmap(data, size);
+        (void)mw_shm_map(1, data, size, -1);
         return -1;
     }
     b->buffer = buf;
@@ -186,10 +190,10 @@ static int buf_alloc(MwBuf *b, MwToplevel *tl, int idx,
     b->idx = idx;
     b->tl = tl;
     b->busy = false;
-    wl_buffer_add_listener(buf, &buffer_listener, b);
+    wl_buffer_add_listener(buf, &buffer_listener, MW_FORGE_PTR(char *, b));
     (void)scale;
     return 0;
- }}
+}
 
 /* Buffer allocation granularity.  With wp_viewporter the buffers are allocated
  * at a rounded-up size and the used area is cropped per frame, so a resize
