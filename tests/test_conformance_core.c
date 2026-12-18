@@ -14,6 +14,9 @@
 
 #include "harness.h"
 
+#define XRM_CHAR(s) MW_FORGE_PTR(char *, s)
+#define XRM_STR(s) MW_FORGE_PTR(char *__null_terminated, s)
+
 static int bytes_eq(const char *__null_terminated s,
                     const char *__null_terminated lit, size_t n)
 {
@@ -174,6 +177,12 @@ static void check_contexts(Display *d, Window w)
 
 /* --------------------------------------------------------------------- Xrm */
 
+static int xrm_val_is(const XrmValue *v, const char *__null_terminated lit)
+{
+    if (!v->addr) return 0;
+    return strcmp(MW_FORGE_PTR(const char *__null_terminated, v->addr), lit) == 0;
+}
+
 static int enum_count;
 static Bool enum_cb(XrmDatabase *db, XrmBindingList bindings,
                     XrmQuarkList quarks, XrmRepresentation *type,
@@ -186,14 +195,18 @@ static Bool enum_cb(XrmDatabase *db, XrmBindingList bindings,
  }
 
 static void check_xrm(void)
-{__unsafe { 
+{
     XrmInitialize();
 
     /* Quarks */
     XrmQuark q1 = XrmPermStringToQuark("mw_perm_quark");
     XrmQuark q2 = XrmStringToQuark("mw_perm_quark");
     CHECK(q1 != NULLQUARK && q1 == q2);
-    CHECK(strcmp(XrmQuarkToString(q1), "mw_perm_quark") == 0);
+    char *__single _Nullable qstr = XrmQuarkToString(q1);
+    CHECK(qstr != NULL);
+    if (qstr)
+        CHECK(strcmp(MW_FORGE_PTR(const char *__null_terminated, qstr),
+                     "mw_perm_quark") == 0);
     XrmQuark u1 = XrmUniqueQuark();
     XrmQuark u2 = XrmUniqueQuark();
     CHECK(u1 != NULLQUARK && u2 != NULLQUARK && u1 != u2);
@@ -217,26 +230,27 @@ static void check_xrm(void)
         "App.multi: line1\\\nline2\n");
     CHECK(db != NULL);
     CHECK(XrmLocaleOfDatabase(db) != NULL);
+    if (!db) return;
 
     XrmPutStringResource(&db, "App.main.foreground", "black");
     XrmPutLineResource(&db, "App.main.font: fixed");
-    XrmValue putv = { 5, "bold" };
+    XrmValue putv = { 5, MW_FORGE_PTR(XPointer, "bold") };
     XrmPutResource(&db, "App.main.weight", "String", &putv);
 
-    char *__single rtype = mw_cstr(NULL);
+    char *__single _Nullable rtype = NULL;
     XrmValue val;
     CHECK(XrmGetResource(db, "App.main.background", "App.Main.Background",
-                         &rtype, &val) && strcmp((char *)val.addr, "white") == 0);
+                         &rtype, &val) && xrm_val_is(&val, "white"));
     CHECK(XrmGetResource(db, "App.other.background", "App.Other.Background",
-                         &rtype, &val) && strcmp((char *)val.addr, "blue") == 0);
+                         &rtype, &val) && xrm_val_is(&val, "blue"));
     CHECK(XrmGetResource(db, "App.a.b.background", "App.A.B.Background",
-                         &rtype, &val) && strcmp((char *)val.addr, "gray") == 0);
+                         &rtype, &val) && xrm_val_is(&val, "gray"));
     CHECK(XrmGetResource(db, "App.main.foreground", "App.Main.Foreground",
-                         &rtype, &val) && strcmp((char *)val.addr, "black") == 0);
+                         &rtype, &val) && xrm_val_is(&val, "black"));
     CHECK(XrmGetResource(db, "App.main.font", "App.Main.Font",
-                         &rtype, &val) && strcmp((char *)val.addr, "fixed") == 0);
+                         &rtype, &val) && xrm_val_is(&val, "fixed"));
     CHECK(XrmGetResource(db, "App.main.weight", "App.Main.Weight",
-                         &rtype, &val) && strcmp((char *)val.addr, "bold") == 0);
+                         &rtype, &val) && xrm_val_is(&val, "bold"));
 
     /* XrmQGetSearchList + XrmQGetSearchResource */
     XrmName names[] = { XrmStringToName("App"), XrmStringToName("main"), NULLQUARK };
@@ -246,7 +260,7 @@ static void check_xrm(void)
     XrmRepresentation qrep = NULLQUARK;
     CHECK(XrmQGetSearchResource(slist, XrmStringToName("background"),
                                 XrmStringToClass("Background"), &qrep, &val));
-    CHECK(strcmp((char *)val.addr, "white") == 0);
+    CHECK(xrm_val_is(&val, "white"));
 
     /* Enumerate */
     enum_count = 0;
@@ -262,58 +276,66 @@ static void check_xrm(void)
     CHECK(fd >= 0);
     if (fd >= 0) {
         close(fd);
-        XrmPutFileDatabase(db, path);
-        XrmDatabase loaded = XrmGetFileDatabase(path);
+        char *__null_terminated path_s = strdup(path);
+        XrmPutFileDatabase(db, MW_FORGE_PTR(const char *, path_s));
+        XrmDatabase loaded = XrmGetFileDatabase(path_s);
         CHECK(loaded != NULL);
-        CHECK(XrmGetResource(loaded, "App.main.foreground", "App.Main.Foreground",
-                             &rtype, &val) && strcmp((char *)val.addr, "black") == 0);
+        if (loaded)
+            CHECK(XrmGetResource(loaded, "App.main.foreground", "App.Main.Foreground",
+                                 &rtype, &val) && xrm_val_is(&val, "black"));
         XrmDatabase target = XrmGetStringDatabase("App.main.foreground: red\n");
-        CHECK(XrmCombineFileDatabase(path, &target, False)); /* do not override */
-        CHECK(XrmGetResource(target, "App.main.foreground", "App.Main.Foreground",
-                             &rtype, &val) && strcmp((char *)val.addr, "red") == 0);
-        XrmMergeDatabases(loaded, &target); /* loaded is consumed; overrides red */
-        CHECK(XrmGetResource(target, "App.main.foreground", "App.Main.Foreground",
-                             &rtype, &val) && strcmp((char *)val.addr, "black") == 0);
-        XrmDestroyDatabase(target);
+        if (target) {
+            CHECK(XrmCombineFileDatabase(path_s, &target, False)); /* do not override */
+            CHECK(XrmGetResource(target, "App.main.foreground", "App.Main.Foreground",
+                                 &rtype, &val) && xrm_val_is(&val, "red"));
+            XrmMergeDatabases(loaded, &target); /* loaded is consumed; overrides red */
+            CHECK(XrmGetResource(target, "App.main.foreground", "App.Main.Foreground",
+                                 &rtype, &val) && xrm_val_is(&val, "black"));
+            XrmDestroyDatabase(target);
+        }
+        free(path_s);
         unlink(path);
     }
 
     /* XrmParseCommand covering all option kinds */
     XrmOptionDescRec opts[] = {
-        { "-bg",      "*background", XrmoptionSepArg,    NULL },
-        { "-fg",      "*foreground", XrmoptionStickyArg, NULL },
-        { "-rv",      "*reverse",    XrmoptionNoArg,     "true" },
-        { "-xrm",     NULL,          XrmoptionResArg,    NULL },
-        { "-skip1",   NULL,          XrmoptionSkipArg,   NULL },
-        { "-skipn",   NULL,          XrmoptionSkipNArgs, __unsafe_forge_single(XPointer, (void *)(uintptr_t)2) },
-        { "-isarg",   "*flag",       XrmoptionIsArg,     NULL },
-        { "--",       NULL,          XrmoptionSkipLine,  NULL },
+        { XRM_CHAR("-bg"),  XRM_CHAR("*background"), XrmoptionSepArg,    NULL },
+        { XRM_CHAR("-fg"),  XRM_CHAR("*foreground"), XrmoptionStickyArg, NULL },
+        { XRM_CHAR("-rv"),  XRM_CHAR("*reverse"),    XrmoptionNoArg,     XRM_CHAR("true") },
+        { XRM_CHAR("-xrm"), NULL,                    XrmoptionResArg,    NULL },
+        { XRM_CHAR("-skip1"), NULL,                  XrmoptionSkipArg,   NULL },
+        { XRM_CHAR("-skipn"), NULL,                  XrmoptionSkipNArgs, MW_FORGE_PTR(XPointer, (uintptr_t)2) },
+        { XRM_CHAR("-isarg"), XRM_CHAR("*flag"),     XrmoptionIsArg,     NULL },
+        { XRM_CHAR("--"),   NULL,                    XrmoptionSkipLine,  NULL },
     };
-    char *argv[] = {
-        "prog", "-bg", "navy", "-fgyellow", "-rv", "-xrm", "prog.title: hi",
-        "-skip1", "ignored", "-skipn", "a", "b", "-isarg", "positional",
-        "--", "-bg", "afterdash"
+    char *__null_terminated argv[17] = {
+        XRM_STR("prog"), XRM_STR("-bg"), XRM_STR("navy"), XRM_STR("-fgyellow"),
+        XRM_STR("-rv"), XRM_STR("-xrm"), XRM_STR("prog.title: hi"),
+        XRM_STR("-skip1"), XRM_STR("ignored"), XRM_STR("-skipn"), XRM_STR("a"),
+        XRM_STR("b"), XRM_STR("-isarg"), XRM_STR("positional"),
+        XRM_STR("--"), XRM_STR("-bg"), XRM_STR("afterdash")
     };
-    int argc = (int)(sizeof argv / sizeof ((char * *__unsafe_indexable)(argv))[0]);
+    int argc = (int)(sizeof argv / sizeof argv[0]);
     XrmDatabase cmd = NULL;
     XrmParseCommand(&cmd, opts, (int)(sizeof opts / sizeof(XrmOptionDescRec)),
-                    "prog", &argc, argv);
+                    XRM_STR("prog"), &argc, argv);
     CHECK(cmd != NULL);
+    if (!cmd) return;
     CHECK(XrmGetResource(cmd, "prog.background", "Prog.Background", &rtype, &val) &&
-          strcmp((char *)val.addr, "navy") == 0);
+          xrm_val_is(&val, "navy"));
     CHECK(XrmGetResource(cmd, "prog.foreground", "Prog.Foreground", &rtype, &val) &&
-          strcmp((char *)val.addr, "yellow") == 0);
+          xrm_val_is(&val, "yellow"));
     CHECK(XrmGetResource(cmd, "prog.reverse", "Prog.Reverse", &rtype, &val) &&
-          strcmp((char *)val.addr, "true") == 0);
+          xrm_val_is(&val, "true"));
     CHECK(XrmGetResource(cmd, "prog.title", "Prog.Title", &rtype, &val) &&
-          strcmp((char *)val.addr, "hi") == 0);
+          xrm_val_is(&val, "hi"));
     CHECK(XrmGetResource(cmd, "prog.flag", "Prog.Flag", &rtype, &val) &&
-          strcmp((char *)val.addr, "-isarg") == 0);
+          xrm_val_is(&val, "-isarg"));
     CHECK(argc >= 2); /* "prog", "positional", and skipped args remain */
 
     XrmDestroyDatabase(cmd);
     XrmDestroyDatabase(db);
- }}
+}
 
 /* ----------------------------------------------------- Compat & Accessors */
 

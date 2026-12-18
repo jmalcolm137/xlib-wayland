@@ -47,4 +47,19 @@ void XrmParseCommand(XrmDatabase _Nullable *database, XrmOptionDescList options,
                      _Xconst char *__null_terminated _Nullable name,
                      int *argc_in_out,
                      char *__null_terminated _Nullable *argv_in_out);
+void XrmInitialize(void);
+XrmQuark XrmPermStringToQuark(_Xconst char *__null_terminated string);
+XrmQuark XrmUniqueQuark(void);
+void XrmPutLineResource(XrmDatabase *database,
+                        _Xconst char *__null_terminated line);
+void XrmMergeDatabases(XrmDatabase source_db, XrmDatabase *target_db);
+void XrmDestroyDatabase(XrmDatabase database);
+const char *_Nullable XrmLocaleOfDatabase(XrmDatabase database);
+Bool XrmEnumerateDatabase(
+    XrmDatabase db, XrmNameList name_prefix, XrmClassList class_prefix,
+    int mode,
+    Bool (*proc)(XrmDatabase *db, XrmBindingList bindings,
+                 XrmQuarkList quarks, XrmRepresentation *type,
+                 XrmValue *value, XPointer closure),
+    XPointer closure);
 #endif
