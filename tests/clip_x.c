@@ -18,47 +18,48 @@
 #include <unistd.h>
 
 static Atom clipboard_atom(Display *d)
-{__unsafe { 
+{
     return XInternAtom(d, "CLIPBOARD", False);
- }}
+}
 
 /* Wait up to `ms` for an event of `type` on `w`.  Selection events have no
  * event-mask bit, so they must be looked up by type, exactly as Xt does with
  * XNextEvent. */
 static int wait_typed(Display *d, Window w, int type, XEvent *ev, int ms)
-{__unsafe { 
+{
     for (int i = 0; i < ms / 20; i++) {
         if (XCheckTypedWindowEvent(d, w, type, ev)) return 1;
         XFlush(d);
         usleep(20 * 1000);
     }
     return XCheckTypedWindowEvent(d, w, type, ev);
- }}
+}
 
 /* The MIME target this client advertises/serves (own-mime); None for text. */
 static Atom serve_target_atom;
 
 /* Answer one SelectionRequest exactly the way an application would. */
 static void serve(Display *d, XSelectionRequestEvent *r, const char *text)
-{__unsafe { 
+{
     Atom prop = r->property == None ? r->target : r->property;
     Atom targets = XInternAtom(d, "TARGETS", False);
     if (r->target == targets) {
         Atom list[3];
         int n = 0;
-        ((Atom *__unsafe_indexable)(list))[n++] = targets;
-        ((Atom *__unsafe_indexable)(list))[n++] = XA_STRING;
-        if (serve_target_atom) ((Atom *__unsafe_indexable)(list))[n++] = serve_target_atom;
+        *MW_AT(Atom, list, (size_t)n++) = targets;
+        *MW_AT(Atom, list, (size_t)n++) = XA_STRING;
+        if (serve_target_atom) *MW_AT(Atom, list, (size_t)n++) = serve_target_atom;
         XChangeProperty(d, r->requestor, prop, XA_ATOM, 32, PropModeReplace,
                         (const unsigned char *)list, n);
     } else {
         /* Write with the requested target as the property type; a non-text
          * target (image/png, text/uri-list, ...) arrives the same way. */
         XChangeProperty(d, r->requestor, prop, r->target, 8, PropModeReplace,
-                        (const unsigned char *)__null_terminated_to_indexable(text), (int)strlen(text));
+                        (const unsigned char *)__null_terminated_to_indexable(text),
+                        (int)strlen(text));
     }
     XSelectionEvent se;
-    mw_memset(&se, 0, sizeof se);
+    memset(&se, 0, sizeof se);
     se.type = SelectionNotify;
     se.display = d;
     se.requestor = r->requestor;
@@ -66,34 +67,36 @@ static void serve(Display *d, XSelectionRequestEvent *r, const char *text)
     se.target = r->target;
     se.property = prop;
     se.time = r->time;
-    XSendEvent(d, r->requestor, False, 0, (XEvent *)&se);
+    XSendEvent(d, r->requestor, False, 0, MW_FORGE_PTR(XEvent *, &se));
     XFlush(d);
- }}
+}
 
 /* Pump events and serve our selection for up to `ms` milliseconds. */
 static void pump_serving(Display *d, Window w, const char *text, int ms)
-{__unsafe { 
+{
     for (int i = 0; i < ms / 20; i++) {
         XEvent ev;
         while (wait_typed(d, w, SelectionRequest, &ev, 0))
-            serve(d, &ev.xselectionrequest, text);
+            serve(d, MW_FORGE_PTR(XSelectionRequestEvent *, &ev), text);
         /* Also dispense anything else (the shim's Wayland translation happens
          * inside these calls) -- but serve a request that arrives meanwhile:
          * a Wayland peer's paste becomes a SelectionRequest during XPending,
          * and discarding it left the peer with an empty clipboard. */
         while (XPending(d)) {
             XNextEvent(d, &ev);
-            if (ev.type == SelectionRequest && ev.xselectionrequest.owner == w)
-                serve(d, &ev.xselectionrequest, text);
+            XSelectionRequestEvent *r =
+                MW_FORGE_PTR(XSelectionRequestEvent *, &ev);
+            if (ev.type == SelectionRequest && r->owner == w)
+                serve(d, r, text);
         }
         XFlush(d);
         usleep(20 * 1000);
     }
- }}
+}
 
 /* Ask for `target` and print GOT:<data>. */
 static int do_convert_target(Display *d, Window w, Atom clip, Atom target)
-{__unsafe { 
+{
     /* Let the shim receive the compositor's clipboard offer.  A real
      * application has been dispatching events for a long time before the user
      * pastes; this test converts immediately after opening. */
@@ -108,28 +111,34 @@ static int do_convert_target(Display *d, Window w, Atom clip, Atom target)
         printf("GOT:<no-notify>\n");
         return 1;
     }
-    if (ev.xselection.property == None) {
+    XSelectionEvent *se = MW_FORGE_PTR(XSelectionEvent *, &ev);
+    if (se->property == None) {
         printf("GOT:<none>\n");
         return 1;
     }
     Atom type; int format; unsigned long n, ba;
-    unsigned char *__single data = ((unsigned char *__single)(NULL));
-    XGetWindowProperty(d, w, ev.xselection.property, 0, 0x7fffffff, True,
+    unsigned char *__single _Nullable data = NULL;
+    XGetWindowProperty(d, w, se->property, 0, 0x7fffffff, True,
                        AnyPropertyType, &type, &format, &n, &ba, &data);
     if (!data) { printf("GOT:<no-data>\n"); return 1; }
-    printf("GOT:%.*s\n", (int)n, data);
+    printf("GOT:");
+    for (unsigned long i = 0; i < n; i++)
+        putchar(*MW_AT(const unsigned char, data, i));
+    putchar('\n');
     XFree(data);
     return 0;
- }}
+}
 
 /* ICCCM INCR: announce the size with type INCR, then write a chunk each
  * time the requestor deletes the property, and end with a zero-length one. */
 static int serve_incr(Display *d, Window w, long total)
-{__unsafe { 
+{
     Atom incr = XInternAtom(d, "INCR", False);
     Atom targets = XInternAtom(d, "TARGETS", False);
-    char *__single data = mw_v(malloc((size_t)total));
-    for (long i = 0; i < total; i++) ((char *__unsafe_indexable)(data))[i] = (char)('a' + i % 26);
+    char *__single _Nullable data = malloc((size_t)total);
+    if (!data) return 1;
+    for (long i = 0; i < total; i++)
+        *MW_AT(char, data, (size_t)i) = (char)('a' + i % 26);
     Window req = None;
     Atom prop = None;
     long sent = -1;                       /* -1: not started */
@@ -137,8 +146,9 @@ static int serve_incr(Display *d, Window w, long total)
         XEvent ev;
         while (XPending(d)) {
             XNextEvent(d, &ev);
-            if (ev.type == SelectionRequest && ev.xselectionrequest.owner == w) {
-                XSelectionRequestEvent *__single r = ((XSelectionRequestEvent *__single)(&ev.xselectionrequest));
+            XSelectionRequestEvent *r =
+                MW_FORGE_PTR(XSelectionRequestEvent *, &ev);
+            if (ev.type == SelectionRequest && r->owner == w) {
                 Atom p = r->property == None ? r->target : r->property;
                 if (r->target == targets) {
                     Atom list[2] = { targets, XA_STRING };
@@ -154,19 +164,23 @@ static int serve_incr(Display *d, Window w, long total)
                     sent = 0;
                 }
                 XSelectionEvent se;
-                mw_memset(&se, 0, sizeof se);
+                memset(&se, 0, sizeof se);
                 se.type = SelectionNotify;
                 se.requestor = r->requestor; se.selection = r->selection;
                 se.target = r->target; se.property = p; se.time = r->time;
-                XSendEvent(d, r->requestor, False, 0, (XEvent *)&se);
-            } else if (ev.type == PropertyNotify && sent >= 0 &&
-                       ev.xproperty.window == req && ev.xproperty.atom == prop &&
-                       ev.xproperty.state == PropertyDelete) {
-                long n = total - sent > 65536 ? 65536 : total - sent;
-                XChangeProperty(d, req, prop, XA_STRING, 8, PropModeReplace,
-                                ((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)((unsigned char *)data)) + (sent)))), (int)n);
-                if (n == 0) { printf("INCR-DONE\n"); sent = -1; req = None; }
-                else sent += n;
+                XSendEvent(d, r->requestor, False, 0,
+                           MW_FORGE_PTR(XEvent *, &se));
+            } else if (ev.type == PropertyNotify && sent >= 0) {
+                XPropertyEvent *pe = MW_FORGE_PTR(XPropertyEvent *, &ev);
+                if (pe->window == req && pe->atom == prop &&
+                    pe->state == PropertyDelete) {
+                    long n = total - sent > 65536 ? 65536 : total - sent;
+                    XChangeProperty(d, req, prop, XA_STRING, 8, PropModeReplace,
+                                    MW_FORGE_PTR(const unsigned char *,
+                                        (uintptr_t)data + (size_t)sent), (int)n);
+                    if (n == 0) { printf("INCR-DONE\n"); sent = -1; req = None; }
+                    else sent += n;
+                }
             }
         }
         XFlush(d);
@@ -174,12 +188,12 @@ static int serve_incr(Display *d, Window w, long total)
     }
     free(data);
     return 0;
- }}
+}
 
 static int do_convert(Display *d, Window w, Atom clip)
-{__unsafe { 
+{
     return do_convert_target(d, w, clip, XA_STRING);
- }}
+}
 
 int main(int argc, char **argv)
 {__unsafe { 
