@@ -1250,67 +1250,83 @@ static char search_marker;
 Bool
 XrmQGetSearchList(XrmDatabase db, XrmNameList names, XrmClassList classes,
                   XrmHashTable *list_return, int list_length)
-{__unsafe { 
+{
     int n = quark_list_len(names);
 
     if (!list_return || list_length < 1)
         return False;
     if (!db) {
-        ((struct _XrmHashBucketRec ** *__unsafe_indexable)(list_return))[0] = (XrmHashTable)NULL;
+        *RES_AT(XrmHashTable, list_return, 0) = MW_FORGE_PTR(XrmHashTable, 0);
         return True;
     }
     if (list_length < 3 + 2 * n)
         return False;
-    ((struct _XrmHashBucketRec ** *__unsafe_indexable)(list_return))[0] = (XrmHashTable)(void *)&search_marker;
-    ((struct _XrmHashBucketRec ** *__unsafe_indexable)(list_return))[1] = (XrmHashTable)(void *)db;
-    ((struct _XrmHashBucketRec ** *__unsafe_indexable)(list_return))[2] = __unsafe_forge_single(XrmHashTable, (void *)(uintptr_t)n);
+    *RES_AT(XrmHashTable, list_return, 0) =
+        MW_FORGE_PTR(XrmHashTable, &search_marker);
+    *RES_AT(XrmHashTable, list_return, 1) = MW_FORGE_PTR(XrmHashTable, db);
+    *RES_AT(XrmHashTable, list_return, 2) = MW_FORGE_PTR(XrmHashTable, (uintptr_t)n);
     for (int i = 0; i < n; i++) {
-        ((struct _XrmHashBucketRec ** *__unsafe_indexable)(list_return))[3 + i] = __unsafe_forge_single(XrmHashTable, (void *)(uintptr_t)((int *__unsafe_indexable)(names))[i]);
-        ((struct _XrmHashBucketRec ** *__unsafe_indexable)(list_return))[3 + n + i] =
-            __unsafe_forge_single(XrmHashTable, (void *)(uintptr_t)(classes ? ((int *__unsafe_indexable)(classes))[i] : NULLQUARK));
+        *RES_AT(XrmHashTable, list_return, 3 + i) =
+            MW_FORGE_PTR(XrmHashTable,
+                         (uintptr_t)*RES_AT(const XrmQuark, names, i));
+        *RES_AT(XrmHashTable, list_return, 3 + n + i) =
+            MW_FORGE_PTR(XrmHashTable,
+                         (uintptr_t)(classes
+                             ? *RES_AT(const XrmQuark, classes, i)
+                             : NULLQUARK));
     }
     return True;
- }}
+}
 
 /* Decodes the libX11 search-list pointer/word layout and builds raw quark
  * query arrays. */
 Bool
 XrmQGetSearchResource(XrmHashTable *searchList, XrmName name, XrmClass class,
                       XrmRepresentation *pType, XrmValue *pValue)
-{__unsafe { 
-    if (!searchList || ((struct _XrmHashBucketRec ** *__unsafe_indexable)(searchList))[0] != (XrmHashTable)(void *)&search_marker) {
+{
+    if (!searchList ||
+        *RES_AT(const XrmHashTable, searchList, 0) !=
+            MW_FORGE_PTR(XrmHashTable, &search_marker)) {
         if (pType)
             *pType = NULLQUARK;
         if (pValue) {
-            pValue->addr = (XPointer)NULL;
+            pValue->addr = MW_FORGE_PTR(XPointer, 0);
             pValue->size = 0;
         }
         return False;
     }
-    XrmDatabase db = (XrmDatabase)(void *)((struct _XrmHashBucketRec ** *__unsafe_indexable)(searchList))[1];
-    int n = (int)(intptr_t)((struct _XrmHashBucketRec ** *__unsafe_indexable)(searchList))[2];
+    XrmDatabase db = MW_FORGE_PTR(XrmDatabase,
+                                  *RES_AT(const XrmHashTable, searchList, 1));
+    int n = (int)(intptr_t)*RES_AT(const XrmHashTable, searchList, 2);
     XrmQuark nstack[32], cstack[32];
-    XrmQuark *__single qn = ((XrmQuark *__single)(nstack)), *qc = cstack;
+    XrmQuark *__single qn = nstack, *qc = cstack;
     if (n + 2 > 32) {
         qn = malloc((size_t)(n + 2) * sizeof *qn);
         qc = malloc((size_t)(n + 2) * sizeof *qc);
         if (!qn || !qc) {
             free(qn); free(qc);
             if (pType) *pType = NULLQUARK;
-            if (pValue) { pValue->addr = NULL; pValue->size = 0; }
+            if (pValue) {
+                pValue->addr = MW_FORGE_PTR(XPointer, 0);
+                pValue->size = 0;
+            }
             return False;
         }
     }
     for (int i = 0; i < n; i++) {
-        ((XrmQuark *__unsafe_indexable)(qn))[i] = (XrmQuark)(intptr_t)((struct _XrmHashBucketRec ** *__unsafe_indexable)(searchList))[3 + i];
-        ((XrmQuark *__unsafe_indexable)(qc))[i] = (XrmQuark)(intptr_t)((struct _XrmHashBucketRec ** *__unsafe_indexable)(searchList))[3 + n + i];
+        *RES_AT(XrmQuark, qn, i) = (XrmQuark)(intptr_t)
+            *RES_AT(const XrmHashTable, searchList, 3 + i);
+        *RES_AT(XrmQuark, qc, i) = (XrmQuark)(intptr_t)
+            *RES_AT(const XrmHashTable, searchList, 3 + n + i);
     }
-    ((XrmQuark *__unsafe_indexable)(qn))[n] = name;  ((XrmQuark *__unsafe_indexable)(qc))[n] = class;
-    ((XrmQuark *__unsafe_indexable)(qn))[n + 1] = NULLQUARK; ((XrmQuark *__unsafe_indexable)(qc))[n + 1] = NULLQUARK;
+    *RES_AT(XrmQuark, qn, n) = name;
+    *RES_AT(XrmQuark, qc, n) = class;
+    *RES_AT(XrmQuark, qn, n + 1) = NULLQUARK;
+    *RES_AT(XrmQuark, qc, n + 1) = NULLQUARK;
     Bool result = XrmQGetResource(db, qn, qc, pType, pValue);
     if (qn != nstack) { free(qn); free(qc); }
     return result;
- }}
+}
 
 /* =========================================================== enumeration */
 
