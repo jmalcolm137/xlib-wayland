@@ -318,7 +318,7 @@ static void keyboard_enter(struct mw_device *dev, struct mw_surface *surface)
  }
 
 void execute_action(struct mw_compositor *comp, struct mw_action *a)
-{__unsafe { 
+{
 	/* The open popup, if any, keeps the focus; otherwise the most recently
 	 * mapped ordinary toplevel is the active window. */
 	struct mw_surface *__single surface = ((struct mw_surface *__single)(comp->popup_surface ?
@@ -441,7 +441,7 @@ void execute_action(struct mw_compositor *comp, struct mw_action *a)
 		if (!dev || !surface)
 			return;
 		pointer_focus(dev, surface, comp->ptr_x, comp->ptr_y);
-		ver = wl_resource_get_version(dev->resource);
+		ver = HC_WL_EXPR(int, wl_resource_get_version(dev->resource));
 		/* A wheel detent as a compositor delivers it: the continuous axis
 		 * value, the discrete step count (axis_value120 on v8, the older
 		 * axis_discrete below that), then the frame that batches them. */
@@ -497,7 +497,7 @@ void execute_action(struct mw_compositor *comp, struct mw_action *a)
 			struct wl_array states;
 			wl_array_init(&states);
 			if (a->resizing) {
-				uint32_t *__single s = ((uint32_t *__single)(wl_array_add(&states, sizeof(uint32_t))));
+				uint32_t *__single s = MW_FORGE_PTR(uint32_t *, wl_array_add(&states, sizeof(uint32_t)));
 				if (s)
 					*s = XDG_TOPLEVEL_STATE_RESIZING;
 			}
@@ -520,7 +520,7 @@ void execute_action(struct mw_compositor *comp, struct mw_action *a)
 		}
 		break;
 	}
- }}
+}
 
 /* Walks the compositor surfaces list through Wayland's unchecked list macro. */
 static int popup_mapped(struct mw_compositor *comp)
