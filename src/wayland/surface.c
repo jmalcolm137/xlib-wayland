@@ -1084,22 +1084,31 @@ static void composite_rec(MwCanvas *c, MwToplevel *tl, MwWindow *win,
 
 /* Composites one toplevel frame over raw raster canvas/surface pixels. */
 static void toplevel_render_one(MwToplevel *tl)
-{__unsafe { 
+{
+
     if (!tl || !tl->mapped) return;
     if (!tl->configured) { tl->dirty = true; return; }
+    MwWindow *__single _Nullable win = tl->win;
+    if (!win || !win->d || !tl->surface) return;
+    Display *__single d = MW_FORGE_PTR(Display *, win->d);
+    struct wl_surface *__single surface =
+        MW_FORGE_PTR(struct wl_surface *, tl->surface);
 
     /* The output scale can change at runtime (the window moved to another
      * monitor, or the compositor's scale changed): buffers made for the old
      * scale are too small to wrap at the new one. */
-    if (((MwBuf *__unsafe_indexable)(tl->bufs))[0].buffer && tl->buf_scale != mw_display_scale(tl->win->d))
+    MwBuf *buf0 = MW_AT(MwBuf, tl->bufs, 0);
+    if (buf0->buffer && tl->buf_scale != mw_display_scale(d))
         if (buffer_create(tl, tl->width, tl->height) != 0) return;
     int w = tl->width, h = tl->height;
     int tb = tl->tb_h;
 
     /* Double buffering: draw into a buffer the compositor is not reading. */
     int idx = -1;
-    for (int i = 0; i < 2; i++)
-        if (!((MwBuf *__unsafe_indexable)(tl->bufs))[i].busy && ((MwBuf *__unsafe_indexable)(tl->bufs))[i].buffer) { idx = i; break; }
+    for (int i = 0; i < 2; i++) {
+        MwBuf *bi = MW_AT(MwBuf, tl->bufs, (size_t)i);
+        if (!bi->busy && bi->buffer) { idx = i; break; }
+    }
     if (idx < 0) {
         uint64_t now = (uint64_t)mw_now();
         if (tl->last_commit_ms && now - tl->last_commit_ms < 200) {
@@ -1108,17 +1117,17 @@ static void toplevel_render_one(MwToplevel *tl)
         }
         idx = (tl->last_idx + 1) & 1;
         if (MW_TRACE()) fprintf(stderr, "MW: buffer REUSE (stalled) -> %d\n", idx);
-        if (!((MwBuf *__unsafe_indexable)(tl->bufs))[idx].buffer) return;
+        if (!MW_AT(MwBuf, tl->bufs, (size_t)idx)->buffer) return;
     }
 
     /* Cache the MwSurface wrapper on MwBuf across frames of the same size/scale. */
-    int sc = mw_display_scale(tl->win->d);
-    MwBuf *buf = ((MwBuf *)mw_forge(&((MwBuf *__unsafe_indexable)(tl->bufs))[idx]));
+    int sc = mw_display_scale(d);
+    MwBuf *buf = MW_AT(MwBuf, tl->bufs, (size_t)idx);
     if (!buf->frame || buf->frame_w != w || buf->frame_h != h ||
         buf->frame_scale != sc) {
         if (buf->frame) mw_surface_destroy(buf->frame);
-        buf->frame = mw_surface_create_for_data_scaled(buf->data, w, h,
-                                                       buf->stride, sc);
+        buf->frame = mw_surface_create_for_data_scaled(
+            MW_FORGE_PTR(unsigned char *, buf->data), w, h, buf->stride, sc);
         buf->frame_w = w;
         buf->frame_h = h;
         buf->frame_scale = sc;
@@ -1126,6 +1135,7 @@ static void toplevel_render_one(MwToplevel *tl)
     }
     tl->frame = buf->frame;
     if (!tl->frame) return;
+    MwSurface *__single frame = MW_FORGE_PTR(MwSurface *, tl->frame);
 
     /* Compute the exact region to paint into this buffer (accounting for
      * double-buffering) and the region to report as damage to the compositor. */
@@ -1139,61 +1149,66 @@ static void toplevel_render_one(MwToplevel *tl)
         pixman_region32_reset(&render_dmg, &full_box);
         pixman_region32_reset(&submit_dmg, &full_box);
         /* The other buffer will also need a full repaint next time it is used. */
-        pixman_region32_reset(((pixman_region32_t *)mw_forge(&((pixman_region32_t *__unsafe_indexable)(tl->buf_damage))[1 - idx])), &full_box);
+        pixman_region32_reset(&tl->buf_damage[1 - idx], &full_box);
         tl->damage_full = false;
     } else {
-        pixman_region32_copy(&render_dmg, ((pixman_region32_t *)mw_forge(&((pixman_region32_t *__unsafe_indexable)(tl->buf_damage))[idx])));
+        pixman_region32_copy(&render_dmg, &tl->buf_damage[idx]);
         pixman_region32_intersect_rect(&render_dmg, &render_dmg, 0, 0,
                                        (unsigned)w, (unsigned)h);
         pixman_region32_copy(&submit_dmg, &tl->damage);
         pixman_region32_intersect_rect(&submit_dmg, &submit_dmg, 0, 0,
                                        (unsigned)w, (unsigned)h);
     }
-    pixman_region32_clear(((pixman_region32_t *)mw_forge(&((pixman_region32_t *__unsafe_indexable)(tl->buf_damage))[idx])));
+    pixman_region32_clear(&tl->buf_damage[idx]);
     pixman_region32_clear(&tl->damage);
 
     uint32_t bg;
-    if (tl->win->depth >= 32)
-        bg = tl->win->have_background
-                 ? (uint32_t)tl->win->background_pixel
+    if (win->depth >= 32)
+        bg = win->have_background
+                 ? (uint32_t)win->background_pixel
                  : 0x00000000u;
     else
-        bg = 0xff000000u | (uint32_t)(tl->win->background_pixel & 0xffffff);
+        bg = 0xff000000u | (uint32_t)(win->background_pixel & 0xffffff);
 
     int nd = 0;
     pixman_box32_t *__single db = ((pixman_box32_t *__single)(pixman_region32_rectangles(&render_dmg, &nd)));
     if (full) {
-        mw_surface_clear(tl->frame, bg);
-        MwCanvas *__single c = ((MwCanvas *__single)(mw_canvas_begin(tl->frame, NULL, 0, 0, 0)));
+        mw_surface_clear(frame, bg);
+        MwCanvas *__single c = ((MwCanvas *__single)(mw_canvas_begin(frame, NULL, 0, 0, 0)));
         if (c) {
-            composite_rec(c, tl, tl->win, 0, tb, NULL);
+            composite_rec(c, tl, win, 0, tb, NULL);
             mw_canvas_end(c);
         }
     } else if (nd > 0) {
         XRectangle stack_r[16];
-        XRectangle *__single r = ((XRectangle *__single)(nd <= 16 ? stack_r : malloc((size_t)nd * sizeof *r)));
+        bool heap_r = nd > 16;
+        XRectangle *__single r = heap_r ?
+            MW_FORGE_PTR(XRectangle *, malloc((size_t)nd * sizeof *r)) :
+            MW_FORGE_PTR(XRectangle *, stack_r);
         if (r) {
             for (int i = 0; i < nd; i++) {
-                ((XRectangle *__unsafe_indexable)(r))[i].x = (short)((pixman_box32_t *__unsafe_indexable)(db))[i].x1;
-                ((XRectangle *__unsafe_indexable)(r))[i].y = (short)((pixman_box32_t *__unsafe_indexable)(db))[i].y1;
-                ((XRectangle *__unsafe_indexable)(r))[i].width  = (unsigned short)(((pixman_box32_t *__unsafe_indexable)(db))[i].x2 - ((pixman_box32_t *__unsafe_indexable)(db))[i].x1);
-                ((XRectangle *__unsafe_indexable)(r))[i].height = (unsigned short)(((pixman_box32_t *__unsafe_indexable)(db))[i].y2 - ((pixman_box32_t *__unsafe_indexable)(db))[i].y1);
+                XRectangle *ri = MW_AT(XRectangle, r, (size_t)i);
+                pixman_box32_t *di = MW_AT(pixman_box32_t, db, (size_t)i);
+                ri->x = (short)di->x1;
+                ri->y = (short)di->y1;
+                ri->width  = (unsigned short)(di->x2 - di->x1);
+                ri->height = (unsigned short)(di->y2 - di->y1);
             }
-            MwCanvas *__single c = ((MwCanvas *__single)(mw_canvas_begin(tl->frame, r, nd, 0, 0)));
+            MwCanvas *__single c = ((MwCanvas *__single)(mw_canvas_begin(frame, r, nd, 0, 0)));
             if (c) {
                 mw_set_operator(c, GXcopy);
                 mw_set_source_argb(c, bg);
                 mw_paint(c);
-                composite_rec(c, tl, tl->win, 0, tb, &render_dmg);
+                composite_rec(c, tl, win, 0, tb, &render_dmg);
                 mw_canvas_end(c);
             }
-            if (r != stack_r) free(r);
+            if (heap_r) free(r);
         }
     }
 
     /* An active over-the-spot XIM preedit is painted on top of the composited
      * client content, so it is redrawn on every repaint (xim.c). */
-    mw_xim_overlay(tl->win->d, tl);
+    mw_xim_overlay(d, tl);
     if (tl->csd) {
         pixman_box32_t tb_box = { 0, 0, w, tb };
         if (full || pixman_region32_contains_rectangle(&render_dmg, &tb_box) != PIXMAN_REGION_OUT)
@@ -1205,46 +1220,49 @@ static void toplevel_render_one(MwToplevel *tl)
     static _Atomic int dump_n;
     if (MW_TRACE_DUMP() && !tl->is_popup) {
         char rdir[200];
-        const char *__single dir = mw_cstr(mw_secure_getenv("MW_DUMP_DIR"));
+        const char *__null_terminated _Nullable dir =
+            mw_secure_getenv("MW_DUMP_DIR");
         if (!dir || !*dir)
-            dir = mw_runtime_dir(rdir, sizeof rdir) ? rdir : NULL;
+            dir = mw_runtime_dir(rdir, sizeof rdir) ?
+                  MW_FORGE_PTR(const char *__null_terminated, rdir) : NULL;
         if (dir && *dir) {
             char p[256];
             int seq = atomic_fetch_add_explicit(&dump_n, 1, memory_order_relaxed);
             int wlen = snprintf(p, sizeof p, "%s/mwroll-%02d.png", dir, seq % 16);
             if (wlen > 0 && (size_t)wlen < sizeof p)
-                mw_surface_write_png(tl->frame, p);
+                mw_surface_write_png(frame, MW_FORGE_PTR(const char *__null_terminated, p));
         }
     }
     if (MW_TRACE())
         fprintf(stderr, "MW: render 0x%lx %dx%d buf=%d full=%d\n",
-                tl->win->id, w, h, idx, full);
+                win->id, w, h, idx, full);
 
     mw_toplevel_request_frame(tl);
     if (tl->ack_serial && tl->xdg_surface) {
         if (MW_TRACE())
             fprintf(stderr, "MW: ack_configure xs=%p serial=%u win=0x%lx\n",
                     (void *)tl->xdg_surface, tl->ack_serial,
-                    (unsigned long)tl->win->id);
+                    (unsigned long)win->id);
         xdg_surface_ack_configure(tl->xdg_surface, tl->ack_serial);
         tl->ack_serial = 0;
     }
 
-    uint32_t sv = proxy_version(tl->surface);
-    if (sv >= 3) wl_surface_set_buffer_scale(tl->surface, sc);
-    wl_surface_attach(tl->surface, ((MwBuf *__unsafe_indexable)(tl->bufs))[idx].buffer, 0, 0);
+    uint32_t sv = proxy_version(surface);
+    if (sv >= 3) wl_surface_set_buffer_scale(surface, sc);
+    wl_surface_attach(surface, buf->buffer, 0, 0);
     int ns = 0;
     pixman_box32_t *__single sb = ((pixman_box32_t *__single)(pixman_region32_rectangles(&submit_dmg, &ns)));
     if (ns == 0) {
-        if (sv >= 4) wl_surface_damage_buffer(tl->surface, 0, 0, w * sc, h * sc);
-        else         wl_surface_damage(tl->surface, 0, 0, w, h);
+        if (sv >= 4) wl_surface_damage_buffer(surface, 0, 0, w * sc, h * sc);
+        else         wl_surface_damage(surface, 0, 0, w, h);
     } else {
         for (int i = 0; i < ns; i++) {
-            int dx = ((pixman_box32_t *__unsafe_indexable)(sb))[i].x1, dy = ((pixman_box32_t *__unsafe_indexable)(sb))[i].y1;
-            int dw = ((pixman_box32_t *__unsafe_indexable)(sb))[i].x2 - ((pixman_box32_t *__unsafe_indexable)(sb))[i].x1, dh = ((pixman_box32_t *__unsafe_indexable)(sb))[i].y2 - ((pixman_box32_t *__unsafe_indexable)(sb))[i].y1;
-            if (sv >= 4) wl_surface_damage_buffer(tl->surface, dx * sc, dy * sc,
+            pixman_box32_t *si = MW_AT(pixman_box32_t, sb, (size_t)i);
+            int dx = si->x1, dy = si->y1;
+            int dw = si->x2 - si->x1, dh = si->y2 - si->y1;
+            if (sv >= 4) wl_surface_damage_buffer(surface, dx * sc, dy * sc,
                                                   dw * sc, dh * sc);
-            else         wl_surface_damage(tl->surface, dx, dy, dw, dh);
+            else         wl_surface_damage(surface, dx, dy, dw, dh);
         }
     }
     wl_surface_commit(tl->surface);
@@ -1253,16 +1271,15 @@ static void toplevel_render_one(MwToplevel *tl)
     pixman_region32_fini(&submit_dmg);
 
     uint64_t now = (uint64_t)mw_now();
-    ((MwBuf *__unsafe_indexable)(tl->bufs))[idx].busy = true;
+    MW_AT(MwBuf, tl->bufs, (size_t)idx)->busy = true;
     tl->last_idx = idx;
     tl->last_commit_ms = now;
     tl->last_flush_ms = now;
     tl->dirty = false;
     tl->frame = NULL;
 
-    Display *__single d = tl->win->d;
-    if (d) MWD(d)->last_flush_ms = now;
- }}
+    MWD(d)->last_flush_ms = now;
+}
 
 /* Renders toplevel frames through the raster canvas backend. */
 void mw_toplevel_render(MwToplevel *tl)

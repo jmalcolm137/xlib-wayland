@@ -19,6 +19,11 @@ void pixman_region32_fini(pixman_region32_t *region);
 void pixman_region32_translate(pixman_region32_t *region, int x, int y);
 pixman_bool_t pixman_region32_copy(pixman_region32_t *dest,
                                    const pixman_region32_t *source);
+pixman_bool_t pixman_region32_intersect_rect(pixman_region32_t *dest,
+                                             const pixman_region32_t *source,
+                                             int x, int y,
+                                             unsigned int width,
+                                             unsigned int height);
 pixman_bool_t pixman_region32_union_rect(pixman_region32_t *dest,
                                          const pixman_region32_t *source,
                                          int x, int y,

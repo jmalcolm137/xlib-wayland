@@ -1,5 +1,5 @@
    2 src/wayland/clipboard.c
-   3 src/wayland/surface.c
+   2 src/wayland/surface.c
    1 src/wayland/wl.c
    3 src/xcursor/xcursor.c
    3 src/xext/xext.c
