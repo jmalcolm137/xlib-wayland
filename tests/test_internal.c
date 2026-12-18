@@ -263,7 +263,7 @@ static void check_focus_events(Display *d, Window root)
 /* _XRead32's length is in wire bytes (libXi/libXrandr pass nCrtcs << 2); the
  * buffer holds len/4 longs.  It used to write len longs. */
 static void check_read32(Display *d)
-{__unsafe { 
+{
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     uint32_t wire[3] = { 1, 0xfffffffeu, 0x12345678 };
     unsigned char *__bidi_indexable wirebuf = malloc(sizeof wire);
@@ -277,7 +277,7 @@ static void check_read32(Display *d)
     CHECK(out[0] == 1 && out[1] == -2 && out[2] == 0x12345678);
     CHECK(out[3] == 0x5a5a && out[4] == 0x5a5a);
     CHECK(dp->xi2_data == NULL);
- }}
+ }
 
 /* XISelectEvents' window is a CARD32 on the wire. */
 static void check_xi2_select(Display *d, Window w)
