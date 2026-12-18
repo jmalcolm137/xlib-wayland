@@ -192,8 +192,8 @@ static int on_close(Display *d, XExtCodes *codes) {
  }
 
 int main(void)
-{__unsafe { 
-    check_sync_values();
+{
+check_sync_values();
     Display *__single d = ((Display *__single)(XOpenDisplay(NULL)));
     if (!d)
         return mw_no_display();
@@ -203,9 +203,9 @@ int main(void)
 
     /* XextAddDisplay's close_display hook runs at XCloseDisplay (libXext
      * extensions free their per-display data there). */
-    static XExtensionInfo info;
+    static _Thread_local XExtensionInfo info;
     XExtensionHooks hooks;
-    mw_memset(&hooks, 0, sizeof hooks);
+    memset(&hooks, 0, sizeof hooks);
     hooks.close_display = on_close;
     CHECK(XextAddDisplay(&info, d, "SHAPE", &hooks, 0, NULL) != NULL);
 
@@ -220,4 +220,4 @@ int main(void)
     CHECK(closed == 1);
 
     return mw_test_done();
- }}
+ }

@@ -231,9 +231,9 @@ int XAddToExtensionList(XExtData **structure, XExtData *ext_data)
 
 /* The close hook is stored in a legacy untyped function-pointer slot; keep
  * the pointer assignment at this audited ABI boundary. */
-MW_EXPORT int (*XESetCloseDisplay(Display *d, int extension,
+MW_EXPORT int (*_Nullable XESetCloseDisplay(Display *d, int extension,
                         int (*proc)(Display *, XExtCodes *)))(Display *, XExtCodes *)
-{__unsafe {
+{
     for (MwExtension *__single e = ((MwExtension *__single)(MWD(d)->extensions)); e; e = e->next)
         if (e->codes.extension == extension) {
             int (*old)(Display *, XExtCodes *) = e->close_display;
@@ -241,7 +241,7 @@ MW_EXPORT int (*XESetCloseDisplay(Display *d, int extension,
             return old;
         }
     return NULL;
- }}
+ }
 
 /* XCloseDisplay: run the extensions' close hooks (newest first, as libX11),
  * then free the records. */
