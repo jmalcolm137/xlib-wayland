@@ -47,12 +47,13 @@ static unsigned int utf8_next(const char *__bidi_indexable s, size_t *pos,
     return cp;
 }
 
-/* Compatibility reader for the still-unchecked property-conversion loops. */
-__unsafe static unsigned int utf8_next_ptr(const char **sp, const char *end)
+/* Checked reader used by the property-conversion loops. */
+static unsigned int utf8_next_ptr(const char **sp, const char *end)
 {
-    const unsigned char *__single p = (const unsigned char *)mw_cstr(*sp);
-    uint32_t cp = mw_utf8_next(&p, (const unsigned char *)mw_cstr(end));
-    *sp = (const char *)p;
+    const unsigned char *__single p = MW_FORGE_PTR(const unsigned char *, *sp);
+    const unsigned char *__single e = MW_FORGE_PTR(const unsigned char *, end);
+    uint32_t cp = mw_utf8_next(&p, e);
+    *sp = MW_FORGE_PTR(const char *__null_terminated, p);
     return cp;
 }
 
@@ -311,6 +312,14 @@ char *_Nullable XSetOCValues(XOC oc, ...) {  (void)oc; return NULL;  }
  * NUL-separated property conversions below therefore stay in audited unsafe
  * blocks, as does XwcFreeStringList over that NULL-terminated wchar_t** list. */
 
+static size_t wc_len(const wchar_t *__single _Nullable w)
+{
+    if (!w) return 0;
+    size_t n = 0;
+    while (*MW_AT(const wchar_t, w, n) != 0) n++;
+    return n;
+}
+
 /* As in libX11: the strings NUL-separated, nitems not counting the final
  * NUL, and the encoding by `style` -- XStringStyle is Latin-1 STRING (a
  * character outside it fails the conversion: XNoMemory is not right, so the
@@ -318,26 +327,31 @@ char *_Nullable XSetOCValues(XOC oc, ...) {  (void)oc; return NULL;  }
  * everything else here is UTF8_STRING. */
 int XwcTextListToTextProperty(Display *d, wchar_t **list, int count,
                               XICCEncodingStyle style, XTextProperty *tp)
-{__unsafe { 
+{
     size_t total = 0;
-    for (int i = 0; i < count; i++) total += (((wchar_t * *__unsafe_indexable)(list))[i] ? wcslen(((wchar_t * *__unsafe_indexable)(list))[i]) : 0) * 4 + 1;
-    unsigned char *__single buf = ((unsigned char *__single)(calloc(total + 1, 1)));
+    for (int i = 0; i < count; i++) {
+        wchar_t *__single _Nullable w = *MW_AT(wchar_t *, list, i);
+        total += wc_len(w) * 4 + 1;
+    }
+    unsigned char *__single _Nullable buf = calloc(total + 1, 1);
     if (!buf) return XNoMemory;
     bool latin1 = style == XStringStyle;
     int unconvertible = 0;
     size_t o = 0;
     for (int i = 0; i < count; i++) {
-        for (const wchar_t *w = ((wchar_t * *__unsafe_indexable)(list))[i]; w && *w;
-             (w) = ((const wchar_t *)mw_forge((( (const wchar_t *__unsafe_indexable)(w)) + (1))))) {
-            unsigned int c = (unsigned int)*w;
-            if (latin1) {
-                if (c > 0xFF) { c = '?'; unconvertible++; }
-                ((unsigned char *__unsafe_indexable)(buf))[o++] = (unsigned char)c;
-            } else {
-                o += mw_utf8_put(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(buf)) + (o)))), c);
+        wchar_t *__single _Nullable w = *MW_AT(wchar_t *, list, i);
+        if (w) {
+            for (size_t k = 0; *MW_AT(const wchar_t, w, k); k++) {
+                unsigned int c = (unsigned int)*MW_AT(const wchar_t, w, k);
+                if (latin1) {
+                    if (c > 0xFF) { c = '?'; unconvertible++; }
+                    *MW_AT(unsigned char, buf, o++) = (unsigned char)c;
+                } else {
+                    o += mw_utf8_put(MW_AT(unsigned char, buf, o), c);
+                }
             }
         }
-        if (i + 1 < count) ((unsigned char *__unsafe_indexable)(buf))[o++] = 0;
+        if (i + 1 < count) *MW_AT(unsigned char, buf, o++) = 0;
     }
     tp->value = buf;
     tp->encoding = latin1 ? XA_STRING
@@ -345,7 +359,7 @@ int XwcTextListToTextProperty(Display *d, wchar_t **list, int count,
     tp->format = 8;
     tp->nitems = o;
     return unconvertible;
- }}
+}
 
 int XwcTextPropertyToTextList(Display *d, const XTextProperty *tp,
                               wchar_t ***list, int *count)
@@ -466,10 +480,13 @@ static bool locale_is_utf8(void)
 
 /* Decode one character of `p` in the given input encoding. */
 static unsigned int text_next(const char **p, const char *end, bool utf8)
-{__unsafe { 
+{
     if (utf8) return utf8_next_ptr(p, end);
-    return (unsigned char)*({ const char *__mw_old = (*p); (*p) = ((const char *)mw_forge((( (const char *__unsafe_indexable)(*p)) + (1)))); __mw_old; });
- }}
+    const char *__null_terminated cur = *p;
+    unsigned char c = (unsigned char)*MW_AT(const char, cur, 0);
+    *p = MW_FORGE_PTR(const char *__null_terminated, (uintptr_t)cur + 1);
+    return c;
+}
 
 static int text_list_to_property(Display *d, char **list, int count,
                                  XICCEncodingStyle style, XTextProperty *tp,
