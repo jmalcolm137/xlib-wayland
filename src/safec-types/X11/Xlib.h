@@ -448,6 +448,11 @@ long XMaxRequestSize(Display *dpy);
 long XExtendedMaxRequestSize(Display *dpy);
 XExtCodes *_Nullable XAddExtension(Display *dpy);
 int XDefaultDepth(Display *dpy, int screen);
+Window XRootWindowOfScreen(Screen *screen);
+int XWidthOfScreen(Screen *screen);
+int XHeightOfScreen(Screen *screen);
+unsigned long XWhitePixelOfScreen(Screen *screen);
+unsigned long XBlackPixelOfScreen(Screen *screen);
 int XWriteBitmapFile(Display *dpy, _Xconst char *__null_terminated filename,
                      Pixmap bitmap, unsigned int width, unsigned int height,
                      int x_hot, int y_hot);

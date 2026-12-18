@@ -120,6 +120,11 @@ XVisualInfo *_Nullable XGetVisualInfo(Display *d, long vinfo_mask,
 Bool XEqualRegion(Region r1, Region r2);
 Bool XPointInRegion(Region r, int x, int y);
 int XShrinkRegion(Region r, int dx, int dy);
+int XDeleteContext(Display *dpy, XID rid, XContext context);
+int XFindContext(Display *dpy, XID rid, XContext context,
+                 XPointer *_Nullable data_return);
+int XSaveContext(Display *dpy, XID rid, XContext context,
+                 _Xconst char *data _Noescape);
 Region _Nullable XPolygonRegion(XPoint *__counted_by(n) points, int n,
                                 int fill_rule);
 int XSetRegion(Display *dpy, GC gc, Region r);

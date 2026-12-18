@@ -14,6 +14,15 @@
 
 #include "harness.h"
 
+static int bytes_eq(const char *__null_terminated s,
+                    const char *__null_terminated lit, size_t n)
+{
+    for (size_t i = 0; i < n; i++)
+        if (*MW_AT(const char, s, i) != *MW_AT(const char, lit, i))
+            return 0;
+    return 1;
+}
+
 /* ------------------------------------------------------------------ Region */
 
 static void check_regions(Display *d, Window w)
@@ -127,32 +136,31 @@ static void check_regions(Display *d, Window w)
 /* ---------------------------------------------------------------- XContext */
 
 static void check_contexts(Display *d, Window w)
-{__unsafe { 
+{
     XContext ctx1 = XUniqueContext();
     XContext ctx2 = XUniqueContext();
     CHECK(ctx1 != ctx2);
 
-    XPointer __single val = NULL;
-    CHECK(XFindContext(d, w, ctx1, __unsafe_forge_single(char **, &val)) == XCNOENT);
-    CHECK(XDeleteContext(d, w, ctx1) == XCNOENT);
-
     int a = 42, b = 99, c = 123;
+    XPointer __single val = (XPointer)&a;
+    CHECK(XFindContext(d, w, ctx1, &val) == XCNOENT);
+    CHECK(XDeleteContext(d, w, ctx1) == XCNOENT);
     CHECK(XSaveContext(d, w, ctx1, (XPointer)&a) == 0);
     CHECK(XSaveContext(d, w, ctx2, (XPointer)&b) == 0);
-    CHECK(XFindContext(d, w, ctx1, __unsafe_forge_single(char **, &val)) == 0 && val == (XPointer)&a);
-    CHECK(XFindContext(d, w, ctx2, __unsafe_forge_single(char **, &val)) == 0 && val == (XPointer)&b);
+    CHECK(XFindContext(d, w, ctx1, &val) == 0 && val == (XPointer)&a);
+    CHECK(XFindContext(d, w, ctx2, &val) == 0 && val == (XPointer)&b);
 
     /* Overwrite existing context entry */
     CHECK(XSaveContext(d, w, ctx1, (XPointer)&c) == 0);
-    CHECK(XFindContext(d, w, ctx1, __unsafe_forge_single(char **, &val)) == 0 && val == (XPointer)&c);
+    CHECK(XFindContext(d, w, ctx1, &val) == 0 && val == (XPointer)&c);
 
     /* Delete one context leaves the other intact */
     CHECK(XDeleteContext(d, w, ctx1) == 0);
-    CHECK(XFindContext(d, w, ctx1, __unsafe_forge_single(char **, &val)) == XCNOENT);
-    CHECK(XFindContext(d, w, ctx2, __unsafe_forge_single(char **, &val)) == 0 && val == (XPointer)&b);
+    CHECK(XFindContext(d, w, ctx1, &val) == XCNOENT);
+    CHECK(XFindContext(d, w, ctx2, &val) == 0 && val == (XPointer)&b);
     CHECK(XDeleteContext(d, w, ctx2) == 0);
-    CHECK(XFindContext(d, w, ctx2, __unsafe_forge_single(char **, &val)) == XCNOENT);
- }}
+    CHECK(XFindContext(d, w, ctx2, &val) == XCNOENT);
+}
 
 /* --------------------------------------------------------------------- Xrm */
 
@@ -300,7 +308,7 @@ static void check_xrm(void)
 /* ----------------------------------------------------- Compat & Accessors */
 
 static void check_compat_and_accessors(Display *d)
-{__unsafe { 
+{
     int s = XDefaultScreen(d);
     CHECK(XScreenCount(d) >= 1);
     CHECK(XDisplayString(d) != NULL);
@@ -330,18 +338,18 @@ static void check_compat_and_accessors(Display *d)
     CHECK(XStoreBuffer(d, "buf0", 4, 0) != 0);
     CHECK(XStoreBuffer(d, "buf1", 4, 1) != 0);
     int n = 0;
-    char *__single got = mw_cstr(XFetchBuffer(d, &n, 0));
-    CHECK(got && n == 4 && mw_memcmp(got, "buf0", 4) == 0);
+    char *__single _Nullable got = XFetchBuffer(d, &n, 0);
+    CHECK(got && n == 4 && bytes_eq(MW_FORGE_PTR(const char *__null_terminated, got), "buf0", 4));
     XFree(got);
 
     CHECK(XRotateBuffers(d, 1) != 0);
     got = XFetchBuffer(d, &n, 1);
-    CHECK(got && n == 4 && mw_memcmp(got, "buf0", 4) == 0);
+    CHECK(got && n == 4 && bytes_eq(MW_FORGE_PTR(const char *__null_terminated, got), "buf0", 4));
     XFree(got);
 
     CHECK(XStoreBytes(d, "hello", 5) != 0);
     got = XFetchBytes(d, &n);
-    CHECK(got && n == 5 && mw_memcmp(got, "hello", 5) == 0);
+    CHECK(got && n == 5 && bytes_eq(MW_FORGE_PTR(const char *__null_terminated, got), "hello", 5));
     XFree(got);
 
     /* Screen saver & keyboard/pointer controls */
@@ -363,7 +371,7 @@ static void check_compat_and_accessors(Display *d)
     XKeyboardState ks;
     CHECK(XGetKeyboardControl(d, &ks) != 0);
     CHECK(XBell(d, 0) != 0);
- }}
+}
 
 /* --------------------------------------------------------- Geometry & Color */
 
