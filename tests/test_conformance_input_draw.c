@@ -21,7 +21,7 @@ extern Bool XkbTranslateKey(Display *, KeyCode, unsigned int, unsigned int *, Ke
 /* --------------------------------------------------------------------- XKB */
 
 static void check_xkb(Display *d, Window w)
-{__unsafe { 
+{
     int maj = XkbMajorVersion, min = XkbMinorVersion;
     CHECK(XkbLibraryVersion(&maj, &min));
 
@@ -53,7 +53,7 @@ static void check_xkb(Display *d, Window w)
 
     /* State, groups, modifiers, indicators */
     XkbStateRec st;
-    mw_memset(&st, 0, sizeof st);
+    memset(&st, 0, sizeof st);
     CHECK(XkbGetState(d, XkbUseCoreKbd, &st) == Success);
     CHECK(XkbLockGroup(d, XkbUseCoreKbd, 0));
     CHECK(XkbLatchGroup(d, XkbUseCoreKbd, 0));
@@ -104,7 +104,7 @@ static void check_xkb(Display *d, Window w)
     CHECK(XkbSelectEvents(d, XkbUseCoreKbd, XkbStateNotifyMask, XkbStateNotifyMask));
     CHECK(XkbSelectEventDetails(d, XkbUseCoreKbd, XkbStateNotify,
                                 XkbAllStateComponentsMask, XkbAllStateComponentsMask));
- }}
+}
 
 /* ----------------------------------------------------------- Xmb / Xwc / Xutf8 */
 
@@ -182,7 +182,7 @@ static void check_xmb_fontset(Display *d, Drawable dr, GC gc)
 /* ----------------------------------------------------- Drawing & GC pixels */
 
 static void check_drawing_and_gc(Display *d, Window w)
-{__unsafe { 
+{
     Pixmap pm = XCreatePixmap(d, w, 64, 64, 24);
     CHECK(pm != None);
     GC gc = XCreateGC(d, pm, 0, NULL);
@@ -249,14 +249,14 @@ static void check_drawing_and_gc(Display *d, Window w)
 
     /* XGetGCValues & XCopyGC */
     XGCValues v;
-    mw_memset(&v, 0, sizeof v);
+    memset(&v, 0, sizeof v);
     CHECK(XGetGCValues(d, gc, GCForeground | GCBackground | GCLineWidth, &v) != 0);
     CHECK(v.foreground == 0x00abcdefUL && v.background == 0x00123456UL &&
           v.line_width == 2);
 
     GC gc2 = XCreateGC(d, pm, 0, NULL);
     CHECK(XCopyGC(d, gc, GCForeground | GCLineWidth | GCDashList, gc2) != 0);
-    mw_memset(&v, 0, sizeof v);
+    memset(&v, 0, sizeof v);
     CHECK(XGetGCValues(d, gc2, GCForeground | GCLineWidth, &v) != 0);
     CHECK(v.foreground == 0x00abcdefUL && v.line_width == 2);
 
@@ -269,19 +269,26 @@ static void check_drawing_and_gc(Display *d, Window w)
     XFreePixmap(d, bmp);
     XFreePixmap(d, stip);
     XFreePixmap(d, pm);
- }}
+}
 
 /* --------------------------------------------------- Selections & Events */
 
 static Bool match_client_msg(Display *d, XEvent *e, XPointer arg)
-{__unsafe { 
+{
     (void)d;
-    Atom want = *(Atom *)arg;
-    return e->type == ClientMessage && e->xclient.message_type == want;
- }}
+    Atom want = *MW_FORGE_PTR(const Atom *, arg);
+    const XClientMessageEvent *ce = MW_FORGE_PTR(const XClientMessageEvent *, e);
+    return ce->type == ClientMessage && ce->message_type == want;
+}
+
+static Atom client_msg_type(const XEvent *e)
+{
+    const XClientMessageEvent *ce = MW_FORGE_PTR(const XClientMessageEvent *, e);
+    return ce->message_type;
+}
 
 static void check_selections_and_events(Display *d, Window w)
-{__unsafe { 
+{
     /* In-process selection ownership & conversion */
     Atom sel = XInternAtom(d, "MW_CONF_SEL", False);
     Atom tgt = XInternAtom(d, "STRING", False);
@@ -292,9 +299,9 @@ static void check_selections_and_events(Display *d, Window w)
 
     XEvent ev;
     CHECK(XCheckTypedWindowEvent(d, w, SelectionRequest, &ev));
-    CHECK(ev.xselectionrequest.selection == sel &&
-          ev.xselectionrequest.target == tgt &&
-          ev.xselectionrequest.property == prp);
+    const XSelectionRequestEvent *sr =
+        MW_FORGE_PTR(const XSelectionRequestEvent *, &ev);
+    CHECK(sr->selection == sel && sr->target == tgt && sr->property == prp);
 
     /* Unsetting selection owner -> None */
     XSetSelectionOwner(d, sel, None, CurrentTime);
@@ -304,10 +311,12 @@ static void check_selections_and_events(Display *d, Window w)
     Atom a1 = XInternAtom(d, "MW_EV_1", False);
     Atom a2 = XInternAtom(d, "MW_EV_2", False);
     XEvent e1, e2;
-    mw_memset(&e1, 0, sizeof e1);
-    mw_memset(&e2, 0, sizeof e2);
-    e1.type = ClientMessage; e1.xclient.window = w; e1.xclient.message_type = a1; e1.xclient.format = 32;
-    e2.type = ClientMessage; e2.xclient.window = w; e2.xclient.message_type = a2; e2.xclient.format = 32;
+    memset(&e1, 0, sizeof e1);
+    memset(&e2, 0, sizeof e2);
+    XClientMessageEvent *c1 = MW_FORGE_PTR(XClientMessageEvent *, &e1);
+    XClientMessageEvent *c2 = MW_FORGE_PTR(XClientMessageEvent *, &e2);
+    c1->type = ClientMessage; c1->window = w; c1->message_type = a1; c1->format = 32;
+    c2->type = ClientMessage; c2->window = w; c2->message_type = a2; c2->format = 32;
 
     XPutBackEvent(d, &e1);
     XPutBackEvent(d, &e2);
@@ -316,25 +325,26 @@ static void check_selections_and_events(Display *d, Window w)
     CHECK(XEventsQueued(d, QueuedAfterReading) >= 2);
 
     XEvent peek;
-    CHECK(XPeekEvent(d, &peek) != 0 && peek.xclient.message_type == a2);
+    CHECK(XPeekEvent(d, &peek) != 0 && client_msg_type(&peek) == a2);
 
     XEvent found;
     CHECK(XPeekIfEvent(d, &found, match_client_msg, (XPointer)&a1) != 0);
-    CHECK(found.xclient.message_type == a1);
+    CHECK(client_msg_type(&found) == a1);
     CHECK(XCheckIfEvent(d, &found, match_client_msg, (XPointer)&a1));
-    CHECK(found.xclient.message_type == a1);
+    CHECK(client_msg_type(&found) == a1);
     CHECK(!XCheckIfEvent(d, &found, match_client_msg, (XPointer)&a1));
     CHECK(XCheckIfEvent(d, &found, match_client_msg, (XPointer)&a2));
-    CHECK(found.xclient.message_type == a2);
- }}
+    CHECK(client_msg_type(&found) == a2);
+}
 
 int main(void)
-{__unsafe { 
+{
     Display *__single d = ((Display *__single)(XOpenDisplay(NULL)));
     if (!d) return mw_no_display();
     Window w = XCreateSimpleWindow(d, XDefaultRootWindow(d), 0, 0, 120, 120, 0, 0, 0);
     Pixmap dr = XCreatePixmap(d, w, 120, 120, 24);
     GC gc = XCreateGC(d, dr, 0, NULL);
+    if (!gc) return 1;
 
     check_xkb(d, w);
     check_xmb_fontset(d, dr, gc);
@@ -346,4 +356,4 @@ int main(void)
     XDestroyWindow(d, w);
     XCloseDisplay(d);
     return mw_test_done();
- }}
+}

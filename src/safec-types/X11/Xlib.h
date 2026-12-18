@@ -20,6 +20,13 @@ int XConfigureWindow(Display *dpy, Window w, unsigned int value_mask,
                      XWindowChanges *values);
 int XRestackWindows(Display *dpy, Window *__counted_by(nwindows) windows,
                     int nwindows);
+int XPeekEvent(Display *dpy, XEvent *event_return);
+Bool XPeekIfEvent(Display *dpy, XEvent *event_return,
+                  Bool (*predicate)(Display *, XEvent *, XPointer),
+                  XPointer arg);
+Bool XCheckIfEvent(Display *dpy, XEvent *event_return,
+                   Bool (*predicate)(Display *, XEvent *, XPointer),
+                   XPointer arg);
 int XFreeFontNames(char **__null_terminated list);
 char **_Nullable XListFontsWithInfo(
     Display *dpy, _Xconst char *__null_terminated pattern, int maxnames,

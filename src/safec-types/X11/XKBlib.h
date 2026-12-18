@@ -3,6 +3,11 @@
 #ifdef __SAFE_C__
 #pragma clang safe_c types
 void XkbFreeKeyboard(XkbDescPtr xkb, unsigned int which, Bool freeDesc);
+Status XkbGetControls(Display *dpy, unsigned long which, XkbDescPtr desc);
+Status XkbGetIndicatorMap(Display *dpy, unsigned long which, XkbDescPtr desc);
+Bool XkbVirtualModsToReal(XkbDescPtr xkb, unsigned int virtual_mask,
+                          unsigned int *mask_rtrn);
+Status XkbGetUpdatedMap(Display *dpy, unsigned int which, XkbDescPtr desc);
 KeySym XKeycodeToKeysym(Display *dpy, KeyCode keycode, int index);
 Bool XkbLookupKeySym(Display *dpy, KeyCode keycode, unsigned int modifiers,
                      unsigned int *mods_rtrn, KeySym *keysym_rtrn);
