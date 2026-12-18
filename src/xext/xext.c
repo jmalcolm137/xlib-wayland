@@ -231,13 +231,6 @@ static int xshm_destroy_image(XImage *image)
     return 1;
 }
 
-/* XImage.obdata is an opaque char* in Xlib's ABI; this is the one place
- * libXext stores an XShmSegmentInfo pointer in it. */
-static char *_Nullable mw_shm_obdata(XShmSegmentInfo *_Nullable p)
-{__unsafe {
-    return (char *)p;
-}}
-
 XImage *_Nullable XShmCreateImage(Display *dpy, Visual *visual, unsigned int depth,
                         int format, char *data, XShmSegmentInfo *shminfo,
                         unsigned int width, unsigned int height)
@@ -245,7 +238,9 @@ XImage *_Nullable XShmCreateImage(Display *dpy, Visual *visual, unsigned int dep
     XImage *__single image = ((XImage *__single)(XCreateImage(dpy, visual, depth, format, 0, data,
                                  width, height, 32, 0)));
     if (!image) return NULL;
-    image->obdata = mw_shm_obdata(shminfo);   /* as libXext does */
+    /* XImage.obdata is an opaque char* in Xlib's ABI; libXext stores the
+     * caller's XShmSegmentInfo pointer in it. */
+    image->obdata = shminfo ? MW_FORGE_PTR(char *, shminfo) : NULL;
     image->f.destroy_image = xshm_destroy_image;
     return image;
 }
@@ -265,48 +260,57 @@ Bool XShmDetach(Display *dpy, XShmSegmentInfo *shminfo)
 Bool XShmPutImage(Display *dpy, Drawable d, GC gc, XImage *image,
                   int src_x, int src_y, int dest_x, int dest_y,
                   unsigned int width, unsigned int height, Bool send_event)
-{__unsafe {
+{
     Bool ok = XPutImage(dpy, d, gc, image, src_x, src_y, dest_x, dest_y,
                         width, height);
     /* With send_event the client waits for ShmCompletion before it reuses
      * the segment (SDL, video players): without it they waited forever. */
     if (send_event) {
         XShmCompletionEvent ce;
-        mw_memset(&ce, 0, sizeof ce);
+        memset(&ce, 0, sizeof ce);
         ce.type = MW_XSHM_EVENT_BASE + ShmCompletion;
         ce.display = dpy;
         ce.drawable = d;
         ce.major_code = 143;                /* MIT-SHM major opcode */
         ce.minor_code = 3;                  /* X_ShmPutImage */
-        XShmSegmentInfo *__single si = ((XShmSegmentInfo *__single)(image ? (XShmSegmentInfo *)image->obdata : NULL));
+        XShmSegmentInfo *__single _Nullable si = image ?
+            MW_FORGE_PTR(XShmSegmentInfo *, image->obdata) : NULL;
         ce.shmseg = si ? si->shmseg : 0;
         ce.offset = 0;
-        mw_queue_event(dpy, (XEvent *)&ce);
+        mw_queue_event(dpy, MW_FORGE_PTR(XEvent *, &ce));
     }
     return ok;
-}}
+}
 
 Bool XShmGetImage(Display *dpy, Drawable d, XImage *_Nullable image,
                   int x, int y, unsigned long plane_mask)
-{__unsafe {
+{
     if (!dpy || !image || !image->data || image->width <= 0 || image->height <= 0 ||
         image->bytes_per_line <= 0)
         return False;
-    XImage *__single src = ((XImage *__single)(XGetImage(dpy, d, x, y, (unsigned)image->width,
-                            (unsigned)image->height, plane_mask, ZPixmap)));
-    if (!src || !src->data || src->bytes_per_line <= 0) {
-        if (src) XDestroyImage(src);
+    XImage *__single _Nullable src_raw =
+        XGetImage(dpy, d, x, y, (unsigned)image->width,
+                  (unsigned)image->height, plane_mask, ZPixmap);
+    if (!src_raw) return False;
+    XImage *src = MW_FORGE_PTR(XImage *, src_raw);
+    if (!src->data || src->bytes_per_line <= 0) {
+        XDestroyImage(src);
         return False;
     }
     size_t row_bytes = (size_t)(image->bytes_per_line < src->bytes_per_line
                                 ? image->bytes_per_line : src->bytes_per_line);
-    for (int row = 0; row < image->height; row++)
-        mw_memcpy(((char *)mw_forge((( (char *__unsafe_indexable)(image->data)) + ((size_t)row * (size_t)image->bytes_per_line)))),
-               ((char *)mw_forge((( (char *__unsafe_indexable)(src->data)) + ((size_t)row * (size_t)src->bytes_per_line)))),
-               row_bytes);
+    unsigned char *idst = MW_FORGE_PTR(unsigned char *, image->data);
+    const unsigned char *isrc = MW_FORGE_PTR(const unsigned char *, src->data);
+    for (int row = 0; row < image->height; row++) {
+        size_t doff = (size_t)row * (size_t)image->bytes_per_line;
+        size_t soff = (size_t)row * (size_t)src->bytes_per_line;
+        for (size_t k = 0; k < row_bytes; k++)
+            *MW_AT(unsigned char, idst, doff + k) =
+                *MW_AT(const unsigned char, isrc, soff + k);
+    }
     XDestroyImage(src);
     return True;
-}}
+}
 
 Pixmap XShmCreatePixmap(Display *dpy, Drawable d, char *data,
                         XShmSegmentInfo *shminfo, unsigned int width,
