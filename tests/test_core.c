@@ -31,6 +31,16 @@ static void write_file(const char *path, const char *text)
     if (f) { fputs(text, f); fclose(f); }
  }
 
+static int bytes_eq(const unsigned char *data, const char *__null_terminated lit,
+                    size_t n)
+{
+    for (size_t i = 0; i < n; i++)
+        if (*MW_AT(const unsigned char, data, i) !=
+            (unsigned char)*MW_AT(const char, lit, i))
+            return 0;
+    return 1;
+}
+
 static void check_xrm(void)
 {
     /* XrmQGetSearchList asks for a bigger array when its own is too small
@@ -117,39 +127,57 @@ static unsigned long pix(XImage *im, int x, int y)
  }
 
 static void check_properties(Display *d, Window win)
-{__unsafe { 
+{
+
     Atom at; int af; unsigned long ni, ba; unsigned char *__single data = ((unsigned char *__single)(NULL));
     Atom p = XInternAtom(d, "MW_TEST_PROP", False);
 
     /* WM_COMMAND holds the strings, not the argv pointer array. */
-    char *argv[] = { "prog", "-x", "a b" };
+    char *__null_terminated _Nullable argv[3];
+    argv[0] = MW_FORGE_PTR(char *__null_terminated, "prog");
+    argv[1] = MW_FORGE_PTR(char *__null_terminated, "-x");
+    argv[2] = MW_FORGE_PTR(char *__null_terminated, "a b");
     XSetCommand(d, win, argv, 3);
     XGetWindowProperty(d, win, XA_WM_COMMAND, 0, 100, False, XA_STRING,
                        &at, &af, &ni, &ba, &data);
-    CHECK(ni == 12 && data && mw_memcmp(data, "prog\0-x\0a b\0", 12) == 0);
+    CHECK(ni == 12 && data && bytes_eq(data, "prog\0-x\0a b\0", 12));
     XFree(data); data = NULL;
-    char **__single rargv = ((char **__single)(NULL)); int rargc = 0;
+    char **__single _Nullable rargv = NULL; int rargc = 0;
     CHECK(XGetCommand(d, win, &rargv, &rargc) && rargc == 3);
-    if (rargc == 3)
-        CHECK(!strcmp(((__typeof__(*(rargv)) *__unsafe_indexable)(rargv))[0], "prog") && !strcmp(((__typeof__(*(rargv)) *__unsafe_indexable)(rargv))[2], "a b"));
-    if (rargv) XFreeStringList(rargv);
+    if (rargc == 3 && rargv) {
+        char *a0 = *MW_AT(char *, rargv, 0);
+        char *a2 = *MW_AT(char *, rargv, 2);
+        CHECK(a0 && a2 &&
+              strcmp(MW_FORGE_PTR(const char *__null_terminated, a0), "prog") == 0 &&
+              strcmp(MW_FORGE_PTR(const char *__null_terminated, a2), "a b") == 0);
+    }
+    if (rargv) XFreeStringList(MW_FORGE_PTR(char **__null_terminated, rargv));
 
     /* A long WM_CLASS name used to overflow a 1 KiB stack buffer. */
     char longname[3000];
-    mw_memset(longname, 'n', sizeof longname - 1);
-    ((char *__unsafe_indexable)(longname))[sizeof longname - 1] = 0;
-    XClassHint ch = { longname, "Cls" }, rch = { NULL, NULL };
+    for (size_t i = 0; i < sizeof longname - 1; i++)
+        *MW_AT(char, longname, i) = 'n';
+    *MW_AT(char, longname, sizeof longname - 1) = 0;
+    XClassHint ch, rch;
+    memset(&ch, 0, sizeof ch);
+    memset(&rch, 0, sizeof rch);
+    ch.res_name = longname;
+    ch.res_class = MW_FORGE_PTR(char *, "Cls");
     XSetClassHint(d, win, &ch);
     CHECK(XGetClassHint(d, win, &rch));
-    CHECK(rch.res_name && strlen(rch.res_name) == sizeof longname - 1);
-    CHECK(rch.res_class && !strcmp(rch.res_class, "Cls"));
+    CHECK(rch.res_name &&
+          strlen(MW_FORGE_PTR(const char *__null_terminated, rch.res_name)) == sizeof longname - 1);
+    CHECK(rch.res_class &&
+          strcmp(MW_FORGE_PTR(const char *__null_terminated, rch.res_class), "Cls") == 0);
     XFree(rch.res_name); XFree(rch.res_class);
     /* Only one string, without its NUL: the class is empty. */
     XChangeProperty(d, win, XA_WM_CLASS, XA_STRING, 8, PropModeReplace,
                     (const unsigned char *)"only", 4);
     CHECK(XGetClassHint(d, win, &rch));
-    CHECK(rch.res_name && !strcmp(rch.res_name, "only"));
-    CHECK(rch.res_class && !strcmp(rch.res_class, ""));
+    CHECK(rch.res_name &&
+          strcmp(MW_FORGE_PTR(const char *__null_terminated, rch.res_name), "only") == 0);
+    CHECK(rch.res_class &&
+          strcmp(MW_FORGE_PTR(const char *__null_terminated, rch.res_class), "") == 0);
     XFree(rch.res_name); XFree(rch.res_class);
 
     /* long_length 0 probes the size: no data, the size in bytes_after. */
@@ -175,7 +203,7 @@ static void check_properties(Display *d, Window win)
                     (const unsigned char *)&l, 1);
     XGetWindowProperty(d, win, p, 0, 100, False, AnyPropertyType,
                        &at, &af, &ni, &ba, &data);
-    CHECK(af == 8 && ni == 5 && data && !mw_memcmp(data, "hello", 5));
+    CHECK(af == 8 && ni == 5 && data && bytes_eq(data, "hello", 5));
     XFree(data); data = NULL;
 
     /* delete only takes effect once everything has been read, and then
@@ -192,16 +220,17 @@ static void check_properties(Display *d, Window win)
     CHECK(!XCheckTypedWindowEvent(d, win, PropertyNotify, &ev));
     XGetWindowProperty(d, win, p, 1, 1, True, AnyPropertyType,
                        &at, &af, &ni, &ba, &data);
-    CHECK(ni == 4 && ba == 0 && data && !mw_memcmp(data, "efgh", 4));
+    CHECK(ni == 4 && ba == 0 && data && bytes_eq(data, "efgh", 4));
     XFree(data); data = NULL;
+    XPropertyEvent *pe = MW_FORGE_PTR(XPropertyEvent *, &ev);
     CHECK(XCheckTypedWindowEvent(d, win, PropertyNotify, &ev) &&
-          ev.xproperty.state == PropertyDelete);
+          pe->state == PropertyDelete);
     XGetWindowProperty(d, win, p, 0, 100, False, AnyPropertyType,
                        &at, &af, &ni, &ba, &data);
     CHECK(at == None && ni == 0);
     XFree(data);
     XSelectInput(d, win, 0);
- }}
+}
 
 static void check_text_apis(Display *d, Window win)
 {

@@ -15,6 +15,10 @@ int XFreeFontNames(char **__null_terminated list);
 int XFreeFontInfo(char **__null_terminated _Nullable names,
                   XFontStruct *__counted_by(actual_count) _Nullable free_info,
                   int actual_count);
+Status XGetCommand(Display *dpy, Window w,
+                   char **_Nullable *argv_return,
+                   int *argc_return);
+void XFreeStringList(char **__null_terminated _Nullable list);
 int XFreeFontPath(char **__null_terminated list);
 int XSync(Display *dpy, Bool discard);
 int XFreeExtensionList(char **__null_terminated _Nullable list);
