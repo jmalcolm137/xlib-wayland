@@ -13,6 +13,7 @@
  */
 
 #include "mw_safe.h"
+#include "internal.h"
 #include "trace.h"
 
 #pragma GCC visibility push(default)
@@ -53,13 +54,13 @@ struct _XRegion {
 #define MW_MAX(a, b) ((a) > (b) ? (a) : (b))
 
 /* Raw box/rectangle/scanline array accessors used by checked Region paths. */
-__unsafe static pixman_box32_t *box_at(pixman_box32_t *boxes, int i)
+static pixman_box32_t *box_at(pixman_box32_t *boxes, int i)
 {
-    return __unsafe_forge_single(pixman_box32_t *, &((pixman_box32_t *__unsafe_indexable)boxes)[i]);
+    return MW_AT(pixman_box32_t, boxes, i);
 }
-__unsafe static MwRegionBox *region_box_at(MwRegionBox *r, int i)
+static MwRegionBox *region_box_at(MwRegionBox *r, int i)
 {
-    return __unsafe_forge_single(MwRegionBox *, &((MwRegionBox *__unsafe_indexable)r)[i]);
+    return MW_AT(MwRegionBox, r, i);
 }
 
 /* ---------------------------------------------------------- pixman bridge */
@@ -70,10 +71,10 @@ __unsafe static MwRegionBox *region_box_at(MwRegionBox *r, int i)
  */
 /* Transfers a freshly computed pixman region struct into the Region object. */
 static void mw_store(Region r, pixman_region32_t *res)
-{__unsafe { 
+{
     pixman_region32_fini(&r->pix);
     r->pix = *res;
- }}
+}
 
 /*
  * Clip every rectangle of r to the signed 16-bit coordinate range and
@@ -884,7 +885,7 @@ typedef struct {
 
 /* Appends to the raw scanline point buffer. */
 static int mw_ptbuf_push(MwPtBuf *b, int x, int y)
-{__unsafe { 
+{
     if (b->n == b->cap) {
         size_t ncap = b->cap ? b->cap * 2 : 64;
         MwPt *__single np = ((MwPt *__single)(realloc(b->pts, ncap * sizeof *np)));
@@ -894,11 +895,12 @@ static int mw_ptbuf_push(MwPtBuf *b, int x, int y)
         b->pts = np;
         b->cap = ncap;
     }
-    ((MwPt *__unsafe_indexable)(b->pts))[b->n].x = x;
-    ((MwPt *__unsafe_indexable)(b->pts))[b->n].y = y;
+    MwPt *__single p = MW_AT(MwPt, b->pts, b->n);
+    p->x = x;
+    p->y = y;
     b->n++;
     return 1;
- }}
+}
 
 /* Scan-converts a raw polygon point array into a pixman region. */
 Region XPolygonRegion(XPoint *__counted_by(n) points, int n, int fill_rule)

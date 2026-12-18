@@ -21,7 +21,7 @@
    5 src/xlib/internal.h
    9 src/xlib/keymap.c
   14 src/xlib/mw_safe.h
-   7 src/xlib/region.c
+   3 src/xlib/region.c
    8 src/xlib/render.c
   15 src/xlib/resource.c
   17 src/xlib/safec.h
