@@ -12,6 +12,13 @@ Bool XrmQGetResource(XrmDatabase database, XrmNameList quark_name,
                      XrmClassList quark_class,
                      XrmRepresentation *_Nullable quark_type_return,
                      XrmValue *_Nullable value_return);
+Bool XrmQGetSearchList(XrmDatabase database, XrmNameList names,
+                       XrmClassList classes,
+                       XrmHashTable *list_return,
+                       int list_length);
+Bool XrmQGetSearchResource(XrmHashTable *list, XrmName name, XrmClass class,
+                           XrmRepresentation *type_return,
+                           XrmValue *value_return);
 void XrmStringToQuarkList(_Xconst char *__null_terminated _Nullable name,
                           XrmQuarkList quarks_return);
 void XrmStringToBindingQuarkList(_Xconst char *__null_terminated _Nullable name,

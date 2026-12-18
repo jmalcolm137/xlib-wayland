@@ -32,7 +32,7 @@ static void write_file(const char *path, const char *text)
  }
 
 static void check_xrm(void)
-{__unsafe { 
+{
     /* XrmQGetSearchList asks for a bigger array when its own is too small
      * (Xt grows it and retries), and the list then answers lookups. */
     XrmDatabase db = XrmGetStringDatabase("*Form.background: blue\n"
@@ -46,10 +46,10 @@ static void check_xrm(void)
     XrmValue v;
     CHECK(XrmQGetSearchResource(big, XrmStringToQuark("background"),
                                 XrmStringToQuark("Background"), &type, &v) &&
-          v.addr && !strcmp((char *)v.addr, "blue"));
+          v.addr && strcmp(MW_FORGE_PTR(const char *__null_terminated, v.addr), "blue") == 0);
     CHECK(XrmQGetSearchResource(big, XrmStringToQuark("foreground"),
                                 XrmStringToQuark("Foreground"), &type, &v) &&
-          v.addr && !strcmp((char *)v.addr, "green"));
+          v.addr && strcmp(MW_FORGE_PTR(const char *__null_terminated, v.addr), "green") == 0);
     CHECK(!XrmQGetSearchResource(big, XrmStringToQuark("font"),
                                  XrmStringToQuark("Font"), &type, &v));
     /* Many queries must not accumulate anything (LeakSanitizer checks). */
@@ -58,8 +58,9 @@ static void check_xrm(void)
     XrmDestroyDatabase(db);
 
     /* #include "file", relative to the including file's directory. */
-    const char *__single tmp = mw_cstr(mw_getenv("TMPDIR"));
-    if (!tmp || !*tmp) tmp = "/tmp";
+    const char *raw_tmp = mw_getenv("TMPDIR");
+    const char *__null_terminated tmp = (raw_tmp && *raw_tmp) ?
+        MW_FORGE_PTR(const char *__null_terminated, raw_tmp) : "/tmp";
     char dir[256];
     snprintf(dir, sizeof dir, "%s/mw-xrm-XXXXXX", tmp);
     if (mkdtemp(dir)) {
@@ -68,13 +69,16 @@ static void check_xrm(void)
         snprintf(b, sizeof b, "%s/base", dir);
         write_file(b, "XTerm*scrollBar: true\n");
         write_file(a, "#include \"base\"\nXTerm*saveLines: 500\n");
-        db = XrmGetFileDatabase(a);
-        char *__single t = mw_cstr(NULL);
+        char *__null_terminated _Nullable apath =
+            strdup(MW_FORGE_PTR(const char *__null_terminated, a));
+        db = apath ? XrmGetFileDatabase(apath) : NULL;
+        free(apath);
+        char *__single _Nullable t = NULL;
         CHECK(db && XrmGetResource(db, "xterm.vt100.scrollBar",
                                    "XTerm.VT100.ScrollBar", &t, &v) &&
-              !strcmp((char *)v.addr, "true"));
+              strcmp(MW_FORGE_PTR(const char *__null_terminated, v.addr), "true") == 0);
         CHECK(db && XrmGetResource(db, "xterm.saveLines", "XTerm.SaveLines",
-                                   &t, &v) && !strcmp((char *)v.addr, "500"));
+                                   &t, &v) && strcmp(MW_FORGE_PTR(const char *__null_terminated, v.addr), "500") == 0);
         if (db) XrmDestroyDatabase(db);
         unlink(a); unlink(b); rmdir(dir);
     }
@@ -86,10 +90,12 @@ static void check_xrm(void)
     CHECK(XStringToKeysym("Uxyz") == NoSymbol);
     CHECK(XStringToKeysym("U0007") == NoSymbol);       /* control: none */
     CHECK(XStringToKeysym("U0041") == XK_A);
-    const char *__single ks = mw_cstr(XKeysymToString(0x10020ac));
-    CHECK(ks && !strcmp(ks, "U20AC"));
-    CHECK(XKeysymToString(0x10020ac) == ks);         /* the same, stable */
- }}
+    char *__single _Nullable ksraw = XKeysymToString(0x10020ac);
+    const char *__null_terminated _Nullable ks = ksraw ?
+        MW_FORGE_PTR(const char *__null_terminated, ksraw) : NULL;
+    CHECK(ks && strcmp(ks, "U20AC") == 0);
+    CHECK(ks && XKeysymToString(0x10020ac) == ksraw); /* the same, stable */
+}
 
 /* ------------------------------------------------ display-dependent checks */
 
@@ -99,11 +105,11 @@ static Bool any_event(Display *d, XEvent *e, XPointer a)
  }
 
 static void drain(Display *d)
-{__unsafe { 
+{
     XEvent ev;
     XSync(d, False);
     while (XCheckIfEvent(d, &ev, any_event, NULL)) {}
- }}
+}
 
 static unsigned long pix(XImage *im, int x, int y)
 {
