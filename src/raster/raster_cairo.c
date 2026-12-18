@@ -1029,7 +1029,7 @@ static void copy_rop(MwCanvas *dst, MwSurface *src, int sx, int sy,
  * Cairo snapshot paths. */
 void mw_canvas_copy(MwCanvas *dst, MwSurface *src, int sx, int sy,
                     int dx, int dy, int w, int h)
-{__unsafe { 
+{
     if (!dst || !src || w <= 0 || h <= 0) return;
     if (canvas_uses_rop(dst)) { copy_rop(dst, src, sx, sy, dx, dy, w, h); return; }
 
@@ -1056,22 +1056,41 @@ void mw_canvas_copy(MwCanvas *dst, MwSurface *src, int sx, int sy,
             if (sy + y0 + ch > src->h) ch = src->h - (sy + y0);
             if (cw > 0 && ch > 0) {
                 cairo_surface_flush(src->cs);
-                unsigned char *__single base = ((unsigned char *__single)((unsigned char *)src->data));
+                unsigned char *__single base =
+                    MW_FORGE_PTR(unsigned char *, src->data);
                 int stride = src->stride;
                 int psx = (sx + x0) * ssc, psy = (sy + y0) * ssc;
                 int pdx = (dx + x0) * ssc, pdy = (dy + y0) * ssc;
                 int pcw = cw * ssc, pch = ch * ssc;
                 size_t row_bytes = (size_t)pcw * 4;
                 if (pdy > psy) {
-                    for (int row = pch - 1; row >= 0; row--)
-                        memmove(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(base)) + ((size_t)(pdy + row) * stride)))))) + ((size_t)pdx * 4)))),
-                                ((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(base)) + ((size_t)(psy + row) * stride)))))) + ((size_t)psx * 4)))),
-                                row_bytes);
+                    for (int row = pch - 1; row >= 0; row--) {
+                        unsigned char *__single dp =
+                            MW_FORGE_PTR(unsigned char *,
+                                (uintptr_t)base +
+                                (size_t)(pdy + row) * (size_t)stride +
+                                (size_t)pdx * 4);
+                        unsigned char *__single sp =
+                            MW_FORGE_PTR(unsigned char *,
+                                (uintptr_t)base +
+                                (size_t)(psy + row) * (size_t)stride +
+                                (size_t)psx * 4);
+                        memmove(dp, sp, row_bytes);
+                    }
                 } else {
-                    for (int row = 0; row < pch; row++)
-                        memmove(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(base)) + ((size_t)(pdy + row) * stride)))))) + ((size_t)pdx * 4)))),
-                                ((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(base)) + ((size_t)(psy + row) * stride)))))) + ((size_t)psx * 4)))),
-                                row_bytes);
+                    for (int row = 0; row < pch; row++) {
+                        unsigned char *__single dp =
+                            MW_FORGE_PTR(unsigned char *,
+                                (uintptr_t)base +
+                                (size_t)(pdy + row) * (size_t)stride +
+                                (size_t)pdx * 4);
+                        unsigned char *__single sp =
+                            MW_FORGE_PTR(unsigned char *,
+                                (uintptr_t)base +
+                                (size_t)(psy + row) * (size_t)stride +
+                                (size_t)psx * 4);
+                        memmove(dp, sp, row_bytes);
+                    }
                 }
                 cairo_surface_mark_dirty(src->cs);
             }
@@ -1110,7 +1129,7 @@ void mw_canvas_copy(MwCanvas *dst, MwSurface *src, int sx, int sy,
     cairo_set_operator(dst->cr, CAIRO_OPERATOR_SOURCE);
     cairo_paint(dst->cr);
     cairo_restore(dst->cr);
- }}
+}
 
 void mw_canvas_put_image(MwCanvas *c, MwSurface *img, int dx, int dy,
                          int sx, int sy, int w, int h)
