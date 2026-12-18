@@ -518,7 +518,7 @@ void mw_set_line(MwCanvas *c, int width, int line_style, int cap, int join,
                  int dash_offset,
                  const char *__counted_by_or_null(ndash) _Nullable dashes,
                  int ndash)
-{__unsafe { 
+{
     c->lw = width > 0 ? width : 1;
     cairo_set_line_width(c->cr, width > 0 ? width : 1.0);
     c->thin = width <= 0;
@@ -546,20 +546,28 @@ void mw_set_line(MwCanvas *c, int width, int line_style, int cap, int join,
         && dashes && ndash > 0) {
         int n = ndash;
         double stack_d[16];
-        double *__single d = ((double *__single)(n <= 16 ? stack_d : calloc((size_t)n, sizeof(double))));
+        double *__single _Nullable d = NULL;
+        if (n <= 16)
+            d = MW_AT(double, stack_d, 0);
+        else
+            d = calloc((size_t)n, sizeof(double));
         if (d) {
             double total = 0, off = dash_offset;
-            for (int i = 0; i < n; i++) { ((double *__unsafe_indexable)(d))[i] = (unsigned char)((const char *__unsafe_indexable)(dashes))[i]; total += ((double *__unsafe_indexable)(d))[i]; }
+            for (int i = 0; i < n; i++) {
+                double v = (double)(unsigned char)*MW_AT(const char, dashes, (size_t)i);
+                *MW_AT(double, d, (size_t)i) = v;
+                total += v;
+            }
             /* A thin line's path starts half a pixel before its first point
              * (see thin_subpath), so the pattern starts half a pixel early. */
             if (width <= 0 && total > 0) off = fmod(off - 0.5 + total, total);
             cairo_set_dash(c->cr, d, n, off);
-            if (d != stack_d) free(d);
+            if (n > 16) free(d);
         }
     } else {
         cairo_set_dash(c->cr, NULL, 0, 0);
     }
- }}
+}
 
 void mw_set_fill(MwCanvas *c, int fill_style, int fill_rule, int arc_mode)
 {
@@ -1262,11 +1270,11 @@ static FcPattern *font_match(FcPattern *pat)
  * (Casting FT_Done_Face itself calls it through the wrong type.) */
 /* FreeType face user-data destructor callback. */
 static void ft_face_destroy(void *face)
-{__unsafe { 
+{
     pthread_mutex_lock(&g_ft_lock);
-    FT_Done_Face(face);
+    FT_Done_Face(MW_FORGE_PTR(FT_Face, face));
     pthread_mutex_unlock(&g_ft_lock);
- }}
+}
 
 /* Builds a raster font from FreeType/Fontconfig/Cairo legacy handles and raw
  * metric tables. */
@@ -1463,9 +1471,9 @@ int mw_font_char_index(const MwFont *f, unsigned int ch)
 
 /* Exposes the internal FreeType face pointer through the public void * ABI. */
 void *_Nullable mw_font_ft_face(const MwFont *f)
-{__unsafe {
-    return f ? (void *)f->ft_m : NULL;
- }}
+{
+    return f ? MW_FORGE_PTR(XPointer, f->ft_m) : NULL;
+}
 
 /* Loads FreeType glyph metrics and caches the advance in wcache. */
 void mw_font_char_metrics(const MwFont *f, unsigned int ch,

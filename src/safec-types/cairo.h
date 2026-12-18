@@ -14,4 +14,7 @@ cairo_surface_t *cairo_image_surface_create_for_data(
 cairo_rectangle_list_t *_Nullable
 cairo_copy_clip_rectangle_list(cairo_t *cr);
 void cairo_rectangle_list_destroy(cairo_rectangle_list_t *_Nullable list);
+void cairo_set_dash(cairo_t *cr,
+                    const double *__counted_by_or_null(num_dashes) dashes,
+                    int num_dashes, double offset);
 #endif
