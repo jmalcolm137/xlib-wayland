@@ -255,19 +255,20 @@ char **XListFontsWithInfo(Display *d, _Xconst char *pattern, int maxnames,
 
 /* XFontProp arrays are raw Xlib property pointers without a Safe C count. */
 Bool XGetFontProperty(XFontStruct *fs, Atom atom, unsigned long *value)
-{__unsafe { 
+{
     if (!fs) return False;
     if (fs->properties && fs->n_properties > 0) {
         for (int i = 0; i < fs->n_properties; i++) {
-            if (((XFontProp *__unsafe_indexable)(fs->properties))[i].name == atom) {
-                if (value) *value = ((XFontProp *__unsafe_indexable)(fs->properties))[i].card32;
+            XFontProp *p = MW_AT(XFontProp, fs->properties, i);
+            if (p->name == atom) {
+                if (value) *value = p->card32;
                 return True;
             }
         }
     }
     if (value) *value = 0;
     return False;
- }}
+}
 
 /* --------------------------------------------------------------- metrics */
 
@@ -305,11 +306,11 @@ int XTextWidth16(XFontStruct *fs, _Xconst XChar2b *__counted_by_or_null(n) s,
  * over the run, width the sum of the advances. */
 /* Per-character bounds lookup into the legacy per_char array. */
 static XCharStruct *char_info(XFontStruct *fs, unsigned int c)
-{__unsafe { 
+{
     if (fs->per_char && c >= fs->min_char_or_byte2 && c <= fs->max_char_or_byte2)
-        return ((XCharStruct *)mw_forge(&((XCharStruct *__unsafe_indexable)(fs->per_char))[c - fs->min_char_or_byte2]));
+        return MW_AT(XCharStruct, fs->per_char, c - fs->min_char_or_byte2);
     return &fs->max_bounds;
- }}
+}
 
 /* Computes aggregate extents over a character run using per_char cells. */
 static void run_extents(XFontStruct *fs,
