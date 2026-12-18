@@ -26,6 +26,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include <sys/mman.h>
+#include <sys/stat.h>
 #include <spawn.h>
 #include <unistd.h>
 
@@ -74,7 +75,7 @@ __unsafe static inline char *_Nullable mw_getenv(const char *s)
  * buffer contracts; keep both updates here and optionally copy the prior
  * value before replacing it. */
 __unsafe static inline char *__null_terminated _Nullable
-mw_env_update(const char *name, const char *val, int save)
+mw_env_update(const char *name _Noescape, const char *val _Noescape, int save)
 {
     char *copy = NULL;
     if (save) {
@@ -96,6 +97,15 @@ __unsafe static inline void *mw_shm_map(int op, void *_Nullable addr,
         return NULL;
     }
     return mmap(addr, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+}
+
+/* mkdir is a raw filesystem syscall boundary; keep its path-count contract
+ * here while callers retain checked buffers. */
+__unsafe static inline int mw_mkdir(char *__counted_by(n) path, size_t n,
+                                    mode_t mode)
+{
+    (void)n;
+    return mkdir(path, mode);
 }
 
 /* posix_spawnp needs the mutable process environment and an access-size

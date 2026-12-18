@@ -1322,7 +1322,7 @@ FcBool XftFontInfoEqual(_Xconst XftFontInfo *a, _Xconst XftFontInfo *b)
     return FcPatternEqual(a->pattern, b->pattern);
  }
 
-XftFont *_Nullable XftFontOpenInfo(Display *dpy, FcPattern *pattern, XftFontInfo *fi)
+XftFont *_Nullable XftFontOpenInfo(Display *dpy, FcPattern *_Nullable pattern, XftFontInfo *fi)
 { 
     if (pattern)
         return XftFontOpenPattern(dpy, pattern);

@@ -19,14 +19,6 @@
 #include <sys/stat.h>
 #include <sys/socket.h>
 
-/* mkdir/getsockopt are plain syscall boundaries whose libc declarations are
- * not annotated for Safe C; keep the calls in these small wrappers. */
-__unsafe static int fd_mkdir(char *__counted_by(n) path, size_t n, mode_t mode)
-{
-    (void)n;
-    return mkdir(path, mode);
-}
-
 /* Wait for one descriptor through the shared checked-count poll boundary. */
 static int fd_poll(int fd, short events, int timeout_ms)
 {
@@ -145,7 +137,7 @@ bool mw_runtime_dir(char *__counted_by(n) buf, size_t n)
     if (rt && *rt) w = snprintf(buf, n, "%s/xlib-wayland", rt);
     else           w = snprintf(buf, n, "/tmp/xlib-wayland-%u", (unsigned)getuid());
     if (w < 0 || (size_t)w >= n) return false;
-    (void)fd_mkdir(buf, n, 0700);
+    (void)mw_mkdir(buf, n, 0700);
     struct stat st;
     if (lstat(buf, &st) != 0 || !S_ISDIR(st.st_mode) ||
         st.st_uid != getuid() || (st.st_mode & 077) != 0)

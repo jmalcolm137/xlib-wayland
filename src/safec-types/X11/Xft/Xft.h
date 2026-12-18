@@ -142,6 +142,7 @@ FcFontSet *_Nullable XftListFonts(Display *dpy, int screen, ...);
 FT_Face _Nullable XftLockFace(XftFont *pub);
 XftFontInfo *_Nullable XftFontInfoCreate(Display *dpy,
                                          _Xconst FcPattern *pattern);
-XftFont *_Nullable XftFontOpenInfo(Display *dpy, FcPattern *pattern,
+XftFont *_Nullable XftFontOpenInfo(Display *dpy,
+                                   FcPattern *_Nullable pattern,
                                    XftFontInfo *fi);
 #endif

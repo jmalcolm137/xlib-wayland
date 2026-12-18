@@ -1,6 +1,5 @@
-   1 src/xlib/fdio.c
    1 src/xlib/mw_poll.h
-  19 src/xlib/mw_safe.h
+  20 src/xlib/mw_safe.h
   17 src/xlib/safec.h
    1 src/xlib/util.c
    1 src/xlib/xresources.c
@@ -10,7 +9,6 @@
    6 tests/test_conformance_input_draw.c
    3 tests/test_conformance_render_xim.c
    5 tests/test_conformance_x11_core.c
-   3 tests/test_xcursor_xft.c
    1 tests/test_xutil.c
    2 tools/hc.h
    4 tools/hc_capture.c

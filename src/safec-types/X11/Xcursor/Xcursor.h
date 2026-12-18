@@ -209,8 +209,8 @@ XcursorCursors *_Nullable XcursorShapeLoadCursors(Display *dpy, unsigned int sha
 
 Cursor XcursorTryShapeCursor(Display *dpy, Font source_font, Font mask_font,
                              unsigned int source_char, unsigned int mask_char,
-                             XColor _Xconst *foreground,
-                             XColor _Xconst *background);
+                             XColor _Xconst *_Nullable foreground,
+                             XColor _Xconst *_Nullable background);
 void XcursorNoticeCreateBitmap(Display *dpy, Pixmap pid,
                                unsigned int width, unsigned int height);
 void XcursorNoticePutBitmap(Display *dpy, Drawable draw, XImage *image);

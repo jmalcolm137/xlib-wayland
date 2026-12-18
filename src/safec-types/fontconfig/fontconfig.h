@@ -21,6 +21,7 @@ FcBool FcPatternAddInteger(FcPattern *p, const char *__null_terminated object,
                            int i);
 FcBool FcPatternAddString(FcPattern *p, const char *__null_terminated object,
                           const FcChar8 *__null_terminated s);
+void FcFontSetDestroy(FcFontSet *s);
 FcPattern *FcPatternCreate(void);
 void FcPatternDestroy(FcPattern *p);
 FcPattern *_Nullable FcPatternDuplicate(const FcPattern *p);

@@ -6,6 +6,7 @@
 #include "mw_safe.h"
 #include <X11/Xlib.h>
 #include <X11/Xcursor/Xcursor.h>
+#include <fontconfig/fontconfig.h>
 #include <X11/Xft/Xft.h>
 #include <X11/cursorfont.h>
 
@@ -29,7 +30,8 @@ static XcursorImage *_Nullable make_image(int dim, XcursorPixel fill, int delay)
     return im;
  }
 
-static void write_file(const char *path, const unsigned char *buf, size_t n)
+static void write_file(const char *__null_terminated path _Noescape,
+                       const unsigned char *buf, size_t n)
 {
 
     FILE *__single f = ((FILE *__single)(fopen(path, "wb")));
@@ -38,7 +40,8 @@ static void write_file(const char *path, const unsigned char *buf, size_t n)
     fclose(f);
  }
 
-static unsigned char *__counted_by_or_null(*n) _Nullable read_file(const char *path, size_t *n)
+static unsigned char *__counted_by_or_null(*n) _Nullable
+read_file(const char *__null_terminated path _Noescape, size_t *n)
 {
     FILE *__single f = ((FILE *__single)(fopen(path, "rb")));
     if (!f) return NULL;
@@ -49,77 +52,98 @@ static unsigned char *__counted_by_or_null(*n) _Nullable read_file(const char *p
     return buf;
  }
 
-static void put32(unsigned char *__bidi_indexable p, unsigned v)
+static void put32(unsigned char *p, unsigned v)
 {
-    p[0] = (unsigned char)v;
-    p[1] = (unsigned char)(v >> 8);
-    p[2] = (unsigned char)(v >> 16);
-    p[3] = (unsigned char)(v >> 24);
- }
+    *MW_AT(unsigned char, p, 0) = (unsigned char)v;
+    *MW_AT(unsigned char, p, 1) = (unsigned char)(v >> 8);
+    *MW_AT(unsigned char, p, 2) = (unsigned char)(v >> 16);
+    *MW_AT(unsigned char, p, 3) = (unsigned char)(v >> 24);
+}
 
-static void xcursor_files(const char *dir, char *cursor_path, size_t cplen)
-{__unsafe { 
-    snprintf(cursor_path, cplen, "%s/two-sizes", dir);
+static void xcursor_files(const char *__null_terminated dir _Noescape,
+                          char *__counted_by(cplen) cursor_path, size_t cplen)
+{
+    char cpath[512];
+    snprintf(cpath, sizeof cpath, "%s/two-sizes", dir);
+    snprintf(cursor_path, cplen, "%s", cpath);
+    char *__null_terminated cpath_s = strdup(cpath);
 
     /* Sizes 16 (one frame) and 24 (two frames), plus a comment. */
-    XcursorImages *__single images = ((XcursorImages *__single)(XcursorImagesCreate(3)));
+    XcursorImages *__single _Nullable images = XcursorImagesCreate(3);
     CHECK(images && images->nimage == 0);
-    if (!images) return;
-    images->nimage = images->nimage + 1, images->images = images->images;
-    ((XcursorImage * *__unsafe_indexable)(images->images))[images->nimage - 1] = make_image(16, 0xff112233u, 0);
-    images->nimage = images->nimage + 1, images->images = images->images;
-    ((XcursorImage * *__unsafe_indexable)(images->images))[images->nimage - 1] = make_image(24, 0xff445566u, 50);
-    images->nimage = images->nimage + 1, images->images = images->images;
-    ((XcursorImage * *__unsafe_indexable)(images->images))[images->nimage - 1] = make_image(24, 0x80778899u, 60);
+    if (!images || !images->images) { free(cpath_s); return; }
+    XcursorImage *__single _Nullable im0 = make_image(16, 0xff112233u, 0);
+    XcursorImage *__single _Nullable im1 = make_image(24, 0xff445566u, 50);
+    XcursorImage *__single _Nullable im2 = make_image(24, 0x80778899u, 60);
+    if (!im0 || !im1 || !im2) {
+        XcursorImageDestroy(im0); XcursorImageDestroy(im1);
+        XcursorImageDestroy(im2); XcursorImagesDestroy(images);
+        free(cpath_s);
+        return;
+    }
+    *MW_AT(XcursorImage *, images->images, 0) = im0;
+    *MW_AT(XcursorImage *, images->images, 1) = im1;
+    *MW_AT(XcursorImage *, images->images, 2) = im2;
+    _Set(images->images, images->nimage, images->images, 3);
     XcursorImagesSetName(images, "two-sizes");
     CHECK(images->name && !strcmp(images->name, "two-sizes"));
-    XcursorComments *__single comments = ((XcursorComments *__single)(XcursorCommentsCreate(1)));
-    XcursorComment *__single c = ((XcursorComment *__single)(XcursorCommentCreate(XCURSOR_COMMENT_OTHER, 5)));
+    XcursorComments *__single _Nullable comments = XcursorCommentsCreate(1);
+    XcursorComment *__single _Nullable c =
+        XcursorCommentCreate(XCURSOR_COMMENT_OTHER, 5);
     CHECK(comments && c);
-    if (comments && c) {
-        mw_memcpy(c->comment, "hello", 6);
-        int nc = comments->ncomment;
-        comments->ncomment = nc + 1, comments->comments = comments->comments;
-        ((XcursorComment * *__unsafe_indexable)(comments->comments))[nc] = c;
+    if (comments && c && c->comment && comments->comments) {
+        static const char hello[] = "hello";
+        for (size_t i = 0; i < 6; i++)
+            *MW_AT(char, c->comment, i) = hello[i];
+        *MW_AT(XcursorComment *, comments->comments, 0) = c;
+        _Set(comments->comments, comments->ncomment, comments->comments, 1);
     }
-    CHECK(XcursorFilenameSave(cursor_path, comments, images));
+    CHECK(XcursorFilenameSave(cpath_s, comments, images));
     XcursorCommentsDestroy(comments);
     XcursorImagesDestroy(images);
 
-    XcursorImages *__single got = ((XcursorImages *__single)(XcursorFilenameLoadImages(cursor_path, 22)));
+    XcursorImages *__single _Nullable got =
+        XcursorFilenameLoadImages(cpath_s, 22);
     CHECK(got && got->nimage == 2);
-    if (got && got->nimage == 2) {
+    if (got && got->nimage == 2 && got->images) {
         CHECK(got->images[0]->size == 24 && got->images[0]->width == 24 &&
               got->images[0]->height == 24);
         CHECK(got->images[0]->xhot == 12 && got->images[0]->yhot == 1);
-        CHECK(((__typeof__(*(got->images)) *__unsafe_indexable)(got->images))[0]->delay == 50 && ((__typeof__(*(got->images)) *__unsafe_indexable)(got->images))[1]->delay == 60);
-        CHECK(got->images[0]->pixels[0] == 0xff445566u &&
-              ((__typeof__(*(((__typeof__(*(got->images)) *__unsafe_indexable)(got->images))[1]->pixels)) *__unsafe_indexable)(((__typeof__(*(got->images)) *__unsafe_indexable)(got->images))[1]->pixels))[24 * 24 - 1] == 0x80778899u);
+        CHECK(got->images[0]->delay == 50 && got->images[1]->delay == 60);
+        CHECK(got->images[0]->pixels &&
+              got->images[0]->pixels[0] == 0xff445566u &&
+              got->images[1]->pixels &&
+              got->images[1]->pixels[24 * 24 - 1] == 0x80778899u);
     }
     XcursorImagesDestroy(got);
 
     /* Ties go to the first size in the file; 20 is 4 from both. */
-    XcursorImage *__single one = ((XcursorImage *__single)(XcursorFilenameLoadImage(cursor_path, 20)));
-    CHECK(one && one->size == 16 && ((__typeof__(*(one->pixels)) *__unsafe_indexable)(one->pixels))[5] == 0xff112233u);
+    XcursorImage *__single _Nullable one =
+        XcursorFilenameLoadImage(cpath_s, 20);
+    CHECK(one && one->size == 16 && one->pixels &&
+          one->pixels[5] == 0xff112233u);
     XcursorImageDestroy(one);
-    one = XcursorFilenameLoadImage(cursor_path, 100);
+    one = XcursorFilenameLoadImage(cpath_s, 100);
     CHECK(one && one->size == 24);
     XcursorImageDestroy(one);
 
-    FILE *__single f = ((FILE *__single)(fopen(cursor_path, "rb")));
+    FILE *__single f = fopen(cpath, "rb");
     got = f ? XcursorFileLoadImages(f, 1) : NULL;
-    CHECK(got && got->nimage == 1 && got->images[0]->width == 16);
+    CHECK(got && got->nimage == 1 && got->images &&
+          got->images[0]->width == 16);
     XcursorImagesDestroy(got);
     if (f) fclose(f);
 
-    got = XcursorFilenameLoadAllImages(cursor_path);
+    got = XcursorFilenameLoadAllImages(cpath_s);
     CHECK(got && got->nimage == 3);
     XcursorImagesDestroy(got);
 
-    XcursorComments *__single cs = ((XcursorComments *__single)(NULL));
-    XcursorImages *__single is = ((XcursorImages *__single)(NULL));
-    CHECK(XcursorFilenameLoad(cursor_path, &cs, &is));
-    CHECK(cs && cs->ncomment == 1 && !strcmp(cs->comments[0]->comment, "hello") &&
+    XcursorComments *__single _Nullable cs = NULL;
+    XcursorImages *__single _Nullable is = NULL;
+    CHECK(XcursorFilenameLoad(cpath_s, &cs, &is));
+    CHECK(cs && cs->ncomment == 1 && cs->comments &&
+          cs->comments[0]->comment &&
+          !strcmp(cs->comments[0]->comment, "hello") &&
           cs->comments[0]->comment_type == XCURSOR_COMMENT_OTHER);
     CHECK(is && is->nimage == 3);
     XcursorCommentsDestroy(cs);
@@ -127,63 +151,76 @@ static void xcursor_files(const char *dir, char *cursor_path, size_t cplen)
 
     /* Malformed files are rejected, not over-read. */
     size_t n = 0;
-    unsigned char *__single buf = ((unsigned char *__single)(read_file(cursor_path, &n)));
+    unsigned char *__single _Nullable buf = read_file(cpath, &n);
     CHECK(buf && n > 64);
     if (buf && n > 64) {
         char bad[512];
         snprintf(bad, sizeof bad, "%s/bad", dir);
+        char *__null_terminated bad_s = strdup(bad);
         write_file(bad, buf, n - 7);                  /* truncated pixels */
-        CHECK(XcursorFilenameLoadAllImages(bad) == NULL);
-        CHECK(XcursorFilenameLoadImages(bad, 22) == NULL);
+        CHECK(XcursorFilenameLoadAllImages(bad_s) == NULL);
+        CHECK(XcursorFilenameLoadImages(bad_s, 22) == NULL);
 
-        unsigned char *__single m = ((unsigned char *__single)(malloc(n)));
-        mw_memcpy(m, buf, n);
-        put32(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(m)) + (12)))), 0x7fffffffu);                   /* absurd ntoc */
-        write_file(bad, m, n);
-        CHECK(XcursorFilenameLoadAllImages(bad) == NULL);
+        unsigned char *__single m = MW_FORGE_PTR(unsigned char *, malloc(n));
+        if (m) {
+            for (size_t k = 0; k < n; k++)
+                *MW_AT(unsigned char, m, k) = *MW_AT(const unsigned char, buf, k);
+            put32(MW_AT(unsigned char, m, 12), 0x7fffffffu); /* absurd ntoc */
+            write_file(bad, m, n);
+            CHECK(XcursorFilenameLoadAllImages(bad_s) == NULL);
 
-        /* The first table entry is the comment, the second the 16px image:
-         * point its xhot past the width. */
-        mw_memcpy(m, buf, n);
-        unsigned pos = (unsigned)((unsigned char *__unsafe_indexable)(m))[16 + 12 + 8] | (unsigned)((unsigned char *__unsafe_indexable)(m))[16 + 12 + 9] << 8;
-        put32(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(m)) + (pos)))))) + (24)))), 17);
-        write_file(bad, m, n);
-        CHECK(XcursorFilenameLoadImage(bad, 16) == NULL);
+            /* The first table entry is the comment, the second the 16px image:
+             * point its xhot past the width. */
+            for (size_t k = 0; k < n; k++)
+                *MW_AT(unsigned char, m, k) = *MW_AT(const unsigned char, buf, k);
+            unsigned pos = (unsigned)*MW_AT(const unsigned char, m, 36) |
+                           ((unsigned)*MW_AT(const unsigned char, m, 37) << 8);
+            put32(MW_AT(unsigned char, m, (size_t)pos + 24), 17);
+            write_file(bad, m, n);
+            CHECK(XcursorFilenameLoadImage(bad_s, 16) == NULL);
 
-        mw_memcpy(m, buf, n);
-        put32(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(m)) + (16)))))) + (12)))))) + (8)))), 0x00ffffffu);          /* chunk past EOF */
-        write_file(bad, m, n);
-        CHECK(XcursorFilenameLoadImage(bad, 16) == NULL);
+            for (size_t k = 0; k < n; k++)
+                *MW_AT(unsigned char, m, k) = *MW_AT(const unsigned char, buf, k);
+            put32(MW_AT(unsigned char, m, 36), 0x00ffffffu); /* chunk past EOF */
+            write_file(bad, m, n);
+            CHECK(XcursorFilenameLoadImage(bad_s, 16) == NULL);
 
-        ((unsigned char *__unsafe_indexable)(m))[0] = 'Y';                                   /* bad magic */
-        write_file(bad, m, n);
-        CHECK(XcursorFilenameLoadImage(bad, 16) == NULL);
-        free(m);
+            *MW_AT(unsigned char, m, 0) = 'Y';               /* bad magic */
+            write_file(bad, m, n);
+            CHECK(XcursorFilenameLoadImage(bad_s, 16) == NULL);
+            free(m);
+        }
         unlink(bad);
+        free(bad_s);
     }
     free(buf);
 
     /* Theme lookup: t1 has no "foo" but inherits t2, which does. */
     char path[512], icons[256];
     snprintf(icons, sizeof icons, "%s/icons", dir);
-    mkdir(icons, 0700);
-    snprintf(path, sizeof path, "%s/t1", icons); mkdir(path, 0700);
-    snprintf(path, sizeof path, "%s/t2", icons); mkdir(path, 0700);
-    snprintf(path, sizeof path, "%s/t2/cursors", icons); mkdir(path, 0700);
+    mw_mkdir(icons, sizeof icons, 0700);
+    snprintf(path, sizeof path, "%s/t1", icons);
+    mw_mkdir(path, sizeof path, 0700);
+    snprintf(path, sizeof path, "%s/t2", icons);
+    mw_mkdir(path, sizeof path, 0700);
+    snprintf(path, sizeof path, "%s/t2/cursors", icons);
+    mw_mkdir(path, sizeof path, 0700);
     snprintf(path, sizeof path, "%s/t1/index.theme", icons);
-    const char *__single idx = mw_cstr("[Icon Theme]\nName=t1\nInherits = t1,t2\n");
+    static const char idx[] = "[Icon Theme]\nName=t1\nInherits = t1,t2\n";
     write_file(path, (const unsigned char *)idx, strlen(idx));
     char foo[512];
     snprintf(foo, sizeof foo, "%s/t2/cursors/foo", icons);
-    f = fopen(cursor_path, "rb");
+    char *__null_terminated foo_s = strdup(foo);
+    f = fopen(cpath, "rb");
     got = f ? XcursorFileLoadAllImages(f) : NULL;
     if (f) fclose(f);
-    CHECK(got && XcursorFilenameSaveImages(foo, got));
+    CHECK(got && XcursorFilenameSaveImages(foo_s, got));
     XcursorImagesDestroy(got);
+    free(foo_s);
 
     char env[600];
     snprintf(env, sizeof env, "/nonexistent:%s", icons);
-    setenv("XCURSOR_PATH", env, 1);
+    (void)mw_env_update("XCURSOR_PATH", env, 0);
     CHECK(!strcmp(XcursorLibraryPath(), env));
     got = XcursorLibraryLoadImages("foo", "t1", 24);
     CHECK(got && got->nimage == 2 && got->name && !strcmp(got->name, "foo"));
@@ -201,10 +238,10 @@ static void xcursor_files(const char *dir, char *cursor_path, size_t cplen)
     snprintf(path, sizeof path, "%s/t2", icons); rmdir(path);
     snprintf(path, sizeof path, "%s/t1", icons); rmdir(path);
     rmdir(icons);
- }}
-
+    free(cpath_s);
+}
 static void xlfd_checks(void)
-{__unsafe { 
+{
     FcPattern *__single p = ((FcPattern *__single)(XftXlfdParse("-misc-fixed-medium-r-normal--13-120-75-75-c-70-iso8859-1",
                                 False, False)));
     CHECK(p != NULL);
@@ -212,10 +249,14 @@ static void xlfd_checks(void)
         FcChar8 *__single s = ((FcChar8 *__single)(NULL));
         int i = -1;
         double dv = 0;
-        CHECK(FcPatternGetString(p, FC_FAMILY, 0, &s) == FcResultMatch &&
-              !strcmp((char *)s, "fixed"));
-        CHECK(FcPatternGetString(p, FC_FOUNDRY, 0, &s) == FcResultMatch &&
-              !strcmp((char *)s, "misc"));
+        FcResult fr = FcPatternGetString(p, FC_FAMILY, 0, &s);
+        CHECK(fr == FcResultMatch);
+        CHECK(s && !strcmp(MW_FORGE_PTR(const char *__null_terminated, s),
+                           "fixed"));
+        fr = FcPatternGetString(p, FC_FOUNDRY, 0, &s);
+        CHECK(fr == FcResultMatch);
+        CHECK(s && !strcmp(MW_FORGE_PTR(const char *__null_terminated, s),
+                           "misc"));
         CHECK(FcPatternGetInteger(p, FC_WEIGHT, 0, &i) == FcResultMatch &&
               i == FC_WEIGHT_MEDIUM);
         CHECK(FcPatternGetInteger(p, FC_SLANT, 0, &i) == FcResultMatch &&
@@ -233,7 +274,8 @@ static void xlfd_checks(void)
     if (p) {
         FcChar8 *__single s = ((FcChar8 *__single)(NULL));
         int i = -1;
-        CHECK(FcPatternGetString(p, FC_FOUNDRY, 0, &s) == FcResultNoMatch);
+        FcResult fr = FcPatternGetString(p, FC_FOUNDRY, 0, &s);
+        CHECK(fr == FcResultNoMatch);
         CHECK(FcPatternGetInteger(p, FC_WEIGHT, 0, &i) == FcResultMatch &&
               i == FC_WEIGHT_BOLD);
         CHECK(FcPatternGetInteger(p, FC_SLANT, 0, &i) == FcResultMatch &&
@@ -245,7 +287,7 @@ static void xlfd_checks(void)
     CHECK(XftXlfdParse("-a-b-c-d-e-f-0-0-0-0-p-0-x-y-z", False, False) == NULL);
     CHECK(XftXlfdParse("-a-b-c-d-e--0-0-0-0-p-0-iso8859-1", True, False) == NULL);
     CHECK(XftGetVersion() == XftVersion);
- }}
+}
 
 static int ink_pixels(Display *d, Drawable dr, int w, int h)
 {
@@ -262,39 +304,44 @@ static int ink_pixels(Display *d, Drawable dr, int w, int h)
  }
 
 int main(void)
-{__unsafe { 
+{
     char dir[256];
     snprintf(dir, sizeof dir, "%s/xcurXXXXXX", mw_tmpdir());
-    char *__single tmp = mw_cstr(mkdtemp(dir));
+    char *__single _Nullable tmp_raw = mkdtemp(dir);
+    char *__null_terminated _Nullable tmp = tmp_raw ?
+        MW_FORGE_PTR(char *__null_terminated, tmp_raw) : NULL;
     CHECK(tmp != NULL);
     char cursor_path[512] = "";
     if (tmp) xcursor_files(tmp, cursor_path, sizeof cursor_path);
+    char *__null_terminated cpath = strdup(cursor_path);
     xlfd_checks();
 
     Display *__single d = ((Display *__single)(XOpenDisplay(NULL)));
     if (!d) {
         if (tmp) { unlink(cursor_path); rmdir(tmp); }
+        free(cpath);
         return mw_no_display();
     }
     int s = XDefaultScreen(d);
 
-    XcursorImages *__single images = ((XcursorImages *__single)(XcursorFilenameLoadImages(cursor_path, 24)));
+    XcursorImages *__single images = ((XcursorImages *__single)(XcursorFilenameLoadImages(cpath, 24)));
     Cursor c = XcursorImagesLoadCursor(d, images);
     CHECK(c != None);
     if (c) XFreeCursor(d, c);
     XcursorCursors *__single cs = ((XcursorCursors *__single)(XcursorImagesLoadCursors(d, images)));
     CHECK(cs && cs->ncursor == 2 && cs->ref == 1);
     XcursorAnimate *__single anim = ((XcursorAnimate *__single)(XcursorAnimateCreate(cs)));
-    CHECK(anim && cs->ref == 2);
-    if (anim && cs && cs->ncursor == 2) {
+    CHECK(anim && cs && cs->ref == 2);
+    if (anim && cs && cs->ncursor == 2 && cs->cursors) {
         Cursor a = XcursorAnimateNext(anim), b = XcursorAnimateNext(anim);
-        CHECK(a == ((__typeof__(*(cs->cursors)) *__unsafe_indexable)(cs->cursors))[0] && b == ((__typeof__(*(cs->cursors)) *__unsafe_indexable)(cs->cursors))[1] &&
+        CHECK(a == *MW_AT(Cursor, cs->cursors, 0) &&
+              b == *MW_AT(Cursor, cs->cursors, 1) &&
               XcursorAnimateNext(anim) == a);
     }
     XcursorCursorsDestroy(cs);
     XcursorAnimateDestroy(anim);
     XcursorImagesDestroy(images);
-    c = XcursorFilenameLoadCursor(d, cursor_path);
+    c = XcursorFilenameLoadCursor(d, cpath);
     CHECK(c != None);
     if (c) XFreeCursor(d, c);
     CHECK(XcursorFilenameLoadCursor(d, "/nonexistent/cursor") == None);
@@ -309,7 +356,7 @@ int main(void)
     if (fs) FcFontSetDestroy(fs);
 
     /* XftFontInfo* + XftFontOpenInfo */
-    FcPattern *__single pat = ((FcPattern *__single)(FcNameParse((const FcChar8 *)"monospace:size=12")));
+    FcPattern *__single pat = ((FcPattern *__single)(FcNameParse(MW_FORGE_PTR(const FcChar8 *__null_terminated, "monospace:size=12"))));
     XftFontInfo *__single fi1 = ((XftFontInfo *__single)(XftFontInfoCreate(d, pat)));
     XftFontInfo *__single fi2 = ((XftFontInfo *__single)(XftFontInfoCreate(d, pat)));
     CHECK(fi1 && fi2 && XftFontInfoEqual(fi1, fi2) &&
@@ -329,18 +376,18 @@ int main(void)
     CHECK(XcursorTryShapeCursor(d, None, None, 69, 70, NULL, NULL) == None);
     unsigned char h1[XCURSOR_BITMAP_HASH_SIZE], h2[XCURSOR_BITMAP_HASH_SIZE],
                   h3[XCURSOR_BITMAP_HASH_SIZE], zeros[XCURSOR_BITMAP_HASH_SIZE];
-    mw_memset(zeros, 0, sizeof zeros);
+    memset(zeros, 0, sizeof zeros);
     XImage *__single img = ((XImage *__single)(XCreateImage(d, XDefaultVisual(d, s), 1, XYBitmap, 0,
                                calloc(1, 4), 4, 4, 8, 1)));
     if (img) {
         XPutPixel(img, 1, 1, 1);
         XcursorImageHash(img, h1);
         XcursorImageHash(img, h2);
-        CHECK(mw_memcmp(h1, zeros, sizeof h1) != 0);
-        CHECK(mw_memcmp(h1, h2, sizeof h1) == 0);
+        CHECK(memcmp(h1, zeros, sizeof h1) != 0);
+        CHECK(memcmp(h1, h2, sizeof h1) == 0);
         XPutPixel(img, 2, 2, 1);
         XcursorImageHash(img, h3);
-        CHECK(mw_memcmp(h1, h3, sizeof h1) != 0);
+        CHECK(memcmp(h1, h3, sizeof h1) != 0);
         XDestroyImage(img);
     }
 
@@ -391,5 +438,6 @@ int main(void)
     XFreePixmap(d, pm);
     XDestroyWindow(d, w);
     XCloseDisplay(d);
+    free(cpath);
     return mw_test_done();
- }}
+ }
