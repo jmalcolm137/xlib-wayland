@@ -1429,20 +1429,21 @@ char *Xutf8ResetIC(XIC ic) { return XmbResetIC(ic); }
 
 /* Converts the reset multibyte string to a caller-owned wide string using
  * raw mb/wchar allocation and mbstowcs. */
-wchar_t *XwcResetIC(XIC ic)
-{__unsafe {
-    char *__single mb = mw_cstr(XmbResetIC(ic));
+wchar_t *_Nullable XwcResetIC(XIC ic)
+{
+    char *__null_terminated _Nullable mb =
+        MW_FORGE_PTR(char *__null_terminated, XmbResetIC(ic));
     if (!mb) return NULL;
     size_t n = mbstowcs(NULL, mb, 0);
     if (n == (size_t)-1) {
         free(mb);
         return calloc(1, sizeof(wchar_t));
     }
-    wchar_t *__single w = ((wchar_t *__single)(calloc(n + 1, sizeof *w)));
+    wchar_t *__single _Nullable w = calloc(n + 1, sizeof *w);
     if (w) mbstowcs(w, mb, n + 1);
     free(mb);
     return w;
- }}
+}
 Bool XRegisterIMInstantiateCallback(Display *d, XrmDatabase db, char *res,
                                     char *cls, XIDProc callback, XPointer client)
 {
