@@ -22,9 +22,10 @@
 #include <errno.h>
 
 /* Casts type-erased proxy pointer for wl_proxy_get_version. */
-static uint32_t proxy_version(void *p) {__unsafe { 
-    return p ? wl_proxy_get_version((struct wl_proxy *)p) : 0;
- }}
+static uint32_t proxy_version(void *p)
+{
+    return p ? wl_proxy_get_version(MW_FORGE_PTR(struct wl_proxy *, p)) : 0;
+}
 
 /* Wayland protocol listener registration takes type-erased callback data. */
 
@@ -577,23 +578,25 @@ void mw_toplevel_create(MwWindow *win)
 
 /* Tears down raw Wayland/pixman resources and unlinks the dirty-list entry. */
 void mw_toplevel_destroy(MwToplevel *tl)
-{__unsafe { 
+{
+
     if (!tl) return;
     if (tl->win && tl->win->d) {
         mw_input_unobserve_toplevel(tl->win->d, tl);
         XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(tl->win->d)));
-        MwToplevel **__single pp = ((MwToplevel **__single)(&dp->dirty_toplevels));
+        MwToplevel *_Nullable *pp = &dp->dirty_toplevels;
         while (*pp) {
             if (*pp == tl) { *pp = tl->dirty_next; tl->in_dirty_list = false; break; }
-            pp = &(*pp)->dirty_next;
+            MwToplevel *cur = *pp;
+            pp = &cur->dirty_next;
         }
     }
     tl->frame = NULL;
     if (tl->frame_cb) { wl_callback_destroy(tl->frame_cb); tl->frame_cb = NULL; }
     buffer_destroy(tl);
     pixman_region32_fini(&tl->damage);
-    pixman_region32_fini(((pixman_region32_t *)mw_forge(&((pixman_region32_t *__unsafe_indexable)(tl->buf_damage))[0])));
-    pixman_region32_fini(((pixman_region32_t *)mw_forge(&((pixman_region32_t *__unsafe_indexable)(tl->buf_damage))[1])));
+    pixman_region32_fini(&tl->buf_damage[0]);
+    pixman_region32_fini(&tl->buf_damage[1]);
     if (tl->viewport) wp_viewport_destroy(tl->viewport);
     if (tl->deco) zxdg_toplevel_decoration_v1_destroy(tl->deco);
     if (tl->xdg_popup) xdg_popup_destroy(tl->xdg_popup);
@@ -606,7 +609,7 @@ void mw_toplevel_destroy(MwToplevel *tl)
     free(tl->title);
     free(tl->app_id);
     free(tl);
- }}
+}
 
 void mw_toplevel_set_size(MwToplevel *tl, int w, int h)
 {
@@ -686,15 +689,17 @@ void mw_toplevel_set_fullscreen(Display *d, MwWindow *win, bool on)
 
 /* Reads raw XClientMessageEvent data.l entries for EWMH state requests. */
 void mw_wm_net_wm_state(Display *d, XClientMessageEvent *cm)
-{__unsafe { 
+{
+
     MwWindow *__single win = ((MwWindow *__single)(mw_window(d, cm->window)));
     if (!win || !win->tl || win->tl->is_popup) return;
     Atom fs = mw_intern_atom(d, "_NET_WM_STATE_FULLSCREEN", True);
     Atom mv = mw_intern_atom(d, "_NET_WM_STATE_MAXIMIZED_VERT", True);
     Atom mh = mw_intern_atom(d, "_NET_WM_STATE_MAXIMIZED_HORZ", True);
-    long action = ((long *__unsafe_indexable)(cm->data.l))[0];              /* 0 remove, 1 add, 2 toggle */
+    long *cdata = MW_FORGE_PTR(long *, &cm->data);
+    long action = *MW_AT(long, cdata, 0);              /* 0 remove, 1 add, 2 toggle */
     for (int i = 0; i < 2; i++) {
-        Atom a = (Atom)((long *__unsafe_indexable)(cm->data.l))[1 + i];
+        Atom a = (Atom)*MW_AT(long, cdata, (size_t)(1 + i));
         if (!a) continue;
         if (a == fs) {
             bool on = (action == 1) || (action == 2 && !win->tl->fullscreen);
@@ -707,7 +712,7 @@ void mw_wm_net_wm_state(Display *d, XClientMessageEvent *cm)
             mw_toplevel_set_maximized(d, win, on);
         }
     }
- }}
+}
 
 /* EWMH _NET_WM_MOVERESIZE: the client asks the window manager to run an
  * interactive move or resize.  A client-side-decorated Firefox drags itself
@@ -716,7 +721,8 @@ void mw_wm_net_wm_state(Display *d, XClientMessageEvent *cm)
  * that started the drag. */
 /* Reads raw XClientMessageEvent data.l direction and emits xdg move/resize. */
 void mw_wm_moveresize(Display *d, XClientMessageEvent *cm)
-{__unsafe { 
+{
+
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     MwWindow *__single win = ((MwWindow *__single)(mw_window(d, cm->window)));
     if (!win || !win->tl) win = dp->active_toplevel;
@@ -727,7 +733,8 @@ void mw_wm_moveresize(Display *d, XClientMessageEvent *cm)
     uint32_t serial = dp->last_press_serial ? dp->last_press_serial
                                             : dp->last_input_serial;
     if (!serial) return;
-    long direction = ((long *__unsafe_indexable)(cm->data.l))[2];
+    long *cdata = MW_FORGE_PTR(long *, &cm->data);
+    long direction = *MW_AT(long, cdata, 2);
     if (direction == 8) {                 /* _NET_WM_MOVERESIZE_MOVE */
         if (!mw_motif_no_move(d, win->id))
             xdg_toplevel_move(tl->xdg_toplevel, dp->wl_seat, serial);
@@ -745,7 +752,7 @@ void mw_wm_moveresize(Display *d, XClientMessageEvent *cm)
             XDG_TOPLEVEL_RESIZE_EDGE_LEFT,
         };
         xdg_toplevel_resize(tl->xdg_toplevel, dp->wl_seat, serial,
-                            ((const uint32_t *__unsafe_indexable)(edges))[direction]);
+                            *MW_AT(const uint32_t, edges, (size_t)direction));
     } else {
         return;
     }
@@ -753,7 +760,7 @@ void mw_wm_moveresize(Display *d, XClientMessageEvent *cm)
         fprintf(stderr, "MW: moveresize win=0x%lx dir=%ld serial=%u\n",
                 win->id, direction, serial);
     if (dp->wl_display) wl_display_flush(dp->wl_display);
- }}
+}
 
 /* Maximize has no client-side geometry of its own: xdg_toplevel_set_maximized
  * lets the compositor size the window (keeping its decorations), and its
@@ -775,11 +782,14 @@ void mw_toplevel_set_maximized(Display *d, MwWindow *win, bool on)
 
 /* Maps a toplevel/popup and emits the initial Wayland surface commit. */
 void mw_toplevel_map(MwToplevel *tl)
-{__unsafe { 
+{
     if (!tl) return;
+    MwWindow *__single _Nullable win = tl->win;
+    if (!win || !win->d) return;
+    Display *__single d = MW_FORGE_PTR(Display *, win->d);
     if (MW_TRACE())
         fprintf(stderr, "MW: map id=0x%lx %dx%d override=%d csd=%d\n",
-                tl->win->id, tl->win->w, tl->win->h, tl->win->override_redirect, tl->csd);
+                win->id, win->w, win->h, win->override_redirect, tl->csd);
     tl->mapped = true;
     if (tl->req_w != tl->width || tl->req_h != tl->height)
         buffer_create(tl, tl->req_w, tl->req_h);
@@ -790,13 +800,13 @@ void mw_toplevel_map(MwToplevel *tl)
         /* xdg_popup.grab gives the popup the implicit pointer grab so it
          * receives input and dismisses on outside clicks.  KWin enforces
          * this; without it the menu is inert. */
-        XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(tl->win->d)));
+        XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
         uint32_t serial = dp->last_press_serial ? dp->last_press_serial
                                                 : dp->last_input_serial;
         if (tl->xdg_popup && dp->wl_seat && serial) {   /* grab: since v1 */
             xdg_popup_grab(tl->xdg_popup, dp->wl_seat, serial);
             if (MW_TRACE())
-                fprintf(stderr, "MW: xdg_popup_grab 0x%lx serial=%u\n", tl->win->id, serial);
+                fprintf(stderr, "MW: xdg_popup_grab 0x%lx serial=%u\n", win->id, serial);
         }
     }
     mw_toplevel_damage(tl);
@@ -804,8 +814,8 @@ void mw_toplevel_map(MwToplevel *tl)
      * resulting configure before attaching anything.  Attaching here would
      * raise "attached a buffer before configure event". */
     wl_surface_commit(tl->surface);
-    if (tl->win->d) wl_display_flush(MWD(tl->win->d)->wl_display);
- }}
+    wl_display_flush(MWD(d)->wl_display);
+}
 
 void mw_toplevel_unmap(MwToplevel *tl)
 {
@@ -874,25 +884,30 @@ void mw_toplevel_damage_rect(MwToplevel *tl, int x, int y, int w, int h)
 
 /* Creates a positioner and sends/repositions the xdg popup. */
 void mw_toplevel_reposition(MwToplevel *tl)
-{__unsafe { 
-    if (!tl || !tl->is_popup || !tl->xdg_popup || !tl->parent_tl) return;
+{
+    if (!tl || !tl->is_popup || !tl->xdg_popup) return;
+    MwWindow *__single _Nullable parent = tl->parent_tl;
+    if (!parent) return;
     /* reposition is only legal on a configured, acked popup. */
     if (!tl->configured) return;
-    MwToplevel *__single ptl = ((MwToplevel *__single)(tl->parent_tl->tl));
+    MwToplevel *__single ptl = ((MwToplevel *__single)(parent->tl));
     if (!ptl) return;
-    Display *__single d = tl->win->d;
-    if (!d) return;
+    MwWindow *__single _Nullable win = tl->win;
+    if (!win) return;
+    Display *__single _Nullable d_raw = win->d;
+    if (!d_raw) return;
+    Display *__single d = MW_FORGE_PTR(Display *, d_raw);
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     int rx = 0, ry = 0, tx = 0, ty = 0;
-    mw_window_origin(tl->win, &rx, &ry);
-    mw_window_origin(tl->parent_tl, &tx, &ty);
+    mw_window_origin(win, &rx, &ry);
+    mw_window_origin(parent, &tx, &ty);
     int relx = rx - tx;
     int rely = ry - ty;
     if (rely < 0) rely = 0;
     struct xdg_positioner *__single pos = ((struct xdg_positioner *__single)(xdg_wm_base_create_positioner(dp->wm_base)));
     if (!pos) return;
-    int pw = tl->win->w > 0 ? tl->win->w : 1;
-    int ph = tl->win->h > 0 ? tl->win->h : 1;
+    int pw = win->w > 0 ? win->w : 1;
+    int ph = win->h > 0 ? win->h : 1;
     xdg_positioner_set_size(pos, pw, ph);
     xdg_positioner_set_anchor_rect(pos, relx, rely, 1, 1);
     xdg_positioner_set_anchor(pos, XDG_POSITIONER_ANCHOR_TOP_LEFT);
@@ -905,8 +920,8 @@ void mw_toplevel_reposition(MwToplevel *tl)
         xdg_popup_reposition(tl->xdg_popup, pos, ++tl->reposition_token);
     xdg_positioner_destroy(pos);
     if (MW_TRACE())
-        fprintf(stderr, "MW: popup reposition 0x%lx rel=(%d,%d)\n", tl->win->id, relx, rely);
- }}
+        fprintf(stderr, "MW: popup reposition 0x%lx rel=(%d,%d)\n", win->id, relx, rely);
+}
 
 int mw_toplevel_content_offset(MwToplevel *tl)
 {
@@ -1282,34 +1297,38 @@ void mw_flush_damage_deferred(Display *d)
 
 static void tl_configure(void *data, struct xdg_toplevel *t, int32_t w, int32_t h,
                          struct wl_array *states)
-{__unsafe { 
+{
+
     (void)t;
-    MwToplevel *__single tl = ((MwToplevel *__single)(data));
+    MwToplevel *__single tl = MW_FORGE_PTR(MwToplevel *, data);
+    if (!tl) return;
     /* Track the states the compositor reports (a maximize from the window
      * chrome does not go through the client's X request) and mirror them into
      * the window's _NET_WM_STATE property, which is what GDK and the
      * application read. */
     bool maximized = false, fullscreen = false;
-    const uint32_t *__unsafe_indexable sdata = (const uint32_t *__unsafe_indexable)(states)->data;
-    for (size_t si = 0; si + sizeof(uint32_t) <= (states)->size; si += sizeof(uint32_t)) {
-        uint32_t s = sdata[si / sizeof(uint32_t)];
+    const uint32_t *sdata = MW_FORGE_PTR(const uint32_t *, states->data);
+    for (size_t si = 0; si + sizeof(uint32_t) <= states->size; si += sizeof(uint32_t)) {
+        uint32_t s = *MW_AT(const uint32_t, sdata, si / sizeof(uint32_t));
         if (s == XDG_TOPLEVEL_STATE_MAXIMIZED)  maximized = true;
         else if (s == XDG_TOPLEVEL_STATE_FULLSCREEN) fullscreen = true;
     }
     if (w > 0) tl->req_w = w > 32767 ? 32767 : w;
     if (h > 0) tl->req_h = h > 32767 ? 32767 : h;
-    if (!tl->is_popup && tl->win &&
+    MwWindow *__single _Nullable win = tl->win;
+    if (!tl->is_popup && win &&
         (maximized != tl->maximized || fullscreen != tl->fullscreen)) {
         tl->maximized = maximized;
         tl->fullscreen = fullscreen;
-        toplevel_sync_net_wm_state(tl->win->d, tl->win);
+        if (win->d)
+            toplevel_sync_net_wm_state(MW_FORGE_PTR(Display *, win->d), win);
     }
     /* The window is now managed, so relay _MOTIF_WM_HINTS.  The WM may not
      * have registered the window's title yet; the helper retries briefly. */
-    if (!tl->motif_functions_sent && tl->win)
-        mw_apply_motif_functions(tl->win->d, tl->win);
+    if (!tl->motif_functions_sent && win && win->d)
+        mw_apply_motif_functions(MW_FORGE_PTR(Display *, win->d), win);
     mw_toplevel_damage(tl);
- }}
+}
 
 static void tl_close(void *data, struct xdg_toplevel *t)
 {
