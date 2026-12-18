@@ -837,55 +837,99 @@ int XSetCommand(Display *d, Window w,
  }
 /* Splits the WM_COMMAND property bytes into a caller-owned raw char** argv. */
 Status XGetCommand(Display *d, Window w, char ***argv, int *argc)
-{__unsafe { 
+{
     unsigned long ni = 0;
-    unsigned char *__single data = ((unsigned char *__single)(mw_prop_get(d, w, XA_WM_COMMAND, XA_STRING, 8, &ni)));
+    unsigned char *__single _Nullable data =
+        mw_prop_get(d, w, XA_WM_COMMAND, XA_STRING, 8, &ni);
     if (!data) return 0;
     /* split on NUL like Xlib */
     int n = 0;
-    for (unsigned long i = 0; i < ni; i++) if (((unsigned char *__unsafe_indexable)(data))[i] == 0) n++;
-    char **__single v = ((char **__single)(calloc(n + 2, sizeof(char *))));
+    for (unsigned long i = 0; i < ni; i++)
+        if (*MW_AT(const unsigned char, data, i) == 0) n++;
+    char **__single v = calloc((size_t)n + 2, sizeof(char *));
     if (!v) { free(data); return 0; }
-    int i = 0, start = 0;
-    for (unsigned long k = 0; k < ni; k++) {
-        if (((unsigned char *__unsafe_indexable)(data))[k] == 0) { ((char * *__unsafe_indexable)(v))[i++] = mw_strdup(((char *)mw_forge((( (char *__unsafe_indexable)((char *)data)) + (start))))); start = (int)k + 1; }
+    int i = 0;
+    unsigned long start = 0;
+    for (unsigned long k = 0; k <= ni; k++) {
+        if (k < ni && *MW_AT(const unsigned char, data, k) != 0) continue;
+        if (k == ni && start == k) break;
+        size_t len = (size_t)(k - start);
+        char *__single _Nullable s = malloc(len + 1);
+        if (!s) {
+            for (int j = 0; j < i; j++) free(*MW_AT(char *, v, j));
+            free(v);
+            free(data);
+            return 0;
+        }
+        for (size_t j = 0; j < len; j++)
+            *MW_AT(char, s, j) =
+                (char)*MW_AT(const unsigned char, data, start + j);
+        *MW_AT(char, s, len) = 0;
+        *MW_AT(char *, v, i++) = s;
+        start = k + 1;
     }
-    /* A last string without its NUL still counts (the stored data is always
-     * NUL-terminated past nitems). */
-    if ((unsigned long)start < ni) ((char * *__unsafe_indexable)(v))[i++] = mw_strdup(((char *)mw_forge((( (char *__unsafe_indexable)((char *)data)) + (start)))));
-    ((char * *__unsafe_indexable)(v))[i] = NULL;
-    *argv = v; *argc = i;
+    *MW_AT(char *__null_terminated _Nullable, v, i) = NULL;
+    *argv = v;
+    *argc = i;
     free(data);
     return 1;
- }}
+}
 
 /* Builds the WM_CLASS res_name/res_class NUL-separated byte buffer. */
+static size_t raw_cstr_len(const char *__single _Nullable s)
+{
+    if (!s) return 0;
+    size_t n = 0;
+    while (*MW_AT(const char, s, n) != 0) n++;
+    return n;
+}
+
 int XSetClassHint(Display *d, Window w, XClassHint *ch)
-{__unsafe { 
-    const char *__single res = mw_cstr(ch->res_name ? ch->res_name : "");
-    const char *__single cls = mw_cstr(ch->res_class ? ch->res_class : "");
-    size_t rl = strlen(res), cl = strlen(cls);
+{
+    const char *__single res = ch->res_name;
+    const char *__single cls = ch->res_class;
+    size_t rl = raw_cstr_len(res), cl = raw_cstr_len(cls);
     size_t n = rl + 1 + cl + 1;
-    unsigned char *__single buf = ((unsigned char *__single)(malloc(n)));     /* the name can come from argv/-name */
+    unsigned char *__single buf = malloc(n);     /* the name can come from argv/-name */
     if (!buf) return 0;
-    mw_memcpy(buf, res, rl + 1);
-    mw_memcpy(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(buf)) + (rl)))))) + (1)))), cls, cl + 1);
-    XChangeProperty(d, w, XA_WM_CLASS, XA_STRING, 8, PropModeReplace, buf, (int)n);
+    for (size_t i = 0; i < rl; i++)
+        *MW_AT(unsigned char, buf, i) = (unsigned char)*MW_AT(const char, res, i);
+    *MW_AT(unsigned char, buf, rl) = 0;
+    for (size_t i = 0; i < cl; i++)
+        *MW_AT(unsigned char, buf, rl + 1 + i) =
+            (unsigned char)*MW_AT(const char, cls, i);
+    *MW_AT(unsigned char, buf, rl + 1 + cl) = 0;
+    XChangeProperty(d, w, XA_WM_CLASS, XA_STRING, 8, PropModeReplace,
+                    MW_FORGE_PTR(const unsigned char *, buf), (int)n);
     free(buf);
     return 1;
- }}
+}
+
+static char *__single _Nullable raw_copy_n(const char *__single s, size_t n)
+{
+    char *__single _Nullable out = malloc(n + 1);
+    if (!out) return NULL;
+    for (size_t i = 0; i < n; i++)
+        *MW_AT(char, out, i) = *MW_AT(const char, s, i);
+    *MW_AT(char, out, n) = 0;
+    return out;
+}
 
 /* Parses the WM_CLASS property into caller-owned class hint strings. */
 Status XGetClassHint(Display *d, Window w, XClassHint *ch)
-{__unsafe { 
+{
     unsigned long ni = 0;
-    unsigned char *__single data = ((unsigned char *__single)(mw_prop_get(d, w, XA_WM_CLASS, XA_STRING, 8, &ni)));
+    unsigned char *__single _Nullable data =
+        mw_prop_get(d, w, XA_WM_CLASS, XA_STRING, 8, &ni);
     if (!data) return 0;
-    size_t rl = strnlen((char *)data, ni);
-    char *__single res_name = mw_cstr(mw_strndup((char *)data, rl));
+    size_t rl = 0;
+    while (rl < ni && *MW_AT(const unsigned char, data, rl) != 0) rl++;
+    const char *rdata = MW_FORGE_PTR(const char *, data);
+    char *__single _Nullable res_name = raw_copy_n(rdata, rl);
     /* Only one string present: libX11 reports an empty class. */
-    char *res_class = rl + 1 < ni ? mw_strndup(((char *)mw_forge((( (char *__unsafe_indexable)(((char *)mw_forge((( (char *__unsafe_indexable)((char *)data)) + (rl)))))) + (1)))), ni - rl - 1)
-                                  : mw_strdup("");
+    char *__single _Nullable res_class =
+        rl + 1 < ni ? raw_copy_n(MW_AT(const char, rdata, rl + 1), ni - rl - 1)
+                    : raw_copy_n("", 0);
     free(data);
     if (!res_name || !res_class) {
         free(res_name);
@@ -895,7 +939,7 @@ Status XGetClassHint(Display *d, Window w, XClassHint *ch)
     ch->res_name = res_name;
     ch->res_class = res_class;
     return 1;
- }}
+}
 
 XClassHint *_Nullable XAllocClassHint(void)
 {  return calloc(1, sizeof(XClassHint));  }
