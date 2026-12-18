@@ -27,6 +27,7 @@
 #include <stddef.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
+#include <locale.h>
 #include <spawn.h>
 #include <unistd.h>
 
@@ -69,6 +70,13 @@ __unsafe static inline char *mw_strndup(const char *s, size_t n)
 __unsafe static inline char *_Nullable mw_getenv(const char *s)
 {
     return __unsafe_forge_single(char *, getenv(s));
+}
+
+/* setlocale changes process-global thread state; keep eager setup calls in
+ * one audited boundary for callers initializing before threads start. */
+__unsafe static inline void mw_setlocale(int category, const char *locale)
+{
+    (void)setlocale(category, locale);
 }
 
 /* setenv/unsetenv are libc process-environment mutations outside Safe C's

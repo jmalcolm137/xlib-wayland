@@ -296,12 +296,11 @@ static void check_repeat_rate(Display *d)
     CHECK(!XkbSetAutoRepeatRate(d, XkbUseCoreKbd, 300, 0));
  }
 
-/* setlocale changes process-global state; Safe C requires this eager
- * initialization escape before any threads are started. */
+/* setlocale changes process-global state; initialize explicitly before threads. */
 static void init_test_locale(void)
-{__unsafe {
-    setlocale(LC_ALL, "C.UTF-8");
-}}
+{
+    mw_setlocale(LC_ALL, "C.UTF-8");
+}
 
 int main(void)
 {

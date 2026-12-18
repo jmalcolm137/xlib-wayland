@@ -109,28 +109,30 @@ static void check_xkb(Display *d, Window w)
 /* ----------------------------------------------------------- Xmb / Xwc / Xutf8 */
 
 static void check_xmb_fontset(Display *d, Drawable dr, GC gc)
-{__unsafe { 
-    setlocale(LC_CTYPE, "");
-    char **__single missing = ((char **__single)(NULL));
+{
+    mw_setlocale(LC_CTYPE, "");
+    char **__single _Nullable missing = NULL;
     int nmissing = 0;
-    char *__single defstr = mw_cstr(NULL);
+    char *__single _Nullable defstr = NULL;
     XFontSet fs = XCreateFontSet(d, "-misc-fixed-medium-r-*-*-14-*-*-*-*-*-*-*,*",
                                  &missing, &nmissing, &defstr);
     CHECK(fs != NULL);
-    if (missing) XFreeStringList(missing);
+    if (missing)
+        XFreeStringList(MW_FORGE_PTR(char **__null_terminated, missing));
     if (!fs) return;
 
-    XFontStruct **__single fonts = ((XFontStruct **__single)(NULL));
-    char **__single names = ((char **__single)(NULL));
+    XFontStruct **__single _Nullable fonts = NULL;
+    char **__single _Nullable names = NULL;
     int nf = XFontsOfFontSet(fs, &fonts, &names);
     CHECK(nf >= 1 && fonts != NULL && names != NULL);
     CHECK(XBaseFontNameListOfFontSet(fs) != NULL);
     CHECK(XLocaleOfFontSet(fs) != NULL);
 
-    XFontSetExtents *__single ext = ((XFontSetExtents *__single)(XExtentsOfFontSet(fs)));
+    XFontSetExtents *__single _Nullable ext = XExtentsOfFontSet(fs);
     CHECK(ext != NULL && ext->max_logical_extent.height > 0);
+    if (!ext) return;
 
-    const char *__single hello = mw_cstr("Hello");
+    const char *__null_terminated hello = "Hello";
     int esc_mb = XmbTextEscapement(fs, hello, 5);
     int esc_u8 = Xutf8TextEscapement(fs, hello, 5);
     CHECK(esc_mb > 0 && esc_mb == esc_u8);
@@ -164,20 +166,31 @@ static void check_xmb_fontset(Display *d, Drawable dr, GC gc)
     XwcDrawImageString(d, dr, fs, gc, 4, 100, whello, 5);
 
     /* XwcTextListToTextProperty round-trip */
-    wchar_t *wlist[] = { (wchar_t *)L"Wide1", (wchar_t *)L"Wide2" };
+    wchar_t w1[] = L"Wide1";
+    wchar_t w2[] = L"Wide2";
+    wchar_t *wlist[2] = { w1, w2 };
     XTextProperty tp;
-    mw_memset(&tp, 0, sizeof tp);
+    memset(&tp, 0, sizeof tp);
     CHECK(XwcTextListToTextProperty(d, wlist, 2, XStdICCTextStyle, &tp) == Success);
-    wchar_t **__single got_w = ((wchar_t **__single)(NULL));
+    wchar_t **__single _Nullable got_w = NULL;
     int ngot = 0;
     CHECK(XwcTextPropertyToTextList(d, &tp, &got_w, &ngot) == Success);
-    CHECK(ngot == 2 && got_w && wcscmp(got_w[0], L"Wide1") == 0 &&
-          wcscmp(((__typeof__(*(got_w)) *__unsafe_indexable)(got_w))[1], L"Wide2") == 0);
-    if (got_w) XwcFreeStringList(got_w);
+    CHECK(ngot == 2 && got_w != NULL);
+    if (got_w && ngot == 2) {
+        const wchar_t *__null_terminated g0 =
+            MW_FORGE_PTR(const wchar_t *__null_terminated,
+                         *MW_AT(wchar_t *, got_w, 0));
+        const wchar_t *__null_terminated g1 =
+            MW_FORGE_PTR(const wchar_t *__null_terminated,
+                         *MW_AT(wchar_t *, got_w, 1));
+        CHECK(wcscmp(g0, L"Wide1") == 0 && wcscmp(g1, L"Wide2") == 0);
+    }
+    if (got_w)
+        XwcFreeStringList(MW_FORGE_PTR(wchar_t **__null_terminated, got_w));
     XFree(tp.value);
 
     XFreeFontSet(d, fs);
- }}
+}
 
 /* ----------------------------------------------------- Drawing & GC pixels */
 

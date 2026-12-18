@@ -1,10 +1,8 @@
    1 src/xlib/mw_poll.h
-  20 src/xlib/mw_safe.h
+  21 src/xlib/mw_safe.h
   17 src/xlib/safec.h
    1 src/xlib/xtcompat.c
-   1 tests/test_conformance_input_draw.c
    1 tests/test_conformance_render_xim.c
-   1 tests/test_xutil.c
    2 tools/hc.h
    1 tools/hc_capture.c
    3 tools/hc_script.c
