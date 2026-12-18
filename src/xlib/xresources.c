@@ -17,16 +17,19 @@
 #include <limits.h>
 
 /* Append n bytes, then a newline unless they already end with one. */
-static void append_str(char **buf, size_t *len, size_t *cap,
-                       const char *s, size_t n)
-{__unsafe { 
+static void append_str(char *_Nullable *buf, size_t *len, size_t *cap,
+                       const char *s _Noescape, size_t n)
+{
     if (n > SIZE_MAX - 2 || *len > SIZE_MAX - n - 2) return;
     if (!MW_GROW(*buf, *cap, *len + n + 2)) return;
-    mw_memcpy(((char *)mw_forge((( (char *__unsafe_indexable)(*buf)) + (*len)))), s, n);
+    char *b = MW_FORGE_PTR(char *, *buf);
+    for (size_t i = 0; i < n; i++)
+        *MW_AT(char, b, *len + i) = *MW_AT(const char, s, i);
     *len += n;
-    if (n == 0 || ((const char *__unsafe_indexable)(s))[n - 1] != '\n') ((char *__unsafe_indexable)((*buf)))[(*len)++] = '\n';
-    ((char *__unsafe_indexable)((*buf)))[*len] = 0;
- }}
+    if (n == 0 || *MW_AT(const char, s, n - 1) != '\n')
+        *MW_AT(char, b, (*len)++) = '\n';
+    *MW_AT(char, b, *len) = 0;
+}
 
 /* A resource file goes in as it is.  Reading it line by line and adding a
  * newline to each (fgets keeps its own) turned "...\\<newline>" into a
@@ -34,8 +37,9 @@ static void append_str(char **buf, size_t *len, size_t *cap,
  * translation tables) short, and split lines longer than the buffer. */
 #define XRES_FILE_MAX ((size_t)4 << 20)
 
-static void append_file(char **buf, size_t *len, size_t *cap, const char *path)
-{__unsafe { 
+static void append_file(char *_Nullable *buf, size_t *len, size_t *cap,
+                        const char *__null_terminated path)
+{
     if (!path || !*path) return;
     FILE *__single f = ((FILE *__single)(fopen(path, "r")));
     if (!f) return;
@@ -44,30 +48,34 @@ static void append_file(char **buf, size_t *len, size_t *cap, const char *path)
         fclose(f);
         return;
     }
-    char *__single text = mw_cstr(NULL);
-    size_t tl = 0, tc = 0;
+    char *__single _Nullable text_raw = malloc(65536);
+    if (!text_raw) { fclose(f); return; }
+    char *text = MW_FORGE_PTR(char *, text_raw);
+    size_t tl = 0, tc = 65536;
     for (;;) {
         if (tl >= XRES_FILE_MAX) break;
-        if (tl + 65536 > tc) {
-            size_t nc = tc ? tc * 2 : 65536;
+        if (tl == tc) {
+            size_t nc = tc * 2;
             if (nc > XRES_FILE_MAX) nc = XRES_FILE_MAX;
-            char *__single nt = mw_v(malloc(nc));
-            if (!nt) { free(text); fclose(f); return; }
-            if (text && tl) mw_memcpy(nt, text, tl);
+            char *__single _Nullable nt_raw = malloc(nc);
+            if (!nt_raw) { free(text); fclose(f); return; }
+            for (size_t i = 0; i < tl; i++)
+                *MW_AT(char, nt_raw, i) = *MW_AT(const char, text, i);
             free(text);
-            text = nt;
+            text = MW_FORGE_PTR(char *, nt_raw);
             tc = nc;
         }
-        size_t n = fread(((char *)mw_forge((( (char *__unsafe_indexable)(text)) + (tl)))), 1, tc - tl, f);
+        size_t n = fread(MW_AT(char, text, tl), 1, tc - tl, f);
         if (n == 0) break;
         tl += n;
     }
     fclose(f);
-    if (text && tl) append_str(buf, len, cap, text, tl);
+    if (tl) append_str(buf, len, cap, text, tl);
     free(text);
- }}
+}
 
-static void append_dir(char **buf, size_t *len, size_t *cap, const char *dir)
+static void append_dir(char *_Nullable *buf, size_t *len, size_t *cap,
+                       const char *__null_terminated dir)
 {__unsafe { 
     if (!dir) return;
     struct stat st;
@@ -91,14 +99,17 @@ static void append_dir(char **buf, size_t *len, size_t *cap, const char *dir)
  }}
 
 void mw_load_resources(Display *d)
-{__unsafe { 
+{
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
-    char *__single buf = mw_cstr(NULL);
+    char *__single _Nullable buf = NULL;
     size_t len = 0, cap = 0;
 
     char path[PATH_MAX];
-    const char *__single home = mw_cstr(mw_getenv("HOME"));
-    const char *__single xenv = mw_cstr(mw_secure_getenv("XENVIRONMENT"));
+    const char *__single _Nullable home_raw = mw_getenv("HOME");
+    const char *__null_terminated _Nullable home =
+        home_raw ? MW_FORGE_PTR(const char *__null_terminated, home_raw) : NULL;
+    const char *__null_terminated _Nullable xenv =
+        mw_secure_getenv("XENVIRONMENT");
 
     /* System-wide defaults first, then per-user (later entries win on
      * conflicting resources in Xrm's last-write-wins model). */
@@ -125,7 +136,9 @@ void mw_load_resources(Display *d)
      * the user's generic files. */
     append_file(&buf, &len, &cap, "/etc/xlib-wayland/Xresources");
     append_dir(&buf, &len, &cap, "/usr/share/xlib-wayland/Xresources");
-    const char *__single xdg = mw_cstr(mw_getenv("XDG_CONFIG_HOME"));
+    const char *__single _Nullable xdg_raw = mw_getenv("XDG_CONFIG_HOME");
+    const char *__null_terminated _Nullable xdg =
+        xdg_raw ? MW_FORGE_PTR(const char *__null_terminated, xdg_raw) : NULL;
     if (xdg && *xdg) {
         snprintf(path, sizeof path, "%s/xlib-wayland/Xresources", xdg);
         append_file(&buf, &len, &cap, path);
@@ -134,7 +147,12 @@ void mw_load_resources(Display *d)
         append_file(&buf, &len, &cap, path);
     }
 
-    if (!buf) { buf = mw_strdup(""); len = 0; cap = 1; }
+    if (!buf) {
+        char *dup = strdup("");
+        buf = dup ? MW_FORGE_PTR(char *, dup) : NULL;
+        len = 0;
+        cap = 1;
+    }
 
     /* The session manager's colour server (dtsession) publishes the CDE palette
      * as RESOURCE_MANAGER.  Every client here runs its own X server, so that
@@ -150,7 +168,9 @@ void mw_load_resources(Display *d)
         unsigned char *__single sd = ((unsigned char *__single)(NULL));
         if (mw_smprop_lookup(d, rm, &st, &sf, &sn, &sd)) {
             if (sd && sn > 0)
-                append_str(&buf, &len, &cap, (const char *)sd, (size_t)sn);
+                append_str(&buf, &len, &cap,
+                           MW_FORGE_PTR(const char *, sd),
+                           (size_t)sn);
             free(sd);
         }
     }
@@ -163,6 +183,6 @@ void mw_load_resources(Display *d)
     if (root) {
         Atom ra = mw_intern_atom(d, "RESOURCE_MANAGER", False);
         mw_set_prop(d, mw_window(d, root), ra, XA_STRING, 8,
-                    (const unsigned char *)buf, (unsigned long)len);
+                    MW_FORGE_PTR(const unsigned char *, buf), (unsigned long)len);
     }
- }}
+}
