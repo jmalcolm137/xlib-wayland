@@ -375,6 +375,13 @@ int XFreeCursor(Display *dpy, Cursor cursor);
 GC _Nullable XCreateGC(Display *dpy, Drawable d, unsigned long valuemask,
                        XGCValues *values);
 int XDefaultScreen(Display *dpy);
+void XLockDisplay(Display *dpy);
+void XUnlockDisplay(Display *dpy);
+Colormap XDefaultColormap(Display *dpy, int screen);
+Status XParseColor(Display *dpy, Colormap cmap,
+                   _Xconst char *__null_terminated spec,
+                   XColor *exact_def_return);
+
 Atom XInternAtom(Display *dpy, _Xconst char *__null_terminated atom_name,
                  Bool only_if_exists);
 int XStoreBytes(Display *dpy, _Xconst char *__null_terminated _Nullable bytes,

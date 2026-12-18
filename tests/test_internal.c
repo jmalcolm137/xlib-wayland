@@ -1575,28 +1575,47 @@ typedef struct {
     int      ok;
 } ThreadTestArg;
 
-static void *thread_stress_fn(void *arg)
-{__unsafe { 
-    ThreadTestArg *__single a = ((ThreadTestArg *__single)(arg));
-    Colormap cmap = XDefaultColormap(a->d, XDefaultScreen(a->d));
+static void *_Nullable thread_stress_fn(void *arg)
+{
+    ThreadTestArg *__single a = MW_FORGE_PTR(ThreadTestArg *, arg);
+    Display *__single _Nullable d = a->d;
+    if (!d) { a->ok = 0; return NULL; }
+    Colormap cmap = XDefaultColormap(d, XDefaultScreen(d));
     int ok = 1;
     for (int i = 0; i < 200; i++) {
-        XLockDisplay(a->d);
+        XLockDisplay(d);
         XColor col;
-        if (!XParseColor(a->d, cmap, "steelblue", &col) ||
+        if (!XParseColor(d, cmap, "steelblue", &col) ||
             (col.red >> 8) != 70 || (col.green >> 8) != 130 || (col.blue >> 8) != 180)
             ok = 0;
-        XUnlockDisplay(a->d);
+        XUnlockDisplay(d);
 
         char qname[64];
         snprintf(qname, sizeof qname, "mw_mt_quark_%d_%d", a->id, i % 16);
-        XrmQuark q = XrmStringToQuark(qname);
-        if (q == NULLQUARK || strcmp(XrmQuarkToString(q), qname) != 0)
-            ok = 0;
+        char *__single _Nullable qcopy = malloc(64);
+        if (!qcopy) { ok = 0; continue; }
+        size_t qlen = 0;
+        while (qname[qlen]) {
+            *MW_AT(char, qcopy, qlen) = qname[qlen];
+            qlen++;
+        }
+        *MW_AT(char, qcopy, qlen) = 0;
+        char *__null_terminated qterm = MW_FORGE_PTR(char *__null_terminated, qcopy);
+        XrmQuark q = XrmStringToQuark(qterm);
+        const char *qstr = XrmQuarkToString(q);
+        bool same = q != NULLQUARK;
+        for (size_t j = 0; same; j++) {
+            char ca = *MW_AT(const char, qstr, j);
+            char cb = qname[j];
+            if (ca != cb) same = false;
+            if (ca == 0) break;
+        }
+        free(qcopy);
+        if (!same) ok = 0;
     }
     a->ok = ok;
     return NULL;
- }}
+}
 
 static void check_hardening_coverage(Display *d, Window root)
 {__unsafe { 
