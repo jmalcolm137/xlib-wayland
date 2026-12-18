@@ -359,24 +359,32 @@ static void check_buttons(void)
  }
 
 static int keymap_fd(const char *layout)
-{__unsafe { 
-    struct xkb_context *__single ctx = ((struct xkb_context *__single)(xkb_context_new(XKB_CONTEXT_NO_FLAGS)));
+{
+    struct xkb_context *__single _Nullable ctx =
+        ((struct xkb_context *__single _Nullable)(xkb_context_new(XKB_CONTEXT_NO_FLAGS)));
+    if (!ctx) return -1;
     struct xkb_rule_names names = { .rules = "evdev", .model = "pc105",
                                     .layout = layout };
-    struct xkb_keymap *__single km = ((struct xkb_keymap *__single)(xkb_keymap_new_from_names(ctx, &names, 0)));
+    struct xkb_keymap *__single _Nullable km =
+        ((struct xkb_keymap *__single _Nullable)(xkb_keymap_new_from_names(ctx, &names, 0)));
     if (!km) { xkb_context_unref(ctx); return -1; }
-    char *__single str = mw_cstr(xkb_keymap_get_as_string(km, XKB_KEYMAP_FORMAT_TEXT_V1));
+    char *__single _Nullable raw =
+        xkb_keymap_get_as_string(km, XKB_KEYMAP_FORMAT_TEXT_V1);
+    if (!raw) { xkb_keymap_unref(km); xkb_context_unref(ctx); return -1; }
+    const char *__null_terminated str =
+        MW_FORGE_PTR(const char *__null_terminated, raw);
     int fd = memfd_create("mw-keymap", MFD_CLOEXEC);
     size_t len = strlen(str) + 1;
-    if (fd >= 0 && write(fd, str, len) != (ssize_t)len) { close(fd); fd = -1; }
-    free(str);
+    const char *__bidi_indexable wbuf = __null_terminated_to_indexable(str);
+    if (fd >= 0 && write(fd, wbuf, len) != (ssize_t)len) { close(fd); fd = -1; }
+    free(raw);
     xkb_keymap_unref(km);
     xkb_context_unref(ctx);
     return fd;
- }}
+}
 
 static void check_keymap(Display *d, Window w)
-{__unsafe { 
+{
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
 
     /* A keymap that fails to compile leaves the working one in place (it used
@@ -406,7 +414,8 @@ static void check_keymap(Display *d, Window w)
         KeyCode ctrl = XKeysymToKeycode(d, XK_Control_L);
         bool found = false;
         for (int i = 0; i < mm->max_keypermod; i++)
-            if (((KeyCode *__unsafe_indexable)(mm->modifiermap))[ControlMapIndex * mm->max_keypermod + i] == ctrl)
+            if (*MW_AT(KeyCode, mm->modifiermap,
+                       ControlMapIndex * mm->max_keypermod + i) == ctrl)
                 found = true;
         CHECK(found);
         XFreeModifiermap(mm);
@@ -441,7 +450,7 @@ static void check_keymap(Display *d, Window w)
         CHECK(xkb->max_key_code == 255 && xkb->min_key_code >= 8);
         XkbFreeKeyboard(xkb, 0, True);
     }
- }}
+}
 
 static void check_input_matching(Display *d, Window w)
 {
