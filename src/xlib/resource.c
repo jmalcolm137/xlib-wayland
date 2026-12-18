@@ -749,78 +749,78 @@ unescape_inplace(char *__null_terminated s)
     return MW_FORGE_PTR(char *, s);
 }
 
-/* Destructive resource-line tokenizer using strchr/pointer trimming. */
+/* Destructive resource-line tokenizer using checked in-place trimming. */
 static void
-parse_one_line(XrmDatabase db, char *line)
-{__unsafe { 
-    char *__single colon;
-    char *__single lhs;
-    char *__single rhs;
-    char *__single eq;
+parse_one_line(XrmDatabase db, char *__null_terminated line)
+{
+    char *__bidi_indexable p = __null_terminated_to_indexable(line);
     XrmRepresentation type = NULLQUARK;
-    size_t cap;
-    XrmBinding *__single bindings;
-    XrmQuark *__single quarks;
     XrmValue value;
 
-    colon = mw_cstr(strchr(line, ':'));
-    if (!colon)
-        return;
-    *colon = '\0';
-    lhs = line;
-    rhs = ((char *)mw_forge((( (char *__unsafe_indexable)(colon)) + (1))));
+    size_t colon = 0;
+    while (p[colon] && p[colon] != ':') colon++;
+    if (!p[colon]) return;
+    p[colon] = '\0';
 
-    while (*lhs == ' ' || *lhs == '\t')
-        ({ char * __mw_old = (lhs); (lhs) = ((char *)mw_forge((( (char *__unsafe_indexable)(lhs)) + (1)))); __mw_old; });
-    {
-        size_t l = strlen(lhs);
-        while (l > 0 && (((char *__unsafe_indexable)(lhs))[l - 1] == ' ' || ((char *__unsafe_indexable)(lhs))[l - 1] == '\t'))
-            ((char *__unsafe_indexable)(lhs))[--l] = '\0';
-    }
-    if (!*lhs)
-        return;
+    size_t lstart = 0;
+    while (p[lstart] == ' ' || p[lstart] == '\t') lstart++;
+    size_t lend = colon;
+    while (lend > lstart && (p[lend - 1] == ' ' || p[lend - 1] == '\t'))
+        lend--;
+    p[lend] = '\0';
+    if (!p[lstart]) return;
 
     xrm_init_once();
     type = quark_String;
 
-    eq = mw_cstr(strchr(lhs, '='));
-    if (eq) {
-        char *__single t = mw_cstr(((char *)mw_forge((( (char *__unsafe_indexable)(eq)) + (1)))));
-        size_t l;
-        *eq = '\0';
-        while (*t == ' ' || *t == '\t')
-            ({ char * __mw_old = (t); (t) = ((char *)mw_forge((( (char *__unsafe_indexable)(t)) + (1)))); __mw_old; });
-        l = strlen(t);
-        while (l > 0 && (((char *__unsafe_indexable)(t))[l - 1] == ' ' || ((char *__unsafe_indexable)(t))[l - 1] == '\t'))
-            ((char *__unsafe_indexable)(t))[--l] = '\0';
-        if (*t)
-            type = XrmStringToQuark(t);
-        l = strlen(lhs);
-        while (l > 0 && (((char *__unsafe_indexable)(lhs))[l - 1] == ' ' || ((char *__unsafe_indexable)(lhs))[l - 1] == '\t'))
-            ((char *__unsafe_indexable)(lhs))[--l] = '\0';
+    size_t eq = lstart;
+    while (p[eq] && p[eq] != '=') eq++;
+    if (p[eq] == '=') {
+        p[eq] = '\0';
+        size_t tstart = eq + 1;
+        while (p[tstart] == ' ' || p[tstart] == '\t') tstart++;
+        size_t tend = tstart;
+        while (p[tend]) tend++;
+        while (tend > tstart && (p[tend - 1] == ' ' || p[tend - 1] == '\t'))
+            tend--;
+        p[tend] = '\0';
+        if (p[tstart])
+            type = XrmStringToQuark(MW_FORGE_PTR(const char *__null_terminated,
+                                                (uintptr_t)line + tstart));
+        lend = eq;
+        while (lend > lstart && (p[lend - 1] == ' ' || p[lend - 1] == '\t'))
+            lend--;
+        p[lend] = '\0';
     }
 
-    while (*rhs == ' ' || *rhs == '\t')
-        ({ char * __mw_old = (rhs); (rhs) = ((char *)mw_forge((( (char *__unsafe_indexable)(rhs)) + (1)))); __mw_old; });
-    rhs = unescape_inplace(rhs);
+    size_t rstart = colon + 1;
+    while (p[rstart] == ' ' || p[rstart] == '\t') rstart++;
+    char *__null_terminated rhs_term =
+        MW_FORGE_PTR(char *__null_terminated, (uintptr_t)line + rstart);
+    char *rhs = unescape_inplace(rhs_term);
+    (void)rhs;
+    size_t rlen = 0;
+    while (p[rstart + rlen]) rlen++;
 
-    cap = strlen(lhs) + 2;
-    bindings = (XrmBinding *)malloc(cap * sizeof(XrmBinding));
-    quarks = (XrmQuark *)malloc(cap * sizeof(XrmQuark));
+    size_t cap = (lend - lstart) + 2;
+    XrmBinding *__single _Nullable bindings = malloc(cap * sizeof(XrmBinding));
+    XrmQuark *__single _Nullable quarks = malloc(cap * sizeof(XrmQuark));
     if (!bindings || !quarks) {
         free(bindings);
         free(quarks);
         return;
     }
+    const char *__null_terminated lhs =
+        MW_FORGE_PTR(const char *__null_terminated, (uintptr_t)line + lstart);
     XrmStringToBindingQuarkList(lhs, bindings, quarks);
 
-    value.addr = (XPointer)rhs;
-    value.size = (unsigned int)(strlen(rhs) + 1);
+    value.addr = MW_FORGE_PTR(XPointer, (uintptr_t)line + rstart);
+    value.size = (unsigned int)(rlen + 1);
     put_entry(db, bindings, quarks, type, &value);
 
     free(bindings);
     free(quarks);
- }}
+}
 
 static char *__null_terminated _Nullable read_in_file(const char *filename);
 
