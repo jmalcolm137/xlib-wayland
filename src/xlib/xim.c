@@ -1235,13 +1235,15 @@ static bool locale_is_utf8(void)
 static int im_lookup(struct _XIC *ic, XKeyEvent *event, char *_Nullable buffer,
                      int nbytes, KeySym *_Nullable keysym, Status *_Nullable status,
                      bool utf8)
-{__unsafe { 
+{
     if (keysym) *keysym = NoSymbol;
 
     /* A synthetic keycode-0 KeyPress carries a queued IME commit. */
     if (event && event->type == KeyPress && event->keycode == 0 &&
         ic && ic->ncommits > 0) {
-        const char *s = ((char * *__unsafe_indexable)(ic->commits))[0];
+        char *__null_terminated _Nullable s =
+            MW_FORGE_PTR(char *__null_terminated, *MW_AT(char *, ic->commits, 0));
+        if (!s) return 0;
         int len = (int)strlen(s);
         /* As in libX11 no NUL is written, so exactly len bytes suffice; on
          * overflow the commit stays queued for the retry. */
@@ -1249,10 +1251,11 @@ static int im_lookup(struct _XIC *ic, XKeyEvent *event, char *_Nullable buffer,
             if (status) *status = XBufferOverflow;
             return len;
         }
-        mw_memcpy(buffer, s, (size_t)len);
-        free(((char * *__unsafe_indexable)(ic->commits))[0]);
-        memmove(((char **)mw_forge(&((char * *__unsafe_indexable)(ic->commits))[0])), ((char **)mw_forge(&((char * *__unsafe_indexable)(ic->commits))[1])),
-                (size_t)(ic->ncommits - 1) * sizeof *ic->commits);
+        for (int i = 0; i < len; i++)
+            *MW_AT(char, buffer, i) = *MW_AT(const char, s, i);
+        free(MW_FORGE_PTR(char *, *MW_AT(char *, ic->commits, 0)));
+        for (int i = 0; i + 1 < ic->ncommits; i++)
+            *MW_AT(char *, ic->commits, i) = *MW_AT(char *, ic->commits, i + 1);
         ic->ncommits--;
         if (status) *status = XLookupChars;
         if (MW_TRACE())
@@ -1286,12 +1289,13 @@ static int im_lookup(struct _XIC *ic, XKeyEvent *event, char *_Nullable buffer,
         retry.utf8 == utf8) {
         n = retry.n;
         ks = retry.ks;
-        mw_memcpy(tmp, retry.buf, sizeof tmp);
+        for (size_t i = 0; i < sizeof tmp; i++)
+            tmp[i] = *MW_AT(const char, retry.buf, i);
     } else {
         n = XLookupString(event, tmp, (int)sizeof tmp, &ks, NULL);
-        if (utf8 && n == 1 && (unsigned char)((char *__unsafe_indexable)(tmp))[0] >= 0x80) {
-            unsigned char c = (unsigned char)((char *__unsafe_indexable)(tmp))[0];
-            n = (int)mw_utf8_put((unsigned char *)tmp, c);
+        if (utf8 && n == 1 && (unsigned char)tmp[0] >= 0x80) {
+            unsigned char c = (unsigned char)tmp[0];
+            n = (int)mw_utf8_put(MW_AT(unsigned char, tmp, 0), c);
         }
     }
     retry.valid = false;
@@ -1305,11 +1309,14 @@ static int im_lookup(struct _XIC *ic, XKeyEvent *event, char *_Nullable buffer,
         retry.keycode = event->keycode;
         retry.n = n;
         retry.ks = ks;
-        mw_memcpy(retry.buf, tmp, sizeof tmp);
+        for (size_t i = 0; i < sizeof tmp; i++)
+            *MW_AT(char, retry.buf, i) = tmp[i];
         if (status) *status = XBufferOverflow;
         return n;
     }
-    if (n > 0) mw_memcpy(buffer, tmp, (size_t)n);
+    if (n > 0)
+        for (int i = 0; i < n; i++)
+            *MW_AT(char, buffer, i) = tmp[i];
     if (status)
         *status = n > 0 ? (ks != NoSymbol ? XLookupBoth : XLookupChars)
                         : (ks != NoSymbol ? XLookupKeySym : XLookupNone);
@@ -1317,7 +1324,7 @@ static int im_lookup(struct _XIC *ic, XKeyEvent *event, char *_Nullable buffer,
         fprintf(stderr, "MW: XmbLookupString kc=%u n=%d sym=0x%lx status=%d\n",
                 event->keycode, n, (unsigned long)ks, status ? *status : 0);
     return n;
- }}
+}
 
 /* Legacy XmbLookupString buffer ABI forwarding to the audited lookup. */
 int XmbLookupString(XIC ic, XKeyEvent *event, char *_Nullable buffer, int nbytes,
