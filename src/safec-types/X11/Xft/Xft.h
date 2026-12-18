@@ -27,6 +27,7 @@ void XftDrawCharFontSpec(XftDraw *draw, _Xconst XftColor *color,
 void XftGlyphExtents(Display *dpy, XftFont *pub,
                      _Xconst FT_UInt *__counted_by_or_null(nglyphs) glyphs,
                      int nglyphs, XGlyphInfo *extents);
+FT_UInt XftCharIndex(Display *dpy, XftFont *pub, FcChar32 ucs4);
 void XftGlyphSpecRender(Display *dpy, int op, Picture src, XftFont *pub,
                         Picture dst, int srcx, int srcy,
                         _Xconst XftGlyphSpec *__counted_by_or_null(nglyphs) glyphs,
