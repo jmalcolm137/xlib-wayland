@@ -375,34 +375,37 @@ static void call_preedit_done(struct _XIC *ic)
 
 /* Packs XIMText/XIMFeedback and invokes the preedit draw callback through
  * the legacy XIM callback ABI. */
-static void call_preedit_draw(struct _XIC *ic, const char *text,
+static void call_preedit_draw(struct _XIC *ic,
+                              const char *__null_terminated _Nullable text,
                               int caret_chars, int old_chars)
-{__unsafe { 
+{
     if (!ic->preedit_draw || !ic->preedit_draw->callback) return;
     int chars = text ? utf8_count(text) : 0;
     XIMText xt;
-    XIMFeedback *__single fb = ((XIMFeedback *__single)(NULL));
-    mw_memset(&xt, 0, sizeof xt);
-    if (chars > 0) {
+    XIMFeedback *__single _Nullable fb = NULL;
+    memset(&xt, 0, sizeof xt);
+    if (text && chars > 0) {
         fb = calloc((size_t)chars, sizeof *fb);
         if (fb) {
             xt.length = (unsigned short)chars;
             xt.feedback = fb;
             xt.encoding_is_wchar = False;
-            xt.string.multi_byte = mw_cstr(text);
+            *MW_FORGE_PTR(char **, &xt.string) = mw_cstr(text);
         } else {
             chars = 0;
         }
     }
     XIMPreeditDrawCallbackStruct d;
-    mw_memset(&d, 0, sizeof d);
+    memset(&d, 0, sizeof d);
     d.caret = caret_chars;
     d.chg_first = 0;
     d.chg_length = old_chars;
     d.text = chars > 0 ? &xt : NULL;
-    ic->preedit_draw->callback((XIM)ic, ic->preedit_draw->client_data, (XPointer)&d);
+    ic->preedit_draw->callback(MW_FORGE_PTR(XIM, ic),
+                               ic->preedit_draw->client_data,
+                               MW_FORGE_PTR(XPointer, &d));
     free(fb);
- }}
+}
 
 /* Packs the caret callback struct and invokes the preedit caret callback. */
 static void call_preedit_caret(struct _XIC *ic, int pos)
