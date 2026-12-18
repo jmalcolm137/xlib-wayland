@@ -905,33 +905,50 @@ bool mw_broker_serve_notify(Display *d, XSelectionEvent *se)
 /* A reply (DATA/REFUSE) arrived for our convert request. */
 /* Reads/parses raw DATA/REFUSE replies and allocates property/format-32
  * buffers. */
+static size_t xfer_find(const char *__single _Nullable buf, size_t len,
+                        size_t start, char needle)
+{
+    if (!buf) return SIZE_MAX;
+    for (size_t i = start; i < len; i++) {
+        char c = *MW_AT(const char, buf, i);
+        if (c == needle) return i;
+        if (c == '\0') break;
+    }
+    return SIZE_MAX;
+}
+
 static void xfer_read(Display *d)
-{__unsafe { 
+{
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     MwBroker *__single b = ((MwBroker *__single)(dp->broker));
-    size_t *__single len = &b->xfer.len;
+    if (!b) return;
     bool eof = false;
-    TR("xfer_read fd=%d len=%zu\n", b->xfer.fd, *len);
+    TR("xfer_read fd=%d len=%zu\n", b->xfer.fd, b->xfer.len);
     for (;;) {
         /* The buffer grows with the reply (a fixed 16 KiB one stalled every
          * transfer over ~8 KiB of data until the deadline refused it). */
-        if (b->xfer.cap - *len < 4096) {
+        if (b->xfer.cap - b->xfer.len < 4096) {
             size_t ncap = b->xfer.cap ? b->xfer.cap * 2 : 16384;
             if (ncap > ((size_t)256 << 20)) break;      /* sanity limit */
-            char *__single nb = mw_v(realloc(b->xfer.buf, ncap));
+            char *__single _Nullable nb = realloc(b->xfer.buf, ncap);
             if (!nb) break;
             b->xfer.buf = nb;
             b->xfer.cap = ncap;
         }
-        char *__single buf = b->xfer.buf;
-        ssize_t n = read(b->xfer.fd, ((char *)mw_forge((( (char *__unsafe_indexable)(buf)) + (*len)))), b->xfer.cap - 1 - *len);
+        char *__single _Nullable buf = b->xfer.buf;
+        if (!buf) break;
+        ssize_t n = read(b->xfer.fd,
+                         MW_AT(char, buf, b->xfer.len),
+                         b->xfer.cap - 1 - b->xfer.len);
         if (n > 0) {
-            *len += (size_t)n;
-            ((char *__unsafe_indexable)(buf))[*len] = 0;
-            char *__single h = mw_cstr(strchr(buf, '\n'));
+            b->xfer.len += (size_t)n;
+            *MW_AT(char, buf, b->xfer.len) = 0;
+            size_t h = xfer_find(buf, b->xfer.len, 0, '\n');
             /* REFUSE is one line; DATA is a header line plus a hex data line,
              * so wait for the second newline before parsing. */
-            if (h && (((char *__unsafe_indexable)(buf))[0] == 'R' || strchr(((char *)mw_forge((( (char *__unsafe_indexable)(h)) + (1)))), '\n')))
+            if (h != SIZE_MAX &&
+                (*MW_AT(const char, buf, 0) == 'R' ||
+                 xfer_find(buf, b->xfer.len, h + 1, '\n') != SIZE_MAX))
                 break;
             continue;
         }
@@ -939,11 +956,13 @@ static void xfer_read(Display *d)
         if (n == 0) eof = true;  /* the owner closed: no more is coming */
         break;              /* EAGAIN: wait for the next pump */
     }
-    if (!b->xfer.buf) return;
-    char *__single buf = b->xfer.buf;
+    char *__single _Nullable buf = b->xfer.buf;
+    if (!buf) return;
 
-    char *__single nl = mw_cstr(strchr(buf, '\n'));
-    bool complete = nl && (((char *__unsafe_indexable)(buf))[0] == 'R' || strchr(((char *)mw_forge((( (char *__unsafe_indexable)(nl)) + (1)))), '\n'));
+    size_t nl_pos = xfer_find(buf, b->xfer.len, 0, '\n');
+    bool complete = nl_pos != SIZE_MAX &&
+        (*MW_AT(const char, buf, 0) == 'R' ||
+         xfer_find(buf, b->xfer.len, nl_pos + 1, '\n') != SIZE_MAX);
     if (!complete) {
         /* Refused (the owner closed without a full reply) or timed out.
          * Waiting out the deadline on a closed socket spun both threads --
@@ -974,9 +993,16 @@ static void xfer_read(Display *d)
     /* Every reply echoes the request id; anything else is a stale reply from a
      * previous conversion (sockets are reused), so ignore it and keep waiting
      * for the one that matches. */
+    char hdr[2400];
+    size_t hlen = 0;
+    for (size_t i = 2; i < nl_pos && i < b->xfer.len &&
+                       hlen + 1 < sizeof hdr; i++)
+        *MW_AT(char, hdr, hlen++) = *MW_AT(const char, buf, i);
+    *MW_AT(char, hdr, hlen) = 0;
     {
         unsigned rid = 0;
-        if (b->xfer.len < 2 || sscanf(((char *)mw_forge((( (char *__unsafe_indexable)(buf)) + (2)))), "%u", &rid) != 1 || rid != b->xfer.id) {
+        if (b->xfer.len < 2 || sscanf(hdr, "%u", &rid) != 1 ||
+            rid != b->xfer.id) {
             TR("xfer ignoring reply id=%u (want %u)\n", rid, b->xfer.id);
             b->xfer.len = 0;
             return;
@@ -984,22 +1010,24 @@ static void xfer_read(Display *d)
     }
 
     bool ok = false;
-    if (((char *__unsafe_indexable)(buf))[0] == 'R') {
+    if (*MW_AT(const char, buf, 0) == 'R') {
         /* refused */
-    } else if (((char *__unsafe_indexable)(buf))[0] == 'D') {
+    } else if (*MW_AT(const char, buf, 0) == 'D') {
         char hs[512], ht[512], hp[512], hy[512];
         int  fmt = 8;
         unsigned long nit = 0;
         size_t nbytes = 0;
         unsigned rid = 0;
-        char *p = ((char *)mw_forge((( (char *__unsafe_indexable)(buf)) + (2))));
         /* D <id> <sel> <target> <prop> <type> <format> <nitems> <nbytes> <hex>\n */
-        if (sscanf(p, "%u %511s %511s %511s %511s %d %lu %zu",
+        if (sscanf(hdr, "%u %511s %511s %511s %511s %d %lu %zu",
                    &rid, hs, ht, hp, hy, &fmt, &nit, &nbytes) == 8 &&
             nbytes <= (size_t)(128u << 20)) {
-            char *hex = ((char *)mw_forge((( (char *__unsafe_indexable)(nl)) + (1))));
-            unsigned char *__single data = ((unsigned char *__single)((fmt == 8 || fmt == 16 || fmt == 32)
-                                  ? malloc(nbytes ? nbytes : 1) : NULL));
+            const char *__null_terminated hex =
+                MW_FORGE_PTR(const char *__null_terminated,
+                             (uintptr_t)buf + nl_pos + 1);
+            unsigned char *__single _Nullable data = NULL;
+            if (fmt == 8 || fmt == 16 || fmt == 32)
+                data = malloc(nbytes ? nbytes : 1);
             char tname[256] = "";
             mw_hex_decode(hy, (unsigned char *)tname, sizeof tname - 1);
             char tgname[256] = "";
@@ -1015,14 +1043,22 @@ static void xfer_read(Display *d)
                 if (nit > got / unit) nit = got / unit;
                 TR("xfer data target=%s type=%s fmt=%d nitems=%lu nbytes=%zu got=%zu\n",
                    tgname, tname, fmt, nit, nbytes, got);
-                Atom type = XInternAtom(d, ((char *__unsafe_indexable)(tname))[0] ? tname : "STRING", False);
+                Atom type = *MW_AT(const char, tname, 0) ?
+                    XInternAtom(d, MW_FORGE_PTR(const char *__null_terminated, tname), False) :
+                    XInternAtom(d, "STRING", False);
                 if (got > 0 && fmt == 32) {
                     /* Xlib's format-32 interface takes an array of longs. */
-                    long *__single l = ((long *__single)(malloc(sizeof(long) * (nit ? nit : 1))));
+                    long *__single _Nullable l = NULL;
+                    l = malloc(sizeof(long) * (nit ? nit : 1));
                     if (l) {
                         for (unsigned long i = 0; i < nit; i++) {
-                            uint32_t v; mw_memcpy(&v, ((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(data)) + (i * 4)))), 4);
-                            ((long *__unsafe_indexable)(l))[i] = (long)v;
+                            unsigned char tmp[4];
+                            for (size_t j = 0; j < sizeof tmp; j++)
+                                tmp[j] = *MW_AT(const unsigned char, data,
+                                                i * 4 + j);
+                            uint32_t v;
+                            memcpy(&v, tmp, sizeof v);
+                            *MW_AT(long, l, i) = (long)v;
                         }
                         XChangeProperty(d, req, prop, type, 32, PropModeReplace,
                                         (const unsigned char *)l, (int)nit);
@@ -1042,7 +1078,8 @@ static void xfer_read(Display *d)
     mw_send_selection_notify(d, req, sel, tgt, ok ? prop : None, t);
     TR("xfer posted notify req=%lu prop=%lu qcount=%d\n", req, prop, dp->qcount);
 
-    TR("xfer reply %c ok=%d sel=%lu target=%lu\n", buf[0], ok,
+    TR("xfer reply %c ok=%d sel=%lu target=%lu\n",
+       *MW_AT(const char, buf, 0), ok,
        (unsigned long)sel, (unsigned long)tgt);
     int dead_fd = b->xfer.fd;
     atomic_store_explicit(&b->xfer_fd, -1, memory_order_seq_cst);
@@ -1056,7 +1093,7 @@ static void xfer_read(Display *d)
     }
     b->xfer.len = 0;
     xfer_next(d);
- }}
+}
 
 /* The earliest broker deadline (a transfer or a serve in progress), 0 for
  * none: the wakeup thread fires it, so a stalled conversion is given up even
