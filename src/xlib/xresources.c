@@ -74,29 +74,45 @@ static void append_file(char *_Nullable *buf, size_t *len, size_t *cap,
     free(text);
 }
 
+static int xres_alphasort(const struct dirent **a, const struct dirent **b)
+{
+    return alphasort(a, b);
+}
+
 static void append_dir(char *_Nullable *buf, size_t *len, size_t *cap,
                        const char *__null_terminated dir)
-{__unsafe { 
+{
     if (!dir) return;
     struct stat st;
     if (stat(dir, &st) != 0) return;
     if (S_ISREG(st.st_mode)) { append_file(buf, len, cap, dir); return; }
     if (!S_ISDIR(st.st_mode)) return;
-    struct dirent **__single list = ((struct dirent **__single)(NULL));
-    int n = scandir(dir, &list, NULL, alphasort);
+    struct dirent **__single _Nullable list = NULL;
+    int n = scandir(dir, &list, NULL, xres_alphasort);
     if (n < 0) return;
     char path[PATH_MAX];
     for (int i = 0; i < n; i++) {
-        if (((char *__unsafe_indexable)(((struct dirent * *__unsafe_indexable)(list))[i]->d_name))[0] != '.') {
-            snprintf(path, sizeof path, "%s/%s", dir, ((struct dirent * *__unsafe_indexable)(list))[i]->d_name);
+        struct dirent *ent = *MW_AT(struct dirent *, list, (size_t)i);
+        if (*MW_AT(const char, ent->d_name, 0) != '.') {
+            const char *__bidi_indexable dv = __null_terminated_to_indexable(dir);
+            size_t di = 0;
+            while (dv[di] && di + 1 < sizeof path)
+                path[di] = dv[di], di++;
+            if (di + 1 < sizeof path)
+                path[di++] = '/';
+            for (size_t j = 0;
+                 *MW_AT(const char, ent->d_name, j) && di + 1 < sizeof path;
+                 j++)
+                path[di++] = *MW_AT(const char, ent->d_name, j);
+            path[di] = 0;
             struct stat es;
             if (stat(path, &es) == 0 && S_ISREG(es.st_mode))
                 append_file(buf, len, cap, path);
         }
-        free(((struct dirent * *__unsafe_indexable)(list))[i]);
+        free(*MW_AT(struct dirent *, list, (size_t)i));
     }
     free(list);
- }}
+}
 
 void mw_load_resources(Display *d)
 {

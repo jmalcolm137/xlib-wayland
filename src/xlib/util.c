@@ -104,7 +104,7 @@ size_t mw_hex_decode(const char *__null_terminated hex _Noescape,
  * typed array and keeps the size arithmetic.  Safe C's typed ownership model
  * cannot express a generic realloc of a void ** slot without an escape. */
 bool mw_grow(void *_Unchecked *ptr, size_t *cap, size_t need, size_t elem_size)
-{__unsafe {
+{
     if (need <= *cap) return true;
     if (elem_size == 0) return false;
     size_t ncap = *cap ? *cap : 16;
@@ -118,7 +118,7 @@ bool mw_grow(void *_Unchecked *ptr, size_t *cap, size_t need, size_t elem_size)
     *ptr = nptr;
     *cap = ncap;
     return true;
-}}
+}
 
 /* ----------------------------------------------------- selection notify */
 
