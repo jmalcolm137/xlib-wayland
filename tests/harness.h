@@ -28,7 +28,8 @@ typedef struct {
 
 /* setenv/unsetenv may free the buffer getenv returned, so the environment
  * ownership boundary stays audited; callers save and restore around tests. */
-static inline void mw_env_set(MwSavedEnv *s, const char *name, const char *val)
+static inline void mw_env_set(MwSavedEnv *s, const char *name,
+                              const char *__null_terminated _Noescape val)
 {__unsafe { 
     s->name = name;
     const char *__single old = mw_cstr(mw_getenv(name));

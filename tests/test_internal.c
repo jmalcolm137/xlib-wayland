@@ -1317,8 +1317,8 @@ static void read_log_until(const char *__null_terminated path _Noescape,
 }
 
 static void check_motif_hints(Display *d, Window root)
-{__unsafe { 
-    char dir[] = "/tmp/mw-mwm-XXXXXX";
+{
+char dir[] = "/tmp/mw-mwm-XXXXXX";
     if (!mkdtemp(dir)) { CHECK(0); return; }
 
     char helper[256], logf[256];
@@ -1330,7 +1330,8 @@ static void check_motif_hints(Display *d, Window root)
     fclose(f);
     chmod(helper, 0755);
 
-    setenv("CDE_MOTIF_HELPER", helper, 1);
+    MwSavedEnv env;
+    mw_env_set(&env, "CDE_MOTIF_HELPER", helper);
 
     Window w = XCreateSimpleWindow(d, root, 0, 0, 120, 80, 0, 0, 0);
     XStoreName(d, w, "MotifHintTest");
@@ -1350,11 +1351,11 @@ static void check_motif_hints(Display *d, Window root)
     static const char *const want1[] = { "cde-decor-notitle", "cde-decor-nomenu",
                                          "cde-func-min", "cde-func-max", NULL };
     read_log_until(logf, buf, sizeof buf, want1);
-    CHECK(strstr(buf, "cde-decor-noborder") == NULL);
-    CHECK(strstr(buf, "cde-decor-notitle") != NULL);
-    CHECK(strstr(buf, "cde-decor-nomenu") != NULL);
-    CHECK(strstr(buf, "cde-func-min") != NULL);
-    CHECK(strstr(buf, "cde-func-max") != NULL);
+    CHECK(!contains_raw(buf, "cde-decor-noborder"));
+    CHECK(contains_raw(buf, "cde-decor-notitle"));
+    CHECK(contains_raw(buf, "cde-decor-nomenu"));
+    CHECK(contains_raw(buf, "cde-func-min"));
+    CHECK(contains_raw(buf, "cde-func-max"));
 
     /* Case 2: MWM_DECOR_ALL | MWM_DECOR_BORDER -> hide only border, restore rest. */
     unlink(logf);
@@ -1364,15 +1365,15 @@ static void check_motif_hints(Display *d, Window root)
     static const char *const want2[] = { "decor -a default", "cde-decor-noborder",
                                          NULL };
     read_log_until(logf, buf, sizeof buf, want2);
-    CHECK(strstr(buf, "decor -a default") != NULL);
-    CHECK(strstr(buf, "cde-decor-noborder") != NULL);
-    CHECK(strstr(buf, "cde-decor-notitle") == NULL);
+    CHECK(contains_raw(buf, "decor -a default"));
+    CHECK(contains_raw(buf, "cde-decor-noborder"));
+    CHECK(!contains_raw(buf, "cde-decor-notitle"));
 
     /* Case 3: decorations == 0 -> undecorated. */
     long hints3[5] = { 2, 0, 0, 0, 0 };
     XChangeProperty(d, w, motif, motif, 32, PropModeReplace,
                     (unsigned char *)hints3, 5);
-    CHECK(mw->tl->undecorated);
+    CHECK(mw->tl && mw->tl->undecorated);
 
     /* Case 4: MWM_FUNC_ALL | MWM_FUNC_MOVE -> mw_motif_no_move() is true. */
     long hints4[5] = { 1 /* MWM_HINTS_FUNCTIONS */,
@@ -1381,12 +1382,12 @@ static void check_motif_hints(Display *d, Window root)
                     (unsigned char *)hints4, 5);
     CHECK(mw_motif_no_move(d, w));
 
-    unsetenv("CDE_MOTIF_HELPER");
+    mw_env_restore(&env);
     XDestroyWindow(d, w);
     unlink(logf);
     unlink(helper);
     rmdir(dir);
- }}
+}
 
 static Bool expose_for(Display *d, XEvent *e, XPointer a)
 {
