@@ -23,7 +23,7 @@ typedef struct MwFont    MwFont;
 /* ---------------------------------------------------------------- surfaces */
 
 /* Allocate a new surface owning its pixel memory. */
-MwSurface *mw_surface_create(int w, int h);
+MwSurface *_Nullable mw_surface_create(int w, int h);
 
 /* HiDPI variants.  w/h and all coordinates passed to the canvas API stay in
  * logical (application) units; the backing store is scale times larger and the
@@ -33,8 +33,8 @@ MwSurface *mw_surface_create(int w, int h);
  * plain constructor.  For the _for_data variant the caller's memory holds
  * (w*scale) x (h*scale) physical pixels and `stride` is the physical row pitch
  * in bytes. */
-MwSurface *mw_surface_create_scaled(int w, int h, int scale);
-MwSurface *mw_surface_create_for_data_scaled(void *data, int w, int h,
+MwSurface *_Nullable mw_surface_create_scaled(int w, int h, int scale);
+MwSurface *_Nullable mw_surface_create_for_data_scaled(void *data, int w, int h,
                                              int stride, int scale);
 
 void mw_surface_destroy(MwSurface *s);

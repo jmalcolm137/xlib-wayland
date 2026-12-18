@@ -8,4 +8,10 @@ void cairo_show_glyphs(cairo_t *cr,
 void cairo_glyph_path(cairo_t *cr,
                       const cairo_glyph_t *__counted_by(num_glyphs) glyphs,
                       int num_glyphs);
+cairo_surface_t *cairo_image_surface_create_for_data(
+    unsigned char *__sized_by_or_null((size_t)stride * height) data,
+    cairo_format_t format, int width, int height, int stride);
+cairo_rectangle_list_t *_Nullable
+cairo_copy_clip_rectangle_list(cairo_t *cr);
+void cairo_rectangle_list_destroy(cairo_rectangle_list_t *_Nullable list);
 #endif

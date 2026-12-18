@@ -85,9 +85,9 @@ static cairo_surface_t *_Nullable surface_cs(MwSurface *s)
  * mapping, so every caller keeps working in application coordinates. */
 /* Allocates a Cairo image surface over raw pixel memory/scale; backend raw
  * pointer and surface-creation boundary. */
-static MwSurface *surface_new(void *_Nullable data, int w, int h, int stride, int scale,
+static MwSurface *_Nullable surface_new(void *_Nullable data, int w, int h, int stride, int scale,
                               bool owned)
-{__unsafe { 
+{
     if (w < 1) w = 1;
     if (h < 1) h = 1;
     if (scale < 1) scale = 1;
@@ -106,7 +106,9 @@ static MwSurface *surface_new(void *_Nullable data, int w, int h, int stride, in
         s->cs = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, pw, ph);
     } else {
         if (stride <= 0) stride = pw * 4;
-        s->cs = cairo_image_surface_create_for_data(data, CAIRO_FORMAT_ARGB32,
+        unsigned char *__single _Nullable bytes =
+            data ? MW_FORGE_PTR(unsigned char *, data) : NULL;
+        s->cs = cairo_image_surface_create_for_data(bytes, CAIRO_FORMAT_ARGB32,
                                                     pw, ph, stride);
         s->data = data;
     }
@@ -121,19 +123,20 @@ static MwSurface *surface_new(void *_Nullable data, int w, int h, int stride, in
     s->stride = cairo_image_surface_get_stride(s->cs);
     if (owned) s->data = cairo_image_surface_get_data(s->cs);
     return s;
- }}
-MwSurface *mw_surface_create(int w, int h)
+
+}
+MwSurface *_Nullable mw_surface_create(int w, int h)
 {
     return surface_new(NULL, w, h, 0, 1, true);
  }
 
-MwSurface *mw_surface_create_scaled(int w, int h, int scale)
+MwSurface *_Nullable mw_surface_create_scaled(int w, int h, int scale)
 {
     return surface_new(NULL, w, h, 0, scale, true);
  }
 
-MwSurface *mw_surface_create_for_data_scaled(void *data, int w, int h,
-                                             int stride, int scale)
+MwSurface *_Nullable mw_surface_create_for_data_scaled(void *data, int w, int h,
+                                                       int stride, int scale)
 {
     return surface_new(data, w, h, stride, scale, false);
  }
@@ -285,20 +288,23 @@ static bool clip_bounds(MwCanvas *c, double x1, double y1, double x2, double y2,
  * ever clips with; anything else falls back to the clip extents). */
 /* Copies Cairo clip rectangles from a raw rectangle-list array. */
 static void copy_clip(MwCanvas *c, cairo_t *to)
-{__unsafe { 
-    cairo_rectangle_list_t *__single rl = ((cairo_rectangle_list_t *__single)(cairo_copy_clip_rectangle_list(c->cr)));
-    if (rl->status == CAIRO_STATUS_SUCCESS) {
-        for (int i = 0; i < rl->num_rectangles; i++)
-            cairo_rectangle(to, ((cairo_rectangle_t *__unsafe_indexable)(rl->rectangles))[i].x, ((cairo_rectangle_t *__unsafe_indexable)(rl->rectangles))[i].y,
-                            ((cairo_rectangle_t *__unsafe_indexable)(rl->rectangles))[i].width, ((cairo_rectangle_t *__unsafe_indexable)(rl->rectangles))[i].height);
+{
+    cairo_rectangle_list_t *__single _Nullable rl =
+        cairo_copy_clip_rectangle_list(c->cr);
+    if (rl && rl->status == CAIRO_STATUS_SUCCESS) {
+        for (int i = 0; i < rl->num_rectangles; i++) {
+            const cairo_rectangle_t *r =
+                MW_AT(const cairo_rectangle_t, rl->rectangles, (size_t)i);
+            cairo_rectangle(to, r->x, r->y, r->width, r->height);
+        }
     } else {
         double x1, y1, x2, y2;
         cairo_clip_extents(c->cr, &x1, &y1, &x2, &y2);
         cairo_rectangle(to, x1, y1, x2 - x1, y2 - y1);
     }
-    cairo_rectangle_list_destroy(rl);
+    if (rl) cairo_rectangle_list_destroy(rl);
     cairo_clip(to);
- }}
+}
 
 /* Rows of coverage rasterised at a time.  A shape is covered band by band
  * so the mask stays small however large the shape's box is: a diagonal

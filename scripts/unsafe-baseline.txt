@@ -1,4 +1,4 @@
-   9 src/raster/raster_cairo.c
+   7 src/raster/raster_cairo.c
    2 src/wayland/clipboard.c
   12 src/wayland/surface.c
    2 src/wayland/wl.c
