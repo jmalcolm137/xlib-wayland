@@ -122,6 +122,11 @@ int XReadBitmapFileData(_Xconst char *__null_terminated filename,
 Pixmap XCreateBitmapFromData(Display *dpy, Drawable d,
                              _Xconst char *data _Noescape,
                              unsigned int width, unsigned int height);
+Pixmap XCreatePixmapFromBitmapData(Display *dpy, Drawable d, char *data _Noescape,
+                                   unsigned int width, unsigned int height,
+                                   unsigned long foreground,
+                                   unsigned long background,
+                                   unsigned int depth);
 Status XInternAtoms(Display *dpy,
                     char *__null_terminated _Nullable *__counted_by(count) names,
                     int count, Bool only_if_exists,

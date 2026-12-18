@@ -31,15 +31,20 @@ static int err_capture(Display *d, XErrorEvent *ev)
  }
 
 static int query_order(Display *d, Window par, Window *out, int cap)
-{__unsafe { 
-    Window root = 0, parent = 0, *__single kids = NULL;
+{
+    Window root = 0, parent = 0;
+    Window *__single _Nullable kids = NULL;
     unsigned int nkids = 0;
     if (!XQueryTree(d, par, &root, &parent, &kids, &nkids)) return -1;
     int n = (int)nkids < cap ? (int)nkids : cap;
-    for (int i = 0; i < n; i++) ((Window *__unsafe_indexable)(out))[i] = ((Window *__unsafe_indexable)(kids))[i];
-    if (kids) XFree(kids);
+    if (kids) {
+        for (int i = 0; i < n; i++)
+            *MW_AT(Window, out, (size_t)i) =
+                *MW_AT(Window, kids, (size_t)i);
+        XFree(kids);
+    }
     return (int)nkids;
- }}
+}
 
 static void test_window_stacking_and_lifecycle(Display *d)
 {__unsafe { 
@@ -394,37 +399,41 @@ static void test_fonts_16bit_and_info(Display *d)
  }}
 
 static void test_image_and_bitmap_roundtrip(Display *d)
-{__unsafe { 
+{
     Window root = XDefaultRootWindow(d);
     unsigned int depth = (unsigned int)XDefaultDepth(d, XDefaultScreen(d));
 
     /* 8x4 checkerboard bitmap (LSB first per byte) */
-    static const char bits[4] = { 0x55, (char)0xaa, 0x55, (char)0xaa };
-    Pixmap pm = XCreatePixmapFromBitmapData(d, root, (char *)bits, 8, 4,
+    char bits[4] = { 0x55, (char)0xaa, 0x55, (char)0xaa };
+    Pixmap pm = XCreatePixmapFromBitmapData(d, root, bits, 8, 4,
                                             0x00ff00, 0x0000ff, depth);
     CHECK(pm != None);
 
-    XImage *__single img = ((XImage *__single)(XGetImage(d, pm, 0, 0, 8, 4, AllPlanes, ZPixmap)));
+    XImage *__single _Nullable img = XGetImage(d, pm, 0, 0, 8, 4, AllPlanes, ZPixmap);
     CHECK(img != NULL);
+    if (!img) return;
     CHECK((XGetPixel(img, 0, 0) & 0xffffff) == 0x00ff00);
     CHECK((XGetPixel(img, 1, 0) & 0xffffff) == 0x0000ff);
     CHECK((XGetPixel(img, 0, 1) & 0xffffff) == 0x0000ff);
     CHECK((XGetPixel(img, 1, 1) & 0xffffff) == 0x00ff00);
 
     /* XGetSubImage into a larger destination XImage at offset (2, 1) */
-    char *__single buf = mw_v(calloc(16 * 8, 4));
-    XImage *__single dst = ((XImage *__single)(XCreateImage(d, XDefaultVisual(d, XDefaultScreen(d)), depth,
-                               ZPixmap, 0, buf, 16, 8, 32, 16 * 4)));
+    char *__single buf = calloc(16 * 8, 4);
+    if (!buf) return;
+    XImage *__single _Nullable dst = XCreateImage(d, XDefaultVisual(d, XDefaultScreen(d)), depth,
+                               ZPixmap, 0, buf, 16, 8, 32, 16 * 4);
     CHECK(dst != NULL);
-    XImage *__single ret = ((XImage *__single)(XGetSubImage(d, pm, 0, 0, 8, 4, AllPlanes, ZPixmap, dst, 2, 1)));
+    if (!dst) return;
+    XImage *__single _Nullable ret = XGetSubImage(d, pm, 0, 0, 8, 4, AllPlanes, ZPixmap, dst, 2, 1);
     CHECK(ret == dst);
     CHECK((XGetPixel(dst, 2, 1) & 0xffffff) == 0x00ff00);
     CHECK((XGetPixel(dst, 3, 1) & 0xffffff) == 0x0000ff);
     CHECK((XGetPixel(dst, 0, 0) & 0xffffff) == 0x000000);
 
     /* XSubImage + XAddPixel */
-    XImage *__single sub = ((XImage *__single)(XSubImage(dst, 2, 1, 4, 2)));
+    XImage *__single _Nullable sub = XSubImage(dst, 2, 1, 4, 2);
     CHECK(sub != NULL);
+    if (!sub) return;
     CHECK((XGetPixel(sub, 0, 0) & 0xffffff) == 0x00ff00);
     CHECK(XAddPixel(sub, 1) != 0);
     CHECK((XGetPixel(sub, 0, 0) & 0xffffff) == 0x00ff01);
@@ -450,7 +459,7 @@ static void test_image_and_bitmap_roundtrip(Display *d)
     unlink(path);
     XFreePixmap(d, bm2);
     XFreePixmap(d, bm);
- }}
+}
 
 int main(void)
 {
