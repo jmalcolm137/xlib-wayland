@@ -726,20 +726,27 @@ static void serve_accept(Display *d)
  * pump rather than closing it, which would make the peer's write fail with
  * EPIPE/SIGPIPE and kill it. */
 static void serve_read(Display *d)
-{__unsafe { 
+{
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     MwBroker *__single b = ((MwBroker *__single)(dp->broker));
+    if (!b) return;
     int fd = b->accept_fd;
     if (fd < 0) return;
 
     bool complete = false;
     for (;;) {
-        ssize_t n = read(fd, ((char *)mw_forge((( (char *__unsafe_indexable)(b->accept_buf)) + (b->accept_len)))),
+        ssize_t n = read(fd, MW_AT(char, b->accept_buf, b->accept_len),
                          sizeof b->accept_buf - 1 - b->accept_len);
         if (n > 0) {
             b->accept_len += (size_t)n;
-            ((char *__unsafe_indexable)(b->accept_buf))[b->accept_len] = 0;
-            if (strchr(b->accept_buf, '\n')) { complete = true; break; }
+            *MW_AT(char, b->accept_buf, b->accept_len) = 0;
+            bool has_nl = false;
+            for (size_t i = 0; i < b->accept_len; i++)
+                if (*MW_AT(const char, b->accept_buf, i) == '\n') {
+                    has_nl = true;
+                    break;
+                }
+            if (has_nl) { complete = true; break; }
             if (b->accept_len >= sizeof b->accept_buf - 1) { complete = true; break; }
             continue;
         }
@@ -757,8 +764,17 @@ static void serve_read(Display *d)
 
     char hs[512] = "", ht[512] = "", hp[512] = "";
     unsigned id = 0;
-    if (((char *__unsafe_indexable)(b->accept_buf))[0] != 'C' || ((char *__unsafe_indexable)(b->accept_buf))[1] != ' ' ||
-        sscanf(((char *)mw_forge((( (char *__unsafe_indexable)(b->accept_buf)) + (2)))), "%u %511s %511s %511s", &id, hs, ht, hp) != 4) {
+    bool parsed = false;
+    if (*MW_AT(const char, b->accept_buf, 0) == 'C' &&
+        *MW_AT(const char, b->accept_buf, 1) == ' ') {
+        char req[1700];
+        for (size_t i = 2; i <= b->accept_len; i++)
+            *MW_AT(char, req, i - 2) =
+                *MW_AT(const char, b->accept_buf, i);
+        parsed = sscanf(req, "%u %511s %511s %511s",
+                        &id, hs, ht, hp) == 4;
+    }
+    if (!parsed) {
         atomic_store_explicit(&b->accept_fd, -1, memory_order_seq_cst);
         b->accept_len = 0;
         close(fd);
@@ -773,11 +789,13 @@ static void serve_read(Display *d)
     /* Only a selection this process already knows can have an owner here, so
      * look it up without creating it: a peer must not be able to grow the
      * shared atom file with arbitrary names. */
-    Atom sel = ((char *__unsafe_indexable)(selname))[0] ? XInternAtom(d, selname, True) : None;
+    Atom sel = *MW_AT(const char, selname, 0) ?
+        XInternAtom(d, MW_FORGE_PTR(const char *__null_terminated, selname), True) : None;
     Atom tgt = None, prop = None;
     if (sel != None) {
-        tgt = XInternAtom(d, tname, False);
-        prop = ((char *__unsafe_indexable)(pname))[0] ? XInternAtom(d, pname, False) : None;
+        tgt = XInternAtom(d, MW_FORGE_PTR(const char *__null_terminated, tname), False);
+        prop = *MW_AT(const char, pname, 0) ?
+            XInternAtom(d, MW_FORGE_PTR(const char *__null_terminated, pname), False) : None;
     }
     TR("serve request fd=%d sel=%s tgt=%s prop=%s\n", fd, selname, tname, pname);
     Window owner = sel != None ? XGetSelectionOwner(d, sel) : None;
@@ -801,7 +819,8 @@ static void serve_read(Display *d)
     {
         char pn[64];
         snprintf(pn, sizeof pn, "_XLIB_WAYLAND_SEL_%u", (++b->proxy_seq) & 7u);
-        b->proxy_prop = XInternAtom(d, pn, False);
+        b->proxy_prop = XInternAtom(
+            d, MW_FORGE_PTR(const char *__null_terminated, pn), False);
         XDeleteProperty(d, b->serve.proxy_win, b->proxy_prop);
     }
     b->serve.pdata = NULL;
@@ -829,7 +848,7 @@ static void serve_read(Display *d)
     TR("posting XConvertSelection sel=%lu target=%lu\n", sel, tgt);
     XConvertSelection(d, sel, tgt, b->proxy_prop, b->serve.proxy_win,
                       CurrentTime);
- }}
+}
 
 /* The owner's converter wrote the property: capture it. */
 /* Copies raw property payload bytes into the pending broker reply. */
