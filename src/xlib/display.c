@@ -22,10 +22,10 @@ static size_t hash_id(XID id, size_t cap)
  }
 
 /* Typed view of the display's raw unchecked registry table entries. */
-__unsafe static MwEntry *__single _Nullable table_slot(MwEntry *_Nullable tbl, size_t i)
+static MwEntry *__single _Nullable table_slot(MwEntry *_Nullable tbl, size_t i)
 {
     if (!tbl) return NULL;
-    return __unsafe_forge_single(MwEntry *, ((MwEntry *__unsafe_indexable)tbl) + i);
+    return MW_AT(MwEntry, tbl, i);
 }
 
 static void table_grow(Display *d)
