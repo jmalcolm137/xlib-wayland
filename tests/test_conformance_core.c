@@ -23,6 +23,16 @@ static int bytes_eq(const char *__null_terminated s,
     return 1;
 }
 
+static int ubytes_eq(const unsigned char *data,
+                     const char *__null_terminated lit, size_t n)
+{
+    for (size_t i = 0; i < n; i++)
+        if (*MW_AT(const unsigned char, data, i) !=
+            (unsigned char)*MW_AT(const char, lit, i))
+            return 0;
+    return 1;
+}
+
 /* ------------------------------------------------------------------ Region */
 
 static void check_regions(Display *d, Window w)
@@ -428,7 +438,7 @@ int x = 0, y = 0;
 /* ----------------------------------------------------------- ICCCM & Props */
 
 static void check_icccm_and_props(Display *d, Window w)
-{__unsafe { 
+{
     /* Property append / prepend / offset / delete */
     Atom p = XInternAtom(d, "MW_CONF_PROP", False);
     const unsigned char d1[] = "mid";
@@ -440,11 +450,11 @@ static void check_icccm_and_props(Display *d, Window w)
 
     Atom type = None; int fmt = 0;
     unsigned long n = 0, after = 0;
-    unsigned char *__single data = ((unsigned char *__single)(NULL));
+    unsigned char *__single _Nullable data = NULL;
     CHECK(XGetWindowProperty(d, w, p, 0, 100, True, XA_STRING,
                              &type, &fmt, &n, &after, &data) == Success);
     CHECK(type == XA_STRING && fmt == 8 && n == 12 && after == 0 &&
-          data && mw_memcmp(data, "pre-mid-post", 12) == 0);
+          data && ubytes_eq(data, "pre-mid-post", 12));
     XFree(data);
 
     /* Delete=True must have removed it */
@@ -456,6 +466,7 @@ static void check_icccm_and_props(Display *d, Window w)
 
     /* ICCCM hints round-trips */
     XSizeHints *__single sh = ((XSizeHints *__single)(XAllocSizeHints()));
+    if (!sh) return;
     sh->flags = PMinSize | PMaxSize | PResizeInc | PBaseSize | PWinGravity;
     sh->min_width = 100; sh->min_height = 80;
     sh->max_width = 800; sh->max_height = 600;
@@ -464,6 +475,7 @@ static void check_icccm_and_props(Display *d, Window w)
     sh->win_gravity = NorthWestGravity;
     XSetWMNormalHints(d, w, sh);
     XSizeHints got_sh;
+    memset(&got_sh, 0, sizeof got_sh);
     long supplied = 0;
     CHECK(XGetWMNormalHints(d, w, &got_sh, &supplied) != 0);
     CHECK(got_sh.min_width == 100 && got_sh.max_height == 600 &&
@@ -471,47 +483,75 @@ static void check_icccm_and_props(Display *d, Window w)
     XFree(sh);
 
     XWMHints *__single wh = ((XWMHints *__single)(XAllocWMHints()));
+    if (!wh) return;
     wh->flags = InputHint | StateHint;
     wh->input = True;
     wh->initial_state = NormalState;
     XSetWMHints(d, w, wh);
-    XWMHints *__single got_wh = ((XWMHints *__single)(XGetWMHints(d, w)));
+    XWMHints *__single _Nullable got_wh = XGetWMHints(d, w);
     CHECK(got_wh && got_wh->input == True && got_wh->initial_state == NormalState);
     XFree(got_wh);
     XFree(wh);
 
     XClassHint *__single ch = ((XClassHint *__single)(XAllocClassHint()));
-    ch->res_name = "myprog";
-    ch->res_class = "MyProg";
+    if (!ch) return;
+    ch->res_name = MW_FORGE_PTR(char *, "myprog");
+    ch->res_class = MW_FORGE_PTR(char *, "MyProg");
     XSetClassHint(d, w, ch);
-    XClassHint got_ch = { NULL, NULL };
+    XClassHint got_ch;
+    memset(&got_ch, 0, sizeof got_ch);
     CHECK(XGetClassHint(d, w, &got_ch) != 0);
-    CHECK(got_ch.res_name && strcmp(got_ch.res_name, "myprog") == 0 &&
-          got_ch.res_class && strcmp(got_ch.res_class, "MyProg") == 0);
+    CHECK(got_ch.res_name && got_ch.res_class &&
+          strcmp(MW_FORGE_PTR(const char *__null_terminated, got_ch.res_name),
+                 "myprog") == 0 &&
+          strcmp(MW_FORGE_PTR(const char *__null_terminated, got_ch.res_class),
+                 "MyProg") == 0);
     XFree(got_ch.res_name);
     XFree(got_ch.res_class);
-    XFree(ch);
+    free(ch);
 
-    char *cmd[] = { "myprog", "--flag", "arg1" };
+    char *__null_terminated _Nullable cmd[3];
+    cmd[0] = MW_FORGE_PTR(char *__null_terminated, "myprog");
+    cmd[1] = MW_FORGE_PTR(char *__null_terminated, "--flag");
+    cmd[2] = MW_FORGE_PTR(char *__null_terminated, "arg1");
     XSetCommand(d, w, cmd, 3);
-    char **__single got_argv = ((char **__single)(NULL)); int got_argc = 0;
+    char **__single _Nullable got_argv = NULL; int got_argc = 0;
     CHECK(XGetCommand(d, w, &got_argv, &got_argc) != 0);
-    CHECK(got_argc == 3 && strcmp(got_argv[0], "myprog") == 0 &&
-          strcmp(((__typeof__(*(got_argv)) *__unsafe_indexable)(got_argv))[2], "arg1") == 0);
-    XFreeStringList(got_argv);
+    CHECK(got_argc == 3 && got_argv);
+    if (got_argv) {
+        char *a0 = *MW_AT(char *, got_argv, 0);
+        char *a2 = *MW_AT(char *, got_argv, 2);
+        CHECK(a0 && a2 &&
+              strcmp(MW_FORGE_PTR(const char *__null_terminated, a0),
+                     "myprog") == 0 &&
+              strcmp(MW_FORGE_PTR(const char *__null_terminated, a2),
+                     "arg1") == 0);
+        XFreeStringList(MW_FORGE_PTR(char **__null_terminated, got_argv));
+    }
 
     XTextProperty tp;
-    char *names[] = { "Window Title" };
+    memset(&tp, 0, sizeof tp);
+    char *__null_terminated _Nullable names[1];
+    names[0] = MW_FORGE_PTR(char *__null_terminated, "Window Title");
     CHECK(XStringListToTextProperty(names, 1, &tp) != 0);
     XSetWMName(d, w, &tp);
     XSetWMIconName(d, w, &tp);
     XSetWMClientMachine(d, w, &tp);
     XTextProperty got_tp;
-    CHECK(XGetWMName(d, w, &got_tp) && strcmp((char *)got_tp.value, "Window Title") == 0);
+    memset(&got_tp, 0, sizeof got_tp);
+    CHECK(XGetWMName(d, w, &got_tp) && got_tp.value &&
+          strcmp(MW_FORGE_PTR(const char *__null_terminated, got_tp.value),
+                 "Window Title") == 0);
     XFree(got_tp.value);
-    CHECK(XGetWMIconName(d, w, &got_tp) && strcmp((char *)got_tp.value, "Window Title") == 0);
+    memset(&got_tp, 0, sizeof got_tp);
+    CHECK(XGetWMIconName(d, w, &got_tp) && got_tp.value &&
+          strcmp(MW_FORGE_PTR(const char *__null_terminated, got_tp.value),
+                 "Window Title") == 0);
     XFree(got_tp.value);
-    CHECK(XGetWMClientMachine(d, w, &got_tp) && strcmp((char *)got_tp.value, "Window Title") == 0);
+    memset(&got_tp, 0, sizeof got_tp);
+    CHECK(XGetWMClientMachine(d, w, &got_tp) && got_tp.value &&
+          strcmp(MW_FORGE_PTR(const char *__null_terminated, got_tp.value),
+                 "Window Title") == 0);
     XFree(got_tp.value);
     XFree(tp.value);
 
@@ -526,11 +566,12 @@ static void check_icccm_and_props(Display *d, Window w)
         XInternAtom(d, "WM_TAKE_FOCUS", False)
     };
     CHECK(XSetWMProtocols(d, w, protos, 2) != 0);
-    Atom *__single got_p = ((Atom *__single)(NULL)); int np = 0;
-    CHECK(XGetWMProtocols(d, w, &got_p, &np) && np == 2 &&
-          ((__typeof__(*(got_p)) *__unsafe_indexable)(got_p))[0] == protos[0] && ((__typeof__(*(got_p)) *__unsafe_indexable)(got_p))[1] == protos[1]);
+    Atom *__single _Nullable got_p = NULL; int np = 0;
+    CHECK(XGetWMProtocols(d, w, &got_p, &np) && got_p && np == 2 &&
+          *MW_AT(Atom, got_p, 0) == protos[0] &&
+          *MW_AT(Atom, got_p, 1) == protos[1]);
     XFree(got_p);
- }}
+}
 
 int main(void)
 {
