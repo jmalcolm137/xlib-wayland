@@ -1487,17 +1487,19 @@ static void check_key_grab_inside_focus(Display *d, Window root)
 }
 
 static void check_phase4_consolidation(Display *d, Window root)
-{__unsafe { 
+{
     /* Shared UTF-8 helpers (utf8.h). */
     unsigned char ub[16];
     size_t n = 0;
-    n += mw_utf8_put(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(ub)) + (n)))), 'A');
-    n += mw_utf8_put(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(ub)) + (n)))), 0x00E9u);    /* é */
-    n += mw_utf8_put(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(ub)) + (n)))), 0x20ACu);    /* € */
-    n += mw_utf8_put(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(ub)) + (n)))), 0x1F600u);   /* 😀 */
-    n += mw_utf8_put(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(ub)) + (n)))), 0xD800u);    /* surrogate -> U+FFFD */
+    n += mw_utf8_put(MW_AT(unsigned char, ub, n), 'A');
+    n += mw_utf8_put(MW_AT(unsigned char, ub, n), 0x00E9u);    /* é */
+    n += mw_utf8_put(MW_AT(unsigned char, ub, n), 0x20ACu);    /* € */
+    n += mw_utf8_put(MW_AT(unsigned char, ub, n), 0x1F600u);   /* 😀 */
+    n += mw_utf8_put(MW_AT(unsigned char, ub, n), 0xD800u);    /* surrogate -> U+FFFD */
     CHECK(n == 1 + 2 + 3 + 4 + 3);
-    const unsigned char *__single p = ((const unsigned char *__single)(ub)), *end = ((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(ub)) + (n))));
+    const unsigned char *__single p = MW_AT(const unsigned char, ub, 0);
+    const unsigned char *end = MW_FORGE_PTR(const unsigned char *,
+                                             (uintptr_t)ub + n);
     CHECK(mw_utf8_next(&p, end) == 'A');
     CHECK(mw_utf8_next(&p, end) == 0x00E9u);
     CHECK(mw_utf8_next(&p, end) == 0x20ACu);
@@ -1512,7 +1514,7 @@ static void check_phase4_consolidation(Display *d, Window root)
     mw_hex_encode(raw, 3, hx);
     CHECK(strcmp(hx, "0abcef") == 0);
     CHECK(mw_hex_decode(hx, dec, sizeof dec) == 3);
-    CHECK(mw_memcmp(dec, raw, 3) == 0);
+    CHECK(dec[0] == raw[0] && dec[1] == raw[1] && dec[2] == raw[2]);
 
     /* Shared array growth helper. */
     int *__single arr = ((int *__single)(NULL));
@@ -1527,14 +1529,16 @@ static void check_phase4_consolidation(Display *d, Window root)
                     (const unsigned char *)"ok", 2);
     unsigned long ni = 0;
     unsigned char *__single pv = ((unsigned char *__single)(mw_prop_get(d, root, pa, XA_STRING, 8, &ni)));
-    CHECK(pv != NULL && ni == 2 && mw_memcmp(pv, "ok", 2) == 0);
+    CHECK(pv != NULL && ni == 2 &&
+          *MW_AT(const unsigned char, pv, 0) == 'o' &&
+          *MW_AT(const unsigned char, pv, 1) == 'k');
     XFree(pv);
     CHECK(mw_prop_get(d, root, pa, XA_STRING, 32, &ni) == NULL);
     XDeleteProperty(d, root, pa);
 
     /* Extension list lookup. */
     XExtData e1 = { 10, NULL, NULL, NULL }, e2 = { 20, NULL, NULL, NULL };
-    XExtData *__single elist = ((XExtData *__single)(NULL));
+    XExtData *__single _Nullable elist = NULL;
     XAddToExtensionList(&elist, &e1);
     XAddToExtensionList(&elist, &e2);
     CHECK(XFindOnExtensionList(&elist, 10) == &e1);
@@ -1584,8 +1588,9 @@ static void check_phase4_consolidation(Display *d, Window root)
     XrmQuark q1 = XrmStringToQuark("mw_phase4_quark");
     XrmQuark q2 = XrmStringToQuark("mw_phase4_quark");
     CHECK(q1 != NULLQUARK && q1 == q2);
-    CHECK(strcmp(XrmQuarkToString(q1), "mw_phase4_quark") == 0);
- }}
+    const char *q1s = XrmQuarkToString(q1);
+    CHECK(q1s && strcmp(q1s, "mw_phase4_quark") == 0);
+}
 
 typedef struct {
     Display *_Unchecked _Nullable d;
@@ -1635,16 +1640,38 @@ static void *_Nullable thread_stress_fn(void *arg)
     return NULL;
 }
 
+static uint32_t test_u32_at(const unsigned char *__single data, unsigned long off)
+{
+    unsigned char tmp[4];
+    for (size_t i = 0; i < 4; i++)
+        tmp[i] = *MW_AT(const unsigned char, data, off + i);
+    uint32_t v;
+    memcpy(&v, tmp, sizeof v);
+    return v;
+}
+
+static long test_long_at(const unsigned char *__single data, unsigned long i)
+{
+    unsigned char tmp[sizeof(long)];
+    for (size_t j = 0; j < sizeof(long); j++)
+        tmp[j] = *MW_AT(const unsigned char, data,
+                        i * (unsigned long)sizeof(long) + j);
+    long v;
+    memcpy(&v, tmp, sizeof v);
+    return v;
+}
+
 static void check_hardening_coverage(Display *d, Window root)
-{__unsafe { 
+{
     /* 1. CDE workspace state file + synthetic WM window + EWMH _NET_SUPPORTED. */
     char ws_path[256];
     snprintf(ws_path, sizeof ws_path, "%s/mw-test-wsm-XXXXXX", mw_tmpdir());
     int wfd = mkstemp(ws_path);
     CHECK(wfd >= 0);
     if (wfd >= 0) {
-        const char *__single ws_data = mw_cstr("names=alpha,beta,gamma\ncurrent=1\n");
-        CHECK(write(wfd, ws_data, strlen(ws_data)) == (ssize_t)strlen(ws_data));
+        const char ws_data[] = "names=alpha,beta,gamma\ncurrent=1\n";
+        CHECK(write(wfd, ws_data, sizeof ws_data - 1) ==
+              (ssize_t)(sizeof ws_data - 1));
         close(wfd);
         MwSavedEnv env_wsm;
         mw_env_set(&env_wsm, "CDE_WSM_STATE", ws_path);
@@ -1657,10 +1684,8 @@ static void check_hardening_coverage(Display *d, Window root)
                                  &type, &fmt, &n, &after, &data) == Success);
         CHECK(data != NULL && fmt == 32 && n >= 2);
         Window wm_win = None;
-        if (data && n >= 2) {
-            long *__single vals = ((long *__single)((long *)data));
-            wm_win = (Window)((long *__unsafe_indexable)(vals))[1];
-        }
+        if (data && n >= 2)
+            wm_win = (Window)test_long_at(data, 1);
         XFree(data);
         CHECK(wm_win != None);
 
@@ -1678,7 +1703,8 @@ static void check_hardening_coverage(Display *d, Window root)
             data = NULL; n = 0;
             CHECK(XGetWindowProperty(d, wm_win, ws_cur, 0, 4, False, XA_ATOM,
                                      &type, &fmt, &n, &after, &data) == Success);
-            CHECK(data != NULL && fmt == 32 && n == 1 && (Atom)((long *)data)[0] == beta);
+            CHECK(data != NULL && fmt == 32 && n == 1 &&
+                  (Atom)test_long_at(data, 0) == beta);
             XFree(data);
         }
 
@@ -1691,7 +1717,7 @@ static void check_hardening_coverage(Display *d, Window root)
                                  &type, &fmt, &n, &after, &data) == Success);
         bool has_name = false, has_state = false;
         for (unsigned long i = 0; data && i < n; i++) {
-            Atom a = (Atom)((long *__unsafe_indexable)(((long *)data)))[i];
+            Atom a = (Atom)test_long_at(data, i);
             if (a == net_name) has_name = true;
             if (a == net_state) has_state = true;
         }
@@ -1708,8 +1734,9 @@ static void check_hardening_coverage(Display *d, Window root)
     int xfd = mkstemp(xs_path);
     CHECK(xfd >= 0);
     if (xfd >= 0) {
-        const char *__single xs_data = mw_cstr("Net/ThemeName = TestTheme\nXft/DPI = 98304\n");
-        CHECK(write(xfd, xs_data, strlen(xs_data)) == (ssize_t)strlen(xs_data));
+        const char xs_data[] = "Net/ThemeName = TestTheme\nXft/DPI = 98304\n";
+        CHECK(write(xfd, xs_data, sizeof xs_data - 1) ==
+              (ssize_t)(sizeof xs_data - 1));
         close(xfd);
         MwSavedEnv env_xs;
         mw_env_set(&env_xs, "XLIB_WAYLAND_XSETTINGS", xs_path);
@@ -1729,18 +1756,23 @@ static void check_hardening_coverage(Display *d, Window root)
             CHECK(data != NULL && fmt == 8 && n > 20);
             uint32_t xs_serial = 0, xs_count = 0;
             if (data && n >= 12) {
-                mw_memcpy(&xs_serial, ((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(data)) + (4)))), 4);
-                mw_memcpy(&xs_count, ((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(data)) + (8)))), 4);
+                xs_serial = test_u32_at(data, 4);
+                xs_count = test_u32_at(data, 8);
             }
             CHECK(xs_serial >= 1 && xs_count == 2);
             bool has_theme = false, has_dpi = false;
             uint32_t want_dpi = 98304u;
+            const char theme_needle[] = "TestTheme";
             for (unsigned long i = 0; data && i + 9 <= n; i++) {
-                if (mw_memcmp(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(data)) + (i)))), "TestTheme", 9) == 0) has_theme = true;
+                bool match = true;
+                for (size_t j = 0; j < 9; j++)
+                    if (*MW_AT(const unsigned char, data, i + j) !=
+                        (unsigned char)theme_needle[j])
+                        match = false;
+                if (match) has_theme = true;
             }
             for (unsigned long i = 12; data && i + 4 <= n; i++) {
-                uint32_t v = 0;
-                mw_memcpy(&v, ((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(data)) + (i)))), 4);
+                uint32_t v = test_u32_at(data, i);
                 if (v == want_dpi) { has_dpi = true; break; }
             }
             CHECK(has_theme && has_dpi);
@@ -1757,9 +1789,16 @@ static void check_hardening_coverage(Display *d, Window root)
         Atom a = XInternAtom(d, "MW_TEST_SM_FOO", False);
         const unsigned char val[] = "hello";
         mw_smprop_publish(d, a, XA_STRING, 8, val, 5);
-        Atom st = None; int sf = 0; unsigned long sn = 0; unsigned char *__single sd = ((unsigned char *__single)(NULL));
+        Atom st = None; int sf = 0; unsigned long sn = 0;
+        unsigned char *__single _Nullable sd = NULL;
         CHECK(mw_smprop_lookup(d, a, &st, &sf, &sn, &sd));
-        CHECK(st == XA_STRING && sf == 8 && sn == 5 && sd && mw_memcmp(sd, "hello", 5) == 0);
+        bool sd_ok = sd != NULL &&
+            *MW_AT(const unsigned char, sd, 0) == 'h' &&
+            *MW_AT(const unsigned char, sd, 1) == 'e' &&
+            *MW_AT(const unsigned char, sd, 2) == 'l' &&
+            *MW_AT(const unsigned char, sd, 3) == 'l' &&
+            *MW_AT(const unsigned char, sd, 4) == 'o';
+        CHECK(st == XA_STRING && sf == 8 && sn == 5 && sd_ok);
         free(sd);
         mw_env_restore(&env_sm);
     }
@@ -1770,14 +1809,20 @@ static void check_hardening_coverage(Display *d, Window root)
     int rfd = mkstemp(xr_path);
     CHECK(rfd >= 0);
     if (rfd >= 0) {
-        const char *__single xr_data = mw_cstr("MwTestApp.greeting: value42\n");
-        CHECK(write(rfd, xr_data, strlen(xr_data)) == (ssize_t)strlen(xr_data));
+        const char xr_data[] = "MwTestApp.greeting: value42\n";
+        CHECK(write(rfd, xr_data, sizeof xr_data - 1) ==
+              (ssize_t)(sizeof xr_data - 1));
         close(rfd);
         MwSavedEnv env_xr;
         mw_env_set(&env_xr, "XENVIRONMENT", xr_path);
         mw_load_resources(d);
-        const char *__single rms = mw_cstr(XResourceManagerString(d));
-        CHECK(rms != NULL && strstr(rms, "value42") != NULL);
+        const char *__single _Nullable raw_rms = XResourceManagerString(d);
+        CHECK(raw_rms != NULL);
+        if (raw_rms) {
+            const char *__null_terminated rms =
+                MW_FORGE_PTR(const char *__null_terminated, raw_rms);
+            CHECK(strstr(rms, "value42") != NULL);
+        }
         mw_env_restore(&env_xr);
         unlink(xr_path);
     }
@@ -1785,19 +1830,24 @@ static void check_hardening_coverage(Display *d, Window root)
     /* 5. UTF-8 helper: valid multibyte + overlong rejection. */
     {
         const unsigned char e_acute[] = { 0xc3, 0xa9 };
-        const unsigned char *__single p = ((const unsigned char *__single)(e_acute));
-        CHECK(mw_utf8_next(&p, e_acute + 2) == 0xe9 && p == e_acute + 2);
+        const unsigned char *__single p = MW_AT(const unsigned char, e_acute, 0);
+        const unsigned char *end = MW_FORGE_PTR(const unsigned char *,
+                                                 (uintptr_t)e_acute + 2);
+        CHECK(mw_utf8_next(&p, end) == 0xe9 && p == end);
         const unsigned char euro[] = { 0xe2, 0x82, 0xac };
-        p = euro;
-        CHECK(mw_utf8_next(&p, euro + 3) == 0x20ac && p == euro + 3);
+        p = MW_AT(const unsigned char, euro, 0);
+        end = MW_FORGE_PTR(const unsigned char *, (uintptr_t)euro + 3);
+        CHECK(mw_utf8_next(&p, end) == 0x20ac && p == end);
         const unsigned char overlong2[] = { 0xc0, 0x80 };
         CHECK(mw_utf8_seq_len(overlong2, 2) == 0);
-        p = overlong2;
-        CHECK(mw_utf8_next(&p, overlong2 + 2) == 0xFFFDu);
+        p = MW_AT(const unsigned char, overlong2, 0);
+        end = MW_FORGE_PTR(const unsigned char *, (uintptr_t)overlong2 + 2);
+        CHECK(mw_utf8_next(&p, end) == 0xFFFDu);
         const unsigned char overlong3[] = { 0xe0, 0x80, 0x80 };
         CHECK(mw_utf8_seq_len(overlong3, 3) == 0);
-        p = overlong3;
-        CHECK(mw_utf8_next(&p, overlong3 + 3) == 0xFFFDu);
+        p = MW_AT(const unsigned char, overlong3, 0);
+        end = MW_FORGE_PTR(const unsigned char *, (uintptr_t)overlong3 + 3);
+        CHECK(mw_utf8_next(&p, end) == 0xFFFDu);
     }
 
     /* 6. Expanded X error delivery (window.c / drawing.c). */
@@ -1830,17 +1880,20 @@ static void check_hardening_coverage(Display *d, Window root)
         pthread_t th[4];
         ThreadTestArg args[4];
         for (int i = 0; i < 4; i++) {
-            ((ThreadTestArg *__unsafe_indexable)(args))[i].d = d;
-            ((ThreadTestArg *__unsafe_indexable)(args))[i].id = i;
-            ((ThreadTestArg *__unsafe_indexable)(args))[i].ok = 0;
-            CHECK(pthread_create(&th[i], NULL, thread_stress_fn, &args[i]) == 0);
+            ThreadTestArg *__single a = MW_AT(ThreadTestArg, args, i);
+            a->d = d;
+            a->id = i;
+            a->ok = 0;
+            CHECK(pthread_create(MW_AT(pthread_t, th, i), NULL,
+                                 thread_stress_fn,
+                                 MW_FORGE_PTR(XPointer, a)) == 0);
         }
         for (int i = 0; i < 4; i++) {
-            pthread_join(((pthread_t *__unsafe_indexable)(th))[i], NULL);
-            CHECK(args[i].ok == 1);
+            pthread_join(*MW_AT(pthread_t, th, i), NULL);
+            CHECK((*MW_AT(ThreadTestArg, args, i)).ok == 1);
         }
     }
- }}
+}
 
 static void check_xlibint_and_dnd(Display *d, Window root)
 {

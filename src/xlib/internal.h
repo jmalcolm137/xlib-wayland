@@ -85,12 +85,12 @@ struct ext_input_position_observer_v1;
 uint64_t mw_now_ms(void);
 void     mw_hex_encode(const unsigned char *__counted_by(n) in, size_t n,
                        char *__counted_by(n * 2 + 1) out);
-size_t   mw_hex_decode(const char *__null_terminated hex,
+size_t   mw_hex_decode(const char *__null_terminated hex _Noescape,
                        unsigned char *__counted_by(max_bytes) out,
                        size_t max_bytes);
 bool     mw_grow(void *_Unchecked *ptr, size_t *cap, size_t need, size_t elem_size);
 #define  MW_GROW(ptr, cap, need) \
-    mw_grow((void **)&(ptr), &(cap), (need), sizeof(*(ptr)))
+    mw_grow(MW_FORGE_PTR(void *_Unchecked *, &(ptr)), &(cap), (need), sizeof(*(ptr)))
 void     mw_send_selection_notify(Display *d, Window requestor, Atom selection,
                                   Atom target, Atom property, Time time);
 

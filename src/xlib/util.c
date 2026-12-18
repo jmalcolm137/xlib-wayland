@@ -81,7 +81,7 @@ static int hex_val(int c)
     return -1;
 }
 
-size_t mw_hex_decode(const char *__null_terminated hex,
+size_t mw_hex_decode(const char *__null_terminated hex _Noescape,
                      unsigned char *__counted_by(max_bytes) out,
                      size_t max_bytes)
 {

@@ -88,6 +88,11 @@ int XwcLookupString(XIC ic, XKeyEvent *event, wchar_t *_Nullable buffer, int nch
 int Xutf8LookupString(XIC ic, XKeyEvent *event, char *_Nullable buffer, int nbytes,
                       KeySym *_Nullable keysym, Status *_Nullable status);
 int XFreeModifiermap(XModifierKeymap *modifmap);
+int XResizeWindow(Display *dpy, Window w, unsigned int width, unsigned int height);
+int XChangeGC(Display *dpy, GC _Nullable gc, unsigned long valuemask,
+              XGCValues *_Nullable values);
+int XAddToExtensionList(XExtData *_Nullable *structure, XExtData *ext_data);
+XExtData *_Nullable XFindOnExtensionList(XExtData *_Nullable *structure, int number);
 int XReadBitmapFileData(_Xconst char *__null_terminated filename,
                         unsigned int *width, unsigned int *height,
                         unsigned char *_Nullable *data, int *_Nullable x_hot,
