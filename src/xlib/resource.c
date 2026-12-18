@@ -666,8 +666,8 @@ XrmPutStringResource(XrmDatabase _Nullable *pdb, _Xconst char *__null_terminated
  * NUL-terminated string and advances *pp past the consumed input. */
 /* Parses continuation/escape lines with raw input-pointer advancement and a
  * growable malloc byte buffer. */
-static char *_Nullable
-read_logical_line(const char **pp)
+static char *__null_terminated _Nullable
+read_logical_line(const char *__null_terminated *pp)
 {
     const char *__bidi_indexable p = __null_terminated_to_indexable(*pp);
     size_t cap = 128, len = 0, i = 0;
@@ -709,7 +709,7 @@ read_logical_line(const char **pp)
     }
     *MW_AT(char, b, len) = '\0';
     *pp = MW_FORGE_PTR(const char *__null_terminated, (uintptr_t)*pp + i);
-    return b;
+    return MW_FORGE_PTR(char *__null_terminated, b);
 }
 
 /* Process backslash escapes in a value in place; returns the same pointer. */
@@ -891,51 +891,62 @@ parse_database(XrmDatabase db, const char *__null_terminated data, Bool doall)
     parse_database_in(db, data, doall, NULL, 0, NULL);
  }
 
-/* Scans resource-database text with raw pointer advancement, directive and
- * logical-line parsing. */
+/* Scans resource-database text with bounded directive and logical-line parsing. */
 static void
-parse_database_in(XrmDatabase db, const char *data, Bool doall,
+parse_database_in(XrmDatabase db, const char *__null_terminated data, Bool doall,
                   const char *__null_terminated _Nullable dir,
                   int depth, int *includes)
-{__unsafe { 
-    const char *__single p = mw_cstr(data);
+{
     int local_includes = 0;
-
-    if (!db || !p)
+    if (!db || !data)
         return;
     if (!includes)
         includes = &local_includes;
 
+    const char *__null_terminated cur = data;
     for (;;) {
-        while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r')
-            ({ const char * __mw_old = (p); (p) = ((const char *)mw_forge((( (const char *__unsafe_indexable)(p)) + (1)))); __mw_old; });
-        if (!*p)
+        const char *__bidi_indexable p = __null_terminated_to_indexable(cur);
+        size_t pos = 0;
+        while (p[pos] == ' ' || p[pos] == '\t' || p[pos] == '\n' || p[pos] == '\r')
+            pos++;
+        if (!p[pos])
             break;
-        if (*p == '!') {          /* comment */
-            while (*p && *p != '\n')
-                ({ const char * __mw_old = (p); (p) = ((const char *)mw_forge((( (const char *__unsafe_indexable)(p)) + (1)))); __mw_old; });
+        if (p[pos] == '!') {          /* comment */
+            while (p[pos] && p[pos] != '\n')
+                pos++;
+            cur = MW_FORGE_PTR(const char *__null_terminated, (uintptr_t)cur + pos);
             continue;
         }
-        if (*p == '#') {          /* directive: only #include is known */
-            const char *__single start = mw_cstr(p);
-            while (*p && *p != '\n')
-                ({ const char * __mw_old = (p); (p) = ((const char *)mw_forge((( (const char *__unsafe_indexable)(p)) + (1)))); __mw_old; });
-            const char *__single k = mw_cstr(((const char *)mw_forge((( (const char *__unsafe_indexable)(start)) + (1)))));
-            while (*k == ' ' || *k == '\t') ({ const char * __mw_old = (k); (k) = ((const char *)mw_forge((( (const char *__unsafe_indexable)(k)) + (1)))); __mw_old; });
-            if (strncmp(k, "include", 7) == 0) {
-                size_t l = (size_t)(p - start);
-                char *__single line = mw_v(malloc(l + 1));
+        if (p[pos] == '#') {          /* directive: only #include is known */
+            size_t start = pos;
+            while (p[pos] && p[pos] != '\n')
+                pos++;
+            size_t end = pos;
+            size_t k = start + 1;
+            while (p[k] == ' ' || p[k] == '\t') k++;
+            static const char include_kw[] = "include";
+            bool is_include = true;
+            for (size_t j = 0; j < 7; j++)
+                if (p[k + j] != include_kw[j]) { is_include = false; break; }
+            if (is_include) {
+                size_t l = end - start;
+                char *__single _Nullable line = malloc(l + 1);
                 if (line) {
-                    mw_memcpy(line, start, l);
-                    ((char *__unsafe_indexable)(line))[l] = 0;
-                    include_file(db, line, dir, depth, includes);
+                    for (size_t j = 0; j < l; j++)
+                        *MW_AT(char, line, j) = p[start + j];
+                    *MW_AT(char, line, l) = 0;
+                    include_file(db,
+                                 MW_FORGE_PTR(const char *__null_terminated, line),
+                                 dir, depth, includes);
                     free(line);
                 }
             }
+            cur = MW_FORGE_PTR(const char *__null_terminated, (uintptr_t)cur + pos);
             continue;
         }
+        cur = MW_FORGE_PTR(const char *__null_terminated, (uintptr_t)cur + pos);
         {
-            char *__single line = mw_cstr(read_logical_line(&p));
+            char *__null_terminated _Nullable line = read_logical_line(&cur);
             if (!line)
                 break;
             parse_one_line(db, line);
@@ -944,7 +955,7 @@ parse_database_in(XrmDatabase db, const char *data, Bool doall,
         if (!doall)
             break;
     }
- }}
+}
 
 XrmDatabase
 XrmGetStringDatabase(const char *__null_terminated data)
