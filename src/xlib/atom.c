@@ -48,20 +48,20 @@ static void atom_name_set(XDisplayImpl *dp, int i,
 
 /* Format-32 Xlib property data is a legacy long array carried behind the
  * ABI's unsigned char* data pointer; recover the typed view here. */
-__unsafe static const long *__counted_by(n) prop_long_view(const unsigned char *data,
-                                                           unsigned long n)
+static const long *__counted_by(n) prop_long_view(const unsigned char *data,
+                                                  unsigned long n)
 {
     (void)n;
-    return (const long *)data;
+    return MW_FORGE_PTR(const long *, data);
 }
 
 /* Mutable view of a format-32 property buffer for APIs that return the
  * caller-owned long array as Atom or Window array storage. */
-__unsafe static long *__counted_by(n) prop_long_mut(unsigned char *data,
-                                                     unsigned long n)
+static long *__counted_by(n) prop_long_mut(unsigned char *data,
+                                           unsigned long n)
 {
     (void)n;
-    return (long *)data;
+    return MW_FORGE_PTR(long *, data);
 }
 
 /* Custom atoms must be stable across processes: the shim gives every client its
