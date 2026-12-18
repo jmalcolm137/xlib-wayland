@@ -85,6 +85,8 @@ static bool atom_file_path(char *__counted_by(sz) path, size_t sz)
     return n > 0 && (size_t)n < sz;
  }
 
+static char *__single _Nullable raw_copy_n(const char *__single s, size_t n);
+
 #define MW_ATOM_ID_MAX 65536
 /* XA_LAST_PREDEFINED is an Atom (unsigned); the ids here are signed. */
 #define MW_ATOM_LAST_PREDEF ((int)XA_LAST_PREDEFINED)
@@ -114,30 +116,45 @@ static bool atom_table_ensure(Display *d, int id)
 /* Loads the shared atom table file; line parsing, strchr/strcspn scans and
  * raw name-slot writes stay together in this audited file-format boundary. */
 static void atom_file_load(Display *d)
-{__unsafe { 
+{
     char path[1024];
     if (!atom_file_path(path, sizeof path)) return;
     int fd = mw_state_open(path, O_RDONLY, LOCK_SH);
     if (fd < 0) return;
-    FILE *__single f = ((FILE *__single)(fdopen(fd, "r")));
+    FILE *__single f = fdopen(fd, "r");
     if (!f) { flock(fd, LOCK_UN); close(fd); return; }
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     char line[1024];
     while (fgets(line, sizeof line, f)) {
-        char *__single sp = mw_cstr(strchr(line, ' '));
-        if (!sp) continue;
-        *sp = 0;
-        long id = mw_parse_long(line);
-        char *nm = ((char *)mw_forge((( (char *__unsafe_indexable)(sp)) + (1))));
-        ((char *__unsafe_indexable)(nm))[strcspn(nm, "\r\n")] = 0;
-        if (id <= MW_ATOM_LAST_PREDEF || id >= MW_ATOM_ID_MAX || !*nm) continue;
+        size_t sp = 0;
+        while (line[sp] && line[sp] != ' ') sp++;
+        if (!line[sp] || sp == 0) continue;
+        long id = 0;
+        bool ok = true;
+        for (size_t i = 0; i < sp; i++) {
+            char c = line[i];
+            if (c < '0' || c > '9') { ok = false; break; }
+            if (id > (MW_ATOM_ID_MAX - (c - '0')) / 10) { ok = false; break; }
+            id = id * 10 + (c - '0');
+        }
+        if (!ok) continue;
+        size_t n0 = sp + 1;
+        size_t nlen = n0;
+        while (line[nlen] && line[nlen] != '\r' && line[nlen] != '\n') nlen++;
+        if (id <= MW_ATOM_LAST_PREDEF || id >= MW_ATOM_ID_MAX || nlen == n0) continue;
         if (!atom_table_ensure(d, (int)id)) continue;
-        if (!((char * *__unsafe_indexable)(dp->atom_names))[id]) ((char * *__unsafe_indexable)(dp->atom_names))[id] = mw_strdup(nm);
+        if (!atom_name_at(dp, (int)id)) {
+            char *__single _Nullable copy =
+                raw_copy_n(MW_AT(const char, line, n0), nlen - n0);
+            if (copy)
+                atom_name_set(dp, (int)id,
+                              MW_FORGE_PTR(char *__null_terminated, copy));
+        }
         if ((int)id >= dp->natoms) dp->natoms = (int)id + 1;
     }
     flock(fd, LOCK_UN);
     fclose(f);
- }}
+}
 
 /* Return the shared id for a name, or 0 if it has none.  */
 /* Scans the shared atom table file for a name; audited line-format parser. */
@@ -184,25 +201,43 @@ static int atom_file_lookup(const char *__null_terminated name)
 /* Reads/updates the shared atom table file under an advisory lock; audited
  * file I/O and line-format boundary. */
 static int atom_file_add(const char *__null_terminated name)
-{__unsafe { 
-    if (!name || !*name || strlen(name) > 900 || strpbrk(name, "\r\n")) return 0;
+{
+    const char *__bidi_indexable np = __null_terminated_to_indexable(name);
+    size_t namelen = 0;
+    while (np[namelen]) namelen++;
+    if (!name || !*name || namelen > 900) return 0;
+    for (size_t i = 0; i < namelen; i++)
+        if (np[i] == '\r' || np[i] == '\n') return 0;
     char path[1024];
     if (!atom_file_path(path, sizeof path)) return 0;
     int fd = mw_state_open(path, O_RDWR | O_CREAT, LOCK_EX);
     if (fd < 0) return 0;
-    FILE *__single f = ((FILE *__single)(fdopen(fd, "r+")));
+    FILE *__single f = fdopen(fd, "r+");
     if (!f) { flock(fd, LOCK_UN); close(fd); return 0; }
     char line[1024];
     int maxid = XA_LAST_PREDEFINED, found = 0;
     while (fgets(line, sizeof line, f)) {
-        char *__single sp = mw_cstr(strchr(line, ' '));
-        if (!sp) continue;
-        *sp = 0;
-        long id = mw_parse_long(line);
-        char *nm = ((char *)mw_forge((( (char *__unsafe_indexable)(sp)) + (1))));
-        ((char *__unsafe_indexable)(nm))[strcspn(nm, "\r\n")] = 0;
+        size_t sp = 0;
+        while (line[sp] && line[sp] != ' ') sp++;
+        if (!line[sp] || sp == 0) continue;
+        long id = 0;
+        bool ok = true;
+        for (size_t i = 0; i < sp; i++) {
+            char c = line[i];
+            if (c < '0' || c > '9') { ok = false; break; }
+            if (id > (MW_ATOM_ID_MAX - (c - '0')) / 10) { ok = false; break; }
+            id = id * 10 + (c - '0');
+        }
+        if (!ok) continue;
+        size_t n0 = sp + 1;
+        size_t nlen = n0;
+        while (line[nlen] && line[nlen] != '\r' && line[nlen] != '\n') nlen++;
         if (id > maxid && id < MW_ATOM_ID_MAX) maxid = (int)id;
-        if (strcmp(nm, name) == 0) { found = (int)id; break; }
+        if (nlen - n0 == namelen) {
+            size_t j = 0;
+            while (j < namelen && line[n0 + j] == np[j]) j++;
+            if (j == namelen) { found = (int)id; break; }
+        }
     }
     if (found <= MW_ATOM_LAST_PREDEF || found >= MW_ATOM_ID_MAX) found = 0;
     if (!found && maxid + 1 < MW_ATOM_ID_MAX) {
@@ -214,7 +249,7 @@ static int atom_file_add(const char *__null_terminated name)
     }
     fclose(f);   /* releases the flock */
     return found;
- }}
+}
 
 /* Initialises the raw atom-name table and seeds predefined names; audited
  * array allocation and predefined-string duplication boundary. */
