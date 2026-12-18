@@ -224,36 +224,54 @@ int XFreeFontNames(char **__null_terminated list)
  * XFontStruct contains raw pointer fields so the array copy stays audited. */
 char **XListFontsWithInfo(Display *d, _Xconst char *pattern, int maxnames,
                           int *count, XFontStruct **info)
-{__unsafe { 
+{
     int n = 0;
-    char **__single names = ((char **__single)(XListFonts(d, pattern, maxnames, &n)));
+    char **__single _Nullable names = XListFonts(d, pattern, maxnames, &n);
     if (count) *count = n;
-    if (!names || n <= 0) {
-        if (info) *info = NULL;
+    if (!names) {
+        if (info) *info = MW_FORGE_PTR(XFontStruct *, 0);
+        return MW_FORGE_PTR(char **, 0);
+    }
+    if (n <= 0) {
+        if (info) *info = MW_FORGE_PTR(XFontStruct *, 0);
         return names;
     }
-    XFontStruct *__single arr = ((XFontStruct *__single)(calloc((size_t)n, sizeof(XFontStruct))));
+    XFontStruct *__single _Nullable arr = calloc((size_t)n, sizeof(XFontStruct));
     if (!arr) {
-        XFreeFontNames(names);
+        XFreeFontNames(MW_FORGE_PTR(char **__null_terminated, names));
         if (count) *count = 0;
-        if (info) *info = NULL;
-        return NULL;
+        if (info) *info = MW_FORGE_PTR(XFontStruct *, 0);
+        return MW_FORGE_PTR(char **, 0);
     }
     for (int i = 0; i < n; i++) {
-        XFontStruct *fs = XLoadQueryFont(d, ((char * *__unsafe_indexable)(names))[i]);
+        char *__null_terminated _Nullable nm =
+            MW_FORGE_PTR(char *__null_terminated, *MW_AT(char *, names, i));
+        XFontStruct *__single _Nullable fs = XLoadQueryFont(d, nm);
         if (fs) {
-            ((XFontStruct *__unsafe_indexable)(arr))[i] = *fs;
-            ((XFontStruct *__unsafe_indexable)(arr))[i].fid = None;
-            ((XFontStruct *__unsafe_indexable)(arr))[i].per_char = NULL;
-            ((XFontStruct *__unsafe_indexable)(arr))[i].properties = NULL;
-            ((XFontStruct *__unsafe_indexable)(arr))[i].n_properties = 0;
+            XFontStruct *dst = MW_AT(XFontStruct, arr, i);
+            dst->ext_data = fs->ext_data;
+            dst->fid = None;
+            dst->direction = fs->direction;
+            dst->min_char_or_byte2 = fs->min_char_or_byte2;
+            dst->max_char_or_byte2 = fs->max_char_or_byte2;
+            dst->min_byte1 = fs->min_byte1;
+            dst->max_byte1 = fs->max_byte1;
+            dst->all_chars_exist = fs->all_chars_exist;
+            dst->default_char = fs->default_char;
+            dst->min_bounds = fs->min_bounds;
+            dst->max_bounds = fs->max_bounds;
+            dst->ascent = fs->ascent;
+            dst->descent = fs->descent;
+            dst->per_char = NULL;
+            dst->properties = NULL;
+            dst->n_properties = 0;
             XFreeFont(d, fs);
         }
     }
     if (info) *info = arr;
     else free(arr);
     return names;
- }}
+}
 
 /* XFontProp arrays are raw Xlib property pointers without a Safe C count. */
 Bool XGetFontProperty(XFontStruct *fs, Atom atom, unsigned long *value)
