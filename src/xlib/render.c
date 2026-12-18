@@ -1864,20 +1864,20 @@ static void draw_glyph_run(Display *d, MwRenderPicture *dst, MwRenderPicture *sr
 /* Decodes packed composite-glyph wire streams and dispatches glyph runs. */
 static void req_composite_glyphs(Display *d, const unsigned char *b, size_t len,
                                  int glyph_bytes)
-{__unsafe { 
-    const xRenderCompositeGlyphsReq *__single r = ((const xRenderCompositeGlyphsReq *__single)((const void *)b));
+{
+    const xRenderCompositeGlyphsReq *__single r =
+        MW_FORGE_PTR(const xRenderCompositeGlyphsReq *, b);
     if (len < sz_xRenderCompositeGlyphs8Req) return;
     MwRenderPicture *__single dst = pic(d, r->dst);
     MwRenderPicture *__single src = pic(d, r->src);
-    MwGlyphSet *__single gs = ((MwGlyphSet *__single)(glyphset(d, r->glyphset)));
+    MwGlyphSet *__single gs = glyphset(d, r->glyphset);
     if (!dst || !src || !gs) return;
 
     if (MW_TRACE_RENDER())
         fprintf(stderr, "MW: glyphrun dst=0x%lx drawable=0x%lx %dx at %d,%d\n",
                 (unsigned long)r->dst, (unsigned long)dst->drawable, glyph_bytes,
                 (int)r->xSrc, (int)r->ySrc);
-    const unsigned char *p = ((const unsigned char *)mw_forge((( (const unsigned char *__unsafe_indexable)(b)) + (sz_xRenderCompositeGlyphs8Req))));   /* 28-byte header */
-    const unsigned char *end = ((const unsigned char *)mw_forge((( (const unsigned char *__unsafe_indexable)(b)) + (len))));
+    size_t off = sz_xRenderCompositeGlyphs8Req;   /* 28-byte header */
     /* The X server accumulates the pen from the picture origin: each element
      * adds its (deltax,deltay), then each glyph adds its stored advance; each
      * element's glyph data is padded to a 4-byte boundary. */
@@ -1886,26 +1886,31 @@ static void req_composite_glyphs(Display *d, const unsigned char *b, size_t len,
     bool first = true;
     int xdst = 0, ydst = 0;                /* the first element's position */
     MwPlacedGlyph stack_placed[128];
-    MwPlacedGlyph *__single placed = ((MwPlacedGlyph *__single)(stack_placed));
+    MwPlacedGlyph *__single placed = stack_placed;
+    bool heap_placed = false;
     int nplaced = 0, cap = 128;
-    while (((const unsigned char *)mw_forge((( (const unsigned char *__unsafe_indexable)(p)) + (sz_xGlyphElt)))) <= end) {
+    while (len - off >= sz_xGlyphElt) {
         xGlyphElt elt;
-        mw_memcpy(&elt, p, sz_xGlyphElt);
-        (p = ((const unsigned char *)mw_forge((( (const unsigned char *__unsafe_indexable)(p)) + (sz_xGlyphElt)))));
+        for (size_t k = 0; k < sz_xGlyphElt; k++)
+            *MW_AT(unsigned char, &elt, k) =
+                *MW_AT(const unsigned char, b, off + k);
+        off += sz_xGlyphElt;
         if (elt.len == 0xff) {
             /* glyphset-change marker: a 4-byte glyphset id follows, no glyphs */
-            if (((const unsigned char *)mw_forge((( (const unsigned char *__unsafe_indexable)(p)) + (4)))) > end) break;
+            if (len - off < 4) break;
             XID ng = 0;
-            mw_memcpy(&ng, p, 4);
-            (p = ((const unsigned char *)mw_forge((( (const unsigned char *__unsafe_indexable)(p)) + (4)))));
-            MwGlyphSet *__single ngs = ((MwGlyphSet *__single)(glyphset(d, ng)));
+            for (size_t k = 0; k < 4; k++)
+                *MW_AT(unsigned char, &ng, k) =
+                    *MW_AT(const unsigned char, b, off + k);
+            off += 4;
+            MwGlyphSet *__single ngs = glyphset(d, ng);
             if (ngs) gs = ngs;
             continue;
         }
         int count = elt.len;
         size_t need = (size_t)count * glyph_bytes;
         size_t padded = (need + 3) & ~(size_t)3;
-        if ((size_t)(end - p) < padded) break;
+        if (len - off < padded) break;
         int px = pen_x + elt.deltax;
         int py = pen_y + elt.deltay;
         if (first) { xdst = px; ydst = py; first = false; }
@@ -1914,26 +1919,42 @@ static void req_composite_glyphs(Display *d, const unsigned char *b, size_t len,
                     count, (int)elt.deltax, (int)elt.deltay, px, py);
         for (int i = 0; i < count; i++) {
             CARD32 gid = 0;
-            if (glyph_bytes == 1) gid = ((const unsigned char *__unsafe_indexable)(p))[i];
-            else if (glyph_bytes == 2) { CARD16 v; mw_memcpy(&v, ((const unsigned char *)mw_forge((( (const unsigned char *__unsafe_indexable)(p)) + (i*2)))), 2); gid = v; }
-            else { mw_memcpy(&gid, ((const unsigned char *)mw_forge((( (const unsigned char *__unsafe_indexable)(p)) + (i*4)))), 4); }
-            MwGlyph *__single gp = ((MwGlyph *__single)(glyph_slot(gs, gid, 0)));
+            if (glyph_bytes == 1)
+                gid = *MW_AT(const unsigned char, b, off + (size_t)i);
+            else if (glyph_bytes == 2) {
+                size_t goff = off + (size_t)i * 2;
+                gid = (CARD32)*MW_AT(const unsigned char, b, goff) |
+                      ((CARD32)*MW_AT(const unsigned char, b, goff + 1) << 8);
+            } else {
+                size_t goff = off + (size_t)i * 4;
+                gid = (CARD32)*MW_AT(const unsigned char, b, goff) |
+                      ((CARD32)*MW_AT(const unsigned char, b, goff + 1) << 8) |
+                      ((CARD32)*MW_AT(const unsigned char, b, goff + 2) << 16) |
+                      ((CARD32)*MW_AT(const unsigned char, b, goff + 3) << 24);
+            }
+            MwGlyph *__single gp = glyph_slot(gs, gid, 0);
             if (gp) {
                 if (gp->surface) {
                     if (nplaced == cap) {
                         int ncap = cap * 2;
-                        MwPlacedGlyph *__single np = ((MwPlacedGlyph *__single)((placed == stack_placed)
-                            ? malloc((size_t)ncap * sizeof *np)
-                            : realloc(placed, (size_t)ncap * sizeof *np)));
+                        MwPlacedGlyph *__single np = calloc((size_t)ncap, sizeof *np);
                         if (!np) break;
-                        if (placed == stack_placed)
-                            mw_memcpy(np, stack_placed, (size_t)nplaced * sizeof *np);
+                        for (int k = 0; k < nplaced; k++) {
+                            const MwPlacedGlyph *srcg = MW_AT(const MwPlacedGlyph, placed, k);
+                            MwPlacedGlyph *dstg = MW_AT(MwPlacedGlyph, np, k);
+                            dstg->g = srcg->g;
+                            dstg->bx = srcg->bx;
+                            dstg->by = srcg->by;
+                        }
+                        if (heap_placed) free(placed);
                         placed = np;
+                        heap_placed = true;
                         cap = ncap;
                     }
-                    ((MwPlacedGlyph *__unsafe_indexable)(placed))[nplaced].g = gp;
-                    ((MwPlacedGlyph *__unsafe_indexable)(placed))[nplaced].bx = px - gp->gox;
-                    ((MwPlacedGlyph *__unsafe_indexable)(placed))[nplaced].by = py - gp->goy;
+                    MwPlacedGlyph *dstg = MW_AT(MwPlacedGlyph, placed, nplaced);
+                    dstg->g = gp;
+                    dstg->bx = px - gp->gox;
+                    dstg->by = py - gp->goy;
                     nplaced++;
                 }
                 px += gp->gx;
@@ -1943,14 +1964,14 @@ static void req_composite_glyphs(Display *d, const unsigned char *b, size_t len,
         }
         pen_x = px;
         pen_y = py;
-        (p = ((const unsigned char *)mw_forge((( (const unsigned char *__unsafe_indexable)(p)) + (padded)))));
+        off += padded;
     }
     draw_glyph_run(d, dst, src, r->op, r->maskFormat != None, placed, nplaced,
                    xdst, ydst, r->xSrc, r->ySrc);
-    if (placed != stack_placed) free(placed);
+    if (heap_placed) free(placed);
     if (MW_TRACE_RENDER())
         fprintf(stderr, "MW: glyph run total=%d op=%d end=%d,%d\n", total, r->op, pen_x, pen_y);
- }}
+}
 
 /* --------------------------------------------------- traps / triangles */
 
