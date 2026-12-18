@@ -19,14 +19,16 @@ static struct _XGC *font_gc_for_id(Display *d, XID id)
 
 /* Font loading creates the XFontStruct emulation and registers the font in
  * the display's type-erased object table; keep those raw ABI allocations here. */
-static MwXFont *load_xfont(Display *d, const char *name, bool query)
-{__unsafe { 
+static MwXFont *_Nullable load_xfont(Display *d,
+                                     const char *__null_terminated _Nullable name,
+                                     bool query)
+{
     (void)query;
     if (!name) name = "fixed";
-    MwFont *__single rf = ((MwFont *__single)(mw_font_create(name, 0)));
+    MwFont *__single _Nullable rf = mw_font_create(name, 0);
     if (!rf) return NULL;
-    MwXFont *__single xf = ((MwXFont *__single)(calloc(1, sizeof *xf)));
-    XFontStruct *__single fs = ((XFontStruct *__single)(calloc(1, sizeof *fs)));
+    MwXFont *__single _Nullable xf = calloc(1, sizeof *xf);
+    XFontStruct *__single _Nullable fs = calloc(1, sizeof *fs);
     if (!xf || !fs) { free(xf); free(fs); mw_font_destroy(rf); return NULL; }
     xf->id = mw_alloc_id(d);
     xf->rfont = rf;
@@ -40,7 +42,7 @@ static MwXFont *load_xfont(Display *d, const char *name, bool query)
     xf->fs = fs;
     mw_register(d, xf->id, MW_OBJ_FONT, xf);
     return xf;
- }}
+}
 
 static void destroy_xfont(Display *d, MwXFont *xf)
 {
@@ -145,13 +147,13 @@ static bool fill_font_struct(Display *d, MwXFont *xf, XFontStruct *fs)
  }
 Font XLoadFont(Display *d, _Xconst char *__null_terminated _Nullable name)
 {
-    MwXFont *__single xf = ((MwXFont *__single)(load_xfont(d, name, false)));
+    MwXFont *__single _Nullable xf = load_xfont(d, name, false);
     return xf ? xf->id : None;
  }
 
 XFontStruct *_Nullable XLoadQueryFont(Display *d, _Xconst char *__null_terminated _Nullable name)
 {
-    MwXFont *__single xf = ((MwXFont *__single)(load_xfont(d, name, true)));
+    MwXFont *__single _Nullable xf = load_xfont(d, name, true);
     return xf ? xf->fs : NULL;
  }
 
@@ -615,26 +617,28 @@ int XQueryTextExtents16(Display *d, XID font_ID,
 
 /* XFontSet uses the opaque XOC handle as a type-erased MwXFont*, and its
  * accessor arrays are legacy Xlib pointer fields; keep this ABI boundary. */
-XFontSet XCreateFontSet(Display *d, _Xconst char *base_font_name_list,
-                        char ***missing_charset_list, int *missing_charset_count,
-                        char **def_string)
-{__unsafe { 
-    if (missing_charset_list) *missing_charset_list = NULL;
+XFontSet _Nullable XCreateFontSet(Display *d, _Xconst char *base_font_name_list,
+                                  char ***missing_charset_list,
+                                  int *missing_charset_count,
+                                  char **def_string)
+{
+    if (missing_charset_list) *missing_charset_list = MW_FORGE_PTR(char **, 0);
     if (missing_charset_count) *missing_charset_count = 0;
-    if (def_string) *def_string = (char *)"";
-    MwXFont *__single xf = ((MwXFont *__single)(load_xfont(d, base_font_name_list, true)));
+    if (def_string) *def_string = MW_FORGE_PTR(char *, "");
+    MwXFont *__single _Nullable xf =
+        load_xfont(d, base_font_name_list, true);
     if (!xf) return NULL;
     /* One font serves the whole set; its accessors return storage kept here,
      * as libX11's do (the caller must not free them). */
     xf->fs_base_name = mw_strdup(base_font_name_list ? base_font_name_list : "fixed");
-    ((char * *__unsafe_indexable)(xf->fs_names))[0] = xf->fs_base_name;
-    ((XFontStruct * *__unsafe_indexable)(xf->fs_structs))[0] = xf->fs;
+    xf->fs_names[0] = xf->fs_base_name;
+    xf->fs_structs[0] = xf->fs;
     XRectangle r = { 0, (short)-xf->ascent, (unsigned short)xf->max_width,
                      (unsigned short)(xf->ascent + xf->descent) };
     xf->fs_extents.max_logical_extent = r;
     xf->fs_extents.max_ink_extent = r;
-    return (XFontSet)xf;
- }}
+    return MW_FORGE_PTR(XFontSet, xf);
+}
 
 /* The set's font goes like any other: when nothing (no GC borrowing it in
  * the middle of a draw) refers to it any more. */
