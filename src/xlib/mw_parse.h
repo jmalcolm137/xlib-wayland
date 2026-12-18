@@ -11,14 +11,14 @@
 #include <limits.h>
 #include <stdlib.h>
 
-static inline long mw_parse_long(const char *_Nullable s)
+static inline long mw_parse_long(const char *_Nullable s _Noescape)
 {
     if (!s) return 0;
     const char *__bidi_indexable p = __null_terminated_to_indexable(s);
     return strtol(p, NULL, 10);
 }
 
-static inline int mw_parse_int(const char *_Nullable s)
+static inline int mw_parse_int(const char *_Nullable s _Noescape)
 {
     long v = mw_parse_long(s);
     if (v > INT_MAX) return INT_MAX;

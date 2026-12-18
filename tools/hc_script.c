@@ -7,7 +7,7 @@
 /* Scripted input                                                      */
 /* ------------------------------------------------------------------ */
 
-static uint32_t parse_press_state(const char *__null_terminated _Nullable s)
+static uint32_t parse_press_state(const char *__null_terminated _Nullable s _Noescape)
 {
 	if (!s)
 		return 0;
@@ -16,7 +16,7 @@ static uint32_t parse_press_state(const char *__null_terminated _Nullable s)
 	return WL_POINTER_BUTTON_STATE_RELEASED;
  }
 
-static uint32_t parse_button_code(const char *__null_terminated _Nullable s)
+static uint32_t parse_button_code(const char *__null_terminated _Nullable s _Noescape)
 {
 	if (!s)
 		return 0;
@@ -33,20 +33,57 @@ static uint32_t parse_button_code(const char *__null_terminated _Nullable s)
 	return (uint32_t)strtoul(s, NULL, 0);
  }
 
+static bool hc_next_token(const char *__null_terminated line _Noescape,
+                          size_t *cursor,
+                          const char *__null_terminated delims _Noescape,
+                          char *out _Noescape, size_t cap)
+{
+	const char *__bidi_indexable l = __null_terminated_to_indexable(line);
+	const char *__bidi_indexable d = __null_terminated_to_indexable(delims);
+	size_t n = strlen(line);
+	size_t p = *cursor;
+	while (p < n) {
+		char c = l[p];
+		bool isd = false;
+		for (size_t k = 0; d[k]; k++)
+			if (d[k] == c) { isd = true; break; }
+		if (!isd) break;
+		p++;
+	}
+	if (p >= n) { *cursor = p; return false; }
+	size_t start = p;
+	while (p < n) {
+		char c = l[p];
+		bool isd = false;
+		for (size_t k = 0; d[k]; k++)
+			if (d[k] == c) { isd = true; break; }
+		if (isd) break;
+		p++;
+	}
+	size_t len = p - start;
+	if (len >= cap) len = cap - 1;
+	for (size_t i = 0; i < len; i++) *MW_AT(char, out, i) = l[start + i];
+	*MW_AT(char, out, len) = 0;
+	*cursor = (p < n) ? p + 1 : p;
+	return true;
+}
+
 /* Parse the --input script.  Returns 0, or -1 after reporting the first
  * unreadable file, unknown command or malformed line: a script that silently
  * dropped a step would make its test fail later for a reason nobody can see. */
 int parse_script(struct mw_compositor *comp, const char *path)
-{__unsafe { 
-	FILE *__single fp = ((FILE *__single)(fopen(path, "r")));
+{
+	const char *__null_terminated p =
+		MW_FORGE_PTR(const char *__null_terminated, path);
+	FILE *__single fp = fopen(p, "r");
 	char line[256];
 	int cap = 16;
 	int lineno = 0;
 	int pending_delay = -1;     /* set by "sleep", applies to the next action */
 
 	if (!fp) {
-		fprintf(stderr, "headless-compositor: cannot read %s: %s\n",
-			path, strerror(errno));
+		fprintf(stderr, "headless-compositor: cannot read %s: errno %d\n",
+			p, errno);
 		return -1;
 	}
 
@@ -58,151 +95,138 @@ int parse_script(struct mw_compositor *comp, const char *path)
 
 #define BAD_LINE(why) do { \
 		fprintf(stderr, "headless-compositor: %s:%d: %s\n", \
-			path, lineno, why); \
+			p, lineno, why); \
 		fclose(fp); \
 		return -1; \
 	} while (0)
 
 	while (fgets(line, sizeof line, fp)) {
-		char *__single save = mw_cstr(NULL), *tok, *hash = strchr(line, '#');
 		struct mw_action a;
+		char cmd[256], arg1[256], arg2[256];
+		size_t cursor = 0;
 
 		lineno++;
-		if (hash)
-			*hash = '\0';
-		tok = strtok_r(line, " \t\r\n", &save);
-		if (!tok)
+		size_t line_len = strlen(line);
+		for (size_t i = 0; i < line_len; i++) {
+			if (*MW_AT(char, line, i) == '#') {
+				*MW_AT(char, line, i) = 0;
+				break;
+			}
+		}
+		if (!hc_next_token(line, &cursor, " \t\r\n", cmd, sizeof cmd))
 			continue;
 
-		if (!strcmp(tok, "sleep")) {
-			char *__single ms = mw_cstr(strtok_r(NULL, " \t\r\n", &save));
-			pending_delay = ms ? mw_parse_int(ms) : 100;
+		if (!strcmp(cmd, "sleep")) {
+			if (hc_next_token(line, &cursor, " \t\r\n", arg1, sizeof arg1))
+				pending_delay = mw_parse_int(arg1);
+			else
+				pending_delay = 100;
 			continue;
 		}
 
-		mw_memset(&a, 0, sizeof a);
+		memset(&a, 0, sizeof a);
 		a.delay_ms = pending_delay >= 0 ? pending_delay : SCRIPT_STEP_MS;
 		pending_delay = -1;
 
-		if (!strcmp(tok, "motion")) {
-			char *__single x = mw_cstr(strtok_r(NULL, " \t\r\n", &save));
-			char *__single y = mw_cstr(strtok_r(NULL, " \t\r\n", &save));
-			if (!x || !y)
+		if (!strcmp(cmd, "motion")) {
+			if (!hc_next_token(line, &cursor, " \t\r\n", arg1, sizeof arg1) ||
+			    !hc_next_token(line, &cursor, " \t\r\n", arg2, sizeof arg2))
 				BAD_LINE("expected X Y");
 			a.kind = ACT_MOTION;
-			a.x = mw_parse_int(x);
-			a.y = mw_parse_int(y);
+			a.x = mw_parse_int(arg1);
+			a.y = mw_parse_int(arg2);
 			a.has_xy = 1;
-		} else if (!strcmp(tok, "outside")) {
-			char *__single x = mw_cstr(strtok_r(NULL, " \t\r\n", &save));
-			char *__single y = mw_cstr(strtok_r(NULL, " \t\r\n", &save));
-			if (!x || !y)
+		} else if (!strcmp(cmd, "outside")) {
+			if (!hc_next_token(line, &cursor, " \t\r\n", arg1, sizeof arg1) ||
+			    !hc_next_token(line, &cursor, " \t\r\n", arg2, sizeof arg2))
 				BAD_LINE("expected X Y");
 			a.kind = ACT_OUTSIDE;
-			a.x = mw_parse_int(x);
-			a.y = mw_parse_int(y);
+			a.x = mw_parse_int(arg1);
+			a.y = mw_parse_int(arg2);
 			a.has_xy = 1;
-		} else if (!strcmp(tok, "button")) {
-			char *__single st = mw_cstr(strtok_r(NULL, " \t\r\n", &save));
-			char *__single btn = mw_cstr(strtok_r(NULL, " \t\r\n", &save));
-			if (!st || !btn)
+		} else if (!strcmp(cmd, "button")) {
+			if (!hc_next_token(line, &cursor, " \t\r\n", arg1, sizeof arg1) ||
+			    !hc_next_token(line, &cursor, " \t\r\n", arg2, sizeof arg2))
 				BAD_LINE("expected press|release BUTTON");
 			a.kind = ACT_BUTTON;
-			a.state = parse_press_state(st);
-			a.code = parse_button_code(btn);
-		} else if (!strcmp(tok, "key")) {
-			char *__single st = mw_cstr(strtok_r(NULL, " \t\r\n", &save));
-			char *__single code = mw_cstr(strtok_r(NULL, " \t\r\n", &save));
-			if (!st || !code)
+			a.state = parse_press_state(arg1);
+			a.code = parse_button_code(arg2);
+		} else if (!strcmp(cmd, "key")) {
+			if (!hc_next_token(line, &cursor, " \t\r\n", arg1, sizeof arg1) ||
+			    !hc_next_token(line, &cursor, " \t\r\n", arg2, sizeof arg2))
 				BAD_LINE("expected press|release KEYCODE");
 			a.kind = ACT_KEY;
-			a.state = parse_press_state(st);
-			a.code = (uint32_t)strtoul(code, NULL, 0);
-		} else if (!strcmp(tok, "axis")) {
-			/* axis vertical|horizontal NOTCHES: a wheel detent, positive
-			 * meaning down/right, as a compositor would deliver it. */
-			char *__single ax = mw_cstr(strtok_r(NULL, " \t\r\n", &save));
-			char *__single n = mw_cstr(strtok_r(NULL, " \t\r\n", &save));
-			if (!ax || !n)
+			a.state = parse_press_state(arg1);
+			a.code = (uint32_t)strtoul(arg2, NULL, 0);
+		} else if (!strcmp(cmd, "axis")) {
+			if (!hc_next_token(line, &cursor, " \t\r\n", arg1, sizeof arg1) ||
+			    !hc_next_token(line, &cursor, " \t\r\n", arg2, sizeof arg2))
 				BAD_LINE("expected vertical|horizontal NOTCHES");
 			a.kind = ACT_AXIS;
-			a.code = (!strcasecmp(ax, "horizontal") ||
-				  !strcmp(ax, "h")) ? 1 : 0;
-			a.value = mw_parse_int(n);
-		} else if (!strcmp(tok, "touch")) {
-			/* A complete tap: down, a small motion, up. */
-			char *__single x = mw_cstr(strtok_r(NULL, " \t\r\n", &save));
-			char *__single y = mw_cstr(strtok_r(NULL, " \t\r\n", &save));
-			if (!x || !y)
+			a.code = (!strcasecmp(arg1, "horizontal") ||
+				  !strcmp(arg1, "h")) ? 1 : 0;
+			a.value = mw_parse_int(arg2);
+		} else if (!strcmp(cmd, "touch")) {
+			if (!hc_next_token(line, &cursor, " \t\r\n", arg1, sizeof arg1) ||
+			    !hc_next_token(line, &cursor, " \t\r\n", arg2, sizeof arg2))
 				BAD_LINE("expected X Y");
 			a.kind = ACT_TOUCH;
-			a.x = mw_parse_int(x);
-			a.y = mw_parse_int(y);
+			a.x = mw_parse_int(arg1);
+			a.y = mw_parse_int(arg2);
 			a.has_xy = 1;
-		} else if (!strcmp(tok, "frame")) {
+		} else if (!strcmp(cmd, "frame")) {
 			a.kind = ACT_FRAME;
-		} else if (!strcmp(tok, "screenshot")) {
+		} else if (!strcmp(cmd, "screenshot")) {
 			a.kind = ACT_SCREENSHOT;
-		} else if (!strcmp(tok, "popupdone")) {
-			/* Dismiss the active popup the way a compositor does. */
+		} else if (!strcmp(cmd, "popupdone")) {
 			a.kind = ACT_POPUPDONE;
-		} else if (!strcmp(tok, "resize")) {
-			/* Compositor-driven resize of the focused toplevel. */
-			char *__single x = mw_cstr(strtok_r(NULL, " \t\r\n", &save));
-			char *__single y = mw_cstr(strtok_r(NULL, " \t\r\n", &save));
-			if (!x || !y)
+		} else if (!strcmp(cmd, "resize")) {
+			if (!hc_next_token(line, &cursor, " \t\r\n", arg1, sizeof arg1) ||
+			    !hc_next_token(line, &cursor, " \t\r\n", arg2, sizeof arg2))
 				BAD_LINE("expected X Y");
 			a.kind = ACT_RESIZE;
-			a.x = mw_parse_int(x);
-			a.y = mw_parse_int(y);
+			a.x = mw_parse_int(arg1);
+			a.y = mw_parse_int(arg2);
 			a.has_xy = 1;
-		} else if (!strcmp(tok, "resize_begin")) {
-			/* Like "resize", but the configure carries
-			 * XDG_TOPLEVEL_STATE_RESIZING: an interactive resize is in
-			 * progress (a later plain "resize" ends it). */
-			char *__single x = mw_cstr(strtok_r(NULL, " \t\r\n", &save));
-			char *__single y = mw_cstr(strtok_r(NULL, " \t\r\n", &save));
-			if (!x || !y)
+		} else if (!strcmp(cmd, "resize_begin")) {
+			if (!hc_next_token(line, &cursor, " \t\r\n", arg1, sizeof arg1) ||
+			    !hc_next_token(line, &cursor, " \t\r\n", arg2, sizeof arg2))
 				BAD_LINE("expected X Y");
 			a.kind = ACT_RESIZE;
-			a.x = mw_parse_int(x);
-			a.y = mw_parse_int(y);
+			a.x = mw_parse_int(arg1);
+			a.y = mw_parse_int(arg2);
 			a.has_xy = 1;
 			a.resizing = 1;
-		} else if (!strcmp(tok, "mark")) {
-			/* mark TEXT: print "HC: mark TEXT" on stderr when the script
-			 * gets here, so a test can start a peer at that point. */
-			char *__single text = mw_cstr(strtok_r(NULL, "\r\n", &save));
-			if (!text)
+		} else if (!strcmp(cmd, "mark")) {
+			if (!hc_next_token(line, &cursor, "\r\n", arg1, sizeof arg1))
 				BAD_LINE("expected mark TEXT");
 			a.kind = ACT_MARK;
-			snprintf(a.mark, sizeof a.mark, "%s", text);
-		} else if (!strcmp(tok, "wait")) {
-			/* wait mapped|unmapped|configure|commit [TIMEOUT_MS]:
-			 * hold the script until the client does that (after the
-			 * previous step), or fail the run when it never does.
-			 * wait popup|nopopup waits for a state instead: a menu
-			 * that is up (or down) already counts. */
-			char *__single what = mw_cstr(strtok_r(NULL, " \t\r\n", &save));
-			char *__single ms = mw_cstr(strtok_r(NULL, " \t\r\n", &save));
-			if (!what)
+			size_t mlen = strlen(arg1);
+			if (mlen >= sizeof a.mark) mlen = sizeof a.mark - 1;
+			for (size_t i = 0; i < mlen; i++)
+				*MW_AT(char, a.mark, i) = *MW_AT(const char, arg1, i);
+			*MW_AT(char, a.mark, mlen) = 0;
+		} else if (!strcmp(cmd, "wait")) {
+			if (!hc_next_token(line, &cursor, " \t\r\n", arg1, sizeof arg1))
 				BAD_LINE("expected mapped|unmapped|configure|commit|popup|nopopup");
+			int has_ms = hc_next_token(line, &cursor, " \t\r\n",
+						   arg2, sizeof arg2);
 			a.kind = ACT_WAIT;
-			if (!strcmp(what, "mapped"))
+			if (!strcmp(arg1, "mapped"))
 				a.code = WAIT_MAPPED;
-			else if (!strcmp(what, "unmapped"))
+			else if (!strcmp(arg1, "unmapped"))
 				a.code = WAIT_UNMAPPED;
-			else if (!strcmp(what, "configure"))
+			else if (!strcmp(arg1, "configure"))
 				a.code = WAIT_CONFIGURE;
-			else if (!strcmp(what, "commit"))
+			else if (!strcmp(arg1, "commit"))
 				a.code = WAIT_COMMIT;
-			else if (!strcmp(what, "popup"))
+			else if (!strcmp(arg1, "popup"))
 				a.code = WAIT_POPUP;
-			else if (!strcmp(what, "nopopup"))
+			else if (!strcmp(arg1, "nopopup"))
 				a.code = WAIT_NOPOPUP;
 			else
 				BAD_LINE("unknown wait condition");
-			a.timeout_ms = ms ? mw_parse_int(ms) : WAIT_DEFAULT_MS;
+			a.timeout_ms = has_ms ? mw_parse_int(arg2) : WAIT_DEFAULT_MS;
 			if (a.timeout_ms <= 0)
 				BAD_LINE("bad wait timeout");
 		} else {
@@ -210,20 +234,21 @@ int parse_script(struct mw_compositor *comp, const char *path)
 		}
 
 		if (comp->action_count == cap) {
-			struct mw_action *__single grown;
+			void *__single grown_raw;
 			cap *= 2;
-			grown = realloc(comp->actions,
-					(size_t)cap * sizeof *comp->actions);
-			if (!grown)
+			grown_raw = realloc(comp->actions,
+					    (size_t)cap * sizeof *comp->actions);
+			if (!grown_raw)
 				BAD_LINE("out of memory");
-			comp->actions = grown;
+			comp->actions = MW_FORGE_PTR(struct mw_action *, grown_raw);
 		}
-		((struct mw_action *__unsafe_indexable)(comp->actions))[comp->action_count++] = a;
+		*MW_AT(struct mw_action, comp->actions,
+		       (size_t)comp->action_count++) = a;
 	}
 #undef BAD_LINE
 	fclose(fp);
 	return 0;
- }}
+}
 
 static struct mw_device *_Nullable pointer_for_surface(struct mw_compositor *comp,
 					     struct mw_surface *_Nullable surface)
