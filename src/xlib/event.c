@@ -238,51 +238,60 @@ static void queue_take(XDisplayImpl *dp, int i, XEvent *out)
 /* Event delivery consumes XEvent union members (selection/property/cookie),
  * copies only the active member's size, and coalesces raw queued events. */
 void mw_put_event(Display *d, XEvent *ev)
-{__unsafe { 
+{
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
+    XAnyEvent *ev_any = MW_FORGE_PTR(XAnyEvent *, ev);
+    XSelectionEvent *ev_sel = MW_FORGE_PTR(XSelectionEvent *, ev);
+    XPropertyEvent *ev_prop = MW_FORGE_PTR(XPropertyEvent *, ev);
     /* A SelectionNotify for our hidden clipboard window belongs to an
      * in-flight X->Wayland transfer; completing it consumes the event. */
-    if (ev->type == SelectionNotify && mw_xdnd_notify(d, &ev->xselection))
+    if (ev_any->type == SelectionNotify && mw_xdnd_notify(d, ev_sel))
         return;
-    if (ev->type == SelectionNotify && dp->clip_window != None &&
-        ev->xselection.requestor == dp->clip_window &&
-        mw_clipboard_serve_notify(d, &ev->xselection))
+    if (ev_any->type == SelectionNotify && dp->clip_window != None &&
+        ev_sel->requestor == dp->clip_window &&
+        mw_clipboard_serve_notify(d, ev_sel))
         return;
     /* Likewise, a SelectionNotify for the broker's proxy requestor window
      * belongs to a transfer we are servicing for another shim process. */
-    if (ev->type == SelectionNotify &&
-        mw_broker_serve_notify(d, &ev->xselection))
+    if (ev_any->type == SelectionNotify &&
+        mw_broker_serve_notify(d, ev_sel))
         return;
     /* A new INCR chunk on the clipboard bridge's requestor window. */
-    if (ev->type == PropertyNotify && ev->xproperty.state == PropertyNewValue &&
-        dp->clip_window != None && ev->xproperty.window == dp->clip_window)
-        mw_clipboard_incr_notify(d, ev->xproperty.atom);
+    if (ev_any->type == PropertyNotify && ev_prop->state == PropertyNewValue &&
+        dp->clip_window != None && ev_prop->window == dp->clip_window)
+        mw_clipboard_incr_notify(d, ev_prop->atom);
     static _Atomic long evtotal;
     static _Atomic long evcount[64];
     if (MW_TRACE()) {
-        if ((unsigned)ev->xany.type < 64)
-            atomic_fetch_add_explicit(&evcount[ev->xany.type], 1, memory_order_relaxed);
+        if ((unsigned)ev_any->type < 64) {
+            _Atomic long *__single slot = &evcount[(unsigned)ev_any->type];
+            atomic_fetch_add_explicit(slot, 1, memory_order_relaxed);
+        }
         long tot = atomic_fetch_add_explicit(&evtotal, 1, memory_order_relaxed) + 1;
         if (tot % 20000 == 0) {
             fprintf(stderr, "MW: events total=%ld:", tot);
             for (int i = 0; i < 64; i++) {
-                long c = atomic_exchange_explicit(&evcount[i], 0, memory_order_relaxed);
+                _Atomic long *__single slot = &evcount[i];
+                long c = atomic_exchange_explicit(slot, 0, memory_order_relaxed);
                 if (c) fprintf(stderr, " t%d=%ld", i, c);
             }
             fprintf(stderr, "\n");
         }
     }
     XEvent tmp;
-    mw_memset(&tmp, 0, sizeof tmp);
-    mw_memcpy(&tmp, ev, mw_event_size(ev->xany.type));
-    tmp.xany.display = d;
+    memset(&tmp, 0, sizeof tmp);
+    size_t evsz = mw_event_size(ev_any->type);
+    for (size_t i = 0; i < evsz; i++)
+        *MW_AT(unsigned char, &tmp, i) = *MW_AT(const unsigned char, ev, i);
+    XAnyEvent *tany = MW_FORGE_PTR(XAnyEvent *, &tmp);
+    tany->display = d;
     /* Serials must increase monotonically: clients compare them.  In
      * particular libXt only believes a SelectionClear (and so stops treating
      * itself as the selection owner and forwards the paste to the real owner)
      * when the event's serial is at least the one it recorded; ours carried 0,
      * so Xt kept serving locally and the Wayland clipboard never arrived. */
-    if (tmp.xany.serial == 0)
-        tmp.xany.serial = ++dp->serial;
+    if (tany->serial == 0)
+        tany->serial = ++dp->serial;
 
     /* Coalesce the notifications a resize produces.  A drag delivers a stream
      * of sizes; queueing a ConfigureNotify and an Expose for every one of them
@@ -290,48 +299,55 @@ void mw_put_event(Display *d, XEvent *ev)
      * which is what kept the window busy for a second or two after the drag
      * ended.  Only the newest size matters, and one Expose covering the union
      * of the reported areas repaints the same thing. */
-    if ((tmp.type == ConfigureNotify || tmp.type == Expose) &&
-        !tmp.xany.send_event) {
+    if ((tany->type == ConfigureNotify || tany->type == Expose) &&
+        !tany->send_event) {
         for (int i = 0; i < dp->qcount; i++) {
-            XEvent *q = ((XEvent *)mw_forge(&((XEvent *__unsafe_indexable)(dp->queue))[(dp->qhead + i) % dp->qcap]));
-            if (q->type != tmp.type || q->xany.send_event)
+            XEvent *q = MW_AT(XEvent, dp->queue,
+                              (size_t)((dp->qhead + i) % dp->qcap));
+            XAnyEvent *qany = MW_FORGE_PTR(XAnyEvent *, q);
+            if (qany->type != tany->type || qany->send_event)
                 continue;
-            if (tmp.type == ConfigureNotify) {
+            if (tany->type == ConfigureNotify) {
                 /* xany.window is the *event* window; a parent's
                  * SubstructureNotify copy of the same change is separate. */
-                if (q->xconfigure.event != tmp.xconfigure.event ||
-                    q->xconfigure.window != tmp.xconfigure.window)
+                XConfigureEvent *qc = MW_FORGE_PTR(XConfigureEvent *, q);
+                XConfigureEvent *tc = MW_FORGE_PTR(XConfigureEvent *, &tmp);
+                if (qc->event != tc->event ||
+                    qc->window != tc->window)
                     continue;
                 /* Keep the serial the client may already have observed and
                  * take the latest geometry. */
-                unsigned long serial = q->xconfigure.serial;
+                unsigned long serial = qc->serial;
                 *q = tmp;
-                q->xconfigure.serial = serial;
+                MW_FORGE_PTR(XConfigureEvent *, q)->serial = serial;
             } else {
-                if (q->xexpose.window != tmp.xexpose.window) continue;
+                XExposeEvent *qe = MW_FORGE_PTR(XExposeEvent *, q);
+                XExposeEvent *te = MW_FORGE_PTR(XExposeEvent *, &tmp);
+                if (qe->window != te->window) continue;
                 /* Grow to the bounding box of both areas, and make it the
                  * last of its series so a client waiting for count == 0
                  * repaints. */
-                int x1 = q->xexpose.x < tmp.xexpose.x ? q->xexpose.x : tmp.xexpose.x;
-                int y1 = q->xexpose.y < tmp.xexpose.y ? q->xexpose.y : tmp.xexpose.y;
-                int qx2 = q->xexpose.x + q->xexpose.width;
-                int qy2 = q->xexpose.y + q->xexpose.height;
-                int tx2 = tmp.xexpose.x + tmp.xexpose.width;
-                int ty2 = tmp.xexpose.y + tmp.xexpose.height;
-                q->xexpose.x = x1;
-                q->xexpose.y = y1;
-                q->xexpose.width = (qx2 > tx2 ? qx2 : tx2) - x1;
-                q->xexpose.height = (qy2 > ty2 ? qy2 : ty2) - y1;
-                q->xexpose.count = 0;
+                int x1 = qe->x < te->x ? qe->x : te->x;
+                int y1 = qe->y < te->y ? qe->y : te->y;
+                int qx2 = qe->x + qe->width;
+                int qy2 = qe->y + qe->height;
+                int tx2 = te->x + te->width;
+                int ty2 = te->y + te->height;
+                qe->x = x1;
+                qe->y = y1;
+                qe->width = (qx2 > tx2 ? qx2 : tx2) - x1;
+                qe->height = (qy2 > ty2 ? qy2 : ty2) - y1;
+                qe->count = 0;
             }
             return;
         }
     }
     if (!queue_reserve(dp)) return;
-    ((XEvent *__unsafe_indexable)(dp->queue))[(dp->qhead + dp->qcount) % dp->qcap] = tmp;
+    *MW_AT(XEvent, dp->queue,
+           (size_t)((dp->qhead + dp->qcount) % dp->qcap)) = tmp;
     dp->qcount++;
     dp->qlen = dp->qcount;
- }}
+}
 
 /* For the extension libraries (libXext's ShmCompletion): queue an event. */
 void mw_queue_event(Display *d, XEvent *ev)
