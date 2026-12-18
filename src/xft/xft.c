@@ -70,7 +70,7 @@ static FT_Face xft_face(XftFont *pub)
 
 /* FreeType is reached here only to advance a glyph; the bundled types file
  * covers library init only, so keep this single call at an audited boundary. */
-__unsafe static int xft_load_glyph(FT_Face face, FT_UInt glyph)
+static int xft_load_glyph(FT_Face face, FT_UInt glyph)
 {
     return FT_Load_Glyph(face, glyph, FT_LOAD_NO_HINTING | FT_LOAD_NO_BITMAP);
 }
@@ -113,55 +113,59 @@ static int utf8_put(unsigned int c, char *o)
     return (int)mw_utf8_put((unsigned char *)o, c);
  }
 
-/* Convert 8/16/32-bit characters to UTF-8.  The 8-bit form is Latin-1.
- * The Xft ABI passes an untyped character pointer and a separate width, so
- * byte/word access by `bits` is the audited boundary for this codec. */
-__unsafe static char *_Nullable to_utf8(const void *s, int len, int bits,
-                                         int *out_len)
-{ 
+/* Convert 8/16/32-bit characters to UTF-8.  The 8-bit form is Latin-1. */
+static char *_Nullable to_utf8(const void *s, int len, int bits,
+                               int *out_len)
+{
     *out_len = 0;
     if (len < 0 || len > INT_MAX / 4 - 1) return NULL;
     if (bits == 8) {
-        char *__single o = mw_v(malloc((size_t)len * 2 + 1));
+        char *__single _Nullable o = malloc((size_t)len * 2 + 1);
         if (!o) return NULL;
         int n = 0;
-        for (int i = 0; i < len; i++)
-            n += utf8_put(((const unsigned char *__unsafe_indexable)(((const unsigned char *)s)))[i], ((char *)mw_forge((( (char *__unsafe_indexable)(o)) + (n)))));
-        ((char *__unsafe_indexable)(o))[n] = 0; *out_len = n;
+        for (int i = 0; i < len; i++) {
+            unsigned char ch = *MW_AT(const unsigned char, s, (size_t)i);
+            n += utf8_put(ch, MW_AT(char, o, (size_t)n));
+        }
+        *MW_AT(char, o, (size_t)n) = 0;
+        *out_len = n;
         return o;
     }
-    char *__single o = mw_v(malloc((size_t)len * 4 + 1));
+    char *__single _Nullable o = malloc((size_t)len * 4 + 1);
     if (!o) return NULL;
     int n = 0;
     for (int i = 0; i < len; i++) {
-        unsigned int c = (bits == 16) ? ((const unsigned short *__unsafe_indexable)(((const unsigned short *)s)))[i]
-                                      : ((const unsigned int *__unsafe_indexable)(((const unsigned int *)s)))[i];
-        n += utf8_put(c, ((char *)mw_forge((( (char *__unsafe_indexable)(o)) + (n)))));
+        unsigned int c;
+        if (bits == 16)
+            c = *MW_AT(const unsigned short, s, (size_t)i);
+        else
+            c = *MW_AT(const unsigned int, s, (size_t)i);
+        n += utf8_put(c, MW_AT(char, o, (size_t)n));
     }
-    ((char *__unsafe_indexable)(o))[n] = 0; *out_len = n;
+    *MW_AT(char, o, (size_t)n) = 0;
+    *out_len = n;
     return o;
- }
+}
 
-/* UTF-16 of len bytes to UCS-4; NULL on malformed input.  fontconfig reports
- * the consumed byte count and writes through an untyped conversion pointer,
- * so this small codec boundary is kept audited. */
-__unsafe static FcChar32 *_Nullable utf16_to_ucs4(const FcChar8 *s,
-                                                   FcEndian endian, int len,
-                                                   int *n)
-{ 
+/* UTF-16 of len bytes to UCS-4; NULL on malformed input. */
+static FcChar32 *_Nullable utf16_to_ucs4(const FcChar8 *s,
+                                         FcEndian endian, int len,
+                                         int *n)
+{
     *n = 0;
     if (!s || len < 0) return NULL;
-    FcChar32 *__single u = ((FcChar32 *__single)(malloc(((size_t)len / 2 + 1) * sizeof *u)));
+    FcChar32 *__single _Nullable u = malloc(((size_t)len / 2 + 1) * sizeof *u);
     if (!u) return NULL;
     while (len > 1) {
-        int used = FcUtf16ToUcs4(s, endian, ((FcChar32 *)mw_forge(&((FcChar32 *__unsafe_indexable)(u))[*n])), len);
+        int used = FcUtf16ToUcs4(s, endian, MW_AT(FcChar32, u, (size_t)*n),
+                                 len);
         if (used <= 0) { free(u); *n = 0; return NULL; }
         (*n)++;
-        (s = ((const FcChar8 *)mw_forge((( (const FcChar8 *__unsafe_indexable)(s)) + (used)))));
+        s = MW_FORGE_PTR(const FcChar8 *, (uintptr_t)s + (size_t)used);
         len -= used;
     }
     return u;
- }
+}
 
 static char *_Nullable utf16_to_utf8(const FcChar8 *s, FcEndian endian,
                                       int len, int *out_len)
