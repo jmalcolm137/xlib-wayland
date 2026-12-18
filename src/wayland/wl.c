@@ -13,8 +13,9 @@
 
 /* Wayland's generated protocol wrappers return type-erased proxy pointers and
  * take void * callback data; keep those two casts in audited macros. */
-#define WL_BIND(field, iface, version) do { \
-    __unsafe { (field) = (__typeof__(field))wl_registry_bind(reg, name, &(iface), (uint32_t)(version)); } \
+#define WL_BIND(field, type, iface, version) do { \
+    (field) = MW_FORGE_PTR(type *, \
+        wl_registry_bind(reg, name, &(iface), (uint32_t)(version))); \
 } while (0)
 
 /* poll(2) takes a pollfd array whose length is only a separate argument; this
@@ -34,19 +35,19 @@ static void registry_global(void *data, struct wl_registry *reg, uint32_t name,
     if (strcmp(interface, wl_compositor_interface.name) == 0 &&
                dp->wl_compositor == NULL) {
         uint32_t v = version < 5 ? version : 5;
-        WL_BIND(dp->wl_compositor, wl_compositor_interface, v);
+        WL_BIND(dp->wl_compositor, struct wl_compositor, wl_compositor_interface, v);
     } else if (strcmp(interface, wl_shm_interface.name) == 0 &&
                dp->wl_shm == NULL) {
-        WL_BIND(dp->wl_shm, wl_shm_interface, 1);
+        WL_BIND(dp->wl_shm, struct wl_shm, wl_shm_interface, 1);
     } else if (strcmp(interface, xdg_wm_base_interface.name) == 0 &&
                dp->wm_base == NULL) {
         uint32_t v = version < 6 ? version : 6;
-        WL_BIND(dp->wm_base, xdg_wm_base_interface, v);
+        WL_BIND(dp->wm_base, struct xdg_wm_base, xdg_wm_base_interface, v);
     } else if (strcmp(interface, wl_seat_interface.name) == 0 &&
                dp->wl_seat == NULL) {
         uint32_t v = version < 7 ? version : 7;
         struct wl_seat *__single seat = NULL;
-        WL_BIND(seat, wl_seat_interface, v);
+        WL_BIND(seat, struct wl_seat, wl_seat_interface, v);
         if (seat) {
             dp->wl_seat = seat;
             mw_input_init(d, seat);
@@ -54,27 +55,27 @@ static void registry_global(void *data, struct wl_registry *reg, uint32_t name,
     } else if (strcmp(interface, wl_output_interface.name) == 0 &&
                dp->wl_output == NULL) {
         uint32_t v = version < 3 ? version : 3;
-        WL_BIND(dp->wl_output, wl_output_interface, v);
+        WL_BIND(dp->wl_output, struct wl_output, wl_output_interface, v);
         dp->wl_output_name = name;
     } else if (strcmp(interface, zxdg_decoration_manager_v1_interface.name) == 0 &&
                dp->deco_mgr == NULL) {
-        WL_BIND(dp->deco_mgr, zxdg_decoration_manager_v1_interface, 1);
+        WL_BIND(dp->deco_mgr, struct zxdg_decoration_manager_v1, zxdg_decoration_manager_v1_interface, 1);
     } else if (strcmp(interface, wp_viewporter_interface.name) == 0 &&
                dp->viewporter == NULL) {
-        WL_BIND(dp->viewporter, wp_viewporter_interface, version < 1 ? version : 1);
+        WL_BIND(dp->viewporter, struct wp_viewporter, wp_viewporter_interface, version < 1 ? version : 1);
     } else if (strcmp(interface, wl_data_device_manager_interface.name) == 0 &&
                dp->dnd_mgr == NULL) {
-        WL_BIND(dp->dnd_mgr, wl_data_device_manager_interface,
-                version < 3 ? version : 3);
+        WL_BIND(dp->dnd_mgr, struct wl_data_device_manager,
+                wl_data_device_manager_interface, version < 3 ? version : 3);
     } else if (strcmp(interface, zwp_text_input_manager_v3_interface.name) == 0 &&
                dp->text_input_mgr == NULL) {
-        WL_BIND(dp->text_input_mgr, zwp_text_input_manager_v3_interface, 1);
+        WL_BIND(dp->text_input_mgr, struct zwp_text_input_manager_v3, zwp_text_input_manager_v3_interface, 1);
     } else if (strcmp(interface, zwp_primary_selection_device_manager_v1_interface.name) == 0 &&
                dp->primary_mgr == NULL) {
-        WL_BIND(dp->primary_mgr, zwp_primary_selection_device_manager_v1_interface, 1);
+        WL_BIND(dp->primary_mgr, struct zwp_primary_selection_device_manager_v1, zwp_primary_selection_device_manager_v1_interface, 1);
     } else if (strcmp(interface, ext_input_observation_manager_v1_interface.name) == 0 &&
                dp->input_observation_mgr == NULL) {
-        WL_BIND(dp->input_observation_mgr, ext_input_observation_manager_v1_interface, 1);
+        WL_BIND(dp->input_observation_mgr, struct ext_input_observation_manager_v1, ext_input_observation_manager_v1_interface, 1);
         dp->input_obs_name = name;
     }
  }

@@ -41,12 +41,12 @@ static const char *cursor_name_for(unsigned int glyph)
  }
 
 /* libwayland-cursor's struct wl_cursor exposes images as an unannotated
- * pointer array plus image_count; index the first image at this boundary. */
-__unsafe static struct wl_cursor_image *_Nullable
-cursor_first_image(struct wl_cursor *cursor)
+ * pointer array plus image_count. */
+static struct wl_cursor_image *_Nullable
+cursor_first_image(struct wl_cursor *_Nullable cursor)
 {
-    if (!cursor || cursor->image_count == 0) return NULL;
-    return ((struct wl_cursor_image * *__unsafe_indexable)(cursor->images))[0];
+    if (!cursor || cursor->image_count == 0 || !cursor->images) return NULL;
+    return *MW_AT(struct wl_cursor_image *, cursor->images, 0);
 }
 
 void mw_cursor_init(Display *d)

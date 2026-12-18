@@ -1,11 +1,11 @@
    2 src/wayland/clipboard.c
   12 src/wayland/surface.c
-   2 src/wayland/wl.c
+   1 src/wayland/wl.c
    3 src/xcursor/xcursor.c
    3 src/xext/xext.c
    3 src/xlib/cde.c
    1 src/xlib/compat.c
-   2 src/xlib/cursor.c
+   1 src/xlib/cursor.c
    3 src/xlib/display.c
    2 src/xlib/fdio.c
    3 src/xlib/image.c
