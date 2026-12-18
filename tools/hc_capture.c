@@ -6,58 +6,26 @@
 /* PNG output                                                          */
 /* ------------------------------------------------------------------ */
 
-static int write_png(const char *path, const uint8_t *rgba, int w, int h)
-{__unsafe { 
-	FILE *__single fp;
-	png_structp png;
-	png_infop info;
-	png_bytep *__single rows;
-	int y;
-	volatile int rc = -1;   /* survives png's longjmp on error */
+static int write_png(const char *__null_terminated path _Noescape,
+                     const uint8_t *rgba, int w, int h)
+{
+	png_image image;
 
 	if (w <= 0 || h <= 0)
 		return -1;
-
-	fp = fopen(path, "wb");
-	if (!fp) {
-		fprintf(stderr, "headless-compositor: cannot open %s: %s\n",
-			path, strerror(errno));
+	memset(&image, 0, sizeof image);
+	image.version = PNG_IMAGE_VERSION;
+	image.width = (png_uint_32)w;
+	image.height = (png_uint_32)h;
+	image.format = PNG_FORMAT_RGBA;
+	if (!png_image_write_to_file(&image, path, 0, rgba,
+				     (png_int_32)w * 4, NULL)) {
+		fprintf(stderr, "headless-compositor: cannot write %s: %s\n",
+			path, image.message);
 		return -1;
 	}
-	png = png_create_write_struct(PNG_LIBPNG_VER_STRING, NULL, NULL, NULL);
-	if (!png)
-		goto out_fp;
-	info = png_create_info_struct(png);
-	if (!info)
-		goto out_png;
-	if (setjmp(png_jmpbuf(png)))
-		goto out_info;
-
-	png_init_io(png, fp);
-	png_set_IHDR(png, info, (png_uint_32)w, (png_uint_32)h, 8,
-		     PNG_COLOR_TYPE_RGBA, PNG_INTERLACE_NONE,
-		     PNG_COMPRESSION_TYPE_DEFAULT, PNG_FILTER_TYPE_DEFAULT);
-	png_write_info(png, info);
-
-	rows = malloc(sizeof(png_bytep) * (size_t)h);
-	if (!rows)
-		goto out_info;
-	for (y = 0; y < h; y++)
-		((png_bytep *__unsafe_indexable)(rows))[y] = (png_bytep)(((const uint8_t *)mw_forge((( (const uint8_t *__unsafe_indexable)(rgba)) + ((size_t)y * (size_t)w * 4u)))));
-	png_write_image(png, rows);
-	png_write_end(png, NULL);
-	free(rows);
-	rc = 0;
-
-out_info:
-	png_destroy_write_struct(&png, &info);
-	goto out_fp;
-out_png:
-	png_destroy_write_struct(&png, NULL);
-out_fp:
-	fclose(fp);
-	return rc;
- }}
+	return 0;
+}
 
 static uint8_t unpremultiply(uint8_t c, uint8_t a)
 {
