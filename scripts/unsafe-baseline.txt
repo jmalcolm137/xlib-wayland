@@ -16,7 +16,7 @@
    4 src/xlib/fdio.c
    3 src/xlib/image.c
    5 src/xlib/internal.h
-   2 src/xlib/keymap.c
+   1 src/xlib/keymap.c
   14 src/xlib/mw_safe.h
    3 src/xlib/region.c
   17 src/xlib/safec.h

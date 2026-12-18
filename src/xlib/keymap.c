@@ -606,17 +606,18 @@ static int mw_to_control(int c)
  }
 
 /* Reads the legacy XKeyEvent struct, runs xkb compose/UTF-8 conversion and
- * writes caller char buffers through raw pointer/length pairs. */
+ * writes caller char buffers with checked length/index operations. */
 int XLookupString(XKeyEvent *event,
                   char *__counted_by_or_null(nbytes) buffer, int nbytes,
                   KeySym *_Nullable keysym, XComposeStatus *_Nullable status)
-{__unsafe { 
+{
     (void)status;
     Display *__single d = ((Display *__single)(event->display));
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
-    struct xkb_state *__single st = ((struct xkb_state *__single)(lookup_state(d, event->state)));
-    KeySym ks = st ? (KeySym)xkb_state_key_get_one_sym(st, (xkb_keycode_t)event->keycode)
-                   : NoSymbol;
+    struct xkb_state *__single _Nullable st = lookup_state(d, event->state);
+    KeySym ks = NoSymbol;
+    if (st)
+        ks = (KeySym)xkb_state_key_get_one_sym(st, (xkb_keycode_t)event->keycode);
     if (keysym) *keysym = ks;
 
     static __thread struct {
@@ -630,7 +631,10 @@ int XLookupString(XKeyEvent *event,
         if (fed.status == XKB_COMPOSE_COMPOSED) {
             if (keysym && fed.ks != XKB_KEY_NoSymbol) *keysym = fed.ks;
             int len = fed.len < nbytes ? fed.len : nbytes;
-            if (len > 0) mw_memcpy(buffer, fed.text, (size_t)len);
+            if (len > 0)
+                for (int i = 0; i < len; i++)
+                    *MW_AT(char, buffer, i) =
+                        *MW_AT(const char, fed.text, i);
             return len;
         }
     }
@@ -656,13 +660,22 @@ int XLookupString(XKeyEvent *event,
                 if (r > (int)sizeof fed.text) r = (int)sizeof fed.text;
                 fed.status = XKB_COMPOSE_COMPOSED;
                 fed.ks = cks;
-                mw_memcpy(fed.text, cbuf, (size_t)r);
+                for (int i = 0; i < r; i++)
+                    *MW_AT(char, fed.text, i) =
+                        *MW_AT(const char, cbuf, i);
                 fed.len = r;
                 if (keysym && cks != XKB_KEY_NoSymbol) *keysym = cks;
                 int len = r < nbytes ? r : nbytes;
-                if (len > 0) mw_memcpy(buffer, cbuf, (size_t)len);
-                if (MW_TRACE())
-                    fprintf(stderr, "MW: composed '%.*s' n=%d\n", r, cbuf, len);
+                if (len > 0)
+                    for (int i = 0; i < len; i++)
+                        *MW_AT(char, buffer, i) =
+                            *MW_AT(const char, cbuf, i);
+                if (MW_TRACE()) {
+                    fprintf(stderr, "MW: composed '");
+                    for (int i = 0; i < r; i++)
+                        fputc(*MW_AT(const char, cbuf, i), stderr);
+                    fprintf(stderr, "' n=%d\n", len);
+                }
                 return len;
             }
             break;
@@ -688,7 +701,7 @@ int XLookupString(XKeyEvent *event,
     int n = 0;
     if (ch >= 0) {
         if (event->state & ControlMask) ch = mw_to_control(ch);
-        if (nbytes > 0) { ((char *__unsafe_indexable)(buffer))[0] = (char)ch; n = 1; }
+        if (nbytes > 0) { *MW_AT(char, buffer, 0) = (char)ch; n = 1; }
     } else if (st) {
         /* xkb_state_key_get_utf8() returns the byte length excluding NUL. */
         char buf[64];
@@ -697,7 +710,10 @@ int XLookupString(XKeyEvent *event,
         if (r > 0) {
             int len = r < (int)sizeof buf - 1 ? r : (int)sizeof buf - 1;
             if (len > nbytes) len = nbytes;
-            if (len > 0) mw_memcpy(buffer, buf, (size_t)len);
+            if (len > 0)
+                for (int i = 0; i < len; i++)
+                    *MW_AT(char, buffer, i) =
+                        *MW_AT(const char, buf, i);
             n = len;
         }
     }
@@ -705,7 +721,7 @@ int XLookupString(XKeyEvent *event,
         fprintf(stderr, "MW: XLookupString kc=%u ks=0x%lx n=%d\n",
                 event->keycode, (unsigned long)ks, n);
     return n;
- }}
+}
 
 MW_EXPORT int XkbLookupKeySym(Display *d, KeyCode kc, unsigned int state,
                     unsigned int *state_out, KeySym *sym)

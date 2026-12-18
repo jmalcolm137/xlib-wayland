@@ -24,4 +24,8 @@ int xkb_keymap_key_get_syms_by_level(
     struct xkb_keymap *keymap, xkb_keycode_t key,
     xkb_layout_index_t layout, xkb_level_index_t level,
     const xkb_keysym_t *_Nullable *syms_out);
+xkb_keysym_t xkb_state_key_get_one_sym(struct xkb_state *state,
+                                       xkb_keycode_t key);
+int xkb_state_key_get_utf8(struct xkb_state *state, xkb_keycode_t key,
+                           char *__sized_by(size) buffer, size_t size);
 #endif
