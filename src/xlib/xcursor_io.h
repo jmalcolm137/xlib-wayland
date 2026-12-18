@@ -37,28 +37,46 @@ static inline const char *__null_terminated _Nullable mw_xcur_default_path(void)
  }
 
 /* Join dir (len bytes, "~" expanded) + "/" + a + b + c, or NULL. */
-static inline char *mw_xcur_path_join(const char *dir, size_t len,
-                                      const char *a, const char *b,
-                                      const char *c)
-{__unsafe { 
-    const char *__single home = mw_cstr("");
-    if (len && ((const char *__unsafe_indexable)(dir))[0] == '~' && (len == 1 || ((const char *__unsafe_indexable)(dir))[1] == '/')) {
-        home = mw_getenv("HOME");
-        if (!home) return NULL;
-        ({ const char * __mw_old = (dir); (dir) = ((const char *)mw_forge((( (const char *__unsafe_indexable)(dir)) + (1)))); __mw_old; });
+static inline char *__null_terminated _Nullable mw_xcur_path_join(
+    const char *__sized_by(len) dir, size_t len,
+    const char *__null_terminated a, const char *__null_terminated b,
+    const char *__null_terminated c)
+{
+    const char *__null_terminated home = "";
+    if (len && dir[0] == '~' && (len == 1 || dir[1] == '/')) {
+        const char *__null_terminated _Nullable h = getenv("HOME");
+        if (!h) return NULL;
+        home = h;
+        dir = dir + 1;
         len--;
     }
-    size_t n = strlen(home) + len + strlen(a) + strlen(b) + strlen(c) + 2;
-    char *__single s = mw_v(malloc(n));
-    if (s) snprintf(s, n, "%s%.*s/%s%s%s", home, (int)len, dir, a, b, c);
-    return s;
- }}
+    size_t hl = strlen(home), al = strlen(a), bl = strlen(b), cl = strlen(c);
+    size_t n = hl + len + al + bl + cl + 2;
+    char *__bidi_indexable s = malloc(n);
+    if (!s) return NULL;
+    size_t o = 0;
+    const char *__bidi_indexable hi = __null_terminated_to_indexable(home);
+    for (size_t i = 0; i < hl; i++) s[o++] = hi[i];
+    for (size_t i = 0; i < len; i++) s[o++] = dir[i];
+    s[o++] = '/';
+    const char *__bidi_indexable ai = __null_terminated_to_indexable(a);
+    for (size_t i = 0; i < al; i++) s[o++] = ai[i];
+    const char *__bidi_indexable bi = __null_terminated_to_indexable(b);
+    for (size_t i = 0; i < bl; i++) s[o++] = bi[i];
+    const char *__bidi_indexable ci = __null_terminated_to_indexable(c);
+    for (size_t i = 0; i < cl; i++) s[o++] = ci[i];
+    s[o] = 0;
+    char *result = strndup(s, o);
+    free(s);
+    return result;
+ }
 
 /* Read the Inherits= value from dir/theme/index.theme, or NULL. */
 static inline char *__null_terminated _Nullable mw_xcur_theme_inherits(
-    const char *dir, size_t len, const char *theme)
+    const char *__sized_by(len) dir, size_t len,
+    const char *__null_terminated theme)
 {
-    char *__single path = mw_xcur_path_join(dir, len, theme, "/index.theme", "");
+    char *__null_terminated _Nullable path = mw_xcur_path_join(dir, len, theme, "/index.theme", "");
     FILE *__single f = ((FILE *__single)(path ? fopen(path, "r") : NULL));
     free(path);
     if (!f) return NULL;

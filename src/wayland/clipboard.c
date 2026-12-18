@@ -52,14 +52,6 @@ static MwWindow *_Nullable drag_window_for_surface(Display *d, struct wl_surface
     return NULL;
  }
 
-/* The UTF-8 helpers return a freshly allocated, NUL-terminated C string;
- * handing that allocated buffer to a C-string return type crosses the
- * string-boundary annotation explicitly. */
-__unsafe static char *__null_terminated clip_str_ret(char *__bidi_indexable p)
-{
-    return __unsafe_forge_null_terminated(char *, p);
-}
-
 /* Copy the suffix of a validated MIME prefix match. */
 static char *__null_terminated clip_strdup_suffix(
     const char *__null_terminated s, size_t off)
@@ -183,7 +175,9 @@ char *__null_terminated _Nullable mw_clipboard_to_utf8(
     }
     out[o] = 0;
     if (outlen) *outlen = o;
-    return clip_str_ret(out);
+    char *result = strndup(out, o);
+    free(out);
+    return result;
  }
 
 char *__null_terminated _Nullable mw_clipboard_from_utf8(
@@ -217,7 +211,9 @@ char *__null_terminated _Nullable mw_clipboard_from_utf8(
     }
     out[o] = 0;
     if (outlen) *outlen = o;
-    return clip_str_ret(out);
+    char *result = strndup(out, o);
+    free(out);
+    return result;
  }
 
 static void sync_x_owner(Display *d);
