@@ -84,11 +84,6 @@ rpath this way. The program connects to the Wayland compositor named by
 Set `MW_TRACE=1` for a trace of what the shim is doing on standard error;
 `src/xlib/trace.h` lists the other trace variables.
 
-## Testing
-
-See [docs/TESTING.md](docs/TESTING.md) for the test suites, running the tests
-and CI, and adding new tests.
-
 ## Repository layout
 
 ```
@@ -113,7 +108,7 @@ tests/          C test programs and harness.h; integration/ (the scenario
 scripts/        xlib-wayland-run, run-tests.sh, ci.sh, run-x11-clients.sh,
                 build-stack.sh (libXt + Motif), build-xv.sh, build-nedit.sh,
                 gen-rgb-table.py, gen-keysym-table.py, Firefox helpers
-docs/           TESTING.md, STATUS.md compatibility matrix, per-feature status notes, reviews
+docs/           STATUS.md compatibility matrix, per-feature status notes, reviews
 data/           rgb.txt (the source of the colour-name table)
 ```
 
