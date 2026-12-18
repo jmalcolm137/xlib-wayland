@@ -32,6 +32,7 @@ XIM _Nullable XOpenIM(Display *dpy, struct _XrmHashBucketRec *db,
 void XDestroyIC(XIC ic);
 Display *_Nullable XDisplayOfIM(XIM im);
 char *_Nullable XLocaleOfIM(XIM im);
+char *_Nullable XKeysymToString(KeySym ks);
 int XTextWidth(XFontStruct *fs,
                _Xconst char *__counted_by_or_null(count) s, int count);
 int XTextWidth16(XFontStruct *fs,

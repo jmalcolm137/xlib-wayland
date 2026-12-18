@@ -15,30 +15,28 @@
 #include <xkbcommon/xkbcommon-compose.h>
 
 /* Typed views over the single-block XModifierKeymap trailing keycode matrix. */
-__unsafe static KeyCode *modmap_data(XModifierKeymap *m)
+static KeyCode *modmap_data(XModifierKeymap *m)
 {
-    return __unsafe_forge_single(KeyCode *, ((XModifierKeymap *__unsafe_indexable)m) + 1);
+    return MW_FORGE_PTR(KeyCode *, (uintptr_t)m + sizeof *m);
 }
-__unsafe static KeyCode *modmap_at(XModifierKeymap *m, size_t i)
+static KeyCode *modmap_at(XModifierKeymap *m, size_t i)
 {
-    return __unsafe_forge_single(KeyCode *, &((KeyCode *__unsafe_indexable)m->modifiermap)[i]);
+    return MW_AT(KeyCode, m->modifiermap, i);
 }
 
-/* Copy keysyms for one key/group/level out of xkbcommon; its output pointer
- * is an unannotated xkbcommon API boundary. */
-__unsafe static int keymap_get_syms(struct xkb_keymap *km,
-                                    xkb_keycode_t kc, xkb_layout_index_t g,
-                                    xkb_level_index_t lvl, KeySym *out,
-                                    int cap)
+/* Copy keysyms for one key/group/level out of xkbcommon. */
+static int keymap_get_syms(struct xkb_keymap *km,
+                           xkb_keycode_t kc, xkb_layout_index_t g,
+                           xkb_level_index_t lvl, KeySym *out,
+                           int cap)
 {
-    const xkb_keysym_t *__single syms = NULL;
+    const xkb_keysym_t *__single _Nullable syms = NULL;
     int n = xkb_keymap_key_get_syms_by_level(km, kc, g, lvl, &syms);
     if (n > cap) n = cap;
     if (n > 0 && syms) {
-        const xkb_keysym_t *__unsafe_indexable sp =
-            (const xkb_keysym_t *__unsafe_indexable)syms;
         for (int i = 0; i < n; i++)
-            ((KeySym *__unsafe_indexable)out)[i] = (KeySym)sp[i];
+            *MW_AT(KeySym, out, i) =
+                (KeySym)*MW_AT(const xkb_keysym_t, syms, i);
     }
     return n;
 }
@@ -49,19 +47,23 @@ __unsafe static int keymap_get_syms(struct xkb_keymap *km,
  * xkbcommon's compose constructors and locale strings are an audited external
  * allocation boundary. */
 static void mw_compose_init(Display *d)
-{__unsafe { 
+{
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (dp->xkb_compose_state || !dp->xkb_ctx) return;
 
-    const char *__single loc = mw_cstr(setlocale(LC_CTYPE, NULL));
+    const char *__null_terminated loc = "C";
+    const char *raw_loc = setlocale(LC_CTYPE, NULL);
+    if (raw_loc)
+        loc = MW_FORGE_PTR(const char *__null_terminated, raw_loc);
     /* An application that never called setlocale() reports "C", which has no
      * compose sequences; fall back to the environment's locale. */
-    if (!loc || !*loc || strcmp(loc, "C") == 0 || strcmp(loc, "POSIX") == 0) {
-        const char *__single e = mw_cstr(mw_getenv("LC_CTYPE"));
+    if (!*loc || strcmp(loc, "C") == 0 || strcmp(loc, "POSIX") == 0) {
+        const char *e = mw_getenv("LC_CTYPE");
         if (!e || !*e) e = mw_getenv("LANG");
-        if (e && *e) loc = e;
+        if (e && *e)
+            loc = MW_FORGE_PTR(const char *__null_terminated, e);
     }
-    if (!loc || !*loc) loc = "C";
+    if (!*loc) loc = "C";
 
     dp->xkb_compose_table = xkb_compose_table_new_from_locale(
         dp->xkb_ctx, loc, XKB_COMPOSE_COMPILE_NO_FLAGS);
@@ -71,7 +73,7 @@ static void mw_compose_init(Display *d)
     if (MW_TRACE())
         fprintf(stderr, "MW: compose table %s (locale %s)\n",
                 dp->xkb_compose_state ? "loaded" : "absent", loc);
- }}
+}
 
 static const struct { const char *__null_terminated name; KeySym ks; } ks_table[] = {
 #include "keysym_table.h"
@@ -162,10 +164,16 @@ KeySym XStringToKeysym(_Xconst char *__null_terminated s)
     return NoSymbol;
  }
 
+/* One allocation per generated Unicode keysym name, so pointers never move. */
+struct ksname { KeySym ks; char name[12]; };
+static pthread_mutex_t ksname_lock = PTHREAD_MUTEX_INITIALIZER;
+static struct ksname *__single *__single _Nullable ksnames = NULL;
+static size_t knnames, kcap;
+
 /* Returns library-owned strings from the static keysym tables and a locked
- * process-wide Unicode-name cache; keep this string-lifetime boundary. */
-char *XKeysymToString(KeySym ks)
-{__unsafe { 
+ * process-wide Unicode-name cache. */
+char *_Nullable XKeysymToString(KeySym ks)
+{
     for (size_t i = 0; i < sizeof(ks_table) / sizeof(ks_table[0]); i++)
         if (ks_table[i].ks == ks) return mw_cstr(ks_table[i].name);
     for (size_t i = 0; i < sizeof(vendor_table) / sizeof(vendor_table[0]); i++)
@@ -174,45 +182,48 @@ char *XKeysymToString(KeySym ks)
      * is made once and kept for the life of the process, so the string stays
      * valid (libX11 instead leaks a fresh copy per call). */
     if (ks >= 0x01000100 && ks <= 0x0110ffff) {
-        static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
-        /* One allocation per name, so a returned pointer never moves. */
-        struct ksname { KeySym ks; char name[12]; };
-        static struct ksname **__single names;
-        static size_t nnames, cap;
-        char *__single out = mw_cstr(NULL);
-        pthread_mutex_lock(&lock);
-        for (size_t i = 0; i < nnames && !out; i++)
-            if (((struct ksname * *__unsafe_indexable)(names))[i]->ks == ks) out = ((struct ksname * *__unsafe_indexable)(names))[i]->name;
+        char *__single _Nullable out = NULL;
+        pthread_mutex_lock(&ksname_lock);
+        for (size_t i = 0; i < knnames && !out; i++) {
+            struct ksname *__single ent =
+                *MW_AT(struct ksname *, ksnames, i);
+            if (ent->ks == ks) out = ent->name;
+        }
         if (!out) {
-            (void)MW_GROW(names, cap, nnames + 1);
-            struct ksname *__single e = ((struct ksname *__single)(nnames < cap ? malloc(sizeof *e) : NULL));
+            (void)MW_GROW(ksnames, kcap, knnames + 1);
+            struct ksname *__single _Nullable e = NULL;
+            if (knnames < kcap) e = malloc(sizeof *e);
             if (e) {
                 unsigned long cp = ks & 0xffffff;
                 e->ks = ks;
-                snprintf(e->name, sizeof e->name,
-                         cp > 0xffff ? "U%06lX" : "U%04lX", cp);
-                ((struct ksname * *__unsafe_indexable)(names))[nnames++] = e;
+                if (cp > 0xffff)
+                    snprintf(e->name, sizeof e->name, "U%06lX", cp);
+                else
+                    snprintf(e->name, sizeof e->name, "U%04lX", cp);
+                *MW_AT(struct ksname *, ksnames, knnames++) = e;
                 out = e->name;
             }
         }
-        pthread_mutex_unlock(&lock);
+        pthread_mutex_unlock(&ksname_lock);
         return out;
     }
     return NULL;
- }}
+}
 
 /* Initializes xkbcommon keymap/state and the display's legacy XKB slots;
  * xkbcommon constructors take unannotated rule structs/string buffers. */
 void mw_keymap_init(Display *d, const char *keymap_str)
-{__unsafe { 
+{
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (dp->keymap_inited) return;
     dp->xkb_ctx = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
     if (!dp->xkb_ctx) return;
     struct xkb_rule_names names = { 0 };
     if (keymap_str) {
+        const char *__null_terminated kstr =
+            MW_FORGE_PTR(const char *__null_terminated, keymap_str);
         dp->xkb_keymap = xkb_keymap_new_from_string(
-            dp->xkb_ctx, keymap_str, XKB_KEYMAP_FORMAT_TEXT_V1,
+            dp->xkb_ctx, kstr, XKB_KEYMAP_FORMAT_TEXT_V1,
             XKB_KEYMAP_COMPILE_NO_FLAGS);
     } else {
         dp->xkb_keymap = xkb_keymap_new_from_names(dp->xkb_ctx, &names,
@@ -223,7 +234,7 @@ void mw_keymap_init(Display *d, const char *keymap_str)
     mw_compose_init(d);
     dp->keymap_inited = 1;
     mw_update_modmap(d);
- }}
+}
 
 /* Maps the compositor keymap fd and hands raw mapped bytes to xkbcommon's
  * buffer constructor; mmap/munmap and keymap replacement ordering are audited. */
@@ -522,6 +533,10 @@ unsigned int mw_keysym_to_modmask(Display *d, KeySym ks)
     }
  }
 
+static pthread_mutex_t xmodifiers_lock = PTHREAD_MUTEX_INITIALIZER;
+static char *__null_terminated _Nullable xmodifiers_cur = NULL;
+static char xmodifiers_empty[] = "";
+
 /* Case pairs for every script xkbcommon knows (Latin-1/2/3/4, Greek,
  * Cyrillic, Armenian, Unicode keysyms ...), not just ASCII. */
 void XConvertCase(KeySym sym, KeySym *lower, KeySym *upper)
@@ -546,31 +561,34 @@ int XRefreshKeyboardMapping(XMappingEvent *e)
  * current modifiers (owned here). */
 /* Locked process-wide XMODIFIERS cache returns library-owned mutable string
  * storage; the raw static pointer/string lifetime stays audited. */
-char *XSetLocaleModifiers(_Xconst char *mods)
-{__unsafe { 
-    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
-    static char *__single cur;
-    pthread_mutex_lock(&lock);
+char *_Nullable XSetLocaleModifiers(_Xconst char *__null_terminated _Nullable mods)
+{
+    pthread_mutex_lock(&xmodifiers_lock);
     if (!mods) {
-        char *__single ret = mw_cstr(cur ? cur : (char *)"");
-        pthread_mutex_unlock(&lock);
+        char *__single _Nullable ret = xmodifiers_empty;
+        if (xmodifiers_cur)
+            ret = MW_FORGE_PTR(XPointer, xmodifiers_cur);
+        pthread_mutex_unlock(&xmodifiers_lock);
         return ret;
     }
-    const char *__single want = mw_cstr(mods);
+    const char *__null_terminated want = mods;
     if (!*mods) {
-        want = mw_getenv("XMODIFIERS");
-        if (!want) want = "";
+        const char *e = mw_getenv("XMODIFIERS");
+        if (e)
+            want = MW_FORGE_PTR(const char *__null_terminated, e);
+        else
+            want = "";
     }
-    char *__single n = mw_cstr(mw_strdup(want));
+    char *__null_terminated _Nullable n = mw_strdup_term(want);
     if (!n) {
-        pthread_mutex_unlock(&lock);
+        pthread_mutex_unlock(&xmodifiers_lock);
         return NULL;
     }
-    free(cur);
-    cur = n;
-    pthread_mutex_unlock(&lock);
-    return n;
- }}
+    free(xmodifiers_cur);
+    xmodifiers_cur = n;
+    pthread_mutex_unlock(&xmodifiers_lock);
+    return MW_FORGE_PTR(XPointer, n);
+}
 Bool XSupportsLocale(void)
 {  return True;  }
 
