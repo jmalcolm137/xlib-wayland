@@ -860,25 +860,29 @@ static void check_font_metrics(Display *d)
  * index the name list), each set has its own extents, and XFreeFontSet
  * frees it all (LeakSanitizer checks). */
 static void check_font_sets(Display *d)
-{__unsafe { 
-    char **__single missing = ((char **__single)(NULL)), *__single def = NULL;
+{
+    char **__single _Nullable missing = NULL;
+    char *__single _Nullable def = NULL;
     int nmissing = 0;
     XFontSet a = XCreateFontSet(d, "fixed", &missing, &nmissing, &def);
     XFontSet b = XCreateFontSet(d, "-*-helvetica-*-r-*-*-20-*", &missing, &nmissing, &def);
     CHECK(a && b);
     if (!a || !b) return;
-    XFontStruct **__single fl1, **__single fl2;
-    char **__single nl1, **__single nl2;
+    XFontStruct **__single _Nullable fl1 = NULL, **__single _Nullable fl2 = NULL;
+    char **__single _Nullable nl1 = NULL, **__single _Nullable nl2 = NULL;
     CHECK(XFontsOfFontSet(a, &fl1, &nl1) == 1);
     CHECK(XFontsOfFontSet(a, &fl2, &nl2) == 1);
-    CHECK(fl1 == fl2 && nl1 == nl2 && fl1[0] && nl1 && nl1[0]);
-    CHECK(XBaseFontNameListOfFontSet(a) && !strcmp(XBaseFontNameListOfFontSet(a), "fixed"));
-    XFontSetExtents *__single ea = (XFontSetExtents *)mw_v(XExtentsOfFontSet(a)), *eb = (XFontSetExtents *)mw_v(XExtentsOfFontSet(b));
+    CHECK(fl1 && fl2 && nl1 && nl2 && fl1 == fl2 && nl1 == nl2 &&
+          *MW_AT(XFontStruct *, fl1, 0) && *MW_AT(char *, nl1, 0));
+    char *base = XBaseFontNameListOfFontSet(a);
+    CHECK(base && strcmp(MW_FORGE_PTR(const char *__null_terminated, base), "fixed") == 0);
+    XFontSetExtents *__single _Nullable ea = XExtentsOfFontSet(a);
+    XFontSetExtents *__single _Nullable eb = XExtentsOfFontSet(b);
     CHECK(ea && eb && ea != eb);
     CHECK(ea && ea->max_logical_extent.height > 0);
     XFreeFontSet(d, a);
     XFreeFontSet(d, b);
- }}
+}
 
 static void run_display_checks(Display *d)
 {

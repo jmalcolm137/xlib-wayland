@@ -168,6 +168,12 @@ int XFontsOfFontSet(XFontSet fs, XFontStruct **_Nullable *font_struct_list,
                     char **_Nullable *font_name_list);
 char *_Nullable XBaseFontNameListOfFontSet(XFontSet fs);
 XFontSetExtents *_Nullable XExtentsOfFontSet(XFontSet fs);
+XFontSet _Nullable XCreateFontSet(Display *display,
+    _Xconst char *__null_terminated base_font_name_list,
+    char **_Nullable *missing_charset_list,
+    int *missing_charset_count,
+    char *_Nullable *def_string);
+void XFreeFontSet(Display *display, XFontSet font_set);
 KeySym *_Nullable XGetKeyboardMapping(Display *dpy, KeyCode first_keycode,
                                       int count, int *_Nullable nkeys);
 int XConvertSelection(Display *dpy, Atom selection, Atom target, Atom property,

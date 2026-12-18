@@ -39,7 +39,7 @@
    3 tests/test_conformance_render_xim.c
    5 tests/test_conformance_x11_core.c
    4 tests/test_conformance_xkb_misc.c
-   2 tests/test_core.c
+   1 tests/test_core.c
    2 tests/test_draw.c
    2 tests/test_ext.c
    1 tests/test_popup.c
