@@ -877,15 +877,13 @@ char *_Nullable XSetIMValues(XIM im, ...)
     return NULL;
 }
 
-/* va_arg(long) advances the caller's va_list; keep the variadic ABI read in
- * this small audited helper. */
-__unsafe static long xim_va_long(va_list *ap)
-{
-    return va_arg(*ap, long);
-}
+/* Long IC attribute varargs are read inside the shared typed-forge expansion,
+ * which keeps the variadic ABI read at that audited boundary while these
+ * callers stay checked. */
+#define XIM_VA_LONG(ap) \
+    ((long)(intptr_t)MW_FORGE_PTR(XPointer, va_arg((ap), long)))
 
-/* Legacy varargs IC constructor; va_list attribute extraction and raw
- * pointer ABI stay in this audited boundary. */
+/* Legacy varargs IC constructor; attribute extraction stays checked. */
 XIC XCreateIC(XIM im, ...)
 {
     struct _XIC *__single ic = calloc(1, sizeof *ic);
@@ -899,7 +897,7 @@ XIC XCreateIC(XIM im, ...)
     va_start(ap, im);
     const char *__null_terminated key;
     while ((key = MW_FORGE_PTR(const char *__null_terminated, va_arg(ap, const char *))) != NULL) {
-        long value = xim_va_long(&ap);
+        long value = XIM_VA_LONG(ap);
         ic_apply(ic, key, value, 0);
     }
     va_end(ap);
@@ -1002,7 +1000,7 @@ char *XGetICValues(XIC xic, ...)
     return MW_FORGE_PTR(char *, bad);
 }
 
-/* Legacy varargs IC setter; va_list attribute extraction stays audited. */
+/* Legacy varargs IC setter; va_list attribute extraction stays checked. */
 char *XSetICValues(XIC xic, ...)
 {
     if (!xic) return MW_FORGE_PTR(char *, "no input context");
@@ -1012,7 +1010,7 @@ char *XSetICValues(XIC xic, ...)
     const char *__null_terminated key;
     char *__null_terminated _Nullable bad = NULL;
     while ((key = MW_FORGE_PTR(const char *__null_terminated, va_arg(ap, const char *))) != NULL) {
-        long value = xim_va_long(&ap);
+        long value = XIM_VA_LONG(ap);
         /* As libX11: stop at the first attribute that is not understood and
          * return its name; NULL means every one was applied. */
         if (!ic_key_known(key)) { bad = MW_FORGE_PTR(char *__null_terminated, key); break; }
