@@ -130,13 +130,22 @@ static unsigned dnd_target_index(const unsigned char *data)
                       ((unsigned)*MW_AT(const unsigned char, data, 3) << 8));
 }
 
-/* View a NUL-terminated text result as bytes with an explicit length for
- * XChangeProperty. */
-__unsafe static const unsigned char *dnd_str_bytes(const char *__null_terminated s,
-                                                   size_t n)
+static uint32_t dnd_u32_at(const unsigned char *__single data, size_t off)
 {
-    (void)n;
-    return __unsafe_forge_bidi_indexable(const unsigned char *, s, n);
+    unsigned char tmp[4];
+    for (size_t i = 0; i < sizeof tmp; i++)
+        tmp[i] = *MW_AT(const unsigned char, data, off + i);
+    uint32_t v;
+    memcpy(&v, tmp, sizeof v);
+    return v;
+}
+
+static void dnd_put_u32(unsigned char *__single buf, size_t off, uint32_t v)
+{
+    unsigned char tmp[4];
+    memcpy(tmp, &v, sizeof tmp);
+    for (size_t i = 0; i < sizeof tmp; i++)
+        *MW_AT(unsigned char, buf, off + i) = tmp[i];
 }
 
 /* Wayland protocol wrappers register type-erased listener callbacks. */
@@ -184,74 +193,80 @@ static unsigned char *_Nullable targets_read(Display *d, Window mw,
  * appending the packed little-endian Motif targets table uses raw offsets
  * validated against `len`; keep that wire-format walk at this audited edge. */
 static int targets_index(Display *d, Window mw, const Atom *list, int n)
-{__unsafe { 
+{
     unsigned long len = 0;
     unsigned count = 0;
-    unsigned char *__single data = ((unsigned char *__single)(targets_read(d, mw, &len, &count)));
+    unsigned char *__single _Nullable data = targets_read(d, mw, &len, &count);
     if (!data) return -1;
 
     /* search for an existing identical list */
     size_t off = 8;
     for (unsigned i = 0; i < count && off + 2 <= len; i++) {
-        int num = ((unsigned char *__unsafe_indexable)(data))[off] | (((unsigned char *__unsafe_indexable)(data))[off + 1] << 8);
+        int num = *MW_AT(const unsigned char, data, off) |
+                  ((int)*MW_AT(const unsigned char, data, off + 1) << 8);
         size_t lob = (size_t)num * 4;
         if (off + 2 + lob > len) break;
         if (num == n) {
             int same = 1;
             for (int j = 0; j < n; j++) {
-                uint32_t v;
-                mw_memcpy(&v, ((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(data)) + (off)))))) + (2)))))) + ((size_t)j * 4)))), 4);
-                if (v != (uint32_t)((const Atom *__unsafe_indexable)(list))[j]) { same = 0; break; }
+                uint32_t v = dnd_u32_at(data, off + 2 + (size_t)j * 4);
+                if (v != (uint32_t)*MW_AT(const Atom, list, j)) {
+                    same = 0;
+                    break;
+                }
             }
-            if (same) { XFree(data); return (int)i; }        }
+            if (same) { XFree(data); return (int)i; }
+        }
         off += 2 + lob;
     }
 
     /* append a new list */
     size_t add = 2 + (size_t)n * 4;
-    unsigned char *__single buf = ((unsigned char *__single)(malloc(len + add)));
+    unsigned char *__single _Nullable buf = malloc(len + add);
     if (!buf) { XFree(data); return -1; }
-    mw_memcpy(buf, data, len);
-    ((unsigned char *__unsafe_indexable)(buf))[len] = (unsigned char)(n & 0xff);
-    ((unsigned char *__unsafe_indexable)(buf))[len + 1] = (unsigned char)((n >> 8) & 0xff);
+    for (size_t i = 0; i < len; i++)
+        *MW_AT(unsigned char, buf, i) =
+            *MW_AT(const unsigned char, data, i);
+    *MW_AT(unsigned char, buf, len) = (unsigned char)(n & 0xff);
+    *MW_AT(unsigned char, buf, len + 1) = (unsigned char)((n >> 8) & 0xff);
     for (int j = 0; j < n; j++) {
-        uint32_t v = (uint32_t)((const Atom *__unsafe_indexable)(list))[j];
-        mw_memcpy(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(buf)) + (len)))))) + (2)))))) + ((size_t)j * 4)))), &v, 4);
+        uint32_t v = (uint32_t)*MW_AT(const Atom, list, j);
+        dnd_put_u32(buf, len + 2 + (size_t)j * 4, v);
     }
     unsigned newcount = count + 1;
-    ((unsigned char *__unsafe_indexable)(buf))[2] = (unsigned char)(newcount & 0xff);
-    ((unsigned char *__unsafe_indexable)(buf))[3] = (unsigned char)((newcount >> 8) & 0xff);
+    *MW_AT(unsigned char, buf, 2) = (unsigned char)(newcount & 0xff);
+    *MW_AT(unsigned char, buf, 3) = (unsigned char)((newcount >> 8) & 0xff);
     uint32_t heap = (uint32_t)(len + add);
-    mw_memcpy(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(buf)) + (4)))), &heap, 4);
+    dnd_put_u32(buf, 4, heap);
     XChangeProperty(d, mw, a_motif_targets(d), a_motif_targets(d), 8,
                     PropModeReplace, buf, (int)(len + add));
     TR("targets append index %u (width %u, %d targets)\n", count, newcount, n);
     free(buf);
     XFree(data);
     return (int)count;
- }}
+}
 
 /* The atoms of the target list at `idx`, or 0.  The table walk reads the
  * packed property representation with bounds checks against `len`. */
 static int targets_at(Display *d, Window mw, unsigned idx,
                       Atom *__counted_by(cap) out, int cap)
-{__unsafe { 
+{
     unsigned long len = 0;
     unsigned count = 0;
-    unsigned char *__single data = ((unsigned char *__single)(targets_read(d, mw, &len, &count)));
+    unsigned char *__single _Nullable data = targets_read(d, mw, &len, &count);
     if (!data) return 0;
     int rc = 0;
     size_t off = 8;
     for (unsigned i = 0; i < count && off + 2 <= len; i++) {
-        int num = ((unsigned char *__unsafe_indexable)(data))[off] | (((unsigned char *__unsafe_indexable)(data))[off + 1] << 8);
+        int num = *MW_AT(const unsigned char, data, off) |
+                  ((int)*MW_AT(const unsigned char, data, off + 1) << 8);
         size_t lob = (size_t)num * 4;
         if (off + 2 + lob > len) break;
         if (i == idx) {
             int got = num < cap ? num : cap;
             for (int j = 0; j < got; j++) {
-                uint32_t a;
-                mw_memcpy(&a, ((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(((unsigned char *)mw_forge((( (unsigned char *__unsafe_indexable)(data)) + (off)))))) + (2)))))) + ((size_t)j * 4)))), 4);
-                ((Atom *__unsafe_indexable)(out))[j] = (Atom)a;
+                uint32_t a = dnd_u32_at(data, off + 2 + (size_t)j * 4);
+                *MW_AT(Atom, out, j) = (Atom)a;
             }
             rc = got;
             break;
@@ -260,7 +275,7 @@ static int targets_at(Display *d, Window mw, unsigned idx,
     }
     XFree(data);
     return rc;
- }}
+}
 
 /* ------------------------------------------------ message codec */
 /* Motif ICC messages are fixed little-endian wire records assembled into stack
@@ -365,30 +380,37 @@ static void ensure_src_window(Display *d)
  * audited block keeps the byte-scan/offset logic together with explicit
  * length checks. */
 static void dnd_apply_payload(Display *d, MwDnd *x, const char *hexpayload)
-{__unsafe { 
+{
     unsigned char raw[4096];
     /* Leave room for a terminator so a payload without a final NUL never
      * makes the string scans below run into uninitialised stack. */
     size_t n = mw_hex_decode(hexpayload, raw, sizeof raw - 1);
     if (n == 0) return;
-    ((unsigned char *__unsafe_indexable)(raw))[n] = 0;
+    *MW_AT(unsigned char, raw, n) = 0;
 
     /* first NUL-terminated string is the icc handle name */
-    const char *__single icc = mw_cstr((const char *)raw);
-    size_t icclen = strnlen(icc, n);
+    size_t icclen = 0;
+    while (icclen < n && *MW_AT(const unsigned char, raw, icclen) != 0)
+        icclen++;
     if (icclen == 0 || icclen >= n || icclen > 255) return;
+    const char *__null_terminated icc =
+        MW_FORGE_PTR(const char *__null_terminated, raw);
 
     /* the rest are target names */
     Atom list[64];
     int nl = 0;
-    const char *p = ((const char *)mw_forge((( (const char *__unsafe_indexable)(((const char *)mw_forge((( (const char *__unsafe_indexable)((const char *)raw)) + (icclen)))))) + (1))));
-    const char *end = ((const char *)mw_forge((( (const char *__unsafe_indexable)((const char *)raw)) + (n))));
-    while (p < end && *p && nl < 64) {
-        size_t l = strnlen(p, (size_t)(end - p));
+    size_t off = icclen + 1;
+    while (off < n && *MW_AT(const unsigned char, raw, off) != 0 && nl < 64) {
+        size_t l = 0;
+        while (off + l < n && *MW_AT(const unsigned char, raw, off + l) != 0)
+            l++;
         if (l > 255) break;              /* not a plausible atom name */
-        ((Atom *__unsafe_indexable)(list))[nl++] = mw_intern_atom(d, p, False);
+        const char *__null_terminated p =
+            MW_FORGE_PTR(const char *__null_terminated,
+                         (uintptr_t)raw + off);
+        *MW_AT(Atom, list, nl++) = mw_intern_atom(d, p, False);
         TR("  want target %s\n", p);
-        (p = ((const char *)mw_forge((( (const char *__unsafe_indexable)(p)) + (l + 1)))));
+        off += l + 1;
     }
 
     ensure_src_window(d);
@@ -405,7 +427,7 @@ static void dnd_apply_payload(Display *d, MwDnd *x, const char *hexpayload)
     XSetSelectionOwner(d, x->icc, x->src_win, CurrentTime);
     write_initiator_info(d, x, (unsigned)idx);
     TR("payload: icc=%s targets=%d index=%d\n", icc, nl, idx);
- }}
+}
 
 void mw_dnd_wl_enter(Display *d, struct wl_surface *s, double sx, double sy,
                      const char *__null_terminated _Nullable mime,
@@ -639,7 +661,8 @@ bool mw_dnd_xconvert(Display *d, Atom selection, Atom target, Atom property,
             mw_clipboard_from_utf8(x->drop_data, x->drop_len, &olen);
         if (enc && olen > 0) {
             XChangeProperty(d, requestor, prop, target, 8, PropModeReplace,
-                            dnd_str_bytes(enc, olen), (int)olen);
+                            (const unsigned char *)MW_FORGE_PTR(XPointer, enc),
+                            (int)olen);
             ok = true;
             served = (long)olen;
         }
