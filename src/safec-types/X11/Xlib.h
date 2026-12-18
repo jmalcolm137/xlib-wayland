@@ -3,6 +3,13 @@
 #ifdef __SAFE_C__
 #pragma clang safe_c types
 int XScreenCount(Display *dpy);
+char *_Nullable XServerVendor(Display *dpy);
+int XProtocolVersion(Display *dpy);
+int XProtocolRevision(Display *dpy);
+int XDisplayWidth(Display *dpy, int screen);
+int XDisplayHeight(Display *dpy, int screen);
+Window XRootWindow(Display *dpy, int screen);
+VisualID XVisualIDFromVisual(Visual *visual);
 Screen *_Nullable XScreenOfDisplay(Display *dpy, int screen);
 int XCirculateSubwindows(Display *dpy, Window w, int direction);
 int XCirculateSubwindowsDown(Display *dpy, Window w);

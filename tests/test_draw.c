@@ -25,7 +25,8 @@ static double now_ms(void)
  }
 
 static void draw(Display *d, Window w, GC gc, int W, int H)
-{__unsafe { 
+{
+
     XSetForeground(d, gc, XWhitePixel(d, 0));
     XFillRectangle(d, w, gc, 0, 0, W, H);
 
@@ -44,13 +45,14 @@ static void draw(Display *d, Window w, GC gc, int W, int H)
     XFillPolygon(d, w, gc, poly, 3, Convex, CoordModeOrigin);
 
     XSetForeground(d, gc, 0x000000);
-    const char *__single msg = mw_cstr("Motif on Wayland - Xlib shim");   /* core text is Latin-1 */
-    XDrawString(d, w, gc, 30, 150, msg, (int)strlen(msg));
+    static const char msg[] = "Motif on Wayland - Xlib shim";   /* core text is Latin-1 */
+    XDrawString(d, w, gc, 30, 150, msg, (int)sizeof msg - 1);
 
     /* An XImage blit (XV's main pixel path). */
     int iw = 200, ih = 60;
     XImage *__single img = ((XImage *__single)(XCreateImage(d, XDefaultVisual(d, 0), 24, ZPixmap, 0,
                                NULL, iw, ih, 32, 0)));
+    if (!img) { XFlush(d); return; }
     img->data = malloc((size_t)img->bytes_per_line * ih);   /* the caller's */
     for (int y = 0; y < ih; y++)
         for (int x = 0; x < iw; x++) {
@@ -63,19 +65,23 @@ static void draw(Display *d, Window w, GC gc, int W, int H)
     XSetForeground(d, gc, 0x444444);
     XDrawLine(d, w, gc, 30, 260, W - 30, 260);
     XFlush(d);
- }}
+}
 
-int main(int argc, char **argv)
-{__unsafe { 
-    double seconds = argc > 1 ? atof(((char * *__unsafe_indexable)(argv))[1]) : 2.0;
+
+int main(int argc, const char *__null_terminated _Static const *__counted_by(argc) argv)
+{
+    const char *__null_terminated secarg = argc > 1 ? argv[1] : "2";
+    double seconds = atof(secarg);
 
     Display *__single d = ((Display *__single)(XOpenDisplay(NULL)));
     if (!d) { fprintf(stderr, "cannot open display\n"); return 77;  /* skipped: no display */ }
 
     int scr = XDefaultScreen(d);
-    printf("vendor       : %s\n", ServerVendor(d));
-    printf("protocol     : %d.%d\n", ProtocolVersion(d), ProtocolRevision(d));
-    printf("screens      : %d\n", ScreenCount(d));
+    char *__single _Nullable vendor = XServerVendor(d);
+    printf("vendor       : %s\n",
+           vendor ? MW_FORGE_PTR(const char *__null_terminated, vendor) : "");
+    printf("protocol     : %d.%d\n", XProtocolVersion(d), XProtocolRevision(d));
+    printf("screens      : %d\n", XScreenCount(d));
     printf("screen size  : %dx%d depth %d\n", XDisplayWidth(d, scr),
            XDisplayHeight(d, scr), XDefaultDepth(d, scr));
     Visual *__single v = ((Visual *__single)(XDefaultVisual(d, scr)));
@@ -84,9 +90,10 @@ int main(int argc, char **argv)
            v->blue_mask);
 
     Atom a = XInternAtom(d, "MOTIF_WAYLAND_TEST", False);
-    char *__single an = mw_cstr(XGetAtomName(d, a));
-    printf("atom roundtrip: %lu -> %s\n", a, an);
-    XFree(an);
+    char *__single _Nullable an = XGetAtomName(d, a);
+    printf("atom roundtrip: %lu -> %s\n", a,
+           an ? MW_FORGE_PTR(const char *__null_terminated, an) : "");
+    if (an) XFree(an);
 
     int W = 500, H = 300;
     Window w = XCreateSimpleWindow(d, XRootWindow(d, scr), 0, 0, W, H, 1,
@@ -97,6 +104,7 @@ int main(int argc, char **argv)
     XMapWindow(d, w);
 
     GC gc = XCreateGC(d, w, 0, NULL);
+    if (!gc) { XCloseDisplay(d); return 1; }
     XSetLineAttributes(d, gc, 1, LineSolid, CapButt, JoinMiter);
     XSetFont(d, gc, XLoadFont(d, "fixed"));
 
@@ -111,18 +119,25 @@ int main(int argc, char **argv)
                 exposes++;
                 draw(d, w, gc, W, H);
                 break;
-            case ConfigureNotify:
-                printf("ConfigureNotify %dx%d\n", e.xconfigure.width, e.xconfigure.height);
+            case ConfigureNotify: {
+                XConfigureEvent *ce = MW_FORGE_PTR(XConfigureEvent *, &e);
+                printf("ConfigureNotify %dx%d\n", ce->width, ce->height);
                 break;
-            case ButtonPress:
-                printf("ButtonPress button=%u at %d,%d\n", e.xbutton.button,
-                       e.xbutton.x, e.xbutton.y);
+            }
+            case ButtonPress: {
+                XButtonEvent *be = MW_FORGE_PTR(XButtonEvent *, &e);
+                printf("ButtonPress button=%u at %d,%d\n", be->button,
+                       be->x, be->y);
                 break;
+            }
             case KeyPress: {
+                XKeyEvent *ke = MW_FORGE_PTR(XKeyEvent *, &e);
                 char buf[32];
                 KeySym ks;
-                int n = XLookupString(&e.xkey, buf, sizeof buf, &ks, NULL);
-                printf("KeyPress keysym=0x%lx str=%.*s\n", ks, n, buf);
+                int n = XLookupString(ke, buf, sizeof buf, &ks, NULL);
+                printf("KeyPress keysym=0x%lx str=", ks);
+                for (int i = 0; i < n; i++) putchar(*MW_AT(char, buf, (size_t)i));
+                putchar('\n');
                 break;
             }
             case MotionNotify:
@@ -142,4 +157,5 @@ int main(int argc, char **argv)
     XCloseDisplay(d);
     printf("OK\n");
     return 0;
- }}
+}
+
