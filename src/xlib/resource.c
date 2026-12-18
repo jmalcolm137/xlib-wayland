@@ -55,7 +55,7 @@ typedef struct QuarkNode {
 
 static pthread_mutex_t quark_lock = PTHREAD_MUTEX_INITIALIZER;
 static QuarkNode *quark_buckets[QUARK_BUCKETS];
-static char     **_Nullable quark_names = NULL;
+static char     *__null_terminated _Nullable *_Nullable quark_names = NULL;
 static int        quark_count = 0;
 static int        quark_cap = 0;
 static XrmQuark   next_unique = -1;
@@ -84,12 +84,14 @@ grow_quarks(int need)
     int ncap = quark_cap ? quark_cap : 64;
     while (ncap <= need)
         ncap *= 2;
-    char **__single nn = calloc((size_t)ncap, sizeof(char *));
+    char *__null_terminated _Nullable *__single nn =
+        calloc((size_t)ncap, sizeof(char *));
     if (!nn)
         return False;
     if (quark_names) {
         for (int i = 0; i < quark_cap; i++)
-            *RES_AT(char *, nn, i) = *RES_AT(char *, quark_names, i);
+            *RES_AT(char *__null_terminated _Nullable, nn, i) =
+                *RES_AT(char *__null_terminated _Nullable, quark_names, i);
         free(quark_names);
     }
     quark_names = nn;
@@ -144,7 +146,8 @@ intern(const char *__null_terminated s)
     node->next = *RES_AT(QuarkNode *, quark_buckets, h % QUARK_BUCKETS);
     *RES_AT(QuarkNode *, quark_buckets, h % QUARK_BUCKETS) = node;
     if (quark_names)
-        *RES_AT(char *, quark_names, (int)q) = copy;
+        *RES_AT(char *__null_terminated _Nullable, quark_names, (int)q) =
+            MW_FORGE_PTR(char *__null_terminated, copy);
     quark_count = (int)q;
     pthread_mutex_unlock(&quark_lock);
     return q;
@@ -197,18 +200,20 @@ XrmUniqueQuark(void)
     return q;
  }
 
-/* Looks up a quark string in the process-global table; the raw table read
- * and legacy nonnull return contract stay at this audited boundary. */
-XrmString
+/* Looks up a quark string in the process-global table; the returned entry is
+ * a copied null-terminated name or NULL for an invalid quark. */
+XrmString _Nullable
 XrmQuarkToString(XrmQuark quark)
-{__unsafe {
+{
     pthread_mutex_lock(&quark_lock);
-    XrmString res;
-    if (quark <= 0 || (int)quark > quark_count) res = NULL;
-    else res = __unsafe_forge_single(char *, ((char **__unsafe_indexable)(quark_names))[quark]);
+    char *__single _Nullable res = NULL;
+    if (quark > 0 && (int)quark <= quark_count)
+        res = MW_FORGE_PTR(char *,
+                           *RES_AT(char *__null_terminated _Nullable,
+                                   quark_names, quark));
     pthread_mutex_unlock(&quark_lock);
     return res;
- }}
+}
 
 /* Scans a NULLQUARK-terminated quark list. */
 static int
@@ -1442,7 +1447,10 @@ dump_binding_quarks(FILE *f, XrmBindingList bindings, XrmQuarkList quarks)
         else if (seen)
             fputc('.', f);
         seen = True;
-        fputs(XrmQuarkToString(*RES_AT(const XrmQuark, quarks, i)), f);
+        XrmString _Nullable qs =
+            XrmQuarkToString(*RES_AT(const XrmQuark, quarks, i));
+        if (qs)
+            fputs(MW_FORGE_PTR(const char *__null_terminated, qs), f);
     }
 }
 
@@ -1555,8 +1563,9 @@ XrmDestroyDatabase(XrmDatabase _Nullable db)
 
 /* Builds prefix + specifier binding/quark arrays for command options. */
 static void
-put_command_resource(XrmDatabase *pdb, XrmQuark prefix, const char *specifier,
-                     const char *value)
+put_command_resource(XrmDatabase *pdb, XrmQuark prefix,
+                     const char *__null_terminated specifier,
+                     const char *__null_terminated value)
 {
     size_t cap = strlen(specifier ? specifier : "") + 3;
     XrmBinding *__single bindings = malloc(cap * sizeof(XrmBinding));
@@ -1577,24 +1586,66 @@ put_command_resource(XrmDatabase *pdb, XrmQuark prefix, const char *specifier,
     free(quarks);
  }
 
-/* Legacy argv parser walking raw char** pointers and option descriptor
- * arrays; audited command-line ABI boundary. */
+/* Checked accessors and compressed-argv store for the legacy argv parser. */
+static XrmOptionDescRec *__single
+opt_at(XrmOptionDescList options, int i)
+{
+    return RES_AT(XrmOptionDescRec, options, i);
+}
+
+static const char *__null_terminated
+opt_name(XrmOptionDescRec *__single opt)
+{
+    return MW_FORGE_PTR(const char *__null_terminated, opt->option);
+}
+
+static const char *__null_terminated
+opt_spec(XrmOptionDescRec *__single opt)
+{
+    return MW_FORGE_PTR(const char *__null_terminated, opt->specifier);
+}
+
+static const char *__null_terminated _Nullable
+opt_value(XrmOptionDescRec *__single opt)
+{
+    return opt->value
+        ? MW_FORGE_PTR(const char *__null_terminated, opt->value) : NULL;
+}
+
+static const char *__null_terminated
+argv_arg(char *__null_terminated _Nullable *argv, int i)
+{
+    char *__null_terminated _Nullable v =
+        *RES_AT(char *__null_terminated _Nullable, argv, i);
+    return MW_FORGE_PTR(const char *__null_terminated, v);
+}
+
+static int
+argv_save(char *__null_terminated _Nullable *argv, int write, int read)
+{
+    char *__null_terminated _Nullable v =
+        *RES_AT(char *__null_terminated _Nullable, argv, read);
+    *RES_AT(char *__null_terminated _Nullable, argv, write) = v;
+    return write + 1;
+}
+
+/* Legacy argv parser compressing parsed arguments in place while walking the
+ * option descriptor table through checked indexed accesses. */
 void
-XrmParseCommand(XrmDatabase *pdb, XrmOptionDescList options, int num_options,
-                const char *prefix, int *argc, char **argv)
-{__unsafe { 
+XrmParseCommand(XrmDatabase _Nullable *pdb, XrmOptionDescList options, int num_options,
+                _Xconst char *__null_terminated _Nullable prefix, int *argc,
+                char *__null_terminated _Nullable *argv)
+{
     enum { DontCare, Check, NotSorted, Sorted } table_is_sorted;
     int myargc;
-    char **__single argsave;
-    char **__single argend;
+    int ri, ai, endi;
     XrmQuark qprefix;
     int foundOption;
     int matches;
     int i;
-    char *__single optP;
-    char *__single argP;
     char optchar;
     char argchar = 0;
+    const char *__null_terminated _Nullable argP = NULL;
 
     if (!pdb || !argc || !argv)
         return;
@@ -1607,30 +1658,44 @@ XrmParseCommand(XrmDatabase *pdb, XrmOptionDescList options, int num_options,
     }
 
     myargc = *argc;
-    argend = ((char * *)mw_forge((( (char *__unsafe_indexable)(argv)) + (myargc))));
-    argsave = (argv = ((char **)mw_forge((( (char * *__unsafe_indexable)(argv)) + (1)))));             /* keep argv[0] (program name) */
+    endi = myargc;
+    ri = 1; /* keep argv[0] (program name) */
+    ai = 1;
     qprefix = XrmStringToName(prefix ? prefix : "");
 
     table_is_sorted = (myargc > 2) ? Check : DontCare;
 
-    for (--myargc; myargc > 0; --myargc, (argv = ((char **)mw_forge((( (char * *__unsafe_indexable)(argv)) + (1)))))) {
+    for (--myargc; myargc > 0; --myargc, ++ri) {
         foundOption = 0;
         matches = 0;
         argP = NULL;
 
         for (i = 0; i < num_options; ++i) {
+            XrmOptionDescRec *__single opt = opt_at(options, i);
             if (table_is_sorted == Check && i > 0 &&
-                strcmp(((XrmOptionDescRec *__unsafe_indexable)(options))[i].option, ((XrmOptionDescRec *__unsafe_indexable)(options))[i - 1].option) < 0)
+                strcmp(opt_name(opt), opt_name(opt_at(options, i - 1))) < 0)
                 table_is_sorted = NotSorted;
 
-            for (argP = *argv, optP = ((XrmOptionDescRec *__unsafe_indexable)(options))[i].option;
-                 (optchar = *({ char *__mw_old = (optP); (optP) = ((char *)mw_forge((( (char *__unsafe_indexable)(optP)) + (1)))); __mw_old; })) && (argchar = *({ char *__mw_old = (argP); (argP) = ((char *)mw_forge((( (char *__unsafe_indexable)(argP)) + (1)))); __mw_old; })) &&
-                 argchar == optchar;)
-                ;
+            const char *__null_terminated cur = argv_arg(argv, ri);
+            size_t arg_off = 0, opt_off = 0;
+            for (;;) {
+                optchar = *RES_AT(char, opt_name(opt), opt_off);
+                opt_off++;
+                if (!optchar)
+                    break;
+                argchar = *RES_AT(char, cur, arg_off);
+                arg_off++;
+                if (!argchar)
+                    break;
+                if (argchar != optchar)
+                    break;
+            }
+            argP = MW_FORGE_PTR(const char *__null_terminated,
+                                (uintptr_t)cur + arg_off);
 
             if (!optchar) {
-                if (!*argP || ((XrmOptionDescRec *__unsafe_indexable)(options))[i].argKind == XrmoptionStickyArg ||
-                    ((XrmOptionDescRec *__unsafe_indexable)(options))[i].argKind == XrmoptionIsArg) {
+                if (!argP || !*argP || opt->argKind == XrmoptionStickyArg ||
+                    opt->argKind == XrmoptionIsArg) {
                     matches = 1;
                     foundOption = i;
                     break;
@@ -1643,7 +1708,7 @@ XrmParseCommand(XrmDatabase *pdb, XrmOptionDescList options, int num_options,
             }
 
             if (table_is_sorted == Check && i > 0 &&
-                strcmp(((XrmOptionDescRec *__unsafe_indexable)(options))[i].option, ((XrmOptionDescRec *__unsafe_indexable)(options))[i - 1].option) < 0)
+                strcmp(opt_name(opt), opt_name(opt_at(options, i - 1))) < 0)
                 table_is_sorted = NotSorted;
         }
         if (table_is_sorted == Check && i >= num_options - 1)
@@ -1651,99 +1716,105 @@ XrmParseCommand(XrmDatabase *pdb, XrmOptionDescList options, int num_options,
 
         /* The standard "-xrm resourcestring" request, honoured even when the
          * caller's option table does not list it. */
+        const char *__null_terminated curArg = argv_arg(argv, ri);
         if (matches != 1 &&
-            (strcmp(*argv, "-xrm") == 0 || strcmp(*argv, "+xrm") == 0) &&
+            (strcmp(curArg, "-xrm") == 0 || strcmp(curArg, "+xrm") == 0) &&
             myargc > 1) {
-            (argv = ((char **)mw_forge((( (char * *__unsafe_indexable)(argv)) + (1)))));
+            ++ri;
             --myargc;
             --(*argc);
             --(*argc);
-            XrmPutLineResource(pdb, *argv);
+            XrmPutLineResource(pdb, argv_arg(argv, ri));
             continue;
         }
 
         if (matches == 1) {
             i = foundOption;
-            switch (((XrmOptionDescRec *__unsafe_indexable)(options))[i].argKind) {
-            case XrmoptionNoArg:
+            XrmOptionDescRec *__single opt = opt_at(options, i);
+            switch (opt->argKind) {
+            case XrmoptionNoArg: {
+                const char *__null_terminated _Nullable value = opt_value(opt);
                 --(*argc);
-                put_command_resource(pdb, qprefix, ((XrmOptionDescRec *__unsafe_indexable)(options))[i].specifier,
-                                     ((XrmOptionDescRec *__unsafe_indexable)(options))[i].value
-                                         ? (const char *)((XrmOptionDescRec *__unsafe_indexable)(options))[i].value
-                                         : "");
+                put_command_resource(pdb, qprefix, opt_spec(opt),
+                                     value ? value : "");
                 break;
+            }
 
             case XrmoptionIsArg:
                 --(*argc);
-                put_command_resource(pdb, qprefix, ((XrmOptionDescRec *__unsafe_indexable)(options))[i].specifier, *argv);
+                put_command_resource(pdb, qprefix, opt_spec(opt), curArg);
                 break;
 
             case XrmoptionStickyArg:
                 --(*argc);
-                put_command_resource(pdb, qprefix, ((XrmOptionDescRec *__unsafe_indexable)(options))[i].specifier,
+                put_command_resource(pdb, qprefix, opt_spec(opt),
                                      argP ? argP : "");
                 break;
 
             case XrmoptionSepArg:
                 if (myargc > 1) {
-                    (argv = ((char **)mw_forge((( (char * *__unsafe_indexable)(argv)) + (1)))));
+                    ++ri;
                     --myargc;
                     --(*argc);
                     --(*argc);
-                    put_command_resource(pdb, qprefix, ((XrmOptionDescRec *__unsafe_indexable)(options))[i].specifier,
-                                         *argv);
+                    put_command_resource(pdb, qprefix, opt_spec(opt),
+                                         argv_arg(argv, ri));
                 } else {
-                    *(({ char **__mw_old = (argsave); (argsave) = ((char **)mw_forge((( (char **__unsafe_indexable)(argsave)) + (1)))); __mw_old; })) = (*argv);
+                    ai = argv_save(argv, ai, ri);
                 }
                 break;
 
             case XrmoptionResArg:
                 if (myargc > 1) {
-                    (argv = ((char **)mw_forge((( (char * *__unsafe_indexable)(argv)) + (1)))));
+                    ++ri;
                     --myargc;
                     --(*argc);
                     --(*argc);
-                    XrmPutLineResource(pdb, *argv);
+                    XrmPutLineResource(pdb, argv_arg(argv, ri));
                 } else {
-                    *(({ char **__mw_old = (argsave); (argsave) = ((char **)mw_forge((( (char **__unsafe_indexable)(argsave)) + (1)))); __mw_old; })) = (*argv);
+                    ai = argv_save(argv, ai, ri);
                 }
                 break;
 
             case XrmoptionSkipArg:
                 if (myargc > 1) {
                     --myargc;
-                    *(({ char **__mw_old = (argsave); (argsave) = ((char **)mw_forge((( (char **__unsafe_indexable)(argsave)) + (1)))); __mw_old; })) = (*(({ char **__mw_old = (argv); (argv) = ((char **)mw_forge((( (char **__unsafe_indexable)(argv)) + (1)))); __mw_old; })));
+                    ++ri;
+                    ai = argv_save(argv, ai, ri);
                 }
-                *(({ char **__mw_old = (argsave); (argsave) = ((char **)mw_forge((( (char **__unsafe_indexable)(argsave)) + (1)))); __mw_old; })) = (*argv);
+                ai = argv_save(argv, ai, ri);
                 break;
 
             case XrmoptionSkipLine:
-                for (; myargc > 0; myargc--)
-                    *(({ char **__mw_old = (argsave); (argsave) = ((char **)mw_forge((( (char **__unsafe_indexable)(argsave)) + (1)))); __mw_old; })) = (*(({ char **__mw_old = (argv); (argv) = ((char **)mw_forge((( (char **__unsafe_indexable)(argv)) + (1)))); __mw_old; })));
+                for (; myargc > 0; myargc--) {
+                    ai = argv_save(argv, ai, ri);
+                    ++ri;
+                }
                 break;
 
             case XrmoptionSkipNArgs: {
-                int j = 1 + (int)(intptr_t)((XrmOptionDescRec *__unsafe_indexable)(options))[i].value;
+                int j = 1 + (int)(intptr_t)opt->value;
                 if (j > myargc)
                     j = myargc;
                 for (; j > 0; j--) {
-                    *(({ char **__mw_old = (argsave); (argsave) = ((char **)mw_forge((( (char **__unsafe_indexable)(argsave)) + (1)))); __mw_old; })) = (*(({ char **__mw_old = (argv); (argv) = ((char **)mw_forge((( (char **__unsafe_indexable)(argv)) + (1)))); __mw_old; })));
+                    ai = argv_save(argv, ai, ri);
+                    ++ri;
                     myargc--;
                 }
-                ({ char ** __mw_old = (argv); (argv) = ((char **)mw_forge((( (char * *__unsafe_indexable)(argv)) - (1)))); __mw_old; });           /* the loop increment steps one too far */
+                --ri; /* the loop increment steps one too far */
                 myargc++;
                 break;
             }
 
             default:
-                *(({ char **__mw_old = (argsave); (argsave) = ((char **)mw_forge((( (char **__unsafe_indexable)(argsave)) + (1)))); __mw_old; })) = (*argv);
+                ai = argv_save(argv, ai, ri);
                 break;
             }
         } else {
-            *(({ char **__mw_old = (argsave); (argsave) = ((char **)mw_forge((( (char **__unsafe_indexable)(argsave)) + (1)))); __mw_old; })) = (*argv);   /* compress arglist */
+            ai = argv_save(argv, ai, ri);   /* compress arglist */
         }
     }
 
-    if (argsave < argend)
-        *argsave = NULL;
- }}
+    if (ai < endi)
+        *RES_AT(char *__null_terminated _Nullable, argv, ai) = NULL;
+}

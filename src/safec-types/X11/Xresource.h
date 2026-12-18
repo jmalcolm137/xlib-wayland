@@ -3,6 +3,7 @@
 #ifdef __SAFE_C__
 #pragma clang safe_c types
 XrmQuark XrmStringToQuark(_Xconst char *__null_terminated string);
+XrmString _Nullable XrmQuarkToString(XrmQuark quark);
 XrmDatabase _Nullable XrmGetFileDatabase(_Xconst char *__null_terminated _Nullable filename);
 Status XrmCombineFileDatabase(_Xconst char *__null_terminated _Nullable filename,
                               XrmDatabase *target, Bool override);
@@ -34,4 +35,9 @@ Bool XrmGetResource(XrmDatabase database,
                     char *_Nullable *pType_str, XrmValue *value_return);
 void XrmPutFileDatabase(XrmDatabase db,
                         _Xconst char *__null_terminated fileName _Noescape);
+void XrmParseCommand(XrmDatabase _Nullable *database, XrmOptionDescList options,
+                     int table_count,
+                     _Xconst char *__null_terminated _Nullable name,
+                     int *argc_in_out,
+                     char *__null_terminated _Nullable *argv_in_out);
 #endif
