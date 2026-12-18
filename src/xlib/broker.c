@@ -57,11 +57,11 @@ static int mwb_trace(void)
 
 /* Reads CLOCK_MONOTONIC into a timespec through the libc time ABI. */
 static uint64_t now_ms(void)
-{__unsafe { 
+{
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (uint64_t)ts.tv_sec * 1000u + (uint64_t)(ts.tv_nsec / 1000000);
- }}
+ }
 
 /* Hex-encodes a legacy C string into a caller buffer through raw char pointers. */
 /* Restores the NUL-terminated contract for XGetAtomName's allocated copy. */
@@ -72,11 +72,10 @@ __unsafe static char *__null_terminated _Nullable mwb_atom_name(Display *d, Atom
 }
 
 /* Returns a prefix-set entry from the raw char** array. */
-__unsafe static const char *__null_terminated _Nullable mwb_set_at(MwBroker *b, int i)
+static const char *__null_terminated _Nullable mwb_set_at(MwBroker *b, int i)
 {
     if (!b->sets || i < 0 || i >= b->nsets) return NULL;
-    char *p = ((char **__unsafe_indexable)b->sets)[i];
-    return p ? __unsafe_forge_null_terminated(const char *, p) : NULL;
+    return b->sets[i];
 }
 
 static void hexenc_str(const char *__null_terminated _Nullable s,
@@ -245,7 +244,7 @@ void mw_broker_init(Display *d)
         if (!*tok) continue;
         char **__single ns = ((char **__single)(realloc(b->sets, sizeof(char *) * (size_t)(b->nsets + 1))));
         char *__single dup = mw_cstr(ns ? mw_strdup(tok) : NULL);
-        if (!ns || !dup) { free(dup); if (ns) b->sets = ns; break; }
+        if (!ns || !dup) { free(dup); if (ns) { b->nsets = b->nsets; b->sets = ns; } break; }
         b->sets = ns;
         ((char * *__unsafe_indexable)(b->sets))[b->nsets++] = dup;
     }
@@ -284,7 +283,7 @@ void mw_broker_init(Display *d)
 
 /* Releases raw broker queues, pointer arrays and socket resources. */
 void mw_broker_fini(Display *d)
-{__unsafe { 
+{
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     MwBroker *__single b = ((MwBroker *__single)(dp->broker));
     if (!b) return;
@@ -303,11 +302,12 @@ void mw_broker_fini(Display *d)
         free(r);
     }
     unlink(b->sock_path);
-    for (int i = 0; i < b->nsets; i++) free(((char * *__unsafe_indexable)(b->sets))[i]);
+    if (b->sets)
+        for (int i = 0; i < b->nsets; i++) free(b->sets[i]);
     free(b->sets);
     free(b);
     dp->broker = NULL;
- }}
+ }
 
 static void poke(MwBroker *b)
 { 

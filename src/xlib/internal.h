@@ -1010,7 +1010,7 @@ typedef struct MwBroker {
     char     reg_path[224];
     int      mypid;
     bool     enabled;
-    char   **_Unchecked _Nullable sets;
+    char   *__null_terminated _Nullable *__counted_by_or_null(nsets) _Nullable sets;
     int      nsets;
     Atom     proxy_prop;
     unsigned proxy_seq;   /* makes each serve's property name unique */
