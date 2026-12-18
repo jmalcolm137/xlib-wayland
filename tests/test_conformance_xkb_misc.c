@@ -154,7 +154,6 @@ static void test_xrandr_extra(Display *d)
             Atom actual_type = None;
             int actual_fmt = 0;
             unsigned long nitems = 0, bytes_after = 0;
-            unsigned char *__single data = ((unsigned char *__single)(NULL));
             RROutput out = *MW_AT(RROutput, res->outputs, 0);
             unsigned char *__single _Nullable prop_data = NULL;
             int r = XRRGetOutputProperty(d, out, prop, 0, 128,

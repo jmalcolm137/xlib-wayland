@@ -116,7 +116,7 @@ static int mw_test_done(void)
 
 /* XOpenDisplay failed: the display checks are skipped (a failure under
  * MW_TEST_REQUIRE_DISPLAY).  Returns main's exit status. */
-static int mw_no_display(void)
+static inline int mw_no_display(void)
 {
 
     if (mw_getenv("MW_TEST_REQUIRE_DISPLAY"))
