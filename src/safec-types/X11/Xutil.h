@@ -107,6 +107,10 @@ Status XGetRGBColormaps(Display *dpy, Window w,
                         int *count_return, Atom property);
 int XSetIconSizes(Display *dpy, Window w,
                   XIconSize *__counted_by_or_null(count) size_list, int count);
+void XSetStandardColormap(Display *dpy, Window w, XStandardColormap *cmap,
+                          Atom property);
+Status XGetStandardColormap(Display *dpy, Window w, XStandardColormap *cmap,
+                            Atom property);
 void XSetRGBColormaps(Display *dpy, Window w,
                       XStandardColormap *__counted_by_or_null(count) stdcmaps,
                       int count, Atom property);

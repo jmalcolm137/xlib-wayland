@@ -439,6 +439,20 @@ Status XReadBitmapFile(Display *dpy, Drawable d,
                        unsigned int *width_return, unsigned int *height_return,
                        Pixmap *bitmap_return,
                        int *_Nullable x_hot_return, int *_Nullable y_hot_return);
+int XAllocColorPlanes(Display *dpy, Colormap cmap, Bool contig,
+                      unsigned long *__counted_by(ncolors) pixels,
+                      int ncolors, int nreds, int ngreens, int nblues,
+                      unsigned long *_Nullable red_mask_return,
+                      unsigned long *_Nullable green_mask_return,
+                      unsigned long *_Nullable blue_mask_return);
+char **_Nullable XGetFontPath(Display *dpy, int *_Nullable npaths);
+int XSetFontPath(Display *dpy,
+                 char *__null_terminated _Nullable *__counted_by(ndirs) directories,
+                 int ndirs);
+int XAddHosts(Display *dpy, XHostAddress *__counted_by(num_hosts) hosts,
+              int num_hosts);
+int XRemoveHosts(Display *dpy, XHostAddress *__counted_by(num_hosts) hosts,
+                 int num_hosts);
 int XAllocColorCells(Display *dpy, Colormap cmap, Bool contig,
                      unsigned long *__counted_by_or_null(nplanes) plane_masks_return,
                      unsigned int nplanes,

@@ -10,6 +10,14 @@ XkbDescPtr _Nullable XkbGetMap(Display *dpy, unsigned int which, unsigned int de
 Bool XkbTranslateKeyCode(XkbDescPtr xkb, KeyCode keycode, unsigned int mods,
                          unsigned int *mods_rtrn, KeySym *keysym_rtrn);
 
+Status XkbAllocControls(XkbDescPtr xkb, unsigned int which);
+Status XkbAllocNames(XkbDescPtr xkb, unsigned int which, int nTotalRG,
+                     int nTotalAliases);
+Status XkbGetCompatMap(Display *dpy, unsigned int which, XkbDescPtr xkb);
+XkbComponentListPtr _Nullable XkbListComponents(Display *dpy,
+    unsigned int deviceSpec, XkbComponentNamesPtr ptrns,
+    int *_Nullable max_inout);
+void XkbFreeComponentList(XkbComponentListPtr list);
 int XkbTranslateKeySym(Display *dpy, KeySym *sym_return,
                        unsigned int modifiers,
                        char *__sized_by_or_null(nbytes) buffer,

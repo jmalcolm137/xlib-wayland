@@ -37,7 +37,6 @@
    6 tests/test_conformance_input_draw.c
    3 tests/test_conformance_render_xim.c
    5 tests/test_conformance_x11_core.c
-   4 tests/test_conformance_xkb_misc.c
    1 tests/test_popup.c
    1 tests/test_props.c
    1 tests/test_repeat.c

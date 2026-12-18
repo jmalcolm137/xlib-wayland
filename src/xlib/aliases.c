@@ -106,7 +106,9 @@ int XChangeKeyboardMapping(Display *d, int first_keycode, int keysyms_per_keycod
                            KeySym *keysyms, int nkeycodes)
 { (void)d; (void)first_keycode; (void)keysyms_per_keycode; (void)keysyms; (void)nkeycodes; return 1; }
 
-int XSetFontPath(Display *d, char **directories, int ndirs)
+int XSetFontPath(Display *d,
+                 char *__null_terminated _Nullable *__counted_by(ndirs) directories,
+                 int ndirs)
 { (void)d; (void)directories; (void)ndirs; return 1; }
 char **_Nullable XGetFontPath(Display *d, int *_Nullable npaths)
 { (void)d; if (npaths) *npaths = 0; return NULL; }
@@ -132,9 +134,11 @@ int XFreeFontInfo(char **__null_terminated _Nullable names,
     return 1;
 }
 
-int XAddHosts(Display *d, XHostAddress *hosts, int num_hosts)
+int XAddHosts(Display *d, XHostAddress *__counted_by(num_hosts) hosts,
+              int num_hosts)
 { (void)d; (void)hosts; (void)num_hosts; return 1; }
-int XRemoveHosts(Display *d, XHostAddress *hosts, int num_hosts)
+int XRemoveHosts(Display *d, XHostAddress *__counted_by(num_hosts) hosts,
+                 int num_hosts)
 { (void)d; (void)hosts; (void)num_hosts; return 1; }
 
 int XRebindKeysym(Display *d, KeySym keysym, KeySym *list, int mod_count,

@@ -292,9 +292,12 @@ int (*XSetAfterFunction(Display *d, int (*proc)(Display *)))(Display *)
     return old;
  }
 
-int XAllocColorPlanes(Display *d, Colormap cmap, Bool contig, unsigned long *pixels,
+int XAllocColorPlanes(Display *d, Colormap cmap, Bool contig,
+                      unsigned long *__counted_by(ncolors) pixels,
                       int ncolors, int nreds, int ngreens, int nblues,
-                      unsigned long *rmask, unsigned long *gmask, unsigned long *bmask)
+                      unsigned long *_Nullable rmask,
+                      unsigned long *_Nullable gmask,
+                      unsigned long *_Nullable bmask)
 { 
     (void)d; (void)cmap; (void)contig; (void)pixels; (void)ncolors;
     (void)nreds; (void)ngreens; (void)nblues;

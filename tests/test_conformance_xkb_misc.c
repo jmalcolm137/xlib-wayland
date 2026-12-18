@@ -28,7 +28,8 @@ static int g_pass = 0, g_fail = 0;
 } while (0)
 
 static void test_xkb_deep(Display *d)
-{__unsafe { 
+{
+
     /* XkbOpenDisplay */
     int ev_r = 0, err_r = 0, maj = XkbMajorVersion, min = XkbMinorVersion, reason = 0;
     Display *__single d2 = ((Display *__single)(XkbOpenDisplay(NULL, &ev_r, &err_r, &maj, &min, &reason)));
@@ -50,7 +51,7 @@ static void test_xkb_deep(Display *d)
     CHECK(xkb->ctrls != NULL);
 
     XkbGeometrySizesRec gsizes;
-    mw_memset(&gsizes, 0, sizeof gsizes);
+    memset(&gsizes, 0, sizeof gsizes);
     gsizes.which = XkbGeomAllMask;
     gsizes.num_properties = 2;
     gsizes.num_colors = 4;
@@ -98,16 +99,19 @@ static void test_xkb_deep(Display *d)
 
     /* XkbListComponents */
     XkbComponentNamesRec ptrns;
-    mw_memset(&ptrns, 0, sizeof ptrns);
-    ptrns.keymap = "*";
+    memset(&ptrns, 0, sizeof ptrns);
+    char keymap[] = "*";
+    ptrns.keymap = keymap;
     int max_inout = 16;
     XkbComponentListPtr clist = XkbListComponents(d, XkbUseCoreKbd, &ptrns, &max_inout);
     if (clist) XkbFreeComponentList(clist);
     CHECK(1);
- }}
+}
+
 
 static void test_xrandr_extra(Display *d)
-{__unsafe { 
+{
+
     Window root = XDefaultRootWindow(d);
 
     /* XRRGetProviderResources / XRRFreeProviderResources */
@@ -115,15 +119,16 @@ static void test_xrandr_extra(Display *d)
     CHECK(pr != NULL);
     if (pr) {
         for (int i = 0; i < pr->nproviders; i++) {
-            XRRProviderInfo *pi = XRRGetProviderInfo(d, NULL, ((RRProvider *__unsafe_indexable)(pr->providers))[i]);
+            RRProvider prov = *MW_AT(RRProvider, pr->providers, (size_t)i);
+            XRRProviderInfo *pi = XRRGetProviderInfo(d, NULL, prov);
             if (pi) XRRFreeProviderInfo(pi);
             int nprops = 0;
-            Atom *pprops = XRRListProviderProperties(d, ((RRProvider *__unsafe_indexable)(pr->providers))[i], &nprops);
+            Atom *__single _Nullable pprops = XRRListProviderProperties(d, prov, &nprops);
             if (pprops) XFree(pprops);
         }
         /* Even if nproviders == 0, test XRRListProviderProperties(d, 0, ...) */
         int nprops = 0;
-        Atom *__single pprops = ((Atom *__single)(XRRListProviderProperties(d, 0, &nprops)));
+        Atom *__single _Nullable pprops = XRRListProviderProperties(d, 0, &nprops);
         if (pprops) XFree(pprops);
         XRRFreeProviderResources(pr);
     }
@@ -150,12 +155,14 @@ static void test_xrandr_extra(Display *d)
             int actual_fmt = 0;
             unsigned long nitems = 0, bytes_after = 0;
             unsigned char *__single data = ((unsigned char *__single)(NULL));
-            int r = XRRGetOutputProperty(d, ((RROutput *__unsafe_indexable)(res->outputs))[0], prop, 0, 128,
+            RROutput out = *MW_AT(RROutput, res->outputs, 0);
+            unsigned char *__single _Nullable prop_data = NULL;
+            int r = XRRGetOutputProperty(d, out, prop, 0, 128,
                                          False, False, AnyPropertyType,
                                          &actual_type, &actual_fmt,
-                                         &nitems, &bytes_after, &data);
+                                         &nitems, &bytes_after, &prop_data);
             CHECK(r == Success || r == BadAtom || r == BadName);
-            if (data) XFree(data);
+            if (prop_data) XFree(prop_data);
         }
         XRRFreeScreenResources(res);
     }
@@ -177,32 +184,39 @@ static void test_xrandr_extra(Display *d)
         CHECK((XRRConfigRotations(sc, &crot) & RR_Rotate_0) != 0);
         XRRFreeScreenConfigInfo(sc);
     }
- }}
+}
+
 
 static void test_compat_and_aliases(Display *d)
-{__unsafe { 
+{
+
     Window root = XDefaultRootWindow(d);
     Window w = XCreateSimpleWindow(d, root, 0, 0, 100, 100, 0, 0, 0);
 
     /* XSetIconSizes / XGetIconSizes */
-    XIconSize *__single is_in = ((XIconSize *__single)(XAllocIconSize()));
-    CHECK(is_in != NULL);
-    is_in->min_width = 16; is_in->min_height = 16;
-    is_in->max_width = 64; is_in->max_height = 64;
-    is_in->width_inc = 16; is_in->height_inc = 16;
-    CHECK(XSetIconSizes(d, w, is_in, 1) != 0);
-    XIconSize *__single is_out = ((XIconSize *__single)(NULL));
+    XIconSize *__single _Nullable is_in_raw = XAllocIconSize();
+    CHECK(is_in_raw != NULL);
+    if (is_in_raw) {
+        XIconSize *is_in = MW_FORGE_PTR(XIconSize *, is_in_raw);
+        is_in->min_width = 16; is_in->min_height = 16;
+        is_in->max_width = 64; is_in->max_height = 64;
+        is_in->width_inc = 16; is_in->height_inc = 16;
+        CHECK(XSetIconSizes(d, w, is_in, 1) != 0);
+    }
+    XIconSize *__single _Nullable is_out = NULL;
     int nis = 0;
     CHECK(XGetIconSizes(d, w, &is_out, &nis) != 0);
     CHECK(nis == 1 && is_out != NULL &&
           is_out[0].min_width == 16 && is_out[0].max_width == 64 &&
           is_out[0].width_inc == 16);
     XFree(is_out);
-    XFree(is_in);
+    XFree(is_in_raw);
 
     /* XSetRGBColormaps / XGetRGBColormaps / XSetStandardColormap / XGetStandardColormap */
-    XStandardColormap *__single sc_in = ((XStandardColormap *__single)(XAllocStandardColormap()));
-    CHECK(sc_in != NULL);
+    XStandardColormap *__single _Nullable sc_in_raw = XAllocStandardColormap();
+    CHECK(sc_in_raw != NULL);
+    if (!sc_in_raw) return;
+    XStandardColormap *sc_in = MW_FORGE_PTR(XStandardColormap *, sc_in_raw);
     sc_in->colormap = XDefaultColormap(d, XDefaultScreen(d));
     sc_in->red_max = 255; sc_in->red_mult = 65536;
     sc_in->green_max = 255; sc_in->green_mult = 256;
@@ -220,38 +234,42 @@ static void test_compat_and_aliases(Display *d)
 
     XSetStandardColormap(d, w, sc_in, XA_RGB_BEST_MAP);
     XStandardColormap sc_single;
-    mw_memset(&sc_single, 0, sizeof sc_single);
+    memset(&sc_single, 0, sizeof sc_single);
     CHECK(XGetStandardColormap(d, w, &sc_single, XA_RGB_BEST_MAP) != 0);
     CHECK(sc_single.red_max == 255);
-    XFree(sc_in);
+    XFree(sc_in_raw);
 
     /* XSetZoomHints / XGetZoomHints / XSetSizeHints / XGetSizeHints */
     XSizeHints zh;
-    mw_memset(&zh, 0, sizeof zh);
+    memset(&zh, 0, sizeof zh);
     zh.flags = PMinSize | PMaxSize;
     zh.min_width = 100; zh.min_height = 80;
     zh.max_width = 1024; zh.max_height = 768;
     CHECK(XSetZoomHints(d, w, &zh) != 0);
     XSizeHints zh_out;
-    mw_memset(&zh_out, 0, sizeof zh_out);
+    memset(&zh_out, 0, sizeof zh_out);
     CHECK(XGetZoomHints(d, w, &zh_out) != 0 && zh_out.min_width == 100 && zh_out.max_height == 768);
 
     Atom custom_sz = XInternAtom(d, "MW_COMPAT_SIZE_HINTS", False);
     CHECK(XSetSizeHints(d, w, &zh, custom_sz) != 0);
-    mw_memset(&zh_out, 0, sizeof zh_out);
+    memset(&zh_out, 0, sizeof zh_out);
     CHECK(XGetSizeHints(d, w, &zh_out, custom_sz) != 0 && zh_out.min_height == 80);
 
     /* XmbSetWMProperties & Xutf8SetWMProperties */
-    char *argv[] = { "testapp" };
+    char appname[] = "testapp";
+    char *__null_terminated argv[1];
+    argv[0] = MW_FORGE_PTR(char *__null_terminated, appname);
     XmbSetWMProperties(d, w, "MbTitle", "MbIcon", argv, 1, &zh, NULL, NULL);
-    char *__single fetched = mw_cstr(NULL);
-    CHECK(XFetchName(d, w, &fetched) != 0 && fetched && strcmp(fetched, "MbTitle") == 0);
-    XFree(fetched);
+    char *__single _Nullable fetched = NULL;
+    CHECK(XFetchName(d, w, &fetched) != 0 && fetched &&
+          strcmp(MW_FORGE_PTR(const char *__null_terminated, fetched), "MbTitle") == 0);
+    if (fetched) XFree(fetched);
 
     Xutf8SetWMProperties(d, w, "Utf8Title", "Utf8Icon", argv, 1, &zh, NULL, NULL);
     fetched = NULL;
-    CHECK(XFetchName(d, w, &fetched) != 0 && fetched && strcmp(fetched, "Utf8Title") == 0);
-    XFree(fetched);
+    CHECK(XFetchName(d, w, &fetched) != 0 && fetched &&
+          strcmp(MW_FORGE_PTR(const char *__null_terminated, fetched), "Utf8Title") == 0);
+    if (fetched) XFree(fetched);
 
     /* XAllocColorPlanes */
     unsigned long pixels[2] = { 0, 0 };
@@ -261,12 +279,12 @@ static void test_compat_and_aliases(Display *d)
 
     /* XChangeKeyboardControl, XQueryKeymap, XGetMotionEvents */
     XKeyboardControl kc;
-    mw_memset(&kc, 0, sizeof kc);
+    memset(&kc, 0, sizeof kc);
     kc.auto_repeat_mode = AutoRepeatModeOn;
     CHECK(XChangeKeyboardControl(d, KBAutoRepeatMode, &kc) != 0);
 
     char keys_ret[32];
-    mw_memset(keys_ret, 0xff, sizeof keys_ret);
+    memset(keys_ret, 0xff, sizeof keys_ret);
     CHECK(XQueryKeymap(d, keys_ret) != 0);
 
     int nev = -1;
@@ -276,21 +294,26 @@ static void test_compat_and_aliases(Display *d)
 
     /* FontPath & Hosts stubs */
     int npaths = -1;
-    char **__single fp = ((char **__single)(XGetFontPath(d, &npaths)));
+    char **__single _Nullable fp = XGetFontPath(d, &npaths);
     CHECK(npaths >= 0);
-    if (fp) XFreeFontPath(fp);
-    char *dirs[1] = { "/usr/share/fonts" };
+    if (fp) XFreeFontPath(MW_FORGE_PTR(char **__null_terminated, fp));
+    char fontdir[] = "/usr/share/fonts";
+    char *__null_terminated dirs[1];
+    dirs[0] = MW_FORGE_PTR(char *__null_terminated, fontdir);
     CHECK(XSetFontPath(d, dirs, 1) != 0);
 
-    XHostAddress host = { FamilyInternet, 4, "\x7f\x00\x00\x01" };
+    char hostaddr[] = "\x7f\x00\x00\x01";
+    XHostAddress host = { FamilyInternet, 4, hostaddr };
     CHECK(XAddHosts(d, &host, 1) != 0);
     CHECK(XRemoveHosts(d, &host, 1) != 0);
 
     XDestroyWindow(d, w);
- }}
+}
+
 
 int main(void)
-{__unsafe { 
+{
+
     Display *__single d = ((Display *__single)(XOpenDisplay(NULL)));
     if (!d) {
         printf("1..0 # SKIP cannot open display\n");
@@ -304,4 +327,5 @@ int main(void)
     XCloseDisplay(d);
     printf("1..%d\n", g_pass + g_fail);
     return g_fail ? 1 : 0;
- }}
+}
+
