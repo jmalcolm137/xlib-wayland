@@ -26,28 +26,29 @@ typedef struct {
     int         had_prev;
 } MwSavedEnv;
 
-/* setenv/unsetenv may free the buffer getenv returned, so the environment
- * ownership boundary stays audited; callers save and restore around tests. */
-static inline void mw_env_set(MwSavedEnv *s, const char *name,
+/* Save the previous environment value before changing it; callers restore
+ * around tests. */
+static inline void mw_env_set(MwSavedEnv *s, const char *__null_terminated name,
                               const char *__null_terminated _Noescape val)
-{__unsafe { 
+{
     s->name = name;
-    const char *__single old = mw_cstr(mw_getenv(name));
-    s->had_prev = old != NULL;
-    s->prev = old ? mw_strdup(old) : NULL;
-    if (val) setenv(name, val, 1);
-    else     unsetenv(name);
- }}
+    char *__null_terminated _Nullable prev = mw_env_update(name, val, 1);
+    s->had_prev = prev != NULL;
+    s->prev = prev ? MW_FORGE_PTR(char *, prev) : NULL;
+}
 
 static inline void mw_env_restore(MwSavedEnv *s)
-{__unsafe { 
+{
     if (!s || !s->name) return;
-    if (s->had_prev && s->prev) setenv(s->name, s->prev, 1);
-    else                        unsetenv(s->name);
+    const char *__null_terminated name =
+        MW_FORGE_PTR(const char *__null_terminated, s->name);
+    const char *__null_terminated prev = s->prev ?
+        MW_FORGE_PTR(const char *__null_terminated, s->prev) : NULL;
+    (void)mw_env_update(name, s->had_prev ? prev : NULL, 0);
     free(s->prev);
     s->prev = NULL;
     s->had_prev = 0;
- }}
+}
 
 static inline const char *__null_terminated _Nullable mw_tmpdir(void)
 {

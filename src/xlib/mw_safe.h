@@ -70,6 +70,22 @@ __unsafe static inline char *_Nullable mw_getenv(const char *s)
     return __unsafe_forge_single(char *, getenv(s));
 }
 
+/* setenv/unsetenv are libc process-environment mutations outside Safe C's
+ * buffer contracts; keep both updates here and optionally copy the prior
+ * value before replacing it. */
+__unsafe static inline char *__null_terminated _Nullable
+mw_env_update(const char *name, const char *val, int save)
+{
+    char *copy = NULL;
+    if (save) {
+        const char *__single _Nullable old = mw_getenv(name);
+        if (old) copy = mw_strdup(old);
+    }
+    if (val) setenv(name, val, 1);
+    else     unsetenv(name);
+    return copy ? __unsafe_forge_null_terminated(char *, copy) : NULL;
+}
+
 /* mmap/munmap have no Safe C access contracts; keep both raw shared-mapping
  * calls in this single audited boundary. `op` 0 maps, 1 unmaps. */
 __unsafe static inline void *mw_shm_map(int op, void *_Nullable addr,
