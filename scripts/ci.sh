@@ -114,7 +114,7 @@ lint)
     if command -v shellcheck >/dev/null 2>&1; then
         say "shellcheck"
         shellcheck -S warning scripts/xlib-wayland-run scripts/ci.sh \
-            scripts/check-unsafe.sh scripts/wl-gen.sh \
+            scripts/check-unsafe.sh scripts/check-werror.sh scripts/wl-gen.sh \
             tests/with-compositor.sh tests/integration/*.sh \
             tests/abi/check-exports.sh tests/abi/check-xorg.sh
     fi

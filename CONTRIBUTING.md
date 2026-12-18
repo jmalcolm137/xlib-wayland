@@ -12,6 +12,11 @@ All 10 shared libraries compile with `-Wall -Wextra -Wmissing-prototypes -Wshado
 and hidden default symbol visibility (`gnu_symbol_visibility: 'hidden'`). CI builds
 with `-Dwerror=true` on both GCC and Clang, plus ASan/UBSan and TSan.
 
+Before pushing, run `scripts/check-werror.sh` to compile the tree with both stock
+compilers using CI's `-Dwerror=true` flags. Safe C (`safecc`) accepts some
+constructs that GCC and Clang reject; see `AGENTS.md` for the porting rules and
+the narrow policy for suppressing proven false positives.
+
 ## ABI & Symbol Policy
 
 - Never export internal `mw_*` symbols without adding them to `src/xlib/libX11.map`
