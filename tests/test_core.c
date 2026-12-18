@@ -431,7 +431,8 @@ static void check_raster_ops(Display *d, Window root)
  }
 
 static void check_copies(Display *d, Window root)
-{__unsafe { 
+{
+
     GC gc = XCreateGC(d, root, 0, NULL);
 
     /* Source pixels outside the source drawable leave the destination
@@ -487,10 +488,11 @@ static void check_copies(Display *d, Window root)
     XFreePixmap(d, src);
     XFreePixmap(d, dst);
     XFreeGC(d, gc);
- }}
+}
 
 static void check_clipping(Display *d, Window root)
-{__unsafe { 
+{
+
     Pixmap pm = filled_pixmap(d, root, 20, 20, 0xffffff);
     GC gc = XCreateGC(d, pm, 0, NULL);
     XSetForeground(d, gc, 0);
@@ -528,10 +530,11 @@ static void check_clipping(Display *d, Window root)
 
     XFreeGC(d, gc);
     XFreePixmap(d, pm);
- }}
+}
 
 static void check_stipples(Display *d, Window root)
-{__unsafe { 
+{
+
     /* A 2x1 stipple: bit set at x=0, clear at x=1. */
     Pixmap st = XCreatePixmap(d, root, 2, 1, 1);
     GC sgc = XCreateGC(d, st, 0, NULL);
@@ -593,12 +596,13 @@ static void check_stipples(Display *d, Window root)
     XFreeGC(d, sgc);
     XFreePixmap(d, st);
     XFreePixmap(d, pm);
- }}
+}
 
 /* XDrawImageString: GXcopy whatever the GC says, and a background box that
  * is exactly the text's cells (it used to spill one pixel each way). */
 static void check_image_text(Display *d, Window root)
-{__unsafe { 
+{
+
     Pixmap pm = filled_pixmap(d, root, 60, 40, 0x123456);
     GC gc = XCreateGC(d, pm, 0, NULL);
     XFontStruct *__single fs = ((XFontStruct *__single)(XQueryFont(d, XGContextFromGC(gc))));
@@ -627,12 +631,13 @@ static void check_image_text(Display *d, Window root)
     XFreeGC(d, copy);
     XFreeGC(d, gc);
     XFreePixmap(d, pm);
- }}
+}
 
 /* XDrawString's bytes are Latin-1 (core fonts are ISO 8859-1): "\xe9" is é
  * and must draw what the UTF-8 entry point draws for "é". */
 static void check_latin1_text(Display *d, Window root)
-{__unsafe { 
+{
+
     Pixmap a = filled_pixmap(d, root, 40, 20, 0xffffff);
     Pixmap b = filled_pixmap(d, root, 40, 20, 0xffffff);
     GC gc = XCreateGC(d, a, 0, NULL);
@@ -653,14 +658,15 @@ static void check_latin1_text(Display *d, Window root)
     XFreeGC(d, gc);
     XFreePixmap(d, a);
     XFreePixmap(d, b);
- }}
+}
 
 /* Text under a raster op combines bits like any other drawing: GXxor text
  * drawn twice leaves nothing (Xaw/Motif cursors and rubber-band labels),
  * and its pixels are exactly fg ^ dst -- cairo's operators made them
  * transparent or blended. */
 static void check_text_raster_op(Display *d, Window root)
-{__unsafe { 
+{
+
     Pixmap pm = filled_pixmap(d, root, 40, 20, 0x123456);
     GC gc = XCreateGC(d, pm, 0, NULL);
     XFontStruct *__single fs = ((XFontStruct *__single)(XLoadQueryFont(d, "fixed")));
@@ -704,7 +710,7 @@ static void check_text_raster_op(Display *d, Window root)
     if (fs) XFreeFont(d, fs);
     XFreeGC(d, gc);
     XFreePixmap(d, pm);
- }}
+}
 
 /* Zero-width ("thin") lines draw both endpoints, whichever way they run;
  * CapNotLast leaves out the final one.  A polyline's shared vertices and a

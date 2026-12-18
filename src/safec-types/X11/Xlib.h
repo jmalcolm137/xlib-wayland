@@ -12,6 +12,9 @@ int XLowerWindow(Display *dpy, Window w);
 int XConfigureWindow(Display *dpy, Window w, unsigned int value_mask,
                      XWindowChanges *values);
 int XFreeFontNames(char **__null_terminated list);
+int XFreeFontInfo(char **__null_terminated _Nullable names,
+                  XFontStruct *__counted_by(actual_count) _Nullable free_info,
+                  int actual_count);
 int XFreeFontPath(char **__null_terminated list);
 int XSync(Display *dpy, Bool discard);
 int XFreeExtensionList(char **__null_terminated _Nullable list);

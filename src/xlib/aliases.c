@@ -116,7 +116,7 @@ int XFreeFontPath(char **__null_terminated list)
     free(list);
     return 1;
 }
-int XFreeFontInfo(char **__null_terminated names,
+int XFreeFontInfo(char **__null_terminated _Nullable names,
                   XFontStruct *__counted_by(actual_count) _Nullable free_info,
                   int actual_count)
 {
