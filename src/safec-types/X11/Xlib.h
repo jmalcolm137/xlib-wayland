@@ -134,6 +134,8 @@ int XMapSubwindows(Display *dpy, Window w);
 int XSetInputFocus(Display *dpy, Window focus, int revert_to, Time time);
 int XGetInputFocus(Display *dpy, Window *focus_return, int *revert_to_return);
 unsigned long XNextRequest(Display *dpy);
+unsigned long XLastKnownRequestProcessed(Display *dpy);
+int XPending(Display *dpy);
 int XReparentWindow(Display *dpy, Window w, Window parent, int x, int y);
 int (*XSetErrorHandler(int (*handler)(Display *, XErrorEvent *)))(Display *, XErrorEvent *);
 

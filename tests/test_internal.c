@@ -1825,8 +1825,8 @@ static void check_hardening_coverage(Display *d, Window root)
  }}
 
 static void check_xlibint_and_dnd(Display *d, Window root)
-{__unsafe { 
-    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
+{
+XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
 
     /* Xlib wire helpers: _XAllocID, _XAllocIDs, _XAllocScratch,
      * _XSetLastRequestRead, _XGetHostname, _XReadPad, _XEatData* */
@@ -1835,7 +1835,7 @@ static void check_xlibint_and_dnd(Display *d, Window root)
     _XAllocIDs(d, ids, 3);
     CHECK(id0 != None && ids[0] != None && ids[1] != ids[0] && ids[2] != ids[1]);
 
-    char *__single sc = mw_cstr(_XAllocScratch(d, 64));
+    char *__single _Nullable sc = _XAllocScratch(d, 64);
     CHECK(sc != NULL);
     CHECK(_XAllocScratch(d, (256UL << 20) + 1) == NULL);
 
@@ -1861,14 +1861,16 @@ static void check_xlibint_and_dnd(Display *d, Window root)
     dp->xi2_data_off = 0;
     char out3[4] = { 0 };
     _XReadPad(d, out3, 3);
-    CHECK(mw_memcmp(out3, "ABC", 3) == 0 && dp->xi2_data_off == 4);
+    CHECK(out3[0] == 'A' && out3[1] == 'B' && out3[2] == 'C' &&
+          dp->xi2_data_off == 4);
     _XEatDataWords(d, 1);
     CHECK(dp->xi2_data_off == 8);
     _XEatData(d, 4);
     CHECK(dp->xi2_data_off == 12);
     char tail[4] = { 0 };
     _XRead(d, tail, 4);
-    CHECK(mw_memcmp(tail, "ZZZZ", 4) == 0 && dp->xi2_data == NULL);
+    CHECK(tail[0] == 'Z' && tail[1] == 'Z' && tail[2] == 'Z' &&
+          tail[3] == 'Z' && dp->xi2_data == NULL);
 
     /* Motif DnD bridge (dnd.c): register a Motif drop site and drive
      * enter -> motion -> drop -> leave without requiring libXm. */
@@ -1893,13 +1895,14 @@ static void check_xlibint_and_dnd(Display *d, Window root)
         while (XPending(d) > 0) {
             XEvent ev;
             XNextEvent(d, &ev);
-            if (ev.type == ClientMessage && ev.xclient.message_type == dnd_msg)
+            if (ev_any(&ev)->type == ClientMessage &&
+                MW_FORGE_PTR(const XClientMessageEvent *, &ev)->message_type == dnd_msg)
                 got_msgs++;
         }
         CHECK(got_msgs >= 2);
     }
     XDestroyWindow(d, site);
- }}
+}
 
 int main(void)
 {
