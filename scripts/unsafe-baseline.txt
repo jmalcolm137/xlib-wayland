@@ -31,7 +31,6 @@
    3 tests/dnd_target_wl.c
    2 tests/harness.h
    1 tests/mw_wait.h
-   5 tests/test_broker.c
    1 tests/test_composite.c
    4 tests/test_conformance_core.c
    5 tests/test_conformance_ext.c
