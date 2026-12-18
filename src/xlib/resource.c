@@ -835,41 +835,54 @@ static void parse_database_in(XrmDatabase db, const char *data, Bool doall,
 #define XRM_MAX_INCLUDES 256
 #define XRM_MAX_FILE     (16L << 20)
 
-/* Resolves #include path strings and reads included files through raw
- * character pointer slices. */
-static void include_file(XrmDatabase db, const char *line,
+/* Resolves #include path strings and reads included files. */
+static void include_file(XrmDatabase db, const char *__null_terminated line,
                          const char *__null_terminated _Nullable dir,
                          int depth, int *includes)
-{__unsafe { 
-    const char *__single q = mw_cstr(strchr(line, '"'));
-    const char *__single e = mw_cstr(q ? strchr(((const char *)mw_forge((( (const char *__unsafe_indexable)(q)) + (1)))), '"') : NULL);
-    if (!q || !e || e == ((const char *)mw_forge((( (const char *__unsafe_indexable)(q)) + (1)))) || depth >= 100 ||
+{
+    const char *__bidi_indexable lp = __null_terminated_to_indexable(line);
+    size_t q = 0;
+    while (lp[q] && lp[q] != '"') q++;
+    if (!lp[q]) return;
+    size_t e = q + 1;
+    while (lp[e] && lp[e] != '"') e++;
+    if (!lp[e] || e == q + 1 || depth >= 100 ||
         ++*includes > XRM_MAX_INCLUDES)
         return;
-    size_t nlen = (size_t)(e - q - 1);
-    size_t dlen = (((const char *__unsafe_indexable)(q))[1] != '/' && dir) ? strlen(dir) : 0;
-    char *__single path = mw_v(malloc(dlen + 1 + nlen + 1));
-    if (!path)
-        return;
+    size_t nlen = e - q - 1;
+    size_t dlen = (lp[q + 1] != '/' && dir) ? strlen(dir) : 0;
+    char *__single _Nullable path = malloc(dlen + 1 + nlen + 1);
+    if (!path) return;
     if (dlen) {
-        mw_memcpy(path, dir, dlen);
-        ((char *__unsafe_indexable)(path))[dlen] = '/';
-        mw_memcpy(((char *)mw_forge((( (char *__unsafe_indexable)(((char *)mw_forge((( (char *__unsafe_indexable)(path)) + (dlen)))))) + (1)))), ((const char *)mw_forge((( (const char *__unsafe_indexable)(q)) + (1)))), nlen);
-        ((char *__unsafe_indexable)(path))[dlen + 1 + nlen] = 0;
+        const char *__bidi_indexable dp = __null_terminated_to_indexable(dir);
+        for (size_t i = 0; i < dlen; i++)
+            *MW_AT(char, path, i) = dp[i];
+        *MW_AT(char, path, dlen) = '/';
+        for (size_t i = 0; i < nlen; i++)
+            *MW_AT(char, path, dlen + 1 + i) = lp[q + 1 + i];
+        *MW_AT(char, path, dlen + 1 + nlen) = 0;
     } else {
-        mw_memcpy(path, ((const char *)mw_forge((( (const char *__unsafe_indexable)(q)) + (1)))), nlen);
-        ((char *__unsafe_indexable)(path))[nlen] = 0;
+        for (size_t i = 0; i < nlen; i++)
+            *MW_AT(char, path, i) = lp[q + 1 + i];
+        *MW_AT(char, path, nlen) = 0;
     }
-    char *__single text = mw_cstr(read_in_file(path));
+    char *__null_terminated _Nullable text =
+        read_in_file(MW_FORGE_PTR(const char *__null_terminated, path));
     if (text) {
-        char *__single slash = mw_cstr(strrchr(path, '/'));
-        if (slash) *slash = 0;
-        parse_database_in(db, text, True, slash ? path : NULL, depth + 1,
-                          includes);
+        size_t slash = 0;
+        bool have_slash = false;
+        size_t plen = dlen + (dlen ? 1 : 0) + nlen;
+        for (size_t i = 0; i < plen; i++)
+            if (*MW_AT(const char, path, i) == '/') { slash = i; have_slash = true; }
+        if (have_slash) *MW_AT(char, path, slash) = 0;
+        parse_database_in(db, text, True,
+                          have_slash ? MW_FORGE_PTR(const char *__null_terminated, path)
+                                     : NULL,
+                          depth + 1, includes);
         free(text);
     }
     free(path);
- }}
+}
 
 /* Wrapper around the audited database text parser. */
 static void
