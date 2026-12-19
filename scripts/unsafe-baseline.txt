@@ -10,6 +10,7 @@
    2 src/xlib/keymap.c
   25 src/xlib/mw_event.h
   11 src/xlib/mw_safe.h
+   2 src/xlib/render.c
    1 src/xlib/xlibint.c
    1 src/xlib/xresources.c
    2 src/xlib/xtcompat.c
