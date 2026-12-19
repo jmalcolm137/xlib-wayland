@@ -139,7 +139,7 @@ struct _XGC *_Nullable mw_create_gc_internal(Display *d, Drawable dr,
     }
     MwXFont *__single xf = ((MwXFont *__single)((v && (mask & GCFont)) ? mw_font(d, v->font) : NULL));
     mw_gc_set_xfont(d, gc, xf ? xf : mw_default_font(d));
-    mw_register(d, gc->gid, MW_OBJ_GC, gc);
+    mw_register_gc(d, gc->gid, gc);
     return gc;
  }
 

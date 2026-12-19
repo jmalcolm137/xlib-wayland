@@ -34,29 +34,6 @@
 
 #include "safec.h"
 
-/* Shared audited escape primitives used by the checked boundary helpers. */
-#define MW_UNSAFE_CAT_(a, b) a##b
-#define MW_UNSAFE_CAT(a, b) MW_UNSAFE_CAT_(a, b)
-#define MW_UNSAFE_EXPR_IMPL(type, expr, name) \
-    ({ type name; __unsafe { name = (expr); } name; })
-#define MW_UNSAFE_EXPR(type, expr) \
-    MW_UNSAFE_EXPR_IMPL(type, expr, \
-        MW_UNSAFE_CAT(__mw_safe_r_, __COUNTER__))
-#define MW_UNSAFE_VOID(stmt) \
-    ((void)MW_UNSAFE_EXPR(int, ((stmt), 0)))
-
-/* Indexed view of raw array storage after explicit bounds checks. */
-#define MW_AT(type, base, i) \
-    MW_UNSAFE_EXPR(type *__single, \
-        __unsafe_forge_single(type *, \
-            &((type *__unsafe_indexable)(base))[(i)]))
-
-/* Restore a typed pointer from type-erased Wayland/callback data or a legacy
- * long-valued attribute slot. */
-#define MW_FORGE_PTR(type, v) \
-    MW_UNSAFE_EXPR(type, \
-        __unsafe_forge_single(type, (void *)(uintptr_t)(v)))
-
 /* String-returning libc calls whose results are plain char pointers (the
  * Safe C string qualifiers stay at this boundary). */
 /* Real Xorg Xlib public headers declare string returns/parameters as plain
@@ -93,6 +70,9 @@ static inline char *__null_terminated mw_abi_cstr(const char *__null_terminated 
 {
     __unsafe { return __unsafe_forge_null_terminated(char *, (void *)(uintptr_t)s); }
 }
+/* Legacy Xlib list-returning APIs return plain pointer arrays without Safe C
+ * terminator/list annotations; these audited helpers restore the public Xlib
+ * string/list contracts after callers have checked the returned count. */
 static inline char **__null_terminated mw_xlib_strlist(char **p)
 {
     __unsafe { return __unsafe_forge_single(char **__null_terminated, p); }
@@ -107,6 +87,8 @@ static inline const wchar_t *__null_terminated mw_xlib_wcs_cstr(wchar_t *p)
         return __unsafe_forge_single(const wchar_t *__null_terminated, p);
     }
 }
+/* Xlib Xrm/Xmb APIs expose string arrays as raw pointer-to-pointer plus a
+ * count; these views bind that established count to the legacy Xlib layout. */
 static inline char *__null_terminated _Nullable *__bidi_indexable
 mw_xlib_cstr_list_view(char *__null_terminated _Nullable *p, size_t n)
 {
@@ -132,9 +114,17 @@ mw_xlib_wcs_list_view(wchar_t **p, size_t n)
         return __unsafe_forge_bidi_indexable(wchar_t *__single *, p, n);
     }
 }
+/* Legacy Xlib fields store NUL-terminated strings through plain char*; this
+ * single audited boundary restores the terminated-string contract for
+ * callers that read such a field without changing the public ABI. */
 static inline char *_Nullable mw_cstr(const char *s)
 {
-    return mw_abi_str(MW_FORGE_PTR(const char *__null_terminated, s));
+    const char *__null_terminated t;
+    __unsafe {
+        t = __unsafe_forge_single(const char *__null_terminated,
+                                  (void *)(uintptr_t)s);
+    }
+    return mw_abi_str(t);
 }
 
 /* Raw Xlib ABI byte buffers (XTextProperty.value, XGetWindowProperty data)
@@ -190,6 +180,9 @@ mw_xlib_wcs_mut(void *_Unchecked p, size_t n)
     (void)n;
     __unsafe { return __unsafe_forge_bidi_indexable(wchar_t *, p, n); }
 }
+/* Xlib Xmb/XIM long-event and byte/char output buffers are raw pointers paired
+ * with an external item count; restore their bounded views without changing
+ * the public pointer ABI. */
 static inline const long *__bidi_indexable
 mw_xlib_long_view(const void *_Unchecked p, size_t n)
 {
@@ -231,7 +224,7 @@ mw_strdup_bounded(const char *__counted_by(n) s, size_t n)
  * one audited boundary for callers initializing before threads start. */
 static inline void mw_setlocale(int category, const char *locale)
 {
-    MW_UNSAFE_VOID((void)setlocale(category, locale));
+    __unsafe { (void)setlocale(category, locale); }
 }
 
 /* setenv/unsetenv are libc process-environment mutations outside Safe C's
@@ -243,14 +236,21 @@ mw_env_update(const char *name _Noescape, const char *val _Noescape, int save)
     char *copy = NULL;
     if (save) {
         const char *__null_terminated _Nullable old = getenv(name);
-        if (old) copy = MW_UNSAFE_EXPR(char *__single,
-            __unsafe_forge_single(char *, strdup(old)));
+        if (old) {
+            __unsafe {
+                copy = __unsafe_forge_single(char *, strdup(old));
+            }
+        }
     }
-    if (val) MW_UNSAFE_VOID(setenv(name, val, 1));
-    else     MW_UNSAFE_VOID(unsetenv(name));
-    return copy ? MW_UNSAFE_EXPR(char *__null_terminated,
-                                 __unsafe_forge_null_terminated(char *, copy))
-                : NULL;
+    if (val) {
+        __unsafe { (void)setenv(name, val, 1); }
+    } else {
+        __unsafe { (void)unsetenv(name); }
+    }
+    if (!copy) return NULL;
+    char *__null_terminated result;
+    __unsafe { result = __unsafe_forge_null_terminated(char *, copy); }
+    return result;
 }
 
 /* mmap/munmap have no Safe C access contracts; keep both raw shared-mapping
@@ -259,12 +259,12 @@ static inline void *_Nullable mw_shm_map(int op, void *_Nullable addr,
                                           size_t size, int fd)
 {
     if (op == 1) {
-        MW_UNSAFE_VOID((void)munmap(addr, size));
+        __unsafe { (void)munmap(addr, size); }
         return NULL;
     }
-    return MW_UNSAFE_EXPR(void *__single,
-                          mmap(addr, size, PROT_READ | PROT_WRITE,
-                               MAP_SHARED, fd, 0));
+    __unsafe {
+        return mmap(addr, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    }
 }
 
 /* mkdir is a raw filesystem syscall boundary; keep its path-count contract
@@ -282,45 +282,21 @@ static inline int mw_posix_spawn_motif(pid_t *pid,
                                        const char *profile,
                                        const char *target)
 {
-    char *argv[] = {
-        MW_FORGE_PTR(char *, file),
-        MW_FORGE_PTR(char *, "decor"),
-        MW_FORGE_PTR(char *, "-a"),
-        MW_FORGE_PTR(char *, profile),
-        MW_FORGE_PTR(char *, "-t"),
-        MW_FORGE_PTR(char *, target), NULL
-    };
     extern char **environ;
-    return MW_UNSAFE_EXPR(int,
-        posix_spawnp(pid, file, NULL, NULL, argv, environ));
+    char *argv[7];
+    int ret;
+    __unsafe {
+        argv[0] = __unsafe_forge_single(char *, (void *)(uintptr_t)file);
+        argv[1] = __unsafe_forge_single(char *, (void *)"decor");
+        argv[2] = __unsafe_forge_single(char *, (void *)"-a");
+        argv[3] = __unsafe_forge_single(char *, (void *)(uintptr_t)profile);
+        argv[4] = __unsafe_forge_single(char *, (void *)"-t");
+        argv[5] = __unsafe_forge_single(char *, (void *)(uintptr_t)target);
+        argv[6] = NULL;
+        ret = posix_spawnp(pid, file, NULL, NULL, argv, environ);
+    }
+    return ret;
 }
-
-/* Wayland's list/array iteration macros do pointer arithmetic on plain
- * single pointers, which Safe C rejects at the expansion site.  These
- * equivalents do the offset arithmetic in uintptr_t and forge the result. */
-#define MW_WL_CONTAINER_OF(ptr, sample, member) \
-    MW_UNSAFE_EXPR(__typeof__(*(sample)) *__single, \
-        (__typeof__(*(sample)) *__single)__unsafe_forge_single(void *, \
-            (void *)((uintptr_t)__unsafe_forge_single(void *, (ptr)) - \
-                     offsetof(__typeof__(*(sample)), member))))
-#define MW_WL_LIST_FOR_EACH(pos, head, member) \
-    for (pos = MW_WL_CONTAINER_OF((head)->next, pos, member); \
-         &(pos)->member != (head); \
-         pos = MW_WL_CONTAINER_OF((pos)->member.next, pos, member))
-#define MW_WL_LIST_FOR_EACH_SAFE(pos, tmp, head, member) \
-    for (pos = MW_WL_CONTAINER_OF((head)->next, pos, member), \
-         tmp = MW_WL_CONTAINER_OF((pos)->member.next, tmp, member); \
-         &(pos)->member != (head); \
-         pos = tmp, tmp = MW_WL_CONTAINER_OF((pos)->member.next, tmp, member))
-#define MW_WL_ARRAY_PTR(type, p) \
-    MW_UNSAFE_EXPR(type *__single, \
-        (type *__single)__unsafe_forge_single(void *, (p)))
-#define MW_WL_ARRAY_FOR_EACH(pos, array) \
-    for (pos = MW_WL_ARRAY_PTR(__typeof__(*(pos)), (array)->data); \
-         (uintptr_t)(void *)pos < (uintptr_t)(void *)((array)->data) + (array)->size; \
-         pos = MW_WL_ARRAY_PTR(__typeof__(*(pos)), \
-             (void *)((uintptr_t)(void *)pos + sizeof(*(pos)))))
-
 
 
 #endif /* MW_SAFE_H */

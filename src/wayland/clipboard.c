@@ -398,7 +398,7 @@ static void pd_data_offer(void *data, struct zwp_primary_selection_device_v1 *dd
     o->offer = id;
     o->d = d;
     zwp_primary_selection_offer_v1_add_listener(id,
-                      &prim_offer_listener, mw_wl_cb_data(o));
+                      &prim_offer_listener, mw_wl_cb_data_prim_offer(o));
     prim_offer_free(dp->primary_pending);
     dp->primary_pending = o;
  }
@@ -821,7 +821,7 @@ static void dd_data_offer(void *data, struct wl_data_device *dd, struct wl_data_
     if (!o) { wl_data_offer_destroy(id); return; }
     o->offer = id;
     o->d = d;
-    wl_data_offer_add_listener(id, &offer_listener, mw_wl_cb_data(o));
+    wl_data_offer_add_listener(id, &offer_listener, mw_wl_cb_data_offer(o));
     /* selected offers are promoted in dd_selection(); anything left here when
      * the next offer arrives was not selected. */
     offer_free(dp->pending_offer);
@@ -871,7 +871,7 @@ static void dd_enter(void *data, struct wl_data_device *dd, uint32_t serial,
                 o->offer = offer;
                 o->d = d;
                 wl_data_offer_add_listener(offer,
-                                  &offer_listener, mw_wl_cb_data(o));
+                                  &offer_listener, mw_wl_cb_data_offer(o));
             }
         }
     }

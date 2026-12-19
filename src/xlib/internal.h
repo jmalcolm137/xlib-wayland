@@ -47,6 +47,7 @@
 #include <wayland-client.h>
 #include <xkbcommon/xkbcommon.h>
 #include <pixman.h>
+#include <X11/extensions/renderproto.h>
 
 #include "raster.h"
 
@@ -120,12 +121,6 @@ typedef enum {
     MW_OBJ_COUNT
 } MwObjKind;
 
-typedef struct {
-    XID       id;     /* 0 == empty slot */
-    MwObjKind kind;
-    const void *_Unchecked _Nullable obj;
-} MwEntry;
-
 typedef struct MwProp {
     Atom              atom;
     Atom              type;
@@ -145,6 +140,80 @@ typedef struct MwXFont      MwXFont;
 typedef struct MwKeyGrab    MwKeyGrab;
 typedef struct MwBtnGrab    MwBtnGrab;
 typedef struct MwSelection  MwSelection;
+enum { PK_DRAWABLE = 0, PK_SOLID, PK_LINEAR, PK_RADIAL, PK_CONICAL };
+
+typedef struct MwStop {
+    INT32        pos;
+    xRenderColor color;
+} MwStop;
+
+typedef struct MwRenderPicture {
+    XID         id;
+    int         format;
+    int         kind;
+    Drawable    drawable;
+
+    int         repeat;          /* RepeatNone/Pad/Reflect/Normal */
+    int         subwindow_mode;
+    int         poly_edge, poly_mode;
+    int         component_alpha;
+    int         filter;          /* 0 nearest, 1 bilinear/best, -1 auto */
+    Bool        have_transform;
+    xRenderTransform xf;
+
+    Bool        has_clip;
+    pixman_region32_t clip;
+    /* CPClipMask: an alpha clip mask picture and its origin. */
+    XID         clip_mask;
+    int         cm_x, cm_y;
+    Bool        has_clip_mask;
+
+    xRenderColor color;          /* solid */
+    xPointFixed  p1, p2;         /* linear */
+    xPointFixed  inner, outer;   /* radial */
+    INT32        inner_radius, outer_radius;
+    xPointFixed  center;         /* conical */
+    INT32        angle;
+    MwStop      *__bidi_indexable _Nullable stops;
+    int          nstops;
+} MwRenderPicture;
+
+/* One glyph-set entry.  cairo's glyph indices can be compound (a font id in
+ * the high byte, e.g. 0x0B000003), so an array indexed by glyph id is not
+ * viable -- it ballooned to 256M entries.  Use an open-addressing hash map. */
+typedef struct MwGlyph {
+    CARD32     gid;
+    MwSurface *__single _Nullable surface;
+    int        w, h;                 /* bitmap size */
+    int        gx, gy;               /* xOff/yOff: advance */
+    int        gox, goy;             /* xGlyphInfo.x/y: pen-to-bitmap bearing */
+    int        used;
+} MwGlyph;
+
+typedef struct MwGlyphSet {
+    XID       id;
+    int       format;
+    MwGlyph  *__bidi_indexable _Nullable tab;             /* open-addressing hash table */
+    int       cap;                   /* power of two, 0 = empty */
+    int       used;
+    int       refs;                  /* IDs naming this set (ReferenceGlyphSet) */
+} MwGlyphSet;
+
+
+struct _XGC;
+
+typedef struct {
+    XID       id;     /* 0 == empty slot */
+    MwObjKind kind;
+    MwWindow   *_Nullable window;
+    MwPixmap   *_Nullable pixmap;
+    struct _XGC *_Nullable gc;
+    MwColormap *_Nullable colormap;
+    MwCursor   *_Nullable cursor;
+    MwXFont    *_Nullable font;
+    struct MwRenderPicture *_Nullable picture;
+    struct MwGlyphSet      *_Nullable glyphset;
+} MwEntry;
 
 struct MwPixmap {
     XID        id;
@@ -504,6 +573,73 @@ struct MwToplevel {
 struct _XPrivate;
 struct _XrmHashBucketRec;
 
+struct _XOM { Display *_Unchecked _Nullable display; };
+struct _XOC { struct _XOM *_Unchecked _Nullable om; };
+
+struct _XIC;
+
+struct _XIM {
+    Display     *_Nullable display;
+    XIMCallback *_Nullable destroy_cb;   /* from XSetIMValues(XNDestroyCallback) */
+    struct _XIC *_Nullable ics;          /* the IM's input contexts (XCloseIM frees them) */
+};
+
+struct _XIC {
+    struct _XIM *_Nullable im;
+    Window       client;
+    Window       focus;
+    XIMStyle     input_style;
+
+    /* Preedit/status callbacks the client registered (borrowed). */
+    XIMCallback *_Nullable preedit_start, *_Nullable preedit_done, *_Nullable preedit_draw, *_Nullable preedit_caret;
+    XIMCallback *_Nullable status_start, *_Nullable status_done, *_Nullable status_draw;
+    XIMCallback *_Nullable string_conversion;
+
+    /* Over-the-spot attributes. */
+    XPoint        spot;
+    bool          have_spot;
+    XFontSet      _Nullable preedit_font, status_font;
+    unsigned long preedit_fg, preedit_bg;
+    unsigned long status_fg, status_bg;
+    bool          have_preedit_fg, have_preedit_bg;
+    bool          have_status_fg, have_status_bg;
+    int           line_space;
+    XRectangle    preedit_area, status_area;
+    bool          have_preedit_area, have_status_area;
+    XIMResetState reset_state;
+    XIMPreeditState preedit_state;
+
+    /* Current preedit, UTF-8. */
+    char         *__null_terminated _Nullable preedit;
+    int           preedit_len;      /* bytes */
+    int           preedit_chars;    /* code points */
+    int           preedit_cursor;   /* code points */
+    bool          preedit_active;
+
+    /* Committed-but-unread text (FIFO). */
+    char         *__null_terminated _Nullable *__bidi_indexable _Nullable commits;
+    int           ncommits, commit_cap;
+
+    /* text_input_v3 events are double-buffered: they take effect together
+     * at `done`, in the order delete-surrounding, commit, preedit. */
+    struct {
+        bool      preedit_set;
+        char     *__null_terminated _Nullable preedit;
+        int32_t   cbegin, cend;
+        char     *__null_terminated _Nullable commit;
+        uint32_t  before, after;        /* bytes */
+    } pend;
+
+    /* The tail of the text committed so far (UTF-8): what the IM's byte
+     * counts in delete_surrounding_text most likely refer to. */
+    char          history[256];
+    int           history_len;
+
+    MwToplevel   *_Nullable tl;               /* toplevel the IC lives in, if known */
+    struct _XIC  *_Nullable next_ic;          /* in im->ics */
+};
+
+
 typedef struct _XDisplay {
     /* ---- MUST match Xlib.h's private struct layout, in order ---- */
     XExtData       *_Unchecked _Nullable ext_data;
@@ -562,7 +698,7 @@ typedef struct _XDisplay {
     void           *_Unchecked _Nullable wire_vec[128];
     KeySym          lock_meaning;
     void           *_Unchecked _Nullable lock;
-    void           *_Unchecked _Nullable async_handlers;
+    const void     *_Unchecked _Nullable async_handlers;
     unsigned long   bigreq_size;
     void           *_Unchecked _Nullable lock_fns;              /* must stay NULL: LockDisplay checks it */
     void          (*idlist_alloc)(Display *, XID *, int);
@@ -599,7 +735,7 @@ typedef struct _XDisplay {
      * the local pass-through. */
     struct zwp_text_input_manager_v3  *_Unchecked _Nullable text_input_mgr;
     struct zwp_text_input_v3          *_Unchecked _Nullable text_input;
-    uintptr_t                          text_input_ic;
+    struct _XIC                       *_Nullable text_input_ic;
     bool                               text_input_entered;
 
     /* Global pointer observation (ext-input-observation-v1, used by
@@ -1105,67 +1241,39 @@ char *__null_terminated _Nullable mw_strdup_term(const char *__null_terminated _
 
 /* -------------------------------------------------------------- object table */
 
-const void *_Nullable mw_lookup(Display *d, XID id, MwObjKind kind);   /* kind MW_OBJ_FREE = any */
-/* Type-erased object-table lookups restore the concrete object type at this
- * private registry boundary; callers keep null checks and field bounds. */
-static inline MwWindow *mw_lookup_window(Display *d, XID id)
-{
-    const void *__single _Nullable p = mw_lookup(d, id, MW_OBJ_WINDOW);
-    __unsafe {
-        return __unsafe_forge_single(MwWindow *, (void *)(uintptr_t)p);
-    }
-}
-static inline MwPixmap *mw_lookup_pixmap(Display *d, XID id)
-{
-    const void *__single _Nullable p = mw_lookup(d, id, MW_OBJ_PIXMAP);
-    __unsafe {
-        return __unsafe_forge_single(MwPixmap *, (void *)(uintptr_t)p);
-    }
-}
-static inline MwXFont *mw_lookup_font(Display *d, XID id)
-{
-    const void *__single _Nullable p = mw_lookup(d, id, MW_OBJ_FONT);
-    __unsafe {
-        return __unsafe_forge_single(MwXFont *, (void *)(uintptr_t)p);
-    }
-}
-static inline MwColormap *mw_lookup_colormap(Display *d, XID id)
-{
-    const void *__single _Nullable p = mw_lookup(d, id, MW_OBJ_COLORMAP);
-    __unsafe {
-        return __unsafe_forge_single(MwColormap *, (void *)(uintptr_t)p);
-    }
-}
-static inline MwCursor *mw_lookup_cursor(Display *d, XID id)
-{
-    const void *__single _Nullable p = mw_lookup(d, id, MW_OBJ_CURSOR);
-    __unsafe {
-        return __unsafe_forge_single(MwCursor *, (void *)(uintptr_t)p);
-    }
-}
-static inline struct _XGC *mw_lookup_gc(Display *d, XID id)
-{
-    const void *__single _Nullable p = mw_lookup(d, id, MW_OBJ_GC);
-    __unsafe {
-        return __unsafe_forge_single(struct _XGC *, (void *)(uintptr_t)p);
-    }
-}
+/* Typed object-table lookups.  Each registered kind has its own typed slot,
+ * so lookup returns the concrete object pointer without an erased-pointer
+ * cast. */
+MwWindow *_Nullable mw_lookup_window(Display *d, XID id);
+MwPixmap *_Nullable mw_lookup_pixmap(Display *d, XID id);
+MwXFont *_Nullable mw_lookup_font(Display *d, XID id);
+MwColormap *_Nullable mw_lookup_colormap(Display *d, XID id);
+MwCursor *_Nullable mw_lookup_cursor(Display *d, XID id);
+struct _XGC *_Nullable mw_lookup_gc(Display *d, XID id);
+struct MwRenderPicture *_Nullable mw_lookup_picture(Display *d, XID id);
+struct MwGlyphSet *_Nullable mw_lookup_glyphset(Display *d, XID id);
 
-const void *_Nullable mw_table_entry(Display *d, size_t index,
-                                     MwObjKind *_Nullable kind,
-                                     XID *_Nullable id);
+bool mw_table_entry(Display *d, size_t index,
+                    MwObjKind *_Nullable kind, XID *_Nullable id);
 size_t mw_table_cap(Display *d);
-void  mw_register(Display *d, XID id, MwObjKind kind, const void *obj);
-void  mw_unregister(Display *d, XID id);
+void mw_register_window(Display *d, XID id, MwWindow *obj);
+void mw_register_pixmap(Display *d, XID id, MwPixmap *obj);
+void mw_register_gc(Display *d, XID id, struct _XGC *obj);
+void mw_register_colormap(Display *d, XID id, MwColormap *obj);
+void mw_register_cursor(Display *d, XID id, MwCursor *obj);
+void mw_register_font(Display *d, XID id, MwXFont *obj);
+void mw_register_picture(Display *d, XID id, struct MwRenderPicture *obj);
+void mw_register_glyphset(Display *d, XID id, struct MwGlyphSet *obj);
+void mw_unregister(Display *d, XID id);
 XID   mw_alloc_id(Display *d);
-MwWindow   *mw_window(Display *d, Window w);
-MwPixmap   *mw_pixmap(Display *d, Pixmap p);
+MwWindow   *_Nullable mw_window(Display *d, Window w);
+MwPixmap   *_Nullable mw_pixmap(Display *d, Pixmap p);
 MwXFont    *_Nullable mw_font(Display *d, Font f);
 void        mw_font_unref(Display *d, MwXFont *xf);
 void        mw_gc_set_xfont(Display *d, GC gc, MwXFont *_Nullable xf);
 MwXFont    *_Nullable mw_default_font(Display *d);
-MwColormap *mw_colormap(Display *d, Colormap c);
-MwCursor   *mw_cursor(Display *d, Cursor c);
+MwColormap *_Nullable mw_colormap(Display *d, Colormap c);
+MwCursor   *_Nullable mw_cursor(Display *d, Cursor c);
 int         mw_display_scale(Display *d);   /* HiDPI device scale, >= 1 */
 
 /* ------------------------------------------------------- window / compositor */
@@ -1542,53 +1650,22 @@ void          mw_dispatch_errors(Display *d);
 #include "input_internal.h"
 #include "render_internal.h"
 
-/* libwayland protocol listener callbacks pass client data through the fixed
- * C ABI `void *data` argument.  The callback signatures cannot be changed
- * without breaking libwayland's public ABI, so recovering the typed object is
- * the only ABI-compatible way to bridge X11 and Wayland; each cast below is
- * that single audited boundary. */
-static inline Display *mw_wl_cb_display(void *data)
-{
-    __unsafe { return (Display *)data; }
-}
-static inline MwWlOffer *mw_wl_cb_offer(void *data)
-{
-    __unsafe { return (MwWlOffer *)data; }
-}
-static inline MwPrimOffer *mw_wl_cb_prim_offer(void *data)
-{
-    __unsafe { return (MwPrimOffer *)data; }
-}
-static inline MwWlSource *mw_wl_cb_source(void *data)
-{
-    __unsafe { return (MwWlSource *)data; }
-}
-static inline MwBuf *mw_wl_cb_buf(void *data)
-{
-    __unsafe { return (MwBuf *)data; }
-}
-static inline MwToplevel *mw_wl_cb_toplevel(void *data)
-{
-    __unsafe { return (MwToplevel *)data; }
-}
-static inline MwWindow *mw_wl_cb_window(void *data)
-{
-    __unsafe { return (MwWindow *)data; }
-}
-/* libwayland protocol user_data/listener slots are public void * ABI; this
- * single cast stores a typed object pointer in those opaque slots. */
-static inline void *mw_wl_cb_data(const void *p)
-{
-    __unsafe { return __unsafe_forge_single(void *, p); }
-}
-/* Xlib's Display owns atomics and a lock, so Safe C rejects passing it through
- * a generic const void * token.  The Wayland protocol listener registration
- * ABI still stores it as an opaque void * callback token; keep that single
- * pointer conversion here, paired with the mw_wl_cb_display recovery above. */
-static inline void *mw_wl_cb_data_display(Display *d)
-{
-    __unsafe { return __unsafe_forge_single(void *, d); }
-}
+/* libwayland protocol user_data/listener slots are public void * ABI.  Each
+ * typed object is recorded by its opaque token address in wl.c; callbacks
+ * recover the concrete pointer by comparing raw token values, so no void*
+ * back-cast is needed here. */
+void *mw_wl_cb_data_display(Display *d);
+Display *mw_wl_cb_display(void *data);
+void *mw_wl_cb_data_toplevel(MwToplevel *tl);
+MwToplevel *mw_wl_cb_toplevel(void *data);
+void *mw_wl_cb_data_buf(MwBuf *b);
+MwBuf *mw_wl_cb_buf(void *data);
+void *mw_wl_cb_data_window(MwWindow *w);
+MwWindow *mw_wl_cb_window(void *data);
+void *mw_wl_cb_data_offer(MwWlOffer *o);
+MwWlOffer *mw_wl_cb_offer(void *data);
+void *mw_wl_cb_data_prim_offer(MwPrimOffer *o);
+MwPrimOffer *mw_wl_cb_prim_offer(void *data);
 
 int mw_region_rect_count(Region r);
 bool mw_region_rect_at(Region r, int index, XRectangle *out);
@@ -1629,9 +1706,7 @@ mw_pixman_boxes_view(const pixman_region32_t *region, int *n_out)
     pixman_box32_t *p = pixman_region32_rectangles(region, &n);
     if (n_out) *n_out = n;
     if (!p || n <= 0) return NULL;
-    __unsafe {
-        return __unsafe_forge_bidi_indexable(const pixman_box32_t *, p, (size_t)n);
-    }
+    return p;
 }
 
 #endif /* MW_XLIB_INTERNAL_H */

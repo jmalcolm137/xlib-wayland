@@ -162,21 +162,21 @@ struct hc_text_input;
  * hc_refs.c records each raw pointer value alongside its concrete project
  * type; lookups compare raw addresses and return the stored typed pointer,
  * so no pointer cast is needed at these ABI boundaries. */
-void hc_bind_surface(struct mw_surface *p);
-void hc_bind_compositor(struct mw_compositor *p);
-void hc_bind_buffer(struct mw_buffer *p);
-void hc_bind_pool(struct mw_pool *p);
-void hc_bind_frame_cb(struct mw_frame_cb *p);
-void hc_bind_mw_device(struct mw_device *p);
-void hc_bind_positioner(struct mw_positioner *p);
-void hc_bind_xdg_surface(struct mw_xdg_surface *p);
-void hc_bind_xdg_toplevel(struct mw_xdg_toplevel *p);
-void hc_bind_popup(struct mw_popup *p);
-void hc_bind_input_observer(struct hc_input_observer *p);
-void hc_bind_data_source(struct hc_data_source *p);
-void hc_bind_data_offer(struct hc_data_offer *p);
-void hc_bind_data_device(struct hc_data_device *p);
-void hc_bind_text_input(struct hc_text_input *p);
+void *__single hc_bind_surface(struct mw_surface *p);
+void *__single hc_bind_compositor(struct mw_compositor *p);
+void *__single hc_bind_buffer(struct mw_buffer *p);
+void *__single hc_bind_pool(struct mw_pool *p);
+void *__single hc_bind_frame_cb(struct mw_frame_cb *p);
+void *__single hc_bind_mw_device(struct mw_device *p);
+void *__single hc_bind_positioner(struct mw_positioner *p);
+void *__single hc_bind_xdg_surface(struct mw_xdg_surface *p);
+void *__single hc_bind_xdg_toplevel(struct mw_xdg_toplevel *p);
+void *__single hc_bind_popup(struct mw_popup *p);
+void *__single hc_bind_input_observer(struct hc_input_observer *p);
+void *__single hc_bind_data_source(struct hc_data_source *p);
+void *__single hc_bind_data_offer(struct hc_data_offer *p);
+void *__single hc_bind_data_device(struct hc_data_device *p);
+void *__single hc_bind_text_input(struct hc_text_input *p);
 
 struct mw_surface *_Nullable hc_lookup_surface(const void *key);
 struct mw_compositor *_Nullable hc_lookup_compositor(const void *key);
@@ -296,78 +296,63 @@ static inline struct hc_text_input *_Nullable hc_get_text_input(struct wl_resour
  * type for libwayland-server's void* data slots. */
 static inline void *__single hc_wl_void_surface(struct mw_surface *p)
 {
-    hc_bind_surface(p);
-    return (void *)p;
+    return hc_bind_surface(p);
 }
 static inline void *__single hc_wl_void_compositor(struct mw_compositor *p)
 {
-    hc_bind_compositor(p);
-    return (void *)p;
+    return hc_bind_compositor(p);
 }
 static inline void *__single hc_wl_void_buffer(struct mw_buffer *p)
 {
-    hc_bind_buffer(p);
-    return (void *)p;
+    return hc_bind_buffer(p);
 }
 static inline void *__single hc_wl_void_pool(struct mw_pool *p)
 {
-    hc_bind_pool(p);
-    return (void *)p;
+    return hc_bind_pool(p);
 }
 static inline void *__single hc_wl_void_frame_cb(struct mw_frame_cb *p)
 {
-    hc_bind_frame_cb(p);
-    return (void *)p;
+    return hc_bind_frame_cb(p);
 }
 static inline void *__single hc_wl_void_mw_device(struct mw_device *p)
 {
-    hc_bind_mw_device(p);
-    return (void *)p;
+    return hc_bind_mw_device(p);
 }
 static inline void *__single hc_wl_void_positioner(struct mw_positioner *p)
 {
-    hc_bind_positioner(p);
-    return (void *)p;
+    return hc_bind_positioner(p);
 }
 static inline void *__single hc_wl_void_xdg_surface(struct mw_xdg_surface *p)
 {
-    hc_bind_xdg_surface(p);
-    return (void *)p;
+    return hc_bind_xdg_surface(p);
 }
 static inline void *__single hc_wl_void_xdg_toplevel(struct mw_xdg_toplevel *p)
 {
-    hc_bind_xdg_toplevel(p);
-    return (void *)p;
+    return hc_bind_xdg_toplevel(p);
 }
 static inline void *__single hc_wl_void_popup(struct mw_popup *p)
 {
-    hc_bind_popup(p);
-    return (void *)p;
+    return hc_bind_popup(p);
 }
 static inline void *__single hc_wl_void_input_observer(struct hc_input_observer *p)
 {
-    hc_bind_input_observer(p);
-    return (void *)p;
+    return hc_bind_input_observer(p);
 }
 static inline void *__single hc_wl_void_data_source(struct hc_data_source *p)
 {
-    hc_bind_data_source(p);
-    return (void *)p;
+    return hc_bind_data_source(p);
 }
 static inline void *__single hc_wl_void_data_offer(struct hc_data_offer *p)
 {
-    hc_bind_data_offer(p);
-    return (void *)p;
+    return hc_bind_data_offer(p);
 }
 static inline void *__single hc_wl_void_data_device(struct hc_data_device *p)
 {
-    hc_bind_data_device(p);
-    return (void *)p;
+    return hc_bind_data_device(p);
 }
 static inline void *__single hc_wl_void_text_input(struct hc_text_input *p)
 {
-    hc_bind_text_input(p);
-    return (void *)p;
+    return hc_bind_text_input(p);
 }
 
 

@@ -7,7 +7,8 @@
 
 #include <stdlib.h>
 
-struct MwFont *_Nullable mw_xft_font_open(const void *fc_pattern, int pixel_size_hint, int antialias)
+struct MwFont *_Nullable mw_xft_font_open(const struct _FcPattern *_Nullable fc_pattern,
+                                         int pixel_size_hint, int antialias)
 {  return mw_font_create_fc(fc_pattern, pixel_size_hint, antialias);  }
 
 void mw_xft_font_close(struct MwFont *font) {  mw_font_destroy(font);  }

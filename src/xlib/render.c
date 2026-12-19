@@ -4,7 +4,7 @@
  * drives the Render wire protocol through Xlib's internal request/reply
  * machinery.  We intercept those requests at the major opcode XQueryExtension
  * ("RENDER") returns, keep a Picture/GlyphSet object model, and rasterise each
- * operation with cairo (the active backend; see mw_surface_native()).
+ * operation with cairo (the active backend; see mw_surface_cairo()).
  *
  * This replaces the old "the core protocol fallback is good enough" behaviour:
  * with Render present, cairo-xlib and Xft use their real compositing paths.
@@ -92,65 +92,6 @@ static uint32_t fmt_from_argb(uint32_t v, int fmt);
 static uint32_t fmt_dst_rgb(uint32_t v, int fmt);
 static void fmt_to_argb(uint32_t *__bidi_indexable px, size_t n, int fmt);
 
-enum { PK_DRAWABLE = 0, PK_SOLID, PK_LINEAR, PK_RADIAL, PK_CONICAL };
-
-typedef struct {
-    INT32        pos;
-    xRenderColor color;
-} MwStop;
-
-typedef struct {
-    XID         id;
-    int         format;
-    int         kind;
-    Drawable    drawable;
-
-    int         repeat;          /* RepeatNone/Pad/Reflect/Normal */
-    int         subwindow_mode;
-    int         poly_edge, poly_mode;
-    int         component_alpha;
-    int         filter;          /* 0 nearest, 1 bilinear/best, -1 auto */
-    Bool        have_transform;
-    xRenderTransform xf;
-
-    Bool        has_clip;
-    pixman_region32_t clip;
-    /* CPClipMask: an alpha clip mask picture and its origin. */
-    XID         clip_mask;
-    int         cm_x, cm_y;
-    Bool        has_clip_mask;
-
-    xRenderColor color;          /* solid */
-    xPointFixed  p1, p2;         /* linear */
-    xPointFixed  inner, outer;   /* radial */
-    INT32        inner_radius, outer_radius;
-    xPointFixed  center;         /* conical */
-    INT32        angle;
-    MwStop      *__bidi_indexable _Nullable stops;
-    int          nstops;
-} MwRenderPicture;
-
-/* One glyph-set entry.  cairo's glyph indices can be compound (a font id in
- * the high byte, e.g. 0x0B000003), so an array indexed by glyph id is not
- * viable -- it ballooned to 256M entries.  Use an open-addressing hash map. */
-typedef struct {
-    CARD32     gid;
-    MwSurface *__single _Nullable surface;
-    int        w, h;                 /* bitmap size */
-    int        gx, gy;               /* xOff/yOff: advance */
-    int        gox, goy;             /* xGlyphInfo.x/y: pen-to-bitmap bearing */
-    int        used;
-} MwGlyph;
-
-typedef struct {
-    XID       id;
-    int       format;
-    MwGlyph  *__bidi_indexable _Nullable tab;             /* open-addressing hash table */
-    int       cap;                   /* power of two, 0 = empty */
-    int       used;
-    int       refs;                  /* IDs naming this set (ReferenceGlyphSet) */
-} MwGlyphSet;
-
 /* Raw pixel/object array accessors used by checked Render paths after their
  * own bounds checks. */
 static void glyph_assign(MwGlyph *dst, const MwGlyph *src)
@@ -181,11 +122,7 @@ static void glyph_clear(MwGlyph *g)
 /* Typed surface backend handle and pixel-buffer accessors. */
 static cairo_surface_t *_Nullable surface_native(MwSurface *s)
 {
-    void *__single _Nullable p = mw_surface_native(s);
-    if (!p) return NULL;
-    /* Raster backend exposes its Cairo surface through the void* escape hatch
-     * defined in raster.h; recover the Cairo type at this boundary. */
-    __unsafe { return (cairo_surface_t *)p; }
+    return mw_surface_cairo(s);
 }
 static uint32_t *__bidi_indexable _Nullable surface_pixels(MwSurface *s)
 {
@@ -204,14 +141,9 @@ static uint32_t *__bidi_indexable _Nullable image_px(cairo_surface_t *cs)
 }
 int mw_render_opcode(void) {  return 138;  }
 
-/* Type-erased object-table lookup cast boundary. */
-static MwRenderPicture *pic(Display *d, XID id)
+static MwRenderPicture *_Nullable pic(Display *d, XID id)
 {
-    const void *__single _Nullable p = mw_lookup(d, id, MW_OBJ_PICTURE);
-    __unsafe {
-        return __unsafe_forge_single(MwRenderPicture *,
-            (void *)(uintptr_t)p);
-    }
+    return mw_lookup_picture(d, id);
  }
 
 /* For the Xft Render-level entry points (xft.c): the drawable behind a Picture
@@ -282,27 +214,22 @@ int mw_xfixes_picture_clip(Display *d, unsigned long picture, Region out)
     return 1;
  }
 
-/* Type-erased object-table lookup cast boundary. */
-static MwGlyphSet *glyphset(Display *d, XID id)
+static MwGlyphSet *_Nullable glyphset(Display *d, XID id)
 {
-    const void *__single _Nullable p = mw_lookup(d, id, MW_OBJ_GLYPHSET);
-    __unsafe {
-        return __unsafe_forge_single(MwGlyphSet *,
-            (void *)(uintptr_t)p);
-    }
+    return mw_lookup_glyphset(d, id);
  }
 
 /* --------------------------------------------------------------- geometry */
 
 static double frac(INT32 v) {  return (double)v / 65536.0;  }
 
-static MwSurface *_Nullable pic_surface(Display *d, MwRenderPicture *p)
+static MwSurface *_Nullable pic_surface(Display *d, MwRenderPicture *_Nullable p)
 { 
     if (!p || p->kind != PK_DRAWABLE) return NULL;
     return mw_drawable_surface(d, p->drawable, NULL, NULL, NULL);
  }
 
-static MwWindow *_Nullable pic_window(Display *d, MwRenderPicture *p)
+static MwWindow *_Nullable pic_window(Display *d, MwRenderPicture *_Nullable p)
 { 
     if (!p || p->kind != PK_DRAWABLE) return NULL;
     return mw_window(d, p->drawable);
@@ -438,7 +365,7 @@ static void xf_matrix(cairo_matrix_t *m, const xRenderTransform *t)
  * sampling the source at (xs,ys). */
 /* Builds Cairo source patterns from raw gradient stop arrays and backend
  * surface handles. */
-static void set_source(Display *d, cairo_t *cr, MwRenderPicture *src,
+static void set_source(Display *d, cairo_t *cr, MwRenderPicture *_Nullable src,
                        double dx, double dy, double xs, double ys)
 {
     if (!src) { cairo_set_source_rgba(cr, 0, 0, 0, 0); return; }
@@ -1266,7 +1193,7 @@ static MwRenderPicture *_Nullable new_picture(Display *d, XID id, int format, in
     p->repeat = RepeatNone;
     p->filter = -1;
     p->subwindow_mode = ClipByChildren;
-    mw_register(d, id, MW_OBJ_PICTURE, p);
+    mw_register_picture(d, id, p);
     if (MW_TRACE_RENDER())
         fprintf(stderr, "MW: RenderCreatePicture id=0x%lx fmt=%d kind=%d\n",
                 (unsigned long)id, format, kind);
@@ -1704,7 +1631,7 @@ static void req_create_glyphset(Display *d, const unsigned char *__counted_by(le
     gs->id = r->gsid;
     gs->format = (int)r->format;
     gs->refs = 1;
-    mw_register(d, gs->id, MW_OBJ_GLYPHSET, gs);
+    mw_register_glyphset(d, gs->id, gs);
  }
 
 /* Another ID for the same glyph set: the glyphs are shared. */
@@ -1716,7 +1643,7 @@ static void req_reference_glyphset(Display *d, const unsigned char *__counted_by
     MwGlyphSet *__single gs = ((MwGlyphSet *__single)(glyphset(d, r->existing)));
     if (!gs || gs->refs >= INT_MAX) return;
     gs->refs++;
-    mw_register(d, r->gsid, MW_OBJ_GLYPHSET, gs);
+    mw_register_glyphset(d, r->gsid, gs);
  }
 
 static void req_free_glyphset(Display *d, const unsigned char *__counted_by(len) b, size_t len)
@@ -2084,7 +2011,7 @@ static double line_x(const xLineFixed *ln, double y)
  * destination is not cleared), and a source pixel is taken at
  * src + (dst - first vertex). */
 /* Applies polygon coverage to raw destination pixel buffers. */
-static void apply_poly_mask(Display *d, MwRenderPicture *dst, MwRenderPicture *src,
+static void apply_poly_mask(Display *d, MwRenderPicture *dst, MwRenderPicture *_Nullable src,
                             int op, cairo_surface_t *mask, cairo_t *mc,
                             int mbx, int mby,
                             int xs, int ys, int xfirst, int yfirst)
@@ -2219,7 +2146,8 @@ static void req_trapezoids(Display *d, const unsigned char *__counted_by(len) b,
 {
     REQ_DECL(xRenderTrapezoidsReq, b, len, r);
     if (!r) return;
-    MwRenderPicture *__single dst = pic(d, r->dst), *src = pic(d, r->src);
+    MwRenderPicture *__single _Nullable dst = pic(d, r->dst), *src = pic(d, r->src);
+    if (!dst) return;
     size_t n = (len - sz_xRenderTrapezoidsReq) / sz_xTrapezoid;
     if (n == 0) return;
     if (len < sz_xRenderTrapezoidsReq) return;
@@ -2282,7 +2210,8 @@ static void req_triangles(Display *d, const unsigned char *__counted_by(len) b, 
 {
     REQ_DECL(xRenderTrianglesReq, b, len, r);
     if (!r) return;
-    MwRenderPicture *__single dst = pic(d, r->dst), *src = pic(d, r->src);
+    MwRenderPicture *__single _Nullable dst = pic(d, r->dst), *src = pic(d, r->src);
+    if (!dst) return;
     size_t n = (len - sz_xRenderTrianglesReq) / sz_xTriangle;
     if (n == 0) return;
     if (len < sz_xRenderTrianglesReq) return;
@@ -2367,7 +2296,8 @@ static void req_tri_fan(Display *d, const unsigned char *__counted_by(len) b, si
 {
     REQ_DECL(xRenderTriStripReq, b, len, r);
     if (!r) return;
-    MwRenderPicture *__single dst = pic(d, r->dst), *src = pic(d, r->src);
+    MwRenderPicture *__single _Nullable dst = pic(d, r->dst), *src = pic(d, r->src);
+    if (!dst) return;
     size_t n = (len - sz_xRenderTriStripReq) / 8;   /* xPointFixed */
     if (n < 3) return;
     if (len < sz_xRenderTriStripReq) return;
@@ -2402,7 +2332,8 @@ static void req_tri_strip(Display *d, const unsigned char *__counted_by(len) b, 
 {
     REQ_DECL(xRenderTriStripReq, b, len, r);
     if (!r) return;
-    MwRenderPicture *__single dst = pic(d, r->dst), *src = pic(d, r->src);
+    MwRenderPicture *__single _Nullable dst = pic(d, r->dst), *src = pic(d, r->src);
+    if (!dst) return;
     size_t n = (len - sz_xRenderTriStripReq) / 8;
     if (n < 3) return;
     if (len < sz_xRenderTriStripReq) return;
@@ -2664,8 +2595,8 @@ void mw_render_fini(Display *d)
     for (size_t i = 0; i < cap; i++) {
         MwObjKind kind = MW_OBJ_FREE;
         XID id = 0;
-        const void *__single _Nullable obj = mw_table_entry(d, i, &kind, &id);
-        if (obj && (kind == MW_OBJ_PICTURE || kind == MW_OBJ_GLYPHSET)) {
+        if (mw_table_entry(d, i, &kind, &id) &&
+            (kind == MW_OBJ_PICTURE || kind == MW_OBJ_GLYPHSET)) {
             ids[n] = id;
             kinds[n++] = (int)kind;
         }
@@ -2753,7 +2684,7 @@ typedef struct MwAsyncHandler {
 
 /* Display.async_handlers is the public void* list ABI from Xlibint; recover
  * the handler-node type for this Render async dispatch path. */
-static MwAsyncHandler *__single _Nullable render_async_handler(void *p)
+static MwAsyncHandler *__single _Nullable render_async_handler(const void *p)
 {
     if (!p) return NULL;
     __unsafe { return (MwAsyncHandler *__single)p; }

@@ -86,7 +86,7 @@ Cursor XCreateFontCursor(Display *d, unsigned int shape)
         c->wl = wc;
     }
     c->wl_name = strdup(cursor_name_for(shape));
-    mw_register(d, c->id, MW_OBJ_CURSOR, c);
+    mw_register_cursor(d, c->id, c);
     return c->id;
  }
 
@@ -100,7 +100,7 @@ Cursor XCreatePixmapCursor(Display *d, Pixmap source, Pixmap mask,
     c->id = mw_alloc_id(d);
     if (foreground) c->fg = 0xff000000u | (uint32_t)(foreground->pixel & 0xffffff);
     if (background) c->bg = 0xff000000u | (uint32_t)(background->pixel & 0xffffff);
-    mw_register(d, c->id, MW_OBJ_CURSOR, c);
+    mw_register_cursor(d, c->id, c);
     return c->id;
  }
 
@@ -122,7 +122,7 @@ Cursor XCreateGlyphCursor(Display *d, Font source_font, Font mask_font,
         c->wl = wc;
     }
     c->wl_name = strdup(cursor_name_for(source_char));
-    mw_register(d, c->id, MW_OBJ_CURSOR, c);
+    mw_register_cursor(d, c->id, c);
     return c->id;
  }
 
@@ -190,7 +190,7 @@ static void apply_cursor(Display *d, MwCursor *c)
                     dc->id = mw_alloc_id(d);
                     dc->wl = def;
                     dc->wl_name = strdup("left_ptr");
-                    mw_register(d, dc->id, MW_OBJ_CURSOR, dc);
+                    mw_register_cursor(d, dc->id, dc);
                     dp->default_cursor = dc;
                 }
             }
@@ -340,7 +340,7 @@ Cursor mw_cursor_load_named(Display *d, const char *name)
     c->id = mw_alloc_id(d);
     c->wl = wc;
     c->wl_name = strdup(name);
-    mw_register(d, c->id, MW_OBJ_CURSOR, c);
+    mw_register_cursor(d, c->id, c);
     return c->id;
  }
 
@@ -362,7 +362,7 @@ Cursor mw_cursor_from_image(Display *d, int w, int h, int xhot, int yhot,
     c->img_pixels = malloc((size_t)w * h * 4);
     if (!c->img_pixels) { free(c); return None; }
     memcpy(c->img_pixels, pixels, (size_t)w * h * 4);
-    mw_register(d, c->id, MW_OBJ_CURSOR, c);
+    mw_register_cursor(d, c->id, c);
     return c->id;
  }
 

@@ -245,6 +245,8 @@ static void xcursor_files(const char *__null_terminated dir _Noescape,
     rmdir(icons);
     free(cpath_s);
 }
+/* Fontconfig returns NUL-terminated text through its unsigned-char typedef;
+ * restore the public C-string contract at this external ABI boundary. */
 static const char *__null_terminated fc_cstr(const FcChar8 *s)
 {
     __unsafe { return __unsafe_forge_null_terminated(const char *, s); }
@@ -253,9 +255,7 @@ static const char *__null_terminated fc_cstr(const FcChar8 *s)
  * noescape annotation; keep that external ABI call at one checked wrapper. */
 static FcPattern *_Nullable fc_name_parse(const char *__null_terminated name)
 {
-    FcPattern *p = NULL;
-    __unsafe { p = FcNameParse((const FcChar8 *)name); }
-    return p;
+    return FcNameParse((const FcChar8 *)name);
 }
 
 static void xlfd_checks(void)

@@ -144,8 +144,9 @@ MwFont *_Nullable mw_font_create(const char *__null_terminated _Nullable pattern
 /* Create a font from a fontconfig pattern (the Xft path).  antialias enables
  * grayscale smoothing; the X core-font path leaves it off so glyph advances
  * stay consistent with the metrics reported through XTextWidth. */
-MwFont *_Nullable mw_font_create_fc(const void *fc_pattern, int pixel_size_hint,
-                                    int antialias);
+struct _FcPattern;
+MwFont *_Nullable mw_font_create_fc(const struct _FcPattern *_Nullable fc_pattern,
+                                    int pixel_size_hint, int antialias);
 void    mw_font_destroy(MwFont *f);
 
 /* Metrics. */
@@ -181,11 +182,12 @@ void mw_show_glyphs(MwCanvas *c, MwFont *f,
 /* Initialise/teardown any backend-global state. */
 int  mw_raster_init(void);
 
-/* Backend escape hatch for the Render extension: the native (cairo) surface
- * behind a MwSurface, as void*, or NULL when the backend is not cairo.  The
- * Render extension is itself a rasteriser, so render.c translates Render's
- * Composite/Fill/Glyph/Trap operations onto the active backend through this
- * one accessor and the drawing helpers above. */
-void *_Nullable mw_surface_native(MwSurface *s);
+/* Backend escape hatch for the Render extension: the native cairo surface
+ * behind a MwSurface, or NULL when no surface exists.  The Render extension
+ * is itself a rasteriser, so render.c translates Render's Composite/Fill/
+ * Glyph/Trap operations onto cairo through this typed accessor and the
+ * drawing helpers above. */
+struct _cairo_surface;
+struct _cairo_surface *_Nullable mw_surface_cairo(MwSurface *s);
 
 #endif /* MW_RASTER_H */

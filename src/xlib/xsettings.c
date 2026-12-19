@@ -365,7 +365,7 @@ static Window xsettings_make_window(Display *d)
     if (!win) { dp->next_id = saved; return None; }
     mw_unregister(d, win->id);          /* keeps the object, drops the id */
     win->id = XS_MANAGER_ID;
-    mw_register(d, win->id, MW_OBJ_WINDOW, win);
+    mw_register_window(d, win->id, win);
     dp->next_id = saved;                /* give the sequential space back */
     return win->id;
 }

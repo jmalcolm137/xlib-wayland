@@ -11,11 +11,6 @@
 
 /* ------------------------------------------------------------- registry */
 
-/* The display object table is a legacy open-addressed XID table stored in the
- * internal display as an unchecked pointer.  Growth, probing, deletion and
- * lookup operate on those raw entries in the audited blocks below; every
- * caller still receives checked typed lookups through the helpers below. */
-
 static size_t hash_id(XID id, size_t cap)
 {
     return (size_t)((id * 2654435761u) & (cap - 1));
@@ -27,6 +22,34 @@ static MwEntry *__single _Nullable table_slot(MwEntry *__bidi_indexable _Nullabl
 {
     if (!tbl) return NULL;
     return &tbl[i];
+}
+
+static void entry_copy(MwEntry *__single dst, const MwEntry *__single src)
+{
+    dst->id = src->id;
+    dst->kind = src->kind;
+    dst->window = src->window;
+    dst->pixmap = src->pixmap;
+    dst->gc = src->gc;
+    dst->colormap = src->colormap;
+    dst->cursor = src->cursor;
+    dst->font = src->font;
+    dst->picture = src->picture;
+    dst->glyphset = src->glyphset;
+}
+
+static void entry_clear(MwEntry *__single e)
+{
+    e->id = 0;
+    e->kind = MW_OBJ_FREE;
+    e->window = NULL;
+    e->pixmap = NULL;
+    e->gc = NULL;
+    e->colormap = NULL;
+    e->cursor = NULL;
+    e->font = NULL;
+    e->picture = NULL;
+    e->glyphset = NULL;
 }
 
 static void table_grow(Display *d)
@@ -47,9 +70,7 @@ static void table_grow(Display *d)
                 dst = table_slot(nt, j);
                 if (!dst) return;
             }
-            dst->id = e->id;
-            dst->kind = e->kind;
-            dst->obj = e->obj;
+            entry_copy(dst, e);
         }
     }
     free(dp->table);
@@ -57,25 +78,68 @@ static void table_grow(Display *d)
     dp->table_cap = ncap;
  }
 
-void mw_register(Display *d, XID id, MwObjKind kind, const void *obj)
+static MwEntry *__single _Nullable
+table_insert(Display *d, XID id, MwObjKind kind)
 {
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (!dp->table) table_grow(d);
     if ((dp->table_used + 1) * 4 >= dp->table_cap * 3) table_grow(d);
-    if (!dp->table) return;
+    if (!dp->table) return NULL;
     size_t j = hash_id(id, dp->table_cap);
     MwEntry *__single slot = table_slot(dp->table, j);
-    if (!slot) return;
+    if (!slot) return NULL;
     while (slot->id && slot->id != id) {
         j = (j + 1) & (dp->table_cap - 1);
         slot = table_slot(dp->table, j);
-        if (!slot) return;
+        if (!slot) return NULL;
     }
     if (!slot->id) dp->table_used++;
+    entry_clear(slot);
     slot->id = id;
     slot->kind = kind;
-    slot->obj = obj;
- }
+    return slot;
+}
+
+void mw_register_window(Display *d, XID id, MwWindow *obj)
+{
+    MwEntry *__single slot = table_insert(d, id, MW_OBJ_WINDOW);
+    if (slot) slot->window = obj;
+}
+void mw_register_pixmap(Display *d, XID id, MwPixmap *obj)
+{
+    MwEntry *__single slot = table_insert(d, id, MW_OBJ_PIXMAP);
+    if (slot) slot->pixmap = obj;
+}
+void mw_register_gc(Display *d, XID id, struct _XGC *obj)
+{
+    MwEntry *__single slot = table_insert(d, id, MW_OBJ_GC);
+    if (slot) slot->gc = obj;
+}
+void mw_register_colormap(Display *d, XID id, MwColormap *obj)
+{
+    MwEntry *__single slot = table_insert(d, id, MW_OBJ_COLORMAP);
+    if (slot) slot->colormap = obj;
+}
+void mw_register_cursor(Display *d, XID id, MwCursor *obj)
+{
+    MwEntry *__single slot = table_insert(d, id, MW_OBJ_CURSOR);
+    if (slot) slot->cursor = obj;
+}
+void mw_register_font(Display *d, XID id, MwXFont *obj)
+{
+    MwEntry *__single slot = table_insert(d, id, MW_OBJ_FONT);
+    if (slot) slot->font = obj;
+}
+void mw_register_picture(Display *d, XID id, struct MwRenderPicture *obj)
+{
+    MwEntry *__single slot = table_insert(d, id, MW_OBJ_PICTURE);
+    if (slot) slot->picture = obj;
+}
+void mw_register_glyphset(Display *d, XID id, struct MwGlyphSet *obj)
+{
+    MwEntry *__single slot = table_insert(d, id, MW_OBJ_GLYPHSET);
+    if (slot) slot->glyphset = obj;
+}
 
 void mw_unregister(Display *d, XID id)
 {
@@ -107,9 +171,7 @@ void mw_unregister(Display *d, XID id)
         if (((hole - home) & mask) < ((cur - home) & mask)) {
             MwEntry *__single he = table_slot(dp->table, hole);
             if (!he) return;
-            he->id = ce->id;
-            he->kind = ce->kind;
-            he->obj = ce->obj;
+            entry_copy(he, ce);
             hole = cur;
         }
         cur = (cur + 1) & mask;
@@ -118,12 +180,11 @@ void mw_unregister(Display *d, XID id)
     }
     MwEntry *__single he = table_slot(dp->table, hole);
     if (!he) return;
-    he->id = 0;
-    he->kind = MW_OBJ_FREE;
-    he->obj = NULL;
+    entry_clear(he);
  }
 
-const void *_Nullable mw_lookup(Display *d, XID id, MwObjKind kind)
+static MwEntry *__single _Nullable
+table_find(Display *d, XID id, MwObjKind kind)
 {
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (!dp->table || id == 0) return NULL;
@@ -133,7 +194,7 @@ const void *_Nullable mw_lookup(Display *d, XID id, MwObjKind kind)
     while (slot->id) {
         if (slot->id == id) {
             if (kind == MW_OBJ_FREE || slot->kind == kind)
-                return slot->obj;
+                return slot;
             return NULL;
         }
         j = (j + 1) & (dp->table_cap - 1);
@@ -143,21 +204,61 @@ const void *_Nullable mw_lookup(Display *d, XID id, MwObjKind kind)
     return NULL;
  }
 
+MwWindow *_Nullable mw_lookup_window(Display *d, XID id)
+{
+    MwEntry *e = table_find(d, id, MW_OBJ_WINDOW);
+    return e ? e->window : NULL;
+}
+MwPixmap *_Nullable mw_lookup_pixmap(Display *d, XID id)
+{
+    MwEntry *e = table_find(d, id, MW_OBJ_PIXMAP);
+    return e ? e->pixmap : NULL;
+}
+MwXFont *_Nullable mw_lookup_font(Display *d, XID id)
+{
+    MwEntry *e = table_find(d, id, MW_OBJ_FONT);
+    return e ? e->font : NULL;
+}
+MwColormap *_Nullable mw_lookup_colormap(Display *d, XID id)
+{
+    MwEntry *e = table_find(d, id, MW_OBJ_COLORMAP);
+    return e ? e->colormap : NULL;
+}
+MwCursor *_Nullable mw_lookup_cursor(Display *d, XID id)
+{
+    MwEntry *e = table_find(d, id, MW_OBJ_CURSOR);
+    return e ? e->cursor : NULL;
+}
+struct _XGC *_Nullable mw_lookup_gc(Display *d, XID id)
+{
+    MwEntry *e = table_find(d, id, MW_OBJ_GC);
+    return e ? e->gc : NULL;
+}
+struct MwRenderPicture *_Nullable mw_lookup_picture(Display *d, XID id)
+{
+    MwEntry *e = table_find(d, id, MW_OBJ_PICTURE);
+    return e ? e->picture : NULL;
+}
+struct MwGlyphSet *_Nullable mw_lookup_glyphset(Display *d, XID id)
+{
+    MwEntry *e = table_find(d, id, MW_OBJ_GLYPHSET);
+    return e ? e->glyphset : NULL;
+}
+
 size_t mw_table_cap(Display *d)
 {
     return MWD(d)->table_cap;
  }
 
-const void *_Nullable mw_table_entry(Display *d, size_t index,
-                                     MwObjKind *_Nullable kind,
-                                     XID *_Nullable id)
+bool mw_table_entry(Display *d, size_t index,
+                    MwObjKind *_Nullable kind, XID *_Nullable id)
 {
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     MwEntry *__single e = table_slot(dp->table, index);
-    if (!e || !e->id) return NULL;
+    if (!e || !e->id) return false;
     if (kind) *kind = e->kind;
     if (id) *id = e->id;
-    return e->obj;
+    return true;
  }
 
 XID mw_alloc_id(Display *d)
@@ -177,16 +278,15 @@ int mw_display_scale(Display *d)
     return s;
  }
 
-/* Typed casts over the type-erased object lookup stay at this registry edge. */
-MwWindow   *mw_window(Display *d, Window w)       { return mw_lookup_window(d, w); }
-MwPixmap   *mw_pixmap(Display *d, Pixmap p)       { return mw_lookup_pixmap(d, p); }
+MwWindow   *_Nullable mw_window(Display *d, Window w)       { return mw_lookup_window(d, w); }
+MwPixmap   *_Nullable mw_pixmap(Display *d, Pixmap p)       { return mw_lookup_pixmap(d, p); }
 MwXFont    *_Nullable mw_font(Display *d, Font f)
 {
     MwXFont *xf = mw_lookup_font(d, f);
     return xf && !xf->released ? xf : NULL;        /* a released ID is gone */
  }
-MwColormap *mw_colormap(Display *d, Colormap c)   { return mw_lookup_colormap(d, c); }
-MwCursor   *mw_cursor(Display *d, Cursor c)       { return mw_lookup_cursor(d, c); }
+MwColormap *_Nullable mw_colormap(Display *d, Colormap c)   { return mw_lookup_colormap(d, c); }
+MwCursor   *_Nullable mw_cursor(Display *d, Cursor c)       { return mw_lookup_cursor(d, c); }
 
 /* ------------------------------------------------------------- lifecycle */
 
@@ -561,9 +661,7 @@ int XCloseDisplay(Display *d)
     if (table)
         for (size_t i = 0; i < dp->table_cap; i++) {
             MwEntry *entry = &table[i];
-            entry->id = 0;
-            entry->kind = MW_OBJ_FREE;
-            entry->obj = NULL;
+            entry_clear(entry);
         }
     dp->table_used = 0;
 

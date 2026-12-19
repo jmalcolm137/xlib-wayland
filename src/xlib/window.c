@@ -298,7 +298,7 @@ MwWindow *_Nullable mw_create_window(Display *d, Window parent, int x, int y, in
     }
     win->all_event_masks = win->event_mask;
 
-    mw_register(d, win->id, MW_OBJ_WINDOW, win);
+    mw_register_window(d, win->id, win);
     if (MW_TRACE())
         fprintf(stderr, "MW: XCreateWindow id=0x%lx %dx%d@%d,%d parent=0x%lx class=%u override=%d\n",
                 win->id, w, h, x, y, parent, c_class, win->override_redirect);

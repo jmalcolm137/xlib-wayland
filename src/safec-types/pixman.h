@@ -45,6 +45,6 @@ pixman_region_overlap_t pixman_region32_contains_rectangle(
     const pixman_region32_t *region, const pixman_box32_t *box);
 void pixman_region32_clear(pixman_region32_t *region);
 pixman_box32_t *pixman_region32_extents(const pixman_region32_t *region);
-pixman_box32_t *pixman_region32_rectangles(const pixman_region32_t *region,
-                                           int *n_rects);
+pixman_box32_t *__counted_by(*n_rects)
+pixman_region32_rectangles(const pixman_region32_t *region, int *n_rects);
 #endif

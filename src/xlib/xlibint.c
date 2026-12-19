@@ -333,7 +333,7 @@ int _XDeqAsyncHandler(Display *d, void *handler)
         if (cur == target) {
             if (prev) prev->next = cur->next;
             else dp->async_handlers = cur->next
-                ? mw_wl_cb_data(cur->next) : NULL;
+                ? cur->next : NULL;
             return 1;
         }
         prev = cur;

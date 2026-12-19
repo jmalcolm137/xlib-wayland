@@ -13,6 +13,172 @@
 #include <errno.h>
 #include <poll.h>
 
+/* libwayland listener/user-data void* tokens are recorded as pointerless
+ * allocation addresses so callbacks can recover concrete project objects by
+ * comparing raw token values, without void* back-casts. */
+enum mw_wl_cb_kind {
+    MW_WL_CB_DISPLAY,
+    MW_WL_CB_TOPLEVEL,
+    MW_WL_CB_BUF,
+    MW_WL_CB_WINDOW,
+    MW_WL_CB_OFFER,
+    MW_WL_CB_PRIM_OFFER
+};
+
+struct mw_wl_cb_token { int unused; };
+
+struct mw_wl_cb_ref {
+    void *__single token;
+    enum mw_wl_cb_kind kind;
+    Display *_Nullable display;
+    MwToplevel *_Nullable toplevel;
+    MwBuf *_Nullable buf;
+    MwWindow *_Nullable window;
+    MwWlOffer *_Nullable offer;
+    MwPrimOffer *_Nullable prim_offer;
+    struct mw_wl_cb_ref *_Nullable next;
+};
+
+static struct mw_wl_cb_ref *_Nullable wl_cb_refs;
+
+static struct mw_wl_cb_ref *__single
+wl_cb_new(enum mw_wl_cb_kind kind)
+{
+    struct mw_wl_cb_ref *r = calloc(1, sizeof *r);
+    struct mw_wl_cb_token *tok = calloc(1, sizeof *tok);
+    if (!r || !tok) {
+        free(r);
+        free(tok);
+        abort();
+    }
+    r->token = (void *)tok;
+    r->kind = kind;
+    r->next = wl_cb_refs;
+    wl_cb_refs = r;
+    return r;
+}
+
+void *mw_wl_cb_data_display(Display *d)
+{
+    struct mw_wl_cb_ref *r = NULL;
+    for (struct mw_wl_cb_ref *it = wl_cb_refs; it; it = it->next)
+        if (it->kind == MW_WL_CB_DISPLAY && it->display == d) { r = it; break; }
+    if (!r) {
+        r = wl_cb_new(MW_WL_CB_DISPLAY);
+        r->display = d;
+    }
+    return r->token;
+}
+Display *mw_wl_cb_display(void *data)
+{
+    for (struct mw_wl_cb_ref *r = wl_cb_refs; r; r = r->next)
+        if (r->kind == MW_WL_CB_DISPLAY && r->token == data) {
+            Display *p = r->display;
+            if (p) return p;
+        }
+    abort();
+}
+void *mw_wl_cb_data_toplevel(MwToplevel *tl)
+{
+    struct mw_wl_cb_ref *r = NULL;
+    for (struct mw_wl_cb_ref *it = wl_cb_refs; it; it = it->next)
+        if (it->kind == MW_WL_CB_TOPLEVEL && it->toplevel == tl) { r = it; break; }
+    if (!r) {
+        r = wl_cb_new(MW_WL_CB_TOPLEVEL);
+        r->toplevel = tl;
+    }
+    return r->token;
+}
+MwToplevel *mw_wl_cb_toplevel(void *data)
+{
+    for (struct mw_wl_cb_ref *r = wl_cb_refs; r; r = r->next)
+        if (r->kind == MW_WL_CB_TOPLEVEL && r->token == data) {
+            MwToplevel *p = r->toplevel;
+            if (p) return p;
+        }
+    abort();
+}
+void *mw_wl_cb_data_buf(MwBuf *b)
+{
+    struct mw_wl_cb_ref *r = NULL;
+    for (struct mw_wl_cb_ref *it = wl_cb_refs; it; it = it->next)
+        if (it->kind == MW_WL_CB_BUF && it->buf == b) { r = it; break; }
+    if (!r) {
+        r = wl_cb_new(MW_WL_CB_BUF);
+        r->buf = b;
+    }
+    return r->token;
+}
+MwBuf *mw_wl_cb_buf(void *data)
+{
+    for (struct mw_wl_cb_ref *r = wl_cb_refs; r; r = r->next)
+        if (r->kind == MW_WL_CB_BUF && r->token == data) {
+            MwBuf *p = r->buf;
+            if (p) return p;
+        }
+    abort();
+}
+void *mw_wl_cb_data_window(MwWindow *w)
+{
+    struct mw_wl_cb_ref *r = NULL;
+    for (struct mw_wl_cb_ref *it = wl_cb_refs; it; it = it->next)
+        if (it->kind == MW_WL_CB_WINDOW && it->window == w) { r = it; break; }
+    if (!r) {
+        r = wl_cb_new(MW_WL_CB_WINDOW);
+        r->window = w;
+    }
+    return r->token;
+}
+MwWindow *mw_wl_cb_window(void *data)
+{
+    for (struct mw_wl_cb_ref *r = wl_cb_refs; r; r = r->next)
+        if (r->kind == MW_WL_CB_WINDOW && r->token == data) {
+            MwWindow *p = r->window;
+            if (p) return p;
+        }
+    abort();
+}
+void *mw_wl_cb_data_offer(MwWlOffer *o)
+{
+    struct mw_wl_cb_ref *r = NULL;
+    for (struct mw_wl_cb_ref *it = wl_cb_refs; it; it = it->next)
+        if (it->kind == MW_WL_CB_OFFER && it->offer == o) { r = it; break; }
+    if (!r) {
+        r = wl_cb_new(MW_WL_CB_OFFER);
+        r->offer = o;
+    }
+    return r->token;
+}
+MwWlOffer *mw_wl_cb_offer(void *data)
+{
+    for (struct mw_wl_cb_ref *r = wl_cb_refs; r; r = r->next)
+        if (r->kind == MW_WL_CB_OFFER && r->token == data) {
+            MwWlOffer *p = r->offer;
+            if (p) return p;
+        }
+    abort();
+}
+void *mw_wl_cb_data_prim_offer(MwPrimOffer *o)
+{
+    struct mw_wl_cb_ref *r = NULL;
+    for (struct mw_wl_cb_ref *it = wl_cb_refs; it; it = it->next)
+        if (it->kind == MW_WL_CB_PRIM_OFFER && it->prim_offer == o) { r = it; break; }
+    if (!r) {
+        r = wl_cb_new(MW_WL_CB_PRIM_OFFER);
+        r->prim_offer = o;
+    }
+    return r->token;
+}
+MwPrimOffer *mw_wl_cb_prim_offer(void *data)
+{
+    for (struct mw_wl_cb_ref *r = wl_cb_refs; r; r = r->next)
+        if (r->kind == MW_WL_CB_PRIM_OFFER && r->token == data) {
+            MwPrimOffer *p = r->prim_offer;
+            if (p) return p;
+        }
+    abort();
+}
+
 static void registry_global(void *data, struct wl_registry *reg, uint32_t name,
                             const char *interface, uint32_t version)
 {

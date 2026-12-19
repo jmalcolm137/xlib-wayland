@@ -15,10 +15,12 @@
 
 struct MwFont;
 struct FT_FaceRec_;
+struct _FcPattern;
 
 /* Open a font from a fontconfig pattern (the pattern is not consumed).
  * antialias enables grayscale smoothing. */
-struct MwFont *_Nullable mw_xft_font_open(const void *fc_pattern, int pixel_size_hint, int antialias);
+struct MwFont *_Nullable mw_xft_font_open(const struct _FcPattern *_Nullable fc_pattern,
+                                         int pixel_size_hint, int antialias);
 void  mw_xft_font_close(struct MwFont *font);
 
 int   mw_xft_ascent      (const struct MwFont *font);

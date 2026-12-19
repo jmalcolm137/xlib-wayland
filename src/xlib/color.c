@@ -18,7 +18,7 @@ Colormap XCreateColormap(Display *d, Window w, Visual *visual, int alloc)
     cm->id = mw_alloc_id(d);
     cm->screen = MWSCR(d);
     cm->visual = visual ? visual : &MWD(d)->visual;
-    mw_register(d, cm->id, MW_OBJ_COLORMAP, cm);
+    mw_register_colormap(d, cm->id, cm);
     return cm->id;
  }
 

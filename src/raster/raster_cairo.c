@@ -75,12 +75,6 @@ static int ft_load_glyph(FT_Face face, FT_UInt gi, int flags)
 {
     return FT_Load_Glyph(face, gi, flags);
 }
-static MwFont *font_mut(const MwFont *f)
-{
-    /* Raster font metrics take const handles but memoize advances in the
-     * font's mutable cache; recover the writable handle for that cache. */
-    __unsafe { return __unsafe_forge_single(MwFont *, (void *)f); }
-}
 static uint32_t *__bidi_indexable _Nullable surface_px(MwSurface *s)
 {
     if (!s || !s->data || s->stride <= 0 || (s->stride % 4) != 0 ||
@@ -220,9 +214,9 @@ void mw_surface_flush(MwSurface *s)
     if (s && s->cs) cairo_surface_flush(s->cs);
  }
 
-void *_Nullable mw_surface_native(MwSurface *s)
+struct _cairo_surface *_Nullable mw_surface_cairo(MwSurface *s)
 {
-    return s ? (void *)s->cs : NULL;
+    return s ? s->cs : NULL;
  }
 
 /* ------------------------------------------------------------- canvas */
@@ -1255,6 +1249,10 @@ void mw_surface_get(MwSurface *s, int x, int y, int w, int h,
 
 /* ------------------------------------------------------------- fonts */
 
+struct MwFontCache {
+    int wcache[256];
+};
+
 struct MwFont {
     cairo_font_face_t  *_Unchecked _Nullable face;
     cairo_scaled_font_t *_Unchecked _Nullable scaled;
@@ -1263,7 +1261,7 @@ struct MwFont {
     FT_Face             _Unchecked _Nullable ft_m;    /* private face for stable metrics */
     int                 pixel_size;
     int                 ascent, descent, max_width;
-    int                 wcache[256];   /* lazily computed advance widths */
+    struct MwFontCache *_Nullable cache;   /* lazily computed advance widths */
 };
 
 static FT_Library      _Nullable g_ft;
@@ -1347,20 +1345,53 @@ static FcPattern *_Nullable font_match(FcPattern *pat)
 /* Build the raster font from a matched fontconfig pattern. */
 /* cairo's user-data destructor, for the FT_Face a cairo font face owns.
  * (Casting FT_Done_Face itself calls it through the wrong type.) */
-/* FreeType face user-data destructor callback. */
-/* Cairo stores opaque user data as void *; this is the matching store
- * boundary for the FT_Face token whose callback is ft_face_destroy. */
+/* FreeType face user-data token for Cairo's void* user-data slot.  Cairo's
+ * callback receives the raw token address; a pointerless allocation lets us
+ * pass a token without casting a pointerful FT_Face through void*. */
+struct FtFaceToken { int unused; };
+struct FtFaceRef {
+    struct FtFaceToken *token;
+    FT_Face face;
+    struct FtFaceRef *_Nullable next;
+};
+static struct FtFaceRef *_Nullable ft_face_refs;
+
 static void *cairo_face_user_data(FT_Face face)
 {
-    __unsafe { return __unsafe_forge_single(void *, face); }
+    struct FtFaceToken *tok = calloc(1, sizeof *tok);
+    struct FtFaceRef *r = calloc(1, sizeof *r);
+    if (!tok || !r) {
+        free(tok);
+        free(r);
+        abort();
+    }
+    r->token = tok;
+    r->face = face;
+    r->next = ft_face_refs;
+    ft_face_refs = r;
+    return (void *)tok;
 }
 
-static void ft_face_destroy(void *face)
+static void ft_face_destroy(void *data)
 {
+    FT_Face face = NULL;
+    struct FtFaceRef *del = NULL, *prev = NULL;
+    for (struct FtFaceRef *r = ft_face_refs; r; r = r->next) {
+        if ((void *)r->token == data) {
+            del = r;
+            break;
+        }
+        prev = r;
+    }
+    if (del) {
+        face = del->face;
+        if (prev) prev->next = del->next;
+        else ft_face_refs = del->next;
+        free(del->token);
+        free(del);
+    }
     pthread_mutex_lock(&g_ft_lock);
-    /* cairo passes back the opaque FT_Face token stored via
-     * cairo_font_face_set_user_data; the callback's void* is the Cairo ABI. */
-    __unsafe { FT_Done_Face((FT_Face)face); }
+    if (face) FT_Done_Face(face);
     pthread_mutex_unlock(&g_ft_lock);
 }
 
@@ -1382,7 +1413,9 @@ static MwFont *_Nullable font_from_match(FcPattern *match, int px_hint, int anti
 
     MwFont *__single _Nullable f = ((MwFont *__single _Nullable)(calloc(1, sizeof *f)));
     if (!f) { free(fpath); FcPatternDestroy(match); return NULL; }
-    for (int i = 0; i < 256; i++) f->wcache[i] = -1;
+    f->cache = calloc(1, sizeof *f->cache);
+    if (!f->cache) { free(f); free(fpath); FcPatternDestroy(match); return NULL; }
+    for (int i = 0; i < 256; i++) f->cache->wcache[i] = -1;
     f->pixel_size = (int)(mpx + 0.5);
     pthread_mutex_lock(&g_ft_lock);
     if (!fpath || FT_New_Face(g_ft, fpath, index, &f->ft) != 0) {
@@ -1499,17 +1532,13 @@ MwFont *_Nullable mw_font_create(const char *__null_terminated _Nullable pattern
 /* The Xft path: match the caller's own fontconfig pattern so weight, slant and
  * family are honoured, and keep grayscale smoothing on. */
 /* Duplicates/creates a fontconfig pattern from a legacy const void* handle. */
-static FcPattern *_Nullable fc_pattern_dup(const void *fcpat)
+static FcPattern *_Nullable fc_pattern_dup(const FcPattern *_Nullable fcpat)
 {
     if (!fcpat) return FcPatternCreate();
-    /* The raster API accepts an opaque fontconfig handle (Xft ABI); recover
-     * the FcPattern pointer at this documented backend boundary. */
-    FcPattern *pat = NULL;
-    __unsafe { pat = __unsafe_forge_single(FcPattern *, (void *)fcpat); }
-    return FcPatternDuplicate(pat);
+    return FcPatternDuplicate(fcpat);
 }
 
-MwFont *_Nullable mw_font_create_fc(const void *fcpat, int pixel_size_hint, int antialias)
+MwFont *_Nullable mw_font_create_fc(const FcPattern *_Nullable fcpat, int pixel_size_hint, int antialias)
 {
     if (mw_raster_init() < 0) return NULL;
     FcPattern *_Nullable pat = fc_pattern_dup(fcpat);
@@ -1531,6 +1560,7 @@ void mw_font_destroy(MwFont *f)
     if (f->ft_m && f->ft_m != f->ft) FT_Done_Face(f->ft_m);
     if (f->ft && !f->ft_owned_by_cairo) FT_Done_Face(f->ft);
     pthread_mutex_unlock(&g_ft_lock);
+    free(f->cache);
     free(f);
 }
 
@@ -1542,7 +1572,7 @@ int mw_font_max_width(const MwFont *f) {  return f ? f->max_width : 0;  }
  * significant cost (and needless) for advance widths, and some fonts run it
  * very slowly. Rendering still uses cairo/FreeType with normal hinting. */
 /* Loads a FreeType glyph for metrics without hinting. */
-static int ft_load_metrics(MwFont *f, unsigned int ch)
+static int ft_load_metrics(const MwFont *f, unsigned int ch)
 {
     if (!f || !f->ft_m) return 0;
     FT_Face face = f->ft_m;
@@ -1556,14 +1586,13 @@ static int ft_load_metrics(MwFont *f, unsigned int ch)
  * table. */
 int mw_font_char_width(const MwFont *f, unsigned int ch)
 {
-    MwFont *__single m = font_mut(f);
-    if (!m || !m->ft_m) return 0;
-    if (ch < 256 && m->wcache[ch] >= 0) return m->wcache[ch];
+    if (!f || !f->ft_m || !f->cache) return 0;
+    if (ch < 256 && f->cache->wcache[ch] >= 0) return f->cache->wcache[ch];
     int adv = 0;
-    FT_Face face = m->ft_m;
-    if (face && ft_load_metrics(m, ch))
+    FT_Face face = f->ft_m;
+    if (face && ft_load_metrics(f, ch))
         adv = (int)ceil(face->glyph->metrics.horiAdvance / 64.0);
-    if (ch < 256) m->wcache[ch] = adv;
+    if (ch < 256) f->cache->wcache[ch] = adv;
     return adv;
  }
 
@@ -1585,10 +1614,9 @@ struct FT_FaceRec_ *_Nullable mw_font_ft_face(const MwFont *f)
 void mw_font_char_metrics(const MwFont *f, unsigned int ch,
                           int *width, int *lbearing, int *rbearing)
 {
-    MwFont *__single m = font_mut(f);
     int adv = 0, lb = 0, rb = 0;
-    FT_Face face = m ? m->ft_m : NULL;
-    if (face && m && ft_load_metrics(m, ch)) {
+    FT_Face face = f ? f->ft_m : NULL;
+    if (face && f && f->cache && ft_load_metrics(f, ch)) {
         double dadv = face->glyph->metrics.horiAdvance / 64.0;
         double bx   = face->glyph->metrics.horiBearingX / 64.0;
         double bw   = face->glyph->metrics.width / 64.0;
@@ -1596,7 +1624,7 @@ void mw_font_char_metrics(const MwFont *f, unsigned int ch,
         lb  = (int)floor(bx);
         rb  = (int)ceil(dadv - bx - bw);
     }
-    if (ch < 256 && m) m->wcache[ch] = adv;
+    if (ch < 256 && f && f->cache) f->cache->wcache[ch] = adv;
     if (width)    *width = adv;
     if (lbearing) *lbearing = lb;
     if (rbearing) *rbearing = rb;

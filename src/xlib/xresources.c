@@ -232,7 +232,9 @@ void mw_load_resources(Display *d)
         Atom ra = mw_intern_atom(d, "RESOURCE_MANAGER", False);
         const unsigned char *__bidi_indexable raw =
             buf ? mw_xlib_text_bytes(buf, len) : NULL;
-        mw_set_prop(d, mw_window(d, root), ra, XA_STRING, 8,
-                    raw, (unsigned long)len);
+        MwWindow *__single _Nullable root_win = mw_window(d, root);
+        if (root_win)
+            mw_set_prop(d, root_win, ra, XA_STRING, 8,
+                        raw, (unsigned long)len);
     }
 }

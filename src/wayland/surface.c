@@ -130,7 +130,7 @@ static void mw_toplevel_request_frame(MwToplevel *tl)
     if (!tl || tl->frame_cb || !tl->surface) return;
     tl->frame_cb = wl_surface_frame(tl->surface);
     if (tl->frame_cb)
-        wl_callback_add_listener(tl->frame_cb, &frame_listener, mw_wl_cb_data(tl));
+        wl_callback_add_listener(tl->frame_cb, &frame_listener, mw_wl_cb_data_toplevel(tl));
  }
 
 /* --------------------------------------------------------------- buffers */
@@ -192,7 +192,7 @@ static int buf_alloc(MwBuf *b, MwToplevel *tl, int idx,
     b->idx = idx;
     b->tl = tl;
     b->busy = false;
-    wl_buffer_add_listener(buf, &buffer_listener, mw_wl_cb_data(b));
+    wl_buffer_add_listener(buf, &buffer_listener, mw_wl_cb_data_buf(b));
     (void)scale;
     return 0;
 }
@@ -398,7 +398,7 @@ void mw_toplevel_create(MwWindow *win)
         win->tl = NULL;
         return;
     }
-    wl_surface_set_user_data(tl->surface, mw_wl_cb_data(win));
+    wl_surface_set_user_data(tl->surface, mw_wl_cb_data_window(win));
     tl->xdg_surface = xdg_wm_base_get_xdg_surface(dp->wm_base, tl->surface);
     if (!tl->xdg_surface) {
         wl_surface_destroy(tl->surface);
@@ -407,7 +407,7 @@ void mw_toplevel_create(MwWindow *win)
         return;
     }
     xdg_surface_add_listener(tl->xdg_surface, &xdg_surface_listener,
-                              mw_wl_cb_data(tl));
+                              mw_wl_cb_data_toplevel(tl));
 
     if (ptl) {
         tl->is_popup = true;
@@ -454,7 +454,7 @@ void mw_toplevel_create(MwWindow *win)
             return;
         }
         xdg_popup_add_listener(tl->xdg_popup, &popup_listener,
-                                mw_wl_cb_data(tl));
+                                mw_wl_cb_data_toplevel(tl));
         if (MW_TRACE())
             fprintf(stderr, "MW: popup for 0x%lx rel=(%d,%d) %dx%d anchored to 0x%lx\n",
                     win->id, relx, rely, w, h, ptl->id);
@@ -471,7 +471,7 @@ void mw_toplevel_create(MwWindow *win)
         return;
     }
     xdg_toplevel_add_listener(tl->xdg_toplevel, &toplevel_listener,
-                              mw_wl_cb_data(tl));
+                              mw_wl_cb_data_toplevel(tl));
 
     /* Report the application's identity to the compositor.  The WM_CLASS
      * instance (falling back to the class) becomes the Wayland app_id, and
@@ -577,7 +577,7 @@ void mw_toplevel_create(MwWindow *win)
                                                                       tl->xdg_toplevel);
         if (tl->deco) {
             zxdg_toplevel_decoration_v1_add_listener(
-                tl->deco, &mw_deco_listener, mw_wl_cb_data(tl));
+                tl->deco, &mw_deco_listener, mw_wl_cb_data_toplevel(tl));
             zxdg_toplevel_decoration_v1_set_mode(tl->deco,
                 tl->undecorated ? ZXDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE
                                 : ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE);

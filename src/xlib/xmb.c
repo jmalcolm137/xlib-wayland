@@ -14,8 +14,6 @@
 #include <langinfo.h>
 #include <wchar.h>
 
-struct _XOM { Display *_Unchecked _Nullable display; };
-struct _XOC { struct _XOM *_Unchecked _Nullable om; };
 
 /* Decode one UTF-8 scalar from [pos, len); invalid/truncated bytes advance
  * one byte and yield U+FFFD, matching the shared helper. */

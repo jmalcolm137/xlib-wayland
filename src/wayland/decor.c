@@ -44,7 +44,10 @@ static uint32_t motif_prop_word(const MwProp *p, size_t index)
 
 static bool mw_motif_decorations(Display *d, Window id, uint32_t *present)
 {
-    MwProp *p = mw_get_prop(d, mw_window(d, id),
+    MwWindow *__single _Nullable win = mw_window(d, id);
+    if (!win)
+        return false;
+    MwProp *p = mw_get_prop(d, win,
                             mw_intern_atom(d, "_MOTIF_WM_HINTS", False));
     if (!p || p->format != 32 || p->nitems < 3 || !p->data)
         return false;
@@ -75,7 +78,10 @@ bool mw_motif_undecorated(Display *d, Window id)
  * property is absent or says nothing about functions. */
 static bool mw_motif_functions(Display *d, Window id, uint32_t *present)
 {
-    MwProp *p = mw_get_prop(d, mw_window(d, id),
+    MwWindow *__single _Nullable win = mw_window(d, id);
+    if (!win)
+        return false;
+    MwProp *p = mw_get_prop(d, win,
                             mw_intern_atom(d, "_MOTIF_WM_HINTS", False));
     if (!p || p->format != 32 || p->nitems < 2 || !p->data)
         return false;

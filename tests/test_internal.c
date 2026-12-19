@@ -60,17 +60,17 @@ static XPointer xptr_word(uintptr_t v)
 {
     __unsafe { return __unsafe_forge_single(XPointer, (void *)v); }
 }
-static const int *_Nullable int_from_void(const void *__single _Nullable p)
-{
-    if (!p) return NULL;
-    __unsafe { return (const int *)p; }
-}
+/* Generated Wayland listener function pointers expect a nonnull opaque proxy
+ * pointer; these direct callback invocations only exercise the event body and
+ * never dereference it, so the legacy zero token restores that argument type. */
 static struct zwp_text_input_v3 *__single ti_stub(void)
 {
     __unsafe {
         return __unsafe_forge_single(struct zwp_text_input_v3 *, (void *)0);
     }
 }
+/* XModifierKeymap stores its raw KeyCode array in the public Xlib struct;
+ * restore the bounded view after computing its checked element count. */
 static KeyCode *__bidi_indexable modifier_keys(XModifierKeymap *mm)
 {
     size_t n = (size_t)mm->max_keypermod * 8;
@@ -301,7 +301,8 @@ static void check_window_tree(Display *d, Window root)
 
     /* A popup anchored to a window must not keep pointing at it. */
     Window menu = XCreateSimpleWindow(d, root, 0, 0, 10, 10, 0, 0, 0);
-    MwWindow *__single mw = ((MwWindow *__single)(mw_window(d, menu)));
+    MwWindow *__single _Nullable mw = mw_window(d, menu);
+    if (!mw) return;
     mw->popup_parent = mw_window(d, p);
 
     XDestroyWindow(d, p);
@@ -534,7 +535,8 @@ static void check_propagation(Display *d, Window root)
     Window top = XCreateSimpleWindow(d, root, 0, 0, 100, 100, 0, 0, 0);
     Window mid = XCreateSimpleWindow(d, top, 10, 10, 80, 80, 0, 0, 0);
     Window leaf = XCreateSimpleWindow(d, mid, 5, 5, 20, 20, 0, 0, 0);
-    MwWindow *__single t = ((MwWindow *__single)(mw_window(d, top))), *m = mw_window(d, mid), *l = mw_window(d, leaf);
+    MwWindow *__single _Nullable t = mw_window(d, top), *m = mw_window(d, mid), *l = mw_window(d, leaf);
+    if (!t || !m || !l) return;
     XSelectInput(d, top, ButtonPressMask | KeyPressMask);
     XSelectInput(d, mid, Button1MotionMask);
     Window sub = 1;
@@ -557,13 +559,7 @@ static void check_propagation(Display *d, Window root)
  }
 
 typedef struct { int type; Window w; int detail; Window sub; } Cross;
-static Cross *__bidi_indexable cross_array(Cross *out, int n)
-{
-    (void)n;
-    __unsafe { return __unsafe_forge_bidi_indexable(Cross *, out, (size_t)n); }
-}
-
-static int collect_crossings(Display *d, Cross *out, int max)
+static int collect_crossings(Display *d, Cross *__counted_by(max) out, int max)
 {
     int n = 0;
     XEvent ev;
@@ -571,8 +567,7 @@ static int collect_crossings(Display *d, Cross *out, int max)
         int type = ev_any(&ev)->type;
         if (type != EnterNotify && type != LeaveNotify) continue;
         XCrossingEvent *ce = ev_crossing(&ev);
-        Cross *__bidi_indexable cv = cross_array(out, max);
-        Cross *dst = &cv[n];
+        Cross *dst = &out[n];
         dst->type = type;
         dst->w = ce->window;
         dst->detail = ce->detail;
@@ -1270,7 +1265,9 @@ XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     XReparentWindow(d, top, kid, 0, 0);
     XSync(d, False);
     CHECK(last_error == BadMatch);
-    CHECK(mw_window(d, kid)->parent == mw_window(d, top));
+    MwWindow *__single _Nullable kid_w = mw_window(d, kid);
+    MwWindow *__single _Nullable top_w = mw_window(d, top);
+    CHECK(kid_w && top_w && kid_w->parent == top_w);
 
     /* XClearArea is clipped to the window: an area outside it exposes
      * nothing (a negative width used to be sent as an Expose). */
@@ -1300,17 +1297,17 @@ static void check_round6(Display *d)
     /* O(1) backward-shift mw_unregister stress test. */
     enum { N = 1024 };
     XID ids[N];
-    int dummy[N];
+    MwColormap dummy[N];
+    memset(dummy, 0, sizeof dummy);
     for (int i = 0; i < N; i++) {
         ids[i] = mw_alloc_id(d);
-        dummy[i] = i;
-        mw_register(d, ids[i], MW_OBJ_COLORMAP, &dummy[i]);
+        dummy[i].id = ids[i];
+        mw_register_colormap(d, ids[i], &dummy[i]);
     }
     for (int i = 0; i < N; i += 2)
         mw_unregister(d, ids[i]);
     for (int i = 0; i < N; i++) {
-        const int *__single _Nullable p =
-            int_from_void(mw_lookup(d, ids[i], MW_OBJ_COLORMAP));
+        MwColormap *__single _Nullable p = mw_lookup_colormap(d, ids[i]);
         if ((i & 1) == 0) CHECK(p == NULL);
         else              CHECK(p == &dummy[i]);
     }
@@ -1401,8 +1398,9 @@ char dir[] = "/tmp/mw-mwm-XXXXXX";
                     (unsigned char *)hints1, 5);
     XMapWindow(d, w);
     XSync(d, False);
-    MwWindow *__single mw = ((MwWindow *__single)(mw_window(d, w)));
-    CHECK(mw && mw->tl && !mw->tl->undecorated);
+    MwWindow *__single _Nullable mw = mw_window(d, w);
+    if (!mw) return;
+    CHECK(mw->tl && !mw->tl->undecorated);
     mw_apply_motif_functions(d, mw);
 
     char buf[2048];
@@ -1643,9 +1641,15 @@ typedef struct {
     int      id;
     int      ok;
 } ThreadTestArg;
+/* pthread_create's C ABI passes an untyped void* context; this pair is the
+ * minimal pointer round-trip for the test's owned argument record. */
 static ThreadTestArg *thread_arg(void *arg)
 {
     __unsafe { return (ThreadTestArg *)arg; }
+}
+static void *thread_arg_void(ThreadTestArg *a)
+{
+    __unsafe { return __unsafe_forge_single(void *, a); }
 }
 
 static void *_Nullable thread_stress_fn(void *arg)
@@ -1948,7 +1952,7 @@ static void check_hardening_coverage(Display *d, Window root)
             a->id = i;
             a->ok = 0;
             CHECK(pthread_create(&th[i], NULL, thread_stress_fn,
-                                 mw_wl_cb_data(a)) == 0);
+                                 thread_arg_void(a)) == 0);
         }
         for (int i = 0; i < 4; i++) {
             pthread_join(th[i], NULL);

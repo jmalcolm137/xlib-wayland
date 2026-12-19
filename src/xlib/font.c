@@ -11,7 +11,7 @@
 static bool fill_font_struct(Display *d, MwXFont *xf, XFontStruct *fs);
 
 /* Object-table GC lookup is type-erased through void *. */
-static struct _XGC *font_gc_for_id(Display *d, XID id)
+static struct _XGC *_Nullable font_gc_for_id(Display *d, XID id)
 {
     return mw_lookup_gc(d, id);
 }
@@ -50,7 +50,7 @@ static MwXFont *_Nullable load_xfont(Display *d,
         free(xf); free(fs); mw_font_destroy(rf); return NULL;
     }
     xf->fs = fs;
-    mw_register(d, xf->id, MW_OBJ_FONT, xf);
+    mw_register_font(d, xf->id, xf);
     return xf;
 }
 
@@ -173,7 +173,7 @@ XFontStruct *_Nullable XQueryFont(Display *d, XID font_ID)
     /* As on a real server, a GContext (XGContextFromGC) names the GC's
      * font. */
     if (!xf) {
-        struct _XGC *__single gc = font_gc_for_id(d, font_ID);
+        struct _XGC *__single _Nullable gc = font_gc_for_id(d, font_ID);
         if (gc) xf = gc->xfont;
     }
     return xf ? xf->fs : NULL;
@@ -653,7 +653,7 @@ static XFontStruct *_Nullable font_struct_for_id(Display *d, XID font_ID)
 {
     MwXFont *__single xf = ((MwXFont *__single)(mw_font(d, font_ID)));
     if (!xf) {
-        struct _XGC *__single gc = font_gc_for_id(d, font_ID);
+        struct _XGC *__single _Nullable gc = font_gc_for_id(d, font_ID);
         if (gc) xf = gc->xfont;
     }
     return xf ? xf->fs : NULL;

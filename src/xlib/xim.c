@@ -55,88 +55,21 @@ typedef struct { char *__null_terminated _Nullable name; long value; } MwArg;
 /* XIM attribute names are string literals, not pointer identities. */
 #define KEYEQ(a, b) (strcmp((a), (b)) == 0)
 
-struct _XIC;
-
-struct _XIM {
-    Display     *_Nullable display;
-    XIMCallback *_Nullable destroy_cb;   /* from XSetIMValues(XNDestroyCallback) */
-    struct _XIC *_Nullable ics;          /* the IM's input contexts (XCloseIM frees them) */
-};
-
-struct _XIC {
-    struct _XIM *_Nullable im;
-    Window       client;
-    Window       focus;
-    XIMStyle     input_style;
-
-    /* Preedit/status callbacks the client registered (borrowed). */
-    XIMCallback *_Nullable preedit_start, *_Nullable preedit_done, *_Nullable preedit_draw, *_Nullable preedit_caret;
-    XIMCallback *_Nullable status_start, *_Nullable status_done, *_Nullable status_draw;
-    XIMCallback *_Nullable string_conversion;
-
-    /* Over-the-spot attributes. */
-    XPoint        spot;
-    bool          have_spot;
-    XFontSet      _Nullable preedit_font, status_font;
-    unsigned long preedit_fg, preedit_bg;
-    unsigned long status_fg, status_bg;
-    bool          have_preedit_fg, have_preedit_bg;
-    bool          have_status_fg, have_status_bg;
-    int           line_space;
-    XRectangle    preedit_area, status_area;
-    bool          have_preedit_area, have_status_area;
-    XIMResetState reset_state;
-    XIMPreeditState preedit_state;
-
-    /* Current preedit, UTF-8. */
-    char         *__null_terminated _Nullable preedit;
-    int           preedit_len;      /* bytes */
-    int           preedit_chars;    /* code points */
-    int           preedit_cursor;   /* code points */
-    bool          preedit_active;
-
-    /* Committed-but-unread text (FIFO). */
-    char         *__null_terminated _Nullable *__bidi_indexable _Nullable commits;
-    int           ncommits, commit_cap;
-
-    /* text_input_v3 events are double-buffered: they take effect together
-     * at `done`, in the order delete-surrounding, commit, preedit. */
-    struct {
-        bool      preedit_set;
-        char     *__null_terminated _Nullable preedit;
-        int32_t   cbegin, cend;
-        char     *__null_terminated _Nullable commit;
-        uint32_t  before, after;        /* bytes */
-    } pend;
-
-    /* The tail of the text committed so far (UTF-8): what the IM's byte
-     * counts in delete_surrounding_text most likely refer to. */
-    char          history[256];
-    int           history_len;
-
-    MwToplevel   *_Nullable tl;               /* toplevel the IC lives in, if known */
-    struct _XIC  *_Nullable next_ic;          /* in im->ics */
-};
 
 /* Wayland protocol listener registration takes type-erased callback data. */
 
-/* Display's active text-input IC lives in a type-erased uintptr_t slot in the
- * private display struct (kept integer so the opaque _XIC type stays local to
- * this translation unit); recover the xim.c-owned IC pointer here. */
+/* Display's active text-input IC is stored as a typed private pointer in the
+ * display struct (the struct _XIC definition stays local to xim.c). */
 static struct _XIC *_Nullable xim_display_ic(Display *d)
 {
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
-    if (!dp->text_input_ic) return NULL;
-    __unsafe {
-        return __unsafe_forge_single(struct _XIC *,
-            (void *)dp->text_input_ic);
-    }
+    return dp->text_input_ic;
 }
 
 static void xim_set_display_ic(Display *d, struct _XIC *_Nullable ic)
 {
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
-    dp->text_input_ic = (uintptr_t)ic;
+    dp->text_input_ic = ic;
 }
 
 /* XIM attributes are passed through libX11's legacy variadic C ABI and
