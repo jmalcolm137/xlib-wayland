@@ -111,12 +111,14 @@ will need a span/array type first so lengths travel with the pointers.
 `scripts/check-unsafe.sh` is the CI ratchet: per-file counts of the bare
 `__unsafe` token are checked against `scripts/unsafe-baseline.txt` in the lint
 job, so new escapes fail the build.  Counts can only go down, with an explicit
-baseline update in the commit that removes them.  The same script also fences
-uses of the shared audited escape macros (`MW_UNSAFE_EXPR`, `MW_UNSAFE_VOID`,
-`MW_AT`, `MW_FORGE_PTR`, the `MW_WL_*` list/array helpers, `MW_ADD_LISTENER`,
-`mw_memcpy`, and the `HC_WL_*`/`HC_DATA`/`HC_FORGE_PTR`/`HC_AT` Wayland
-wrappers) against `scripts/unsafe-macro-baseline.txt`; new macro uses fail the
-lint job, and the macro baseline update refuses any increase.
+baseline update in the commit that removes them.  The same script also
+discovers every macro whose replacement contains `__unsafe` or an
+`__unsafe_forge_*` builtin, directly or through another such macro—including
+`MW_UNSAFE_EXPR`, `MW_AT`, `MW_FORGE_PTR`, the `MW_WL_*`/`HC_WL_*` wrappers,
+and local aliases such as `RES_AT`, `RENDER_FORGE`, `XRM_CHAR` or
+`wl_list_for_each`—and fences per-file use counts against
+`scripts/unsafe-macro-baseline.txt`.  New macro uses fail the lint job, and
+the macro baseline update refuses any increase.
 
 The ratchet has since moved from 2,703 to 2,542 bare `__unsafe` occurrences.
 Fully checked files now include `geometry.c`, `mw_parse.h`, `xinerama.c`

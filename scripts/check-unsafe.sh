@@ -3,11 +3,15 @@
 #
 # Check two per-file baselines:
 #   scripts/unsafe-baseline.txt        bare __unsafe annotation/block tokens
-#   scripts/unsafe-macro-baseline.txt  uses of the audited escape macros
+#   scripts/unsafe-macro-baseline.txt  uses of macros that expand to __unsafe
+#                                      or the __unsafe_forge_* builtins
 #
-# The migration may reduce counts, but new escapes or new uses of the shared
-# escape macros are not allowed.  Regenerate a baseline explicitly when a
-# change only removes escapes:
+# The macro list is derived from the tree: every macro whose replacement
+# contains __unsafe / __unsafe_forge_* directly or through another such macro
+# (for example MW_AT, RES_AT, RENDER_FORGE, HC_WL_EXPR or wl_list_for_each)
+# counts at every use.  New macros that simply hide an unsafe invocation are
+# therefore caught too.  Regenerate a baseline only when a change removes
+# escapes:
 #
 #   MW_UPDATE_UNSAFE_BASELINE=1 scripts/check-unsafe.sh
 #   MW_UPDATE_UNSAFE_MACRO_BASELINE=1 scripts/check-unsafe.sh
@@ -29,10 +33,6 @@ sources() {
         \( -name '*.c' -o -name '*.h' \) | LC_ALL=C sort
 }
 
-# Macros that expand into the shared __unsafe block or forge raw pointers.
-# Keep this list in sync with the escape wrappers in mw_safe.h and hc.h.
-macro_re='\b(MW_UNSAFE_EXPR_IMPL|MW_UNSAFE_EXPR|MW_UNSAFE_VOID|MW_AT|MW_FORGE_PTR|MW_WL_CONTAINER_OF|MW_WL_LIST_FOR_EACH_SAFE|MW_WL_LIST_FOR_EACH|MW_WL_ARRAY_PTR|MW_WL_ARRAY_FOR_EACH|MW_ADD_LISTENER|mw_memcpy|HC_WL_EXPR|HC_WL_VOID|HC_DATA|HC_FORGE_PTR|HC_AT)\b'
-
 while IFS= read -r file; do
     count="$(grep -oE '\b__unsafe\b' "$file" 2>/dev/null | wc -l || true)"
     if [ "$count" -gt 0 ]; then
@@ -40,12 +40,113 @@ while IFS= read -r file; do
     fi
 done < <(sources) | LC_ALL=C sort -k2 > "$current"
 
-while IFS= read -r file; do
-    count="$(grep -oE "$macro_re" "$file" 2>/dev/null | wc -l || true)"
-    if [ "$count" -gt 0 ]; then
-        printf '%4d %s\n' "$count" "${file#"$ROOT/"}"
-    fi
-done < <(sources) | LC_ALL=C sort -k2 > "$current_macros"
+# Discover every macro that expands to __unsafe or an __unsafe_forge_* builtin,
+# directly or transitively, then count its uses in scanned sources.
+python3 - "$ROOT" "$current_macros" <<'PY'
+import pathlib
+import re
+import sys
+
+root = pathlib.Path(sys.argv[1])
+output = pathlib.Path(sys.argv[2])
+scan_dirs = [root / name for name in ("src", "tools", "tests")]
+definition_dirs = scan_dirs + [root / "vendor"]
+
+define_re = re.compile(r"^\s*#\s*define\s+([A-Za-z_][A-Za-z0-9_]*)")
+identifier_re = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+escape_markers = {
+    "__unsafe",
+    "__unsafe_forge_single",
+    "__unsafe_forge_null_terminated",
+}
+
+
+def source_files(dirs):
+    files = []
+    for base in dirs:
+        if base.is_dir():
+            files.extend(
+                path
+                for path in base.rglob("*")
+                if path.is_file() and path.suffix in (".c", ".h")
+            )
+    return sorted(files, key=lambda path: path.relative_to(root).as_posix())
+
+
+def logical_lines(text):
+    lines = text.splitlines()
+    index = 0
+    while index < len(lines):
+        line = lines[index]
+        while line.endswith("\\") and index + 1 < len(lines):
+            index += 1
+            line = line[:-1] + " " + lines[index]
+        yield line
+        index += 1
+
+
+def macro_body(line, name_end):
+    rest = line[name_end:]
+    if not rest.startswith("("):
+        return rest
+    depth = 0
+    for index, char in enumerate(rest):
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            if depth == 0:
+                return rest[index + 1 :]
+    return ""
+
+
+macro_bodies = {}
+for path in source_files(definition_dirs):
+    try:
+        text = path.read_text(errors="replace")
+    except OSError:
+        continue
+    for line in logical_lines(text):
+        match = define_re.match(line)
+        if not match:
+            continue
+        name = match.group(1)
+        body = macro_body(line, match.end())
+        macro_bodies.setdefault(name, set()).update(identifier_re.findall(body))
+
+unsafe_macros = {
+    name
+    for name, body in macro_bodies.items()
+    if name not in escape_markers and body & escape_markers
+}
+changed = True
+while changed:
+    changed = False
+    for name, body in macro_bodies.items():
+        if name in escape_markers or name in unsafe_macros:
+            continue
+        if body & unsafe_macros:
+            unsafe_macros.add(name)
+            changed = True
+
+rows = []
+for path in source_files(scan_dirs):
+    try:
+        text = path.read_text(errors="replace")
+    except OSError:
+        continue
+    count = sum(
+        1 for token in identifier_re.findall(text) if token in unsafe_macros
+    )
+    if count:
+        rows.append((path.relative_to(root).as_posix(), count))
+
+rows.sort(key=lambda row: row[0])
+output.write_text(
+    "".join(f"{count:4d} {name}\n" for name, count in rows),
+    encoding="utf-8",
+)
+PY
 
 updated=0
 if [ -n "${MW_UPDATE_UNSAFE_BASELINE:-}" ]; then
@@ -68,7 +169,7 @@ if [ -n "${MW_UPDATE_UNSAFE_MACRO_BASELINE:-}" ]; then
     fi
     cp "$current_macros" "$macro_baseline"
     total="$(awk '{sum += $1} END {print sum + 0}' "$macro_baseline")"
-    echo "updated scripts/unsafe-macro-baseline.txt ($total audited macro uses)"
+    echo "updated scripts/unsafe-macro-baseline.txt ($total unsafe-macro uses)"
     updated=1
 fi
 if [ "$updated" -eq 1 ]; then
@@ -92,9 +193,9 @@ if [ ! -f "$macro_baseline" ]; then
     status=1
 elif diff -u "$macro_baseline" "$current_macros"; then
     total="$(awk '{sum += $1} END {print sum + 0}' "$current_macros")"
-    echo "Audited escape-macro uses match baseline ($total uses)"
+    echo "Unsafe-macro uses match baseline ($total uses)"
 else
-    echo "Audited escape-macro uses changed; new uses of the restricted macros are not allowed." >&2
+    echo "Unsafe-macro uses changed; new uses of macros hiding __unsafe are not allowed." >&2
     status=1
 fi
 
