@@ -323,7 +323,7 @@ MwWindow *_Nullable mw_create_window(Display *d, Window parent, int x, int y, in
             ce.window = win->id; ce.x = x; ce.y = y;
             ce.width = w; ce.height = h; ce.border_width = border_width;
             ce.override_redirect = win->override_redirect;
-            mw_put_event(d, MW_FORGE_PTR(XEvent *, &ce));
+            mw_put_event(d, mw_event_from_member(&ce));
         }
     }
     return win;
@@ -433,7 +433,7 @@ static void destroy_tree(Display *d, MwWindow *win, bool top)
                 memset(&fe, 0, sizeof fe);
                 fe.type = FocusOut; fe.display = d; fe.window = win->id;
                 fe.mode = NotifyNormal; fe.detail = NotifyNonlinear;
-                mw_put_event(d, MW_FORGE_PTR(XEvent *, &fe));
+                mw_put_event(d, mw_event_from_member(&fe));
             }
             dp->kbd_focus      = NULL;
         }
@@ -462,14 +462,14 @@ static void destroy_tree(Display *d, MwWindow *win, bool top)
         memset(&de, 0, sizeof de);
         de.type = DestroyNotify; de.display = d; de.event = par->id;
         de.window = win->id;
-        mw_put_event(d, MW_FORGE_PTR(XEvent *, &de));
+        mw_put_event(d, mw_event_from_member(&de));
     }
     if (win->event_mask & StructureNotifyMask) {
         XDestroyWindowEvent de;
         memset(&de, 0, sizeof de);
         de.type = DestroyNotify; de.display = d; de.event = win->id;
         de.window = win->id;
-        mw_put_event(d, MW_FORGE_PTR(XEvent *, &de));
+        mw_put_event(d, mw_event_from_member(&de));
     }
 
     unlink_child(win);
@@ -495,7 +495,7 @@ static void focus_event(Display *d, MwWindow *w, int type)
     memset(&fe, 0, sizeof fe);
     fe.type = type; fe.display = d; fe.window = w->id;
     fe.mode = NotifyNormal; fe.detail = NotifyNonlinear;
-    mw_put_event(d, MW_FORGE_PTR(XEvent *, &fe));
+    mw_put_event(d, mw_event_from_member(&fe));
  }
 
 void mw_set_focus(Display *d, MwWindow *win)
@@ -632,14 +632,14 @@ if (!win || win->mapped) return;
         memset(&me, 0, sizeof me);
         me.type = MapNotify; me.display = d; me.event = win->parent->id;
         me.window = win->id; me.override_redirect = win->override_redirect;
-        mw_put_event(d, MW_FORGE_PTR(XEvent *, &me));
+        mw_put_event(d, mw_event_from_member(&me));
     }
     if (win->event_mask & StructureNotifyMask) {
         XMapEvent me;
         memset(&me, 0, sizeof me);
         me.type = MapNotify; me.display = d; me.event = win->id; me.window = win->id;
         me.override_redirect = win->override_redirect;
-        mw_put_event(d, MW_FORGE_PTR(XEvent *, &me));
+        mw_put_event(d, mw_event_from_member(&me));
     }
     /* A window manager focuses a newly mapped toplevel.  Mirror that here,
      * after the MapNotify (GTK ignores a FocusIn for a not-yet-mapped window),
@@ -715,7 +715,7 @@ void mw_unmap_window(Display *d, MwWindow *win)
             memset(&ue, 0, sizeof ue);
             ue.type = UnmapNotify; ue.display = d; ue.event = win->parent->id;
             ue.window = win->id; ue.from_configure = False;
-            mw_put_event(d, MW_FORGE_PTR(XEvent *, &ue));
+            mw_put_event(d, mw_event_from_member(&ue));
         }
         mw_window_damage_rect(win->parent, win->x - win->border_width,
                               win->y - win->border_width,
@@ -736,7 +736,7 @@ void mw_unmap_window(Display *d, MwWindow *win)
         XUnmapEvent ue;
         memset(&ue, 0, sizeof ue);
         ue.type = UnmapNotify; ue.display = d; ue.event = win->id; ue.window = win->id;
-        mw_put_event(d, MW_FORGE_PTR(XEvent *, &ue));
+        mw_put_event(d, mw_event_from_member(&ue));
     }
  }
 
@@ -753,7 +753,7 @@ void mw_window_expose(MwWindow *win, int x, int y, int w, int h)
         memset(&ee, 0, sizeof ee);
         ee.type = Expose; ee.display = d; ee.window = win->id;
         ee.x = x; ee.y = y; ee.width = w; ee.height = h; ee.count = 0;
-        mw_put_event(d, MW_FORGE_PTR(XEvent *, &ee));
+        mw_put_event(d, mw_event_from_member(&ee));
     }
  }
 
@@ -1207,21 +1207,21 @@ MwWindow *__single win = ((MwWindow *__single)(mw_window(d, w)));
         re.type = ReparentNotify; re.display = d; re.event = win->id;
         re.window = win->id; re.parent = par->id; re.x = x; re.y = y;
         re.override_redirect = win->override_redirect;
-        mw_put_event(d, MW_FORGE_PTR(XEvent *, &re));
+        mw_put_event(d, mw_event_from_member(&re));
     }
     if (old && old != par && (old->event_mask & SubstructureNotifyMask)) {
         memset(&re, 0, sizeof re);
         re.type = ReparentNotify; re.display = d; re.event = old->id;
         re.window = win->id; re.parent = par->id; re.x = x; re.y = y;
         re.override_redirect = win->override_redirect;
-        mw_put_event(d, MW_FORGE_PTR(XEvent *, &re));
+        mw_put_event(d, mw_event_from_member(&re));
     }
     if (par->event_mask & SubstructureNotifyMask) {
         memset(&re, 0, sizeof re);
         re.type = ReparentNotify; re.display = d; re.event = par->id;
         re.window = win->id; re.parent = par->id; re.x = x; re.y = y;
         re.override_redirect = win->override_redirect;
-        mw_put_event(d, MW_FORGE_PTR(XEvent *, &re));
+        mw_put_event(d, mw_event_from_member(&re));
     }
 
     dispatch_configure_notify(d, win);

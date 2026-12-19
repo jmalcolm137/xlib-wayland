@@ -18,7 +18,7 @@ static void sel_post_clear(Display *d, Window old, Atom selection,
     ce.window = old;
     ce.selection = selection;
     ce.time = time;
-    mw_put_event(d, MW_FORGE_PTR(XEvent *, &ce));
+    mw_put_event(d, mw_event_from_member(&ce));
 }
 
 static void sel_post_notify(Display *d, Atom selection, Atom target,
@@ -33,7 +33,7 @@ static void sel_post_notify(Display *d, Atom selection, Atom target,
     se.target = target;
     se.property = None;
     se.time = time;
-    mw_put_event(d, MW_FORGE_PTR(XEvent *, &se));
+    mw_put_event(d, mw_event_from_member(&se));
 }
 
 static void sel_post_request(Display *d, Window owner,
@@ -50,7 +50,7 @@ static void sel_post_request(Display *d, Window owner,
     re.target = target;
     re.property = property == None ? target : property;
     re.time = time;
-    mw_put_event(d, MW_FORGE_PTR(XEvent *, &re));
+    mw_put_event(d, mw_event_from_member(&re));
 }
 
 void mw_init_selection(Display *d)

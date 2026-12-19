@@ -20,9 +20,9 @@ static _Atomic(XIOErrorHandler) g_io_handler;
 
 /* XEvent is an untagged union; these accessors view the common header arm
  * through the audited union conversion so callsites stay checked. */
-static int ev_type(const XEvent *e) { return MW_FORGE_PTR(const XAnyEvent *, e)->type; }
-static Window ev_window(const XEvent *e) { return MW_FORGE_PTR(const XAnyEvent *, e)->window; }
-static int ev_send_event(const XEvent *e) { return MW_FORGE_PTR(const XAnyEvent *, e)->send_event; }
+static int ev_type(const XEvent *e) { return mw_event_any_const(e)->type; }
+static Window ev_window(const XEvent *e) { return mw_event_any_const(e)->window; }
+static int ev_send_event(const XEvent *e) { return mw_event_any_const(e)->send_event; }
 
 void mw_set_error_handler(XErrorHandler h)
 {
@@ -225,7 +225,7 @@ static void queue_take(XDisplayImpl *dp, int i, XEvent *out)
         dp->cookie_unclaimed = NULL;
     }
     *out = *queue_at(dp, i);
-    XGenericEventCookie *oc = MW_FORGE_PTR(XGenericEventCookie *, out);
+    XGenericEventCookie *oc = mw_event_cookie(out);
     if (out->type == GenericEvent && oc->data)
         dp->cookie_unclaimed = oc->data;
     for (int j = i; j > 0; j--)
@@ -240,9 +240,9 @@ static void queue_take(XDisplayImpl *dp, int i, XEvent *out)
 void mw_put_event(Display *d, XEvent *ev)
 {
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
-    XAnyEvent *ev_any = MW_FORGE_PTR(XAnyEvent *, ev);
-    XSelectionEvent *ev_sel = MW_FORGE_PTR(XSelectionEvent *, ev);
-    XPropertyEvent *ev_prop = MW_FORGE_PTR(XPropertyEvent *, ev);
+    XAnyEvent *ev_any = mw_event_any(ev);
+    XSelectionEvent *ev_sel = mw_event_selection(ev);
+    XPropertyEvent *ev_prop = mw_event_property(ev);
     /* A SelectionNotify for our hidden clipboard window belongs to an
      * in-flight X->Wayland transfer; completing it consumes the event. */
     if (ev_any->type == SelectionNotify && mw_xdnd_notify(d, ev_sel))
@@ -283,7 +283,7 @@ void mw_put_event(Display *d, XEvent *ev)
     size_t evsz = mw_event_size(ev_any->type);
     for (size_t i = 0; i < evsz; i++)
         *MW_AT(unsigned char, &tmp, i) = *MW_AT(const unsigned char, ev, i);
-    XAnyEvent *tany = MW_FORGE_PTR(XAnyEvent *, &tmp);
+    XAnyEvent *tany = mw_event_any(&tmp);
     tany->display = d;
     /* Serials must increase monotonically: clients compare them.  In
      * particular libXt only believes a SelectionClear (and so stops treating
@@ -304,14 +304,14 @@ void mw_put_event(Display *d, XEvent *ev)
         for (int i = 0; i < dp->qcount; i++) {
             XEvent *q = MW_AT(XEvent, dp->queue,
                               (size_t)((dp->qhead + i) % dp->qcap));
-            XAnyEvent *qany = MW_FORGE_PTR(XAnyEvent *, q);
+            XAnyEvent *qany = mw_event_any(q);
             if (qany->type != tany->type || qany->send_event)
                 continue;
             if (tany->type == ConfigureNotify) {
                 /* xany.window is the *event* window; a parent's
                  * SubstructureNotify copy of the same change is separate. */
-                XConfigureEvent *qc = MW_FORGE_PTR(XConfigureEvent *, q);
-                XConfigureEvent *tc = MW_FORGE_PTR(XConfigureEvent *, &tmp);
+                XConfigureEvent *qc = mw_event_configure(q);
+                XConfigureEvent *tc = mw_event_configure(&tmp);
                 if (qc->event != tc->event ||
                     qc->window != tc->window)
                     continue;
@@ -319,10 +319,10 @@ void mw_put_event(Display *d, XEvent *ev)
                  * take the latest geometry. */
                 unsigned long serial = qc->serial;
                 *q = tmp;
-                MW_FORGE_PTR(XConfigureEvent *, q)->serial = serial;
+                mw_event_configure(q)->serial = serial;
             } else {
-                XExposeEvent *qe = MW_FORGE_PTR(XExposeEvent *, q);
-                XExposeEvent *te = MW_FORGE_PTR(XExposeEvent *, &tmp);
+                XExposeEvent *qe = mw_event_expose(q);
+                XExposeEvent *te = mw_event_expose(&tmp);
                 if (qe->window != te->window) continue;
                 /* Grow to the bounding box of both areas, and make it the
                  * last of its series so a client waiting for count == 0
@@ -477,12 +477,12 @@ int XPutBackEvent(Display *d, XEvent *event)
     /* Cookie data the client never claimed goes back to the queue (taking
      * the event again re-arms it); claimed data is the client's to free, so
      * the queued copy must not carry the pointer or it is freed twice. */
-    XGenericEventCookie *evc = MW_FORGE_PTR(XGenericEventCookie *, event);
+    XGenericEventCookie *evc = mw_event_cookie(event);
     if (event->type == GenericEvent && evc->data) {
         if (evc->data == dp->cookie_unclaimed)
             dp->cookie_unclaimed = NULL;
         else
-            MW_FORGE_PTR(XGenericEventCookie *, slot)->data = NULL;
+            mw_event_cookie(slot)->data = NULL;
     }
     dp->qhead = idx;
     dp->qcount++;
@@ -538,7 +538,7 @@ if (mask == 0) return false;          /* libX11: an empty mask matches nothing *
         [PropertyNotify]    = PropertyChangeMask,
         [ColormapNotify]    = ColormapChangeMask,
     };
-    const XAnyEvent *any = MW_FORGE_PTR(const XAnyEvent *, e);
+    const XAnyEvent *any = mw_event_any_const(e);
     long m = (any->type > 0 && any->type < LASTEvent)
                  ? *MW_AT(const long, tbl, any->type) : 0;
     if (!(m & mask)) return false;
@@ -550,7 +550,7 @@ if (mask == 0) return false;          /* libX11: an empty mask matches nothing *
         const long all_buttons = Button1MotionMask | Button2MotionMask |
                                  Button3MotionMask | Button4MotionMask |
                                  Button5MotionMask;
-        const XMotionEvent *me = MW_FORGE_PTR(const XMotionEvent *, e);
+        const XMotionEvent *me = mw_event_motion_const(e);
         if (!(mask & all_pointers) && !(mask & all_buttons & me->state))
             return false;
     }
@@ -742,7 +742,7 @@ int XSendEvent(Display *d, Window w, Bool propagate, long event_mask, XEvent *ev
 {
     /* The caller's event is not ours to modify (send_event is set on the
      * copy that is delivered). */
-    unsigned int etype = MW_FORGE_PTR(const XAnyEvent *, event_in)->type & 0x7f;
+    unsigned int etype = mw_event_any_const(event_in)->type & 0x7f;
     XEvent copy;
     memset(&copy, 0, sizeof copy);
     /* Callers pass the specific event structure, smaller than an XEvent;
@@ -753,7 +753,7 @@ int XSendEvent(Display *d, Window w, Bool propagate, long event_mask, XEvent *ev
     /* A cookie's data pointer is the sender's memory; the queue would free
      * it once the event is taken. */
     if (etype == GenericEvent)
-        MW_FORGE_PTR(XGenericEventCookie *, &copy)->data = NULL;
+        mw_event_cookie(&copy)->data = NULL;
     XEvent *event = &copy;
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     /* PointerWindow and InputFocus name the window under the pointer and
@@ -774,7 +774,7 @@ int XSendEvent(Display *d, Window w, Bool propagate, long event_mask, XEvent *ev
     if (MW_TRACE())
         fprintf(stderr, "MW: XSendEvent win=0x%lx prop=%d mask=0x%lx type=%d win_valid=%d\n",
                 (unsigned long)w, propagate, event_mask,
-                MW_FORGE_PTR(const XAnyEvent *, &copy)->type, win != NULL);
+                mw_event_any_const(&copy)->type, win != NULL);
     if (!win) return 0;
     /* A window the DnD bridge created stands in for a client in another
      * process, so an event addressed to it has left this process: do not loop
@@ -788,7 +788,7 @@ int XSendEvent(Display *d, Window w, Bool propagate, long event_mask, XEvent *ev
      * comes here; consume it rather than looping it back. */
     if (mw_xdnd_owns_window(d, w)) {
         if (etype == ClientMessage)
-            mw_xdnd_client_message(d, MW_FORGE_PTR(XClientMessageEvent *, event));
+            mw_xdnd_client_message(d, mw_event_client(event));
         return 1;
     }
     /* A client asking the window manager to change a window state sends an
@@ -796,21 +796,21 @@ int XSendEvent(Display *d, Window w, Bool propagate, long event_mask, XEvent *ev
      * window manager, so consume it and act on it rather than handing it
      * back to the client. */
     if (etype == ClientMessage && w == MWSCR(d)->root &&
-        MW_FORGE_PTR(XClientMessageEvent *, event)->message_type ==
+        mw_event_client(event)->message_type ==
             mw_intern_atom(d, "_NET_WM_STATE", True)) {
-        mw_wm_net_wm_state(d, MW_FORGE_PTR(XClientMessageEvent *, event));
+        mw_wm_net_wm_state(d, mw_event_client(event));
         return 1;
     }
     /* Likewise _NET_WM_MOVERESIZE: a client-side-decorated window asks us to
      * start an interactive move/resize (this is how a Firefox title-bar drag
      * reaches the compositor). */
     if (etype == ClientMessage && w == MWSCR(d)->root &&
-        MW_FORGE_PTR(XClientMessageEvent *, event)->message_type ==
+        mw_event_client(event)->message_type ==
             mw_intern_atom(d, "_NET_WM_MOVERESIZE", True)) {
-        mw_wm_moveresize(d, MW_FORGE_PTR(XClientMessageEvent *, event));
+        mw_wm_moveresize(d, mw_event_client(event));
         return 1;
     }
-    XAnyEvent *any = MW_FORGE_PTR(XAnyEvent *, event);
+    XAnyEvent *any = mw_event_any(event);
     any->send_event = True;
     any->display = d;
     (void)propagate; (void)event_mask;
@@ -845,7 +845,7 @@ void mw_send_configure_notify_to(Display *d, MwWindow *win, Window event)
     ce.above = None;
     ce.override_redirect = win->override_redirect;
     ce.serial = MWD(d)->serial++;
-    mw_put_event(d, MW_FORGE_PTR(XEvent *, &ce));
+    mw_put_event(d, mw_event_from_member(&ce));
  }
 
 void mw_send_configure_notify(Display *d, MwWindow *win)
@@ -872,5 +872,5 @@ void mw_send_client_message(Display *d, MwWindow *win, Atom type,
     cm.data.l[3] = d3;
     cm.data.l[4] = d4;
     cm.serial = MWD(d)->serial++;
-    mw_put_event(d, MW_FORGE_PTR(XEvent *, &cm));
+    mw_put_event(d, mw_event_from_member(&cm));
  }

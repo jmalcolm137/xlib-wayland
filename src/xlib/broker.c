@@ -516,7 +516,7 @@ static void xfer_next(Display *d)
         se.target = r->target;
         se.property = None;
         se.time = r->time;
-        mw_put_event(d, MW_FORGE_PTR(XEvent *, &se));
+        mw_put_event(d, mw_event_from_member(&se));
         free(r);
     }
 }

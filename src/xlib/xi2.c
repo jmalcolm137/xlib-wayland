@@ -595,7 +595,7 @@ void mw_xi2_event(Display *d, Window win, int evtype, int detail,
 
     XEvent xev;
     memset(&xev, 0, sizeof xev);
-    XGenericEventCookie *__single c = MW_FORGE_PTR(XGenericEventCookie *, &xev);
+    XGenericEventCookie *__single c = mw_event_cookie(&xev);
     c->type = GenericEvent;
     c->extension = MW_XI_OPCODE;
     c->evtype = evtype;
@@ -652,7 +652,7 @@ void mw_xi2_crossing(Display *d, Window win, int evtype, int mode, int detail,
 
     XEvent xev;
     memset(&xev, 0, sizeof xev);
-    XGenericEventCookie *__single c = MW_FORGE_PTR(XGenericEventCookie *, &xev);
+    XGenericEventCookie *__single c = mw_event_cookie(&xev);
     c->type = GenericEvent;
     c->extension = MW_XI_OPCODE;
     c->evtype = evtype;

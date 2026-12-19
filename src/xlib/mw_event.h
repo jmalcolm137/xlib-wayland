@@ -1,0 +1,103 @@
+/* mw_event.h — audited XEvent member views.
+ *
+ * Real Xorg libX11 defines XEvent as an untagged public union.  Safe C cannot
+ * prove which union member is live, so taking the address of a member from an
+ * XEvent storage object requires a cast through __unsafe.  Keeping XEvent as
+ * the exact real-Xlib public ABI union is the only way to interoperate with
+ * Xlib-ABI clients; each accessor below is the minimal, single-cast boundary
+ * and every caller still keeps surrounding field accesses checked.
+ */
+#ifndef MW_EVENT_H
+#define MW_EVENT_H
+
+#include <X11/Xlib.h>
+
+static inline XEvent *mw_event_from_member(const void *p)
+{
+    __unsafe { return (XEvent *)p; }
+}
+static inline XAnyEvent *mw_event_any(XEvent *e)
+{
+    __unsafe { return (XAnyEvent *)e; }
+}
+static inline const XAnyEvent *mw_event_any_const(const XEvent *e)
+{
+    __unsafe { return (const XAnyEvent *)e; }
+}
+static inline XGenericEventCookie *mw_event_cookie(XEvent *e)
+{
+    __unsafe { return (XGenericEventCookie *)e; }
+}
+static inline XClientMessageEvent *mw_event_client(XEvent *e)
+{
+    __unsafe { return (XClientMessageEvent *)e; }
+}
+static inline const XClientMessageEvent *mw_event_client_const(const XEvent *e)
+{
+    __unsafe { return (const XClientMessageEvent *)e; }
+}
+static inline XConfigureEvent *mw_event_configure(XEvent *e)
+{
+    __unsafe { return (XConfigureEvent *)e; }
+}
+static inline XExposeEvent *mw_event_expose(XEvent *e)
+{
+    __unsafe { return (XExposeEvent *)e; }
+}
+static inline const XExposeEvent *mw_event_expose_const(const XEvent *e)
+{
+    __unsafe { return (const XExposeEvent *)e; }
+}
+static inline XButtonEvent *mw_event_button(XEvent *e)
+{
+    __unsafe { return (XButtonEvent *)e; }
+}
+static inline XCrossingEvent *mw_event_crossing(XEvent *e)
+{
+    __unsafe { return (XCrossingEvent *)e; }
+}
+static inline XMotionEvent *mw_event_motion(XEvent *e)
+{
+    __unsafe { return (XMotionEvent *)e; }
+}
+static inline const XMotionEvent *mw_event_motion_const(const XEvent *e)
+{
+    __unsafe { return (const XMotionEvent *)e; }
+}
+static inline XPropertyEvent *mw_event_property(XEvent *e)
+{
+    __unsafe { return (XPropertyEvent *)e; }
+}
+static inline XSelectionEvent *mw_event_selection(XEvent *e)
+{
+    __unsafe { return (XSelectionEvent *)e; }
+}
+static inline XSelectionClearEvent *mw_event_selection_clear(XEvent *e)
+{
+    __unsafe { return (XSelectionClearEvent *)e; }
+}
+static inline const XSelectionRequestEvent *mw_event_selection_request_const(const XEvent *e)
+{
+    __unsafe { return (const XSelectionRequestEvent *)e; }
+}
+static inline XSelectionRequestEvent *mw_event_selection_request(XEvent *e)
+{
+    __unsafe { return (XSelectionRequestEvent *)e; }
+}
+static inline XKeyEvent *mw_event_key(XEvent *e)
+{
+    __unsafe { return (XKeyEvent *)e; }
+}
+static inline const XKeyEvent *mw_event_key_const(const XEvent *e)
+{
+    __unsafe { return (const XKeyEvent *)e; }
+}
+static inline XReparentEvent *mw_event_reparent(XEvent *e)
+{
+    __unsafe { return (XReparentEvent *)e; }
+}
+static inline XUnmapEvent *mw_event_unmap(XEvent *e)
+{
+    __unsafe { return (XUnmapEvent *)e; }
+}
+#endif /* MW_EVENT_H */

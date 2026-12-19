@@ -23,7 +23,7 @@ static void kbd_post_focus(Display *d, int type, Window win)
     fe.window = win;
     fe.mode = NotifyNormal;
     fe.detail = NotifyNonlinear;
-    mw_put_event(d, MW_FORGE_PTR(XEvent *, &fe));
+    mw_put_event(d, mw_event_from_member(&fe));
 }
 
 static void kbd_post_keymap(Display *d, Window win)
@@ -33,12 +33,12 @@ static void kbd_post_keymap(Display *d, Window win)
     ke.type = KeymapNotify;
     ke.display = d;
     ke.window = win;
-    mw_put_event(d, MW_FORGE_PTR(XEvent *, &ke));
+    mw_put_event(d, mw_event_from_member(&ke));
 }
 
 static void kbd_post_key(Display *d, XKeyEvent *ke)
 {
-    mw_put_event(d, MW_FORGE_PTR(XEvent *, ke));
+    mw_put_event(d, mw_event_from_member(ke));
 }
 
 static void kbd_keymap(void *data, struct wl_keyboard *kbd, uint32_t format,

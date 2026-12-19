@@ -459,7 +459,7 @@ static void ti_commit_event(Display *d, struct _XIC *ic,
     ke.same_screen = True;
     ke.keycode = 0;
     ke.state = 0;
-    mw_put_event(d, MW_FORGE_PTR(XEvent *, &ke));
+    mw_put_event(d, mw_event_from_member(&ke));
 }
 
 static void ic_pend_clear(struct _XIC *ic)
@@ -1201,7 +1201,7 @@ Bool XFilterEvent(XEvent *event, Window w)
      * commit synthesised in ti_commit_event() is read by XmbLookupString().
      * Only explicitly registered filters can claim an event. */
     if (!event) return False;
-    const XAnyEvent *any = MW_FORGE_PTR(const XAnyEvent *, event);
+    const XAnyEvent *any = mw_event_any_const(event);
     Window win = w ? w : any->window;
     unsigned long mask = event_to_mask(any->type);
     MwFilter match = { 0 };

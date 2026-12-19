@@ -617,7 +617,7 @@ static void send_copy_exposures(Display *d, Drawable dst, GC gc,
         ev.count = 0;
         ev.major_code = major;
         ev.minor_code = 0;
-        mw_put_event(d, MW_FORGE_PTR(XEvent *, &ev));
+        mw_put_event(d, mw_event_from_member(&ev));
         return;
     }
     XNoExposeEvent ev;
@@ -627,7 +627,7 @@ static void send_copy_exposures(Display *d, Drawable dst, GC gc,
     ev.drawable = dst;
     ev.major_code = major;
     ev.minor_code = 0;
-    mw_put_event(d, MW_FORGE_PTR(XEvent *, &ev));
+    mw_put_event(d, mw_event_from_member(&ev));
  }
 
 /* Clip a copy's source rectangle to the source drawable, moving the

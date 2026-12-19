@@ -340,7 +340,7 @@ static void send_icc(Display *d, Window win, const unsigned char *buf, int len)
     for (size_t i = 0; i < n; i++)
         *MW_AT(unsigned char, cm.data.b, i) =
             *MW_AT(const unsigned char, buf, i);
-    XSendEvent(d, win, False, NoEventMask, MW_FORGE_PTR(XEvent *, &cm));
+    XSendEvent(d, win, False, NoEventMask, mw_event_from_member(&cm));
 }
 
 /* --------------------------------------- synthetic initiator (destination) */

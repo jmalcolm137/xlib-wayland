@@ -524,7 +524,7 @@ static void prop_notify(Display *d, MwWindow *win, Atom a, int state)
         memset(&pe, 0, sizeof pe);
         pe.type = PropertyNotify; pe.display = d; pe.window = win->id;
         pe.atom = a; pe.state = state; pe.time = mw_now();
-        mw_put_event(d, MW_FORGE_PTR(XEvent *, &pe));
+        mw_put_event(d, mw_event_from_member(&pe));
     }
  }
 

@@ -4,43 +4,41 @@
   63 src/wayland/surface.c
   22 src/wayland/wl.c
    4 src/xcursor/xcursor.c
-   8 src/xext/xext.c
+   7 src/xext/xext.c
   16 src/xfixes/xfixes.c
   27 src/xft/xft.c
-  48 src/xlib/atom.c
-  88 src/xlib/broker.c
+  47 src/xlib/atom.c
+  87 src/xlib/broker.c
   21 src/xlib/cde.c
   16 src/xlib/compat.c
    1 src/xlib/context.c
    1 src/xlib/cursor.c
-  26 src/xlib/display.c
-  36 src/xlib/dnd.c
-   2 src/xlib/drawing.c
-  41 src/xlib/event.c
+  25 src/xlib/display.c
+  35 src/xlib/dnd.c
+  12 src/xlib/event.c
    3 src/xlib/fdio.c
   19 src/xlib/font.c
   40 src/xlib/image.c
-  30 src/xlib/input.c
+  21 src/xlib/input.c
    8 src/xlib/internal.h
-   9 src/xlib/keyboard.c
+   6 src/xlib/keyboard.c
   25 src/xlib/keymap.c
    1 src/xlib/mw_poll.h
   40 src/xlib/mw_safe.h
   17 src/xlib/region.c
  114 src/xlib/render.c
  149 src/xlib/resource.c
-   5 src/xlib/selection.c
-   2 src/xlib/session.c
+   2 src/xlib/selection.c
+   1 src/xlib/session.c
   10 src/xlib/smprops.c
   22 src/xlib/utf8.h
-   1 src/xlib/util.c
-  14 src/xlib/window.c
+   1 src/xlib/window.c
    1 src/xlib/xcursor_io.h
-   2 src/xlib/xdamage.c
-   4 src/xlib/xdnd.c
-   3 src/xlib/xfixes.c
-   7 src/xlib/xi2.c
-  96 src/xlib/xim.c
+   1 src/xlib/xdamage.c
+   2 src/xlib/xdnd.c
+   2 src/xlib/xfixes.c
+   5 src/xlib/xi2.c
+  94 src/xlib/xim.c
    4 src/xlib/xkb.c
   38 src/xlib/xlibint.c
   46 src/xlib/xmb.c

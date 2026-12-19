@@ -596,7 +596,7 @@ int XCloseDisplay(Display *d)
         XEvent *e = MW_AT(XEvent, dp->queue,
                           (size_t)((dp->qhead + i) % dp->qcap));
         if (e->type == GenericEvent) {
-            XGenericEventCookie *c = MW_FORGE_PTR(XGenericEventCookie *, e);
+            XGenericEventCookie *c = mw_event_cookie(e);
             free(c->data);
         }
     }

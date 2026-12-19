@@ -12,6 +12,7 @@
  */
 #pragma GCC visibility push(default)
 #include "mw_safe.h"
+#include "mw_event.h"
 #include <stdatomic.h>
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
@@ -277,7 +278,7 @@ Bool XShmPutImage(Display *dpy, Drawable d, GC gc, XImage *image,
             MW_FORGE_PTR(XShmSegmentInfo *, image->obdata) : NULL;
         ce.shmseg = si ? si->shmseg : 0;
         ce.offset = 0;
-        mw_queue_event(dpy, MW_FORGE_PTR(XEvent *, &ce));
+        mw_queue_event(dpy, mw_event_from_member(&ce));
     }
     return ok;
 }

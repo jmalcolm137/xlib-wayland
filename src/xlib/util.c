@@ -134,7 +134,7 @@ void mw_send_selection_notify(Display *d, Window requestor, Atom selection,
     se.target = target;
     se.property = property;
     se.time = time;
-    mw_put_event(d, MW_FORGE_PTR(XEvent *, &se));
+    mw_put_event(d, mw_event_from_member(&se));
  }
 
 /* ------------------------------------------------- Wayland string sanitiser */

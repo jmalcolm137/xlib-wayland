@@ -131,7 +131,7 @@ static void send_notify(Display *d, MwDamage *dm, XRectangle area)
             ev.geometry = area;
         }
     }
-    mw_put_event(d, MW_FORGE_PTR(XEvent *, &ev));
+    mw_put_event(d, mw_event_from_member(&ev));
  }
 
 /* Add a rectangle to one damage object and report it as its level asks:

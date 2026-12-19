@@ -33,6 +33,7 @@
 #pragma GCC visibility push(default)
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
+#include "mw_event.h"
 #include <X11/Xatom.h>
 #include <X11/Xresource.h>
 #include <X11/keysym.h>

@@ -86,8 +86,8 @@ static void pt_event(Display *d, MwWindow *w, XEvent *ev, int type,
     int wx, wy;
     mw_input_origin_rel(w, &wx, &wy);
     memset(ev, 0, sizeof *ev);
-    XAnyEvent *any = MW_FORGE_PTR(XAnyEvent *, ev);
-    XButtonEvent *be = MW_FORGE_PTR(XButtonEvent *, ev);
+    XAnyEvent *any = mw_event_any(ev);
+    XButtonEvent *be = mw_event_button(ev);
     any->type = type;
     any->display = d;
     any->serial = MWD(d)->serial++;
@@ -117,7 +117,7 @@ static void pt_event(Display *d, MwWindow *w, XEvent *ev, int type,
         bool in_focus = false;
         for (MwWindow *__single a = ((MwWindow *__single)(w)); f && a; a = a->parent)
             if (a == f) { in_focus = true; break; }
-        XCrossingEvent *ce = MW_FORGE_PTR(XCrossingEvent *, ev);
+        XCrossingEvent *ce = mw_event_crossing(ev);
         ce->same_screen = True;
         ce->focus = in_focus;
         ce->state = state;
@@ -199,13 +199,13 @@ static void cross_one(Display *d, MwWindow *_Nullable w, int type, int mode, int
     bool virt = detail == NotifyVirtual || detail == NotifyNonlinearVirtual;
     pt_event(d, w, &ev, type, rx, ry, mw_input_current_mods(d) | MWD(d)->ptr_state,
              detail, mode, virt ? MW_NO_XI2 : 0);
-    XCrossingEvent *ce = MW_FORGE_PTR(XCrossingEvent *, &ev);
+    XCrossingEvent *ce = mw_event_crossing(&ev);
     ce->mode = mode;
     ce->detail = detail;
     ce->subwindow = subwindow;
     if (!(w->event_mask & (type == EnterNotify ? EnterWindowMask : LeaveWindowMask)))
         return;
-    XAnyEvent *any = MW_FORGE_PTR(XAnyEvent *, &ev);
+    XAnyEvent *any = mw_event_any(&ev);
     any->window = w->id;
     mw_put_event(d, &ev);
 }
@@ -492,8 +492,8 @@ static MwWindow *_Nullable pointer_deliver(Display *d, MwWindow *_Nullable deep,
     if (!deep || !mw_input_same_toplevel(t, deep)) ptr_in_win_space(d, t, &ex, &ey);
     XEvent ev;
     pt_event(d, t, &ev, type, ex, ey, state, detail, NotifyNormal, MW_NO_XI2);
-    MW_FORGE_PTR(XButtonEvent *, &ev)->subwindow = sub;
-    MW_FORGE_PTR(XAnyEvent *, &ev)->window = t->id;
+    mw_event_button(&ev)->subwindow = sub;
+    mw_event_any(&ev)->window = t->id;
     mw_put_event(d, &ev);
     return t;
 }
@@ -671,7 +671,7 @@ void mw_pointer_synthetic_release(Display *d, unsigned int xbutton)
     XEvent ev;
     pt_event(d, target, &ev, ButtonRelease, dp->ptr_x, dp->ptr_y,
              mw_input_current_mods(d) | dp->ptr_state, (int)xbutton, NotifyNormal, 0);
-    if (want) { MW_FORGE_PTR(XButtonEvent *, &ev)->window = target->id; mw_put_event(d, &ev); }
+    if (want) { mw_event_button(&ev)->window = target->id; mw_put_event(d, &ev); }
     if (MW_TRACE())
         fprintf(stderr, "MW: synthetic ButtonRelease -> 0x%lx\n", target->id);
 
@@ -1275,7 +1275,7 @@ static void ptr_warp(Display *d, int root_x, int root_y)
         XEvent ev;
         pt_event(d, deep, &ev, MotionNotify, rx, ry, mw_input_current_mods(d),
                  0, NotifyNormal, 0);
-        MW_FORGE_PTR(XMotionEvent *, &ev)->window = deep->id;
+        mw_event_motion(&ev)->window = deep->id;
         mw_put_event(d, &ev);
     }
     mw_pointer_update_cursor(d, deep);

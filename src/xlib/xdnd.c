@@ -128,7 +128,7 @@ static void send_msg(Display *d, Window win, Atom msg,
     cm.format = 32;
     cm.data.l[0] = l0; cm.data.l[1] = l1; cm.data.l[2] = l2;
     cm.data.l[3] = l3; cm.data.l[4] = l4;
-    XSendEvent(d, win, False, 0, MW_FORGE_PTR(XEvent *, &cm));
+    XSendEvent(d, win, False, 0, mw_event_from_member(&cm));
 }
 
 /* Root coordinates of the pointer over the toplevel the drag is on. */
@@ -318,7 +318,7 @@ static void post_notify(Display *d, Window requestor, Atom selection, Atom targe
     se.target = target;
     se.property = property;
     se.time = time;
-    mw_put_event(d, MW_FORGE_PTR(XEvent *, &se));
+    mw_put_event(d, mw_event_from_member(&se));
 }
 
 bool mw_xdnd_xconvert(Display *d, Atom selection, Atom target, Atom property,
