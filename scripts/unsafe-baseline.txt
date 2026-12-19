@@ -1,4 +1,5 @@
+   1 src/xfixes/xfixes.c
   12 src/xlib/internal.h
   25 src/xlib/mw_event.h
-   3 src/xlib/mw_safe.h
+   5 src/xlib/mw_safe.h
    2 src/xlib/xtcompat.c

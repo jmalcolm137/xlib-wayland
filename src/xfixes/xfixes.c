@@ -293,7 +293,7 @@ XFixesCursorImage *_Nullable XFixesGetCursorImage(Display *dpy)
         free(px);
         return NULL;
     }
-    XFixesCursorImage *ci = MW_FORGE_PTR(XFixesCursorImage *, ci_raw);
+    XFixesCursorImage *ci = ci_raw;
     Window root, child;
     int rx = 0, ry = 0, wx, wy;
     unsigned int mask;
@@ -306,15 +306,29 @@ XFixesCursorImage *_Nullable XFixesGetCursorImage(Display *dpy)
     ci->xhot = (unsigned short)xhot;
     ci->yhot = (unsigned short)yhot;
     ci->cursor_serial = serial;
-    unsigned long *pixels = MW_FORGE_PTR(
-        unsigned long *, (uintptr_t)ci_raw + sizeof *ci_raw);
-    ci->pixels = pixels;
+    const uint32_t *__bidi_indexable pxv = mw_xlib_u32_view(px, npix);
+    unsigned long *__bidi_indexable pixels = NULL;
+    char *__single n = NULL;
+    char *__bidi_indexable nv = NULL;
+    /* XFixesGetCursorImage returns one allocation holding the struct,
+     * pixel words, and name; Xorg clients free it with XFree, so the interior
+     * pointers must stay inside this single Xlib-ABI block. */
+    __unsafe {
+        unsigned char *base = (unsigned char *)ci_raw;
+        pixels = __unsafe_forge_bidi_indexable(unsigned long *,
+            base + sizeof *ci_raw, npix);
+        nv = __unsafe_forge_bidi_indexable(char *,
+            base + sizeof *ci_raw + npix * sizeof(unsigned long), nlen);
+        ci->pixels = __unsafe_forge_single(unsigned long *,
+            base + sizeof *ci_raw);
+        n = __unsafe_forge_single(char *,
+            base + sizeof *ci_raw + npix * sizeof(unsigned long));
+    }
     for (size_t i = 0; i < npix; i++)
-        *MW_AT(unsigned long, pixels, i) = (unsigned long)*MW_AT(uint32_t, px, i);
-    char *n = MW_FORGE_PTR(
-        char *, (uintptr_t)pixels + npix * sizeof(unsigned long));
+        pixels[i] = (unsigned long)pxv[i];
+    const char *__bidi_indexable name_v = __null_terminated_to_indexable(name_s);
     for (size_t i = 0; i < nlen; i++)
-        *MW_AT(char, n, i) = *MW_AT(const char, name_s, i);
+        nv[i] = name_v[i];
     ci->atom = atom;
     ci->name = mw_xlib_cstr(n);
     if (name) XFree(name);

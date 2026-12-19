@@ -80,6 +80,23 @@ static inline char *_Nullable mw_cstr(const char *s)
 {
     return mw_abi_str(MW_FORGE_PTR(const char *__null_terminated, s));
 }
+
+/* 32-bit pixel buffers from Xlib/XFixes/raster APIs are raw typed pointers
+ * paired with an external pixel count; these documented views restore Safe C
+ * bounds without changing the public pointer ABI. */
+static inline const uint32_t *__bidi_indexable
+mw_xlib_u32_view(const uint32_t *p, size_t n)
+{
+    (void)n;
+    __unsafe { return __unsafe_forge_bidi_indexable(const uint32_t *, p, n); }
+}
+static inline uint32_t *__bidi_indexable
+mw_xlib_u32_mut(uint32_t *p, size_t n)
+{
+    (void)n;
+    __unsafe { return __unsafe_forge_bidi_indexable(uint32_t *, p, n); }
+}
+
 static inline char *__null_terminated _Nullable
 mw_strdup(const char *__null_terminated _Nullable s _Noescape)
 {
