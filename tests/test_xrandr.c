@@ -125,7 +125,7 @@ int main(void)
                         (i == j ? XDoubleToFixed(1) : 0))
                         identity = 0;
             CHECK(identity && ta->currentFilter && ta->currentNparams == 0);
-            XFree(mw_xlib_freeable(ta));
+            XFree(ta);
         }
         CHECK(XRRGetCrtcGammaSize(d, crtc) == 256);
         XRRCrtcGamma *__single gam = ((XRRCrtcGamma *__single)(XRRGetCrtcGamma(d, crtc)));

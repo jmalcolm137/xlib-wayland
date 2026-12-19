@@ -1750,6 +1750,43 @@ static void check_display(Display *d)
         XSetErrorHandler(NULL);
     }
 
+
+    /* Missing ICCCM property getters'. */
+    {
+        XSetWindowAttributes mwa;
+        memset(&mwa, 0, sizeof mwa);
+        mwa.override_redirect = True;
+        Window mw = XCreateWindow(d, root, 0, 0, 10, 10, 0,
+                                  CopyFromParent, InputOutput, CopyFromParent,
+                                  CWOverrideRedirect, &mwa);
+        XSync(d, False);
+        XSizeHints mh;
+        long msupp = 777;
+        memset(&mh, 0x5a, sizeof mh);
+        int mok = XGetWMNormalHints(d, mw, &mh, &msupp);
+        printf("prop.missing.normal=%d,%ld,%d\n", mok, msupp,
+               mh.flags == 0x5a5a5a5a5a5a5a5aUL);
+        Atom custom = XInternAtom(d, "MW_DIFF_MISSING_HINTS", False);
+        msupp = 777;
+        memset(&mh, 0x5a, sizeof mh);
+        mok = XGetWMSizeHints(d, mw, &mh, &msupp, custom);
+        printf("prop.missing.customhints=%d,%ld,%d\n", mok, msupp,
+               mh.flags == 0x5a5a5a5a5a5a5a5aUL);
+        XTextProperty mtp;
+        memset(&mtp, 0x5a, sizeof mtp);
+        int mtok = XGetTextProperty(d, mw, &mtp,
+                                    XInternAtom(d, "MW_DIFF_MISSING_TEXT",
+                                                False));
+        printf("prop.missing.text=%d,%d,%d,%lu,%d\n", mtok, mtp.format,
+               mtp.encoding == None, (unsigned long)mtp.nitems,
+               mtp.value == NULL);
+        Atom *mprots = (Atom *)0x1;
+        int mnp = 77;
+        int mpok = XGetWMProtocols(d, mw, &mprots, &mnp);
+        printf("prop.missing.protocols=%d,%d,%d\n", mpok, mprots == NULL, mnp);
+        XDestroyWindow(d, mw);
+    }
+
     probe_drawing(d, top);
 
 

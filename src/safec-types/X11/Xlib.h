@@ -1,5 +1,17 @@
 /* Safe C contracts for the parts of Xlib called from checked project code. */
+#ifdef __SAFE_C__
+/* Hide the stock XFree signature so the checked contract below can declare
+ * its parameter const void*: XFree never writes through the pointer, and
+ * Safe C otherwise rejects freeing structs that contain pointer fields.  The
+ * symbol and calling convention are unchanged. */
+#define XFree __mw_safe_system_XFree
 #include_next <X11/Xlib.h>
+#undef XFree
+#pragma clang safe_c types
+int XFree(const void *__single _Nullable data);
+#else
+#include_next <X11/Xlib.h>
+#endif
 #ifdef __SAFE_C__
 #pragma clang safe_c types
 int XScreenCount(Display *dpy);
@@ -467,7 +479,7 @@ int XStoreBuffer(Display *dpy, _Xconst char *__null_terminated _Nullable bytes,
 char *_Nullable XFetchBytes(Display *dpy, int *_Nullable nbytes);
 char *_Nullable XFetchBuffer(Display *dpy, int *_Nullable nbytes, int buffer);
 int XRotateBuffers(Display *dpy, int rotate);
-int XFree(void *__single _Nullable data);
+int XFree(const void *__single _Nullable data);
 long XMaxRequestSize(Display *dpy);
 long XExtendedMaxRequestSize(Display *dpy);
 XExtCodes *_Nullable XAddExtension(Display *dpy);

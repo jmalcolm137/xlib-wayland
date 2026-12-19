@@ -559,9 +559,16 @@ void XUnlockDisplay(Display *d)
 
 /* ------------------------------------------------------- public tail */
 
+#ifdef __SAFE_C__
+/* Safe C's types-file contract declares XFree's parameter const void* so
+ * pointer-bearing returned structs can be freed without an escape; the
+ * symbol and calling convention are identical to the stock Xlib prototype. */
+int XFree(const void *data)
+#else
 int XFree(void *data)
+#endif
 {
-    free(data);
+    free((void *)(uintptr_t)data);
     return 1;
 }
 

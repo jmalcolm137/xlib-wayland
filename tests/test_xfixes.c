@@ -112,7 +112,7 @@ int main(void)
           (unsigned long)mw_xlib_long_view(ci->pixels,
               (size_t)ci->width * ci->height)[11] == 0xff00300bul);
     CHECK(ci && ci->cursor_serial == image);
-    if (ci) XFree(mw_xlib_freeable(ci));
+    if (ci) XFree(ci);
 
     /* Names: set and read back; a theme cursor carries its theme name. */
     XFixesSetCursorName(d, image, "mw-test-cursor");
@@ -127,7 +127,7 @@ int main(void)
     CHECK(ci && ci->name &&
           !strcmp(mw_xlib_const_cstr(ci->name),
                   "mw-test-cursor"));
-    if (ci) XFree(mw_xlib_freeable(ci));
+    if (ci) XFree(ci);
 
     XDefineCursor(d, w, shape);
     ci_raw = XFixesGetCursorImage(d);
@@ -144,7 +144,7 @@ int main(void)
         for (int i = 0; i < ci->width * ci->height; i++)
             if ((unsigned long)cpix[i] >> 24) opaque++;
         CHECK(opaque > 0);
-        if (ci) XFree(mw_xlib_freeable(ci));
+        if (ci) XFree(ci);
     } else {
         NOTE("no Xcursor file for the theme's left_ptr; theme image not checked");
     }
@@ -155,7 +155,7 @@ int main(void)
     ci_raw = XFixesGetCursorImage(d);
     ci = ci_raw;
     CHECK(ci && ci->cursor_serial == image);
-    if (ci) XFree(mw_xlib_freeable(ci));
+    if (ci) XFree(ci);
 
     /* Hide/show nest; the cursor image stays available while hidden. */
     XFixesHideCursor(d, w);
@@ -164,7 +164,7 @@ int main(void)
     ci_raw = XFixesGetCursorImage(d);
     ci = ci_raw;
     CHECK(ci && ci->cursor_serial == image);
-    if (ci) XFree(mw_xlib_freeable(ci));
+    if (ci) XFree(ci);
     XFixesShowCursor(d, w);
     XFixesShowCursor(d, w);              /* unmatched: ignored */
     XSync(d, False);

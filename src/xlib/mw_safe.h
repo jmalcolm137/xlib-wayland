@@ -57,20 +57,14 @@ static inline char *__null_terminated mw_xlib_cstr(char *p)
 {
     __unsafe { return __unsafe_forge_null_terminated(char *, p); }
 }
+/* Xorg/XFixes const plain-char* ABI strings include the anonymous public
+ * XFixesCursorImage.name field, which cannot be restated with a Safe C
+ * terminator annotation in a types file without changing the system typedef.
+ * This zero-cost retag is the only ABI-compatible way to read such fields as
+ * NUL-terminated strings. */
 static inline const char *__null_terminated mw_xlib_const_cstr(const char *p)
 {
-    /* Const plain-char* Xlib return/parameter contract; required Xorg ABI retag, zero-cost. */
     __unsafe { return __unsafe_forge_null_terminated(const char *, p); }
-}
-/* Xorg public APIs release allocated structs through XFree(void*).  Safe C
- * rejects passing returned structs that contain pointer fields to the plain
- * void* XFree parameter even when its types-file contract is declared
- * (pointer-forging rule), and those public structs cannot change layout.
- * Erasing the concrete pointer type at this documented free boundary is the
- * only safe implementation of the Xlib free contract; it is zero-cost. */
-static inline void *mw_xlib_freeable(const void *p)
-{
-    __unsafe { return __unsafe_forge_single(void *, p); }
 }
 /* Xlib also exposes mutable char* parameters/fields while callers pass string
  * literals or borrowed constant strings.  The real header fixes those plain
@@ -82,11 +76,13 @@ static inline char *__null_terminated mw_abi_cstr(const char *__null_terminated 
     __unsafe { return __unsafe_forge_null_terminated(char *, (void *)(uintptr_t)s); }
 }
 /* Legacy Xlib list- and wide-string-returning APIs (XListFonts, XGetCommand,
- * Xmb/Xwc list conversions) return plain NULL-terminated pointer arrays without
- * Safe C terminator annotations; these audited helpers restore the public Xlib
- * list contracts after callers have checked the returned count, without
- * changing any Xorg header signature.  They only reinterpret the same array
- * header and add no runtime checks or cost. */
+ * Xmb/Xwc list conversions) return plain NULL-terminated pointer arrays.
+ * Types-file annotations adding __terminated_by conflict with the stock Xlib.h
+ * prior declarations for return/out-list APIs, and Safe C provides no checked
+ * way for the shim's calloc'd pointer arrays to construct terminator metadata;
+ * the public contract is fixed by real Xorg headers.  These helpers therefore
+ * restore only the pointer-array contract after callers check the count; they
+ * are the minimal Xlib ABI boundary and add no runtime work. */
 static inline char **__null_terminated mw_xlib_strlist(char **p)
 {
     __unsafe { return __unsafe_forge_single(char **__null_terminated, p); }
@@ -97,9 +93,12 @@ static inline wchar_t **__null_terminated mw_xlib_wcslist(wchar_t **p)
 }
 /* Xlib Xrm/Xmb/Xutil APIs expose caller-owned string arrays as raw
  * pointer-to-pointer plus a count (argv, converter lists, argv_return).  The
- * public declaration cannot carry Safe C's counted_by annotation, so these
- * two views bind the caller's already-validated count to the legacy layout.
- * They are required to keep the Xorg pointer ABI and are zero-cost. */
+ * installed declarations cannot carry Safe C counted_by/terminated_by
+ * annotations, so these two views bind the caller's already-validated count
+ * to the legacy layout.  They are required to keep the Xorg pointer ABI and
+ * are zero-cost; checked test code also uses Safe C's
+ * __null_terminated_to_indexable when the API declaration carries a
+ * terminator contract. */
 /* Public Xlib string-list ABI view bounded by the caller's element count. */
 static inline char *__single *__bidi_indexable
 mw_xlib_strlist_view(char **p, size_t n)

@@ -1266,8 +1266,8 @@ Status XGetWMProtocols(Display *d, Window w, Atom *_Nullable *protocols, int *co
     unsigned char *_Nullable data = mw_prop_get(d, w, mw_intern_atom(d, "WM_PROTOCOLS", True),
                                                 XA_ATOM, 32, &ni);
     if (!data) {
-        if (protocols) *protocols = NULL;
-        if (count) *count = 0;
+        /* Real libX11 leaves the caller's outputs untouched when the
+         * property is missing or absent, matching XGetWMNormalHints. */
         return 0;
     }
     if (protocols) *protocols = (Atom *)prop_long_mut(data, ni);
