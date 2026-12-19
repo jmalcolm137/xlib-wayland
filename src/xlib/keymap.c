@@ -18,26 +18,34 @@
 /* Typed views over the single-block XModifierKeymap trailing keycode matrix. */
 static KeyCode *modmap_data(XModifierKeymap *m)
 {
-    return MW_FORGE_PTR(KeyCode *, (uintptr_t)m + sizeof *m);
+    /* The public XModifierKeymap layout stores its KeyCode array immediately
+     * after the struct in one XFree-able allocation; that interior pointer is
+     * required for Xlib binary compatibility. */
+    __unsafe {
+        return __unsafe_forge_single(KeyCode *,
+            (void *)((uintptr_t)m + sizeof *m));
+    }
 }
-static KeyCode *modmap_at(XModifierKeymap *m, size_t i)
+static KeyCode *__bidi_indexable _Nullable modmap_view(XModifierKeymap *m)
 {
-    return MW_AT(KeyCode, m->modifiermap, i);
+    if (!m || !m->modifiermap || m->max_keypermod <= 0) return NULL;
+    size_t count = (size_t)m->max_keypermod * 8;
+    return mw_xlib_bytes_mut(m->modifiermap, count);
 }
 
 /* Copy keysyms for one key/group/level out of xkbcommon. */
 static int keymap_get_syms(struct xkb_keymap *km,
                            xkb_keycode_t kc, xkb_layout_index_t g,
-                           xkb_level_index_t lvl, KeySym *out,
+                           xkb_level_index_t lvl, KeySym *__counted_by(cap) out,
                            int cap)
 {
     const xkb_keysym_t *__single _Nullable syms = NULL;
     int n = xkb_keymap_key_get_syms_by_level(km, kc, g, lvl, &syms);
     if (n > cap) n = cap;
     if (n > 0 && syms) {
+        const uint32_t *__bidi_indexable sv = mw_xlib_u32_view(syms, (size_t)n);
         for (int i = 0; i < n; i++)
-            *MW_AT(KeySym, out, i) =
-                (KeySym)*MW_AT(const xkb_keysym_t, syms, i);
+            out[i] = (KeySym)sv[i];
     }
     return n;
 }
@@ -53,16 +61,20 @@ static void mw_compose_init(Display *d)
     if (dp->xkb_compose_state || !dp->xkb_ctx) return;
 
     const char *__null_terminated loc = "C";
-    const char *raw_loc = setlocale(LC_CTYPE, NULL);
-    if (raw_loc)
-        loc = MW_FORGE_PTR(const char *__null_terminated, raw_loc);
+    char *__single _Nullable raw_loc = NULL;
+    /* libc setlocale returns an untagged const char* borrow; this boundary
+     * only restores the NUL-terminated string contract for reading. */
+    __unsafe {
+        raw_loc = __unsafe_forge_single(char *,
+            (void *)setlocale(LC_CTYPE, NULL));
+    }
+    if (raw_loc) loc = mw_xlib_cstr(raw_loc);
     /* An application that never called setlocale() reports "C", which has no
      * compose sequences; fall back to the environment's locale. */
     if (!*loc || strcmp(loc, "C") == 0 || strcmp(loc, "POSIX") == 0) {
-        const char *e = getenv("LC_CTYPE");
+        const char *__null_terminated _Nullable e = getenv("LC_CTYPE");
         if (!e || !*e) e = getenv("LANG");
-        if (e && *e)
-            loc = MW_FORGE_PTR(const char *__null_terminated, e);
+        if (e && *e) loc = e;
     }
     if (!*loc) loc = "C";
 
@@ -168,7 +180,7 @@ KeySym XStringToKeysym(_Xconst char *__null_terminated s)
 /* One allocation per generated Unicode keysym name, so pointers never move. */
 struct ksname { KeySym ks; char name[12]; };
 static pthread_mutex_t ksname_lock = PTHREAD_MUTEX_INITIALIZER;
-static struct ksname *__single *__single _Nullable ksnames = NULL;
+static struct ksname *__single *__bidi_indexable _Nullable ksnames = NULL;
 static size_t knnames, kcap;
 
 /* Returns library-owned strings from the static keysym tables and a locked
@@ -186,22 +198,37 @@ char *_Nullable XKeysymToString(KeySym ks)
         char *__single _Nullable out = NULL;
         pthread_mutex_lock(&ksname_lock);
         for (size_t i = 0; i < knnames && !out; i++) {
-            struct ksname *__single ent =
-                *MW_AT(struct ksname *, ksnames, i);
-            if (ent->ks == ks) out = ent->name;
+            if (!ksnames) break;
+            struct ksname *__single ent = ksnames[i];
+            if (ent && ent->ks == ks) out = ent->name;
         }
         if (!out) {
-            (void)MW_GROW(ksnames, kcap, knnames + 1);
+            if (knnames >= kcap) {
+                size_t ncap = kcap ? kcap * 2 : 16;
+                if (ncap > SIZE_MAX / sizeof *ksnames) ncap = 0;
+                if (ncap) {
+                    struct ksname *__single *__bidi_indexable nn =
+                        malloc(ncap * sizeof *nn);
+                    if (nn) {
+                        if (ksnames)
+                            for (size_t i = 0; i < knnames; i++)
+                                nn[i] = ksnames[i];
+                        free(ksnames);
+                        ksnames = nn;
+                        kcap = ncap;
+                    }
+                }
+            }
             struct ksname *__single _Nullable e = NULL;
             if (knnames < kcap) e = malloc(sizeof *e);
-            if (e) {
+            if (e && ksnames) {
                 unsigned long cp = ks & 0xffffff;
                 e->ks = ks;
                 if (cp > 0xffff)
                     snprintf(e->name, sizeof e->name, "U%06lX", cp);
                 else
                     snprintf(e->name, sizeof e->name, "U%04lX", cp);
-                *MW_AT(struct ksname *, ksnames, knnames++) = e;
+                ksnames[knnames++] = e;
                 out = e->name;
             }
         }
@@ -213,7 +240,7 @@ char *_Nullable XKeysymToString(KeySym ks)
 
 /* Initializes xkbcommon keymap/state and the display's legacy XKB slots;
  * xkbcommon constructors take unannotated rule structs/string buffers. */
-void mw_keymap_init(Display *d, const char *_Nullable keymap_str)
+void mw_keymap_init(Display *d, const char *__null_terminated _Nullable keymap_str)
 {
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (dp->keymap_inited) return;
@@ -221,10 +248,8 @@ void mw_keymap_init(Display *d, const char *_Nullable keymap_str)
     if (!dp->xkb_ctx) return;
     struct xkb_rule_names names = { 0 };
     if (keymap_str) {
-        const char *__null_terminated kstr =
-            MW_FORGE_PTR(const char *__null_terminated, keymap_str);
         dp->xkb_keymap = xkb_keymap_new_from_string(
-            dp->xkb_ctx, kstr, XKB_KEYMAP_FORMAT_TEXT_V1,
+            dp->xkb_ctx, keymap_str, XKB_KEYMAP_FORMAT_TEXT_V1,
             XKB_KEYMAP_COMPILE_NO_FLAGS);
     } else {
         dp->xkb_keymap = xkb_keymap_new_from_names(dp->xkb_ctx, &names,
@@ -249,10 +274,12 @@ void mw_keymap_init_fd(Display *d, int fd, uint32_t size, uint32_t format)
     if (size == 0 || size > (16u << 20)) return;
     char *__single _Nullable map = malloc(size);
     if (!map) return;
+    unsigned char *__bidi_indexable mapv = mw_xlib_bytes_mut(map, size);
     size_t got = 0;
     while (got < size) {
-        ssize_t n = pread(fd, MW_AT(char, map, got), size - got,
-                          (off_t)got);
+        _Slice(unsigned char, dst, mapv, got, size - got);
+        (void)dst_n;
+        ssize_t n = pread(fd, dst, dst_n, (off_t)got);
         if (n < 0) {
             if (errno == EINTR) continue;
             free(map);
@@ -264,7 +291,7 @@ void mw_keymap_init_fd(Display *d, int fd, uint32_t size, uint32_t format)
     if (!dp->xkb_ctx) dp->xkb_ctx = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
     if (!dp->xkb_ctx) { free(map); return; }
     size_t klen = 0;
-    while (klen < got && *MW_AT(const char, map, klen) != 0) klen++;
+    while (klen < got && mapv[klen] != 0) klen++;
     /* Compile before replacing: on failure keep the working keymap rather
      * than leave xkb_state pointing at a freed one. */
     struct xkb_keymap *__single _Nullable km =
@@ -490,7 +517,9 @@ void mw_update_modmap(Display *d)
     if (!m) return;
     m->max_keypermod = per;
     m->modifiermap = modmap_data(m);
-    for (int i = 0; i < 8 * per; i++) *modmap_at(m, (size_t)i) = 0;
+    KeyCode *__bidi_indexable map = modmap_view(m);
+    if (!map) return;
+    for (int i = 0; i < 8 * per; i++) map[(size_t)i] = 0;
     int used[8] = {0};
 
     for (xkb_keycode_t kc = 8; kc <= 255; kc++) {
@@ -508,7 +537,7 @@ void mw_update_modmap(Display *d)
             }
         }
         if (idx >= 0 && used[idx] < per)
-            *modmap_at(m, (size_t)idx * (size_t)per + (size_t)used[idx]++) = (KeyCode)kc;
+            map[(size_t)idx * (size_t)per + (size_t)used[idx]++] = (KeyCode)kc;
     }
     dp->modmap = m;
  }
@@ -525,9 +554,12 @@ XModifierKeymap *_Nullable XGetModifierMapping(Display *d)
     if (!m) return NULL;
     m->max_keypermod = per;
     m->modifiermap = modmap_data(m);
-    if (total && !dp->modmap->modifiermap) { free(m); return NULL; }
-    for (size_t i = 0; i < total; i++)
-        *modmap_at(m, i) = *modmap_at(dp->modmap, i);
+    KeyCode *__bidi_indexable dst = modmap_view(m);
+    KeyCode *__bidi_indexable src = modmap_view(dp->modmap);
+    if (total && (!dst || !src)) { free(m); return NULL; }
+    if (dst && src)
+        for (size_t i = 0; i < total; i++)
+            dst[i] = src[i];
     return m;
  }
 
@@ -583,17 +615,14 @@ char *_Nullable XSetLocaleModifiers(_Xconst char *__null_terminated _Nullable mo
     if (!mods) {
         char *__single _Nullable ret = xmodifiers_empty;
         if (xmodifiers_cur)
-            ret = MW_FORGE_PTR(XPointer, xmodifiers_cur);
+            ret = mw_abi_str(xmodifiers_cur);
         pthread_mutex_unlock(&xmodifiers_lock);
         return ret;
     }
     const char *__null_terminated want = mods;
     if (!*mods) {
-        const char *e = getenv("XMODIFIERS");
-        if (e)
-            want = MW_FORGE_PTR(const char *__null_terminated, e);
-        else
-            want = "";
+        const char *__null_terminated _Nullable e = getenv("XMODIFIERS");
+        want = e ? e : "";
     }
     char *__null_terminated _Nullable n = mw_strdup_term(want);
     if (!n) {
@@ -603,7 +632,7 @@ char *_Nullable XSetLocaleModifiers(_Xconst char *__null_terminated _Nullable mo
     free(xmodifiers_cur);
     xmodifiers_cur = n;
     pthread_mutex_unlock(&xmodifiers_lock);
-    return MW_FORGE_PTR(XPointer, n);
+    return mw_abi_str(n);
 }
 Bool XSupportsLocale(void)
 {  return True;  }
@@ -647,10 +676,9 @@ int XLookupString(XKeyEvent *event,
         if (fed.status == XKB_COMPOSE_COMPOSED) {
             if (keysym && fed.ks != XKB_KEY_NoSymbol) *keysym = fed.ks;
             int len = fed.len < nbytes ? fed.len : nbytes;
-            if (len > 0)
+            if (len > 0 && buffer)
                 for (int i = 0; i < len; i++)
-                    *MW_AT(char, buffer, i) =
-                        *MW_AT(const char, fed.text, i);
+                    buffer[i] = fed.text[i];
             return len;
         }
     }
@@ -676,20 +704,17 @@ int XLookupString(XKeyEvent *event,
                 if (r > (int)sizeof fed.text) r = (int)sizeof fed.text;
                 fed.status = XKB_COMPOSE_COMPOSED;
                 fed.ks = cks;
-                for (int i = 0; i < r; i++)
-                    *MW_AT(char, fed.text, i) =
-                        *MW_AT(const char, cbuf, i);
+                for (int i = 0; i < r; i++) fed.text[i] = cbuf[i];
                 fed.len = r;
                 if (keysym && cks != XKB_KEY_NoSymbol) *keysym = cks;
                 int len = r < nbytes ? r : nbytes;
-                if (len > 0)
+                if (len > 0 && buffer)
                     for (int i = 0; i < len; i++)
-                        *MW_AT(char, buffer, i) =
-                            *MW_AT(const char, cbuf, i);
+                        buffer[i] = cbuf[i];
                 if (MW_TRACE()) {
                     fprintf(stderr, "MW: composed '");
                     for (int i = 0; i < r; i++)
-                        fputc(*MW_AT(const char, cbuf, i), stderr);
+                        fputc(cbuf[i], stderr);
                     fprintf(stderr, "' n=%d\n", len);
                 }
                 return len;
@@ -717,7 +742,7 @@ int XLookupString(XKeyEvent *event,
     int n = 0;
     if (ch >= 0) {
         if (event->state & ControlMask) ch = mw_to_control(ch);
-        if (nbytes > 0) { *MW_AT(char, buffer, 0) = (char)ch; n = 1; }
+        if (nbytes > 0 && buffer) { buffer[0] = (char)ch; n = 1; }
     } else if (st) {
         /* xkb_state_key_get_utf8() returns the byte length excluding NUL. */
         char buf[64];
@@ -726,10 +751,9 @@ int XLookupString(XKeyEvent *event,
         if (r > 0) {
             int len = r < (int)sizeof buf - 1 ? r : (int)sizeof buf - 1;
             if (len > nbytes) len = nbytes;
-            if (len > 0)
+            if (len > 0 && buffer)
                 for (int i = 0; i < len; i++)
-                    *MW_AT(char, buffer, i) =
-                        *MW_AT(const char, buf, i);
+                    buffer[i] = buf[i];
             n = len;
         }
     }
@@ -779,28 +803,32 @@ XModifierKeymap *_Nullable XInsertModifiermapEntry(XModifierKeymap *_Nullable mo
 {
     if (!modmap || modifier < 0 || modifier >= 8) return modmap;
     int per = modmap->max_keypermod;
+    KeyCode *__bidi_indexable view = modmap_view(modmap);
+    if (!view) return modmap;
     for (int i = 0; i < per; i++) {
-        if (*modmap_at(modmap, (size_t)modifier * (size_t)per + (size_t)i) == keycode_entry)
+        if (view[(size_t)modifier * (size_t)per + (size_t)i] == keycode_entry)
             return modmap;
     }
     for (int i = 0; i < per; i++) {
-        KeyCode *slot = modmap_at(modmap, (size_t)modifier * (size_t)per + (size_t)i);
-        if (*slot == 0) {
-            *slot = keycode_entry;
+        size_t idx = (size_t)modifier * (size_t)per + (size_t)i;
+        if (view[idx] == 0) {
+            view[idx] = keycode_entry;
             return modmap;
         }
     }
     int new_per = per + 1;
     XModifierKeymap *_Nullable nm = XNewModifiermap(new_per);
     if (!nm || !nm->modifiermap) return NULL;
+    KeyCode *__bidi_indexable nview = modmap_view(nm);
+    if (!nview) return NULL;
     for (int m = 0; m < 8; m++) {
-        if (per > 0 && modmap->modifiermap) {
+        if (per > 0) {
             for (int i = 0; i < per; i++)
-                *modmap_at(nm, (size_t)m * (size_t)new_per + (size_t)i) =
-                    *modmap_at(modmap, (size_t)m * (size_t)per + (size_t)i);
+                nview[(size_t)m * (size_t)new_per + (size_t)i] =
+                    view[(size_t)m * (size_t)per + (size_t)i];
         }
     }
-    *modmap_at(nm, (size_t)modifier * (size_t)new_per + (size_t)per) = keycode_entry;
+    nview[(size_t)modifier * (size_t)new_per + (size_t)per] = keycode_entry;
     XFreeModifiermap(modmap);
     return nm;
  }
@@ -812,9 +840,11 @@ XModifierKeymap *_Nullable XDeleteModifiermapEntry(XModifierKeymap *_Nullable mo
     if (!modmap || modifier < 0 || modifier >= 8 || !modmap->modifiermap)
         return modmap;
     int per = modmap->max_keypermod;
+    KeyCode *__bidi_indexable view = modmap_view(modmap);
+    if (!view) return modmap;
     for (int i = 0; i < per; i++) {
-        KeyCode *slot = modmap_at(modmap, (size_t)modifier * (size_t)per + (size_t)i);
-        if (*slot == keycode_entry) *slot = 0;
+        size_t idx = (size_t)modifier * (size_t)per + (size_t)i;
+        if (view[idx] == keycode_entry) view[idx] = 0;
     }
     return modmap;
  }
