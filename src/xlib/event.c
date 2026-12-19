@@ -758,13 +758,13 @@ int XSendEvent(Display *d, Window w, Bool propagate, long event_mask, XEvent *ev
      * the focus window -- or the pointer's window when it is inside the
      * focus window, as X defines InputFocus. */
     if (w == PointerWindow) {
-        MwWindow *__single _Nullable pf = MW_FORGE_PTR(MwWindow *, dp->ptr_focus);
+        MwWindow *__single _Nullable pf = dp->ptr_focus;
         w = pf ? pf->id : None;
     } else if (w == InputFocus) {
-        MwWindow *__single _Nullable f = MW_FORGE_PTR(MwWindow *, dp->kbd_focus);
-        MwWindow *__single _Nullable p = MW_FORGE_PTR(MwWindow *, dp->ptr_focus);
+        MwWindow *__single _Nullable f = dp->kbd_focus;
+        MwWindow *__single _Nullable p = dp->ptr_focus;
         MwWindow *__single _Nullable t = f;
-        for (MwWindow *__single _Nullable a = p; f && a; a = MW_FORGE_PTR(MwWindow *, a->parent))
+        for (MwWindow *__single _Nullable a = p; f && a; a = a->parent)
             if (a == f) { t = p; break; }
         w = t ? t->id : None;
     }

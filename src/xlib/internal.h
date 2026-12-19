@@ -389,12 +389,12 @@ struct MwWindow {
     bool            input_only;
     bool            redirect_to_toplevel; /* set for top-levels */
 
-    MwWindow       *_Unchecked _Nullable parent;
-    MwWindow       *_Unchecked _Nullable popup_parent;    /* the menu this popup nests under, if any */
-    MwWindow       *_Unchecked _Nullable children;        /* first child (bottom of stack) */
-    MwWindow       *_Unchecked _Nullable last_child;      /* top of stack */
-    MwWindow       *_Unchecked _Nullable next_sib;
-    MwWindow       *_Unchecked _Nullable prev_sib;
+    MwWindow       *_Nullable parent;
+    MwWindow       *_Nullable popup_parent;    /* the menu this popup nests under, if any */
+    MwWindow       *_Nullable children;        /* first child (bottom of stack) */
+    MwWindow       *_Nullable last_child;      /* top of stack */
+    MwWindow       *_Nullable next_sib;
+    MwWindow       *_Nullable prev_sib;
 
     long            event_mask;
     long            do_not_propagate_mask;
@@ -731,9 +731,9 @@ typedef struct _XDisplay {
     /* input state */
     int                         ptr_x, ptr_y;         /* root coords */
     unsigned int                ptr_state;            /* button/mod mask */
-    MwWindow                   *_Unchecked _Nullable ptr_window;           /* toplevel under pointer */
-    MwWindow                   *_Unchecked _Nullable ptr_focus;            /* deepest window */
-    MwWindow                   *_Unchecked _Nullable kbd_focus;            /* XSetInputFocus target */
+    MwWindow                   *_Nullable ptr_window;           /* toplevel under pointer */
+    MwWindow                   *_Nullable ptr_focus;            /* deepest window */
+    MwWindow                   *_Nullable kbd_focus;            /* XSetInputFocus target */
     bool                        focus_explicit;
     /* Mouse wheel: Wayland reports scroll as axis events, but X clients expect
      * the wheel buttons (4/5, 6/7).  Accumulate per axis and emit one click per
