@@ -42,7 +42,7 @@ typedef struct {
 struct _XRegion {
     long              size;      /* capacity of rects, in boxes            */
     long              numRects;  /* number of valid entries in rects       */
-    MwRegionBox      *_Unchecked _Nullable rects;     /* mirror of pix, in Xlib REGION layout    */
+    MwRegionBox      *__bidi_indexable _Nullable rects; /* mirror of pix, in Xlib REGION layout  */
     MwRegionBox       extents;   /* mirror of pix's bounding box            */
     pixman_region32_t pix;       /* authoritative geometry                  */
 };
@@ -54,13 +54,9 @@ struct _XRegion {
 #define MW_MAX(a, b) ((a) > (b) ? (a) : (b))
 
 /* Raw box/rectangle/scanline array accessors used by checked Region paths. */
-static pixman_box32_t *box_at(pixman_box32_t *boxes, int i)
+static const pixman_box32_t *box_at(const pixman_box32_t *__bidi_indexable boxes, int i)
 {
-    return MW_AT(pixman_box32_t, boxes, i);
-}
-static MwRegionBox *region_box_at(MwRegionBox *r, int i)
-{
-    return MW_AT(MwRegionBox, r, i);
+    return &boxes[i];
 }
 
 /* ---------------------------------------------------------- pixman bridge */
@@ -84,19 +80,19 @@ static void mw_store(Region r, pixman_region32_t *res)
 static void mw_clamp16(Region r)
 {
     int n = 0;
-    pixman_box32_t *__single boxes;
-    pixman_box32_t *__single tmp;
+    pixman_box32_t *__bidi_indexable tmp;
     pixman_region32_t res;
     int i;
     int m;
     int changed = 0;
 
-    boxes = pixman_region32_rectangles(&r->pix, &n);
-    if (n <= 0)
+    const pixman_box32_t *__bidi_indexable boxes =
+        mw_pixman_boxes_view(&r->pix, &n);
+    if (n <= 0 || !boxes)
         return;
 
     for (i = 0; i < n; i++) {
-        pixman_box32_t *box = box_at(boxes, i);
+        const pixman_box32_t *box = box_at(boxes, i);
         if (box->x1 < MW_INT16_MIN || box->x1 > MW_INT16_MAX ||
             box->y1 < MW_INT16_MIN || box->y1 > MW_INT16_MAX ||
             box->x2 < MW_INT16_MIN || box->x2 > MW_INT16_MAX ||
@@ -114,7 +110,7 @@ static void mw_clamp16(Region r)
 
     m = 0;
     for (i = 0; i < n; i++) {
-        pixman_box32_t *box = box_at(boxes, i);
+        const pixman_box32_t *box = box_at(boxes, i);
         int x1 = box->x1;
         int y1 = box->y1;
         int x2 = box->x2;
@@ -130,11 +126,10 @@ static void mw_clamp16(Region r)
         if (y2 > MW_INT16_MAX) y2 = MW_INT16_MAX;
 
         if (x1 < x2 && y1 < y2) {
-            pixman_box32_t *slot = box_at(tmp, m);
-            slot->x1 = x1;
-            slot->y1 = y1;
-            slot->x2 = x2;
-            slot->y2 = y2;
+            tmp[m].x1 = x1;
+            tmp[m].y1 = y1;
+            tmp[m].x2 = x2;
+            tmp[m].y2 = y2;
             m++;
         }
     }
@@ -151,36 +146,39 @@ static void mw_clamp16(Region r)
 static void mw_sync_rects(Region r)
 {
     int n = 0;
-    pixman_box32_t *__single boxes;
     int i;
 
-    boxes = pixman_region32_rectangles(&r->pix, &n);
+    const pixman_box32_t *__bidi_indexable boxes =
+        mw_pixman_boxes_view(&r->pix, &n);
     if (n < 0)
         n = 0;
 
     if ((long)n > r->size) {
         long nsz = r->size ? r->size * 2 : 16;
         if (nsz < (long)n) nsz = (long)n;
-        MwRegionBox *__single nr = ((MwRegionBox *__single)(realloc(r->rects, (size_t)nsz * sizeof *nr)));
-
+        MwRegionBox *__bidi_indexable nr = malloc((size_t)nsz * sizeof *nr);
         if (!nr) {
             r->numRects = 0;
             return;
         }
+        if (r->rects)
+            for (long k = 0; k < r->size; k++) nr[k] = r->rects[k];
+        free(r->rects);
         r->rects = nr;
         r->size = nsz;
     }
 
-    MwRegionBox *__single rects = ((MwRegionBox *__single)(r->rects));
+    MwRegionBox *__bidi_indexable rects = r->rects;
     if (!rects) { r->numRects = 0; return; }
-    for (i = 0; i < n; i++) {
-        pixman_box32_t *box = box_at(boxes, i);
-        MwRegionBox *slot = region_box_at(rects, i);
-        slot->x1 = (short)box->x1;
-        slot->x2 = (short)box->x2;
-        slot->y1 = (short)box->y1;
-        slot->y2 = (short)box->y2;
-    }
+    if (!boxes) n = 0;
+    if (boxes)
+        for (i = 0; i < n; i++) {
+            const pixman_box32_t *box = box_at(boxes, i);
+            rects[i].x1 = (short)box->x1;
+            rects[i].x2 = (short)box->x2;
+            rects[i].y1 = (short)box->y1;
+            rects[i].y2 = (short)box->y2;
+        }
     r->numRects = n;
     {
         pixman_box32_t *__single ext = ((pixman_box32_t *__single)(pixman_region32_extents(&r->pix)));
@@ -287,7 +285,7 @@ static int mw_clamp16_i32(long long v)
 int XRectInRegion(Region region, int rx, int ry, unsigned int rwidth,
                   unsigned int rheight)
 {
-    pixman_box32_t *__single pbox;
+    const pixman_box32_t *__bidi_indexable pbox;
     pixman_box32_t *__single extents;
     int n;
     int i;
@@ -303,8 +301,8 @@ int XRectInRegion(Region region, int rx, int ry, unsigned int rwidth,
     x2 = mw_clamp16_i32((long long)rx + (long long)rwidth);
     y2 = mw_clamp16_i32((long long)ry + (long long)rheight);
 
-    pbox = pixman_region32_rectangles(&region->pix, &n);
-    if (n <= 0)
+    pbox = mw_pixman_boxes_view(&region->pix, &n);
+    if (n <= 0 || !pbox)
         return RectangleOut;
 
     /* useful optimization: !EXTENTCHECK */
@@ -319,7 +317,7 @@ int XRectInRegion(Region region, int rx, int ry, unsigned int rwidth,
     cy = y1;
 
     for (i = 0; i < n; i++) {
-        pixman_box32_t *box = box_at(pbox, i);
+        const pixman_box32_t *box = box_at(pbox, i);
         if (box->y2 <= cy)
             continue;
         if (box->y1 > cy) {
@@ -1113,9 +1111,10 @@ int mw_region_rect_count(Region r)
 bool mw_region_rect_at(Region r, int index, XRectangle *out)
 {
     int n = 0;
-    pixman_box32_t *b = pixman_region32_rectangles(&r->pix, &n);
-    if (!out || index < 0 || index >= n) return false;
-    pixman_box32_t *box = box_at(b, index);
+    const pixman_box32_t *__bidi_indexable b =
+        mw_pixman_boxes_view(&r->pix, &n);
+    if (!out || !b || index < 0 || index >= n) return false;
+    const pixman_box32_t *box = box_at(b, index);
     out->x = (short)box->x1;
     out->y = (short)box->y1;
     out->width = (unsigned short)(box->x2 - box->x1);
@@ -1127,12 +1126,13 @@ int mw_region_rectangles(Region r, XRectangle *_Nullable *out)
 {
     *out = NULL;
     int n = 0;
-    pixman_box32_t *__single b = ((pixman_box32_t *__single)(pixman_region32_rectangles(&r->pix, &n)));
-    if (n <= 0) return 0;
+    const pixman_box32_t *__bidi_indexable b =
+        mw_pixman_boxes_view(&r->pix, &n);
+    if (n <= 0 || !b) return 0;
     XRectangle *__bidi_indexable v = malloc(sizeof *v * (size_t)n);
     if (!v) return -1;
     for (int i = 0; i < n; i++) {
-        pixman_box32_t *box = box_at(b, i);
+        const pixman_box32_t *box = box_at(b, i);
         v[i].x = (short)box->x1;
         v[i].y = (short)box->y1;
         v[i].width = (unsigned short)(box->x2 - box->x1);
