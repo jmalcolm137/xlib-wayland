@@ -1,3 +1,4 @@
+   1 src/wayland/surface.c
    1 src/xfixes/xfixes.c
   13 src/xlib/internal.h
   25 src/xlib/mw_event.h

@@ -1,6 +1,5 @@
   70 src/raster/raster_cairo.c
    1 src/wayland/clipboard.c
-  10 src/wayland/surface.c
   13 src/wayland/wl.c
    1 src/xcursor/xcursor.c
    6 src/xext/xext.c

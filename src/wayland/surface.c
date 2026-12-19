@@ -21,10 +21,12 @@
 #include <fcntl.h>
 #include <errno.h>
 
-/* Casts type-erased proxy pointer for wl_proxy_get_version. */
+/* The Wayland protocol objects embed struct wl_proxy as their first member;
+ * wl_proxy_get_version takes that base type for any protocol proxy ABI. */
 static uint32_t proxy_version(void *p)
 {
-    return p ? wl_proxy_get_version(MW_FORGE_PTR(struct wl_proxy *, p)) : 0;
+    if (!p) return 0;
+    __unsafe { return wl_proxy_get_version((struct wl_proxy *)p); }
 }
 
 /* Wayland protocol listener registration takes type-erased callback data. */
@@ -1003,25 +1005,32 @@ static void composite_rec(MwCanvas *c, MwToplevel *tl, MwWindow *win,
 
     if (win->has_shape) {
         int n = 0;
-        pixman_box32_t *__single b = ((pixman_box32_t *__single)(pixman_region32_rectangles(&win->shape, &n)));
-        if (n == 0) {
+        const pixman_box32_t *__bidi_indexable b =
+            mw_pixman_boxes_view(&win->shape, &n);
+        if (n == 0 || !b) {
             mw_canvas_restore(c);
             return;
         }
         XRectangle stack_r[16];
-        XRectangle *__single r = stack_r;
-        if (n > 16) r = malloc((size_t)n * sizeof *r);
+        bool heap_r = n > 16;
+        XRectangle *__bidi_indexable r = NULL;
+        if (heap_r) {
+            r = malloc((size_t)n * sizeof *r);
+        } else {
+            _Slice(XRectangle, stack_view, stack_r, 0, sizeof stack_r / sizeof stack_r[0]);
+            (void)stack_view_n;
+            r = stack_view;
+        }
         if (r) {
             for (int i = 0; i < n; i++) {
-                const pixman_box32_t *__single bx = MW_AT(const pixman_box32_t, b, i);
-                XRectangle *__single ri = MW_AT(XRectangle, r, i);
-                ri->x = (short)bx->x1;
-                ri->y = (short)bx->y1;
-                ri->width  = (unsigned short)(bx->x2 - bx->x1);
-                ri->height = (unsigned short)(bx->y2 - bx->y1);
+                const pixman_box32_t *bx = &b[(size_t)i];
+                r[(size_t)i].x = (short)bx->x1;
+                r[(size_t)i].y = (short)bx->y1;
+                r[(size_t)i].width  = (unsigned short)(bx->x2 - bx->x1);
+                r[(size_t)i].height = (unsigned short)(bx->y2 - bx->y1);
             }
             mw_canvas_clip_rects_intersect(c, r, n, ox, oy);
-            if (r != stack_r) free(r);
+            if (heap_r) free(r);
         }
     }
 
@@ -1170,7 +1179,8 @@ static void toplevel_render_one(MwToplevel *tl)
         bg = 0xff000000u | (uint32_t)(win->background_pixel & 0xffffff);
 
     int nd = 0;
-    pixman_box32_t *__single db = ((pixman_box32_t *__single)(pixman_region32_rectangles(&render_dmg, &nd)));
+    const pixman_box32_t *__bidi_indexable db =
+        mw_pixman_boxes_view(&render_dmg, &nd);
     if (full) {
         mw_surface_clear(frame, bg);
         MwCanvas *__single c = ((MwCanvas *__single)(mw_canvas_begin(frame, NULL, 0, 0, 0)));
@@ -1178,20 +1188,24 @@ static void toplevel_render_one(MwToplevel *tl)
             composite_rec(c, tl, win, 0, tb, NULL);
             mw_canvas_end(c);
         }
-    } else if (nd > 0) {
+    } else if (nd > 0 && db) {
         XRectangle stack_r[16];
         bool heap_r = nd > 16;
-        XRectangle *__single r = heap_r ?
-            MW_FORGE_PTR(XRectangle *, malloc((size_t)nd * sizeof *r)) :
-            MW_FORGE_PTR(XRectangle *, stack_r);
+        XRectangle *__bidi_indexable r = NULL;
+        if (heap_r) {
+            r = malloc((size_t)nd * sizeof *r);
+        } else {
+            _Slice(XRectangle, stack_view, stack_r, 0, sizeof stack_r / sizeof stack_r[0]);
+            (void)stack_view_n;
+            r = stack_view;
+        }
         if (r) {
             for (int i = 0; i < nd; i++) {
-                XRectangle *ri = MW_AT(XRectangle, r, (size_t)i);
-                pixman_box32_t *di = MW_AT(pixman_box32_t, db, (size_t)i);
-                ri->x = (short)di->x1;
-                ri->y = (short)di->y1;
-                ri->width  = (unsigned short)(di->x2 - di->x1);
-                ri->height = (unsigned short)(di->y2 - di->y1);
+                const pixman_box32_t *di = &db[(size_t)i];
+                r[(size_t)i].x = (short)di->x1;
+                r[(size_t)i].y = (short)di->y1;
+                r[(size_t)i].width  = (unsigned short)(di->x2 - di->x1);
+                r[(size_t)i].height = (unsigned short)(di->y2 - di->y1);
             }
             MwCanvas *__single c = ((MwCanvas *__single)(mw_canvas_begin(frame, r, nd, 0, 0)));
             if (c) {
@@ -1250,13 +1264,14 @@ static void toplevel_render_one(MwToplevel *tl)
     if (sv >= 3) wl_surface_set_buffer_scale(surface, sc);
     wl_surface_attach(surface, buf->buffer, 0, 0);
     int ns = 0;
-    pixman_box32_t *__single sb = ((pixman_box32_t *__single)(pixman_region32_rectangles(&submit_dmg, &ns)));
-    if (ns == 0) {
+    const pixman_box32_t *__bidi_indexable sb =
+        mw_pixman_boxes_view(&submit_dmg, &ns);
+    if (ns == 0 || !sb) {
         if (sv >= 4) wl_surface_damage_buffer(surface, 0, 0, w * sc, h * sc);
         else         wl_surface_damage(surface, 0, 0, w, h);
     } else {
         for (int i = 0; i < ns; i++) {
-            pixman_box32_t *si = MW_AT(pixman_box32_t, sb, (size_t)i);
+            const pixman_box32_t *si = &sb[(size_t)i];
             int dx = si->x1, dy = si->y1;
             int dw = si->x2 - si->x1, dh = si->y2 - si->y1;
             if (sv >= 4) wl_surface_damage_buffer(surface, dx * sc, dy * sc,
@@ -1348,9 +1363,13 @@ static void tl_configure(void *data, struct xdg_toplevel *t, int32_t w, int32_t 
      * the window's _NET_WM_STATE property, which is what GDK and the
      * application read. */
     bool maximized = false, fullscreen = false;
-    const uint32_t *sdata = MW_FORGE_PTR(const uint32_t *, states->data);
-    for (size_t si = 0; si + sizeof(uint32_t) <= states->size; si += sizeof(uint32_t)) {
-        uint32_t s = *MW_AT(const uint32_t, sdata, si / sizeof(uint32_t));
+    const uint32_t *__bidi_indexable sdata =
+        states && states->data && states->size
+            ? mw_xlib_u32_view(states->data, states->size / sizeof(uint32_t))
+            : NULL;
+    for (size_t si = 0; sdata && si + sizeof(uint32_t) <= states->size;
+         si += sizeof(uint32_t)) {
+        uint32_t s = sdata[si / sizeof(uint32_t)];
         if (s == XDG_TOPLEVEL_STATE_MAXIMIZED)  maximized = true;
         else if (s == XDG_TOPLEVEL_STATE_FULLSCREEN) fullscreen = true;
     }
