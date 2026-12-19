@@ -1448,7 +1448,7 @@ dump_binding_quarks(FILE *f, XrmBindingList bindings, XrmQuarkList quarks)
         XrmString _Nullable qs =
             XrmQuarkToString(*RES_AT(const XrmQuark, quarks, i));
         if (qs)
-            fputs(MW_FORGE_PTR(const char *__null_terminated, qs), f);
+            fputs(mw_xlib_cstr(qs), f);
     }
 }
 
@@ -1615,7 +1615,7 @@ argv_arg(char *__null_terminated _Nullable *argv, int i)
 {
     char *__null_terminated _Nullable v =
         *RES_AT(char *__null_terminated _Nullable, argv, i);
-    return MW_FORGE_PTR(const char *__null_terminated, v);
+    return v ? v : "";
 }
 
 static int

@@ -321,7 +321,7 @@ void mw_broker_init(Display *d)
         return;
     }
     const char *__null_terminated dir =
-        MW_FORGE_PTR(const char *__null_terminated, b->dir);
+        mw_xlib_cstr(b->dir);
     snprintf(b->sock_path, sizeof b->sock_path, "%s/sel-%d.sock", dir, b->mypid);
     snprintf(b->reg_path, sizeof b->reg_path, "%s/selections", dir);
 
@@ -427,7 +427,7 @@ static bool xfer_start(Display *d, Atom selection, Atom target, Atom property,
 
     char path[224];
     const char *__null_terminated dir =
-        MW_FORGE_PTR(const char *__null_terminated, b->dir);
+        mw_xlib_cstr(b->dir);
     int pl = snprintf(path, sizeof path, "%s/sel-%d.sock", dir, owner_pid);
     struct sockaddr_un sa;
     if (pl < 0 || (size_t)pl >= sizeof sa.sun_path) {
@@ -790,12 +790,12 @@ static void serve_read(Display *d)
      * look it up without creating it: a peer must not be able to grow the
      * shared atom file with arbitrary names. */
     Atom sel = *MW_AT(const char, selname, 0) ?
-        XInternAtom(d, MW_FORGE_PTR(const char *__null_terminated, selname), True) : None;
+        XInternAtom(d, mw_xlib_cstr(selname), True) : None;
     Atom tgt = None, prop = None;
     if (sel != None) {
-        tgt = XInternAtom(d, MW_FORGE_PTR(const char *__null_terminated, tname), False);
+        tgt = XInternAtom(d, mw_xlib_cstr(tname), False);
         prop = *MW_AT(const char, pname, 0) ?
-            XInternAtom(d, MW_FORGE_PTR(const char *__null_terminated, pname), False) : None;
+            XInternAtom(d, mw_xlib_cstr(pname), False) : None;
     }
     TR("serve request fd=%d sel=%s tgt=%s prop=%s\n", fd, selname, tname, pname);
     Window owner = sel != None ? XGetSelectionOwner(d, sel) : None;
@@ -820,7 +820,7 @@ static void serve_read(Display *d)
         char pn[64];
         snprintf(pn, sizeof pn, "_XLIB_WAYLAND_SEL_%u", (++b->proxy_seq) & 7u);
         b->proxy_prop = XInternAtom(
-            d, MW_FORGE_PTR(const char *__null_terminated, pn), False);
+            d, mw_xlib_cstr(pn), False);
         XDeleteProperty(d, b->serve.proxy_win, b->proxy_prop);
     }
     b->serve.pdata = NULL;
@@ -1044,7 +1044,7 @@ static void xfer_read(Display *d)
                 TR("xfer data target=%s type=%s fmt=%d nitems=%lu nbytes=%zu got=%zu\n",
                    tgname, tname, fmt, nit, nbytes, got);
                 Atom type = *MW_AT(const char, tname, 0) ?
-                    XInternAtom(d, MW_FORGE_PTR(const char *__null_terminated, tname), False) :
+                    XInternAtom(d, mw_xlib_cstr(tname), False) :
                     XInternAtom(d, "STRING", False);
                 if (got > 0 && fmt == 32) {
                     /* Xlib's format-32 interface takes an array of longs. */

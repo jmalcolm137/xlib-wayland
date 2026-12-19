@@ -232,7 +232,7 @@ Display *_Nullable XOpenDisplay(_Xconst char *__null_terminated _Nullable displa
     for (XDisplayImpl *__single _Nullable e = open_displays; e; e = e->open_next) {
         if (e->display_name) {
             const char *__null_terminated ename =
-                MW_FORGE_PTR(const char *__null_terminated, e->display_name);
+                e->display_name;
             if (strcmp(ename, resolved) == 0) {
                 e->refcnt++;
                 pthread_mutex_unlock(&display_list_lock);

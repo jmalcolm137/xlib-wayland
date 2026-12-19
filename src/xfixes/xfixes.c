@@ -283,7 +283,7 @@ XFixesCursorImage *_Nullable XFixesGetCursorImage(Display *dpy)
     uint32_t *px = MW_FORGE_PTR(uint32_t *, px_raw);
     char *__single _Nullable name = atom != None ? XGetAtomName(dpy, atom) : NULL;
     const char *__null_terminated name_s =
-        name ? MW_FORGE_PTR(const char *__null_terminated, name) : "";
+        name ? mw_xlib_cstr(name) : "";
     size_t npix = (size_t)w * (size_t)h;
     size_t nlen = strlen(name_s) + 1;
     XFixesCursorImage *__single _Nullable ci_raw =
