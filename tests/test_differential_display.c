@@ -189,6 +189,30 @@ static void check_display(Display *d)
     printf("prop.deleted=%d,%lu,%d\n", af, ni, prop != NULL);
     if (prop) XFree(prop);
 
+    /* Property append/prepend and partial reads. */
+    Atom a3 = XInternAtom(d, "MW_DIFF_PROP_C", False);
+    XChangeProperty(d, top, a3, XA_STRING, 8, PropModeReplace,
+                    (const unsigned char *)"mid", 3);
+    XChangeProperty(d, top, a3, XA_STRING, 8, PropModeAppend,
+                    (const unsigned char *)"end", 3);
+    XChangeProperty(d, top, a3, XA_STRING, 8, PropModePrepend,
+                    (const unsigned char *)"pre", 3);
+    XSync(d, False);
+    at = None; af = -1; ni = 0; ba = 0; prop = NULL;
+    gr = XGetWindowProperty(d, top, a3, 0, 64, False, AnyPropertyType,
+                             &at, &af, &ni, &ba, &prop);
+    printf("prop.appended=%d,%d,%lu,%lu,%d,", gr, af, ni, ba, prop != NULL);
+    if (prop) { for (unsigned long i = 0; i < ni; i++) putchar(prop[i]); XFree(prop); }
+    putchar('\n');
+    prop = NULL; at = None; af = -1; ni = 0; ba = 0;
+    gr = XGetWindowProperty(d, top, a1, 1, 2, False, AnyPropertyType,
+                             &at, &af, &ni, &ba, &prop);
+    printf("prop.partial=%d,%d,%lu,%lu,%d,", gr, af, ni, ba, prop != NULL);
+    if (prop) { for (unsigned long i = 0; i < ni; i++) putchar(prop[i]); XFree(prop); }
+    putchar('\n');
+    XDeleteProperty(d, top, a3);
+    XSync(d, False);
+
     /* ICCCM WM properties on an unmanaged override-redirect window. */
     XStoreName(d, top, "diff-title");
     char *wn = NULL;
@@ -221,6 +245,48 @@ static void check_display(Display *d)
            (gsh.flags & PMinSize) != 0, (gsh.flags & PMaxSize) != 0,
            gsh.x, gsh.y, gsh.width, gsh.height);
 
+    XWMHints wh;
+    memset(&wh, 0, sizeof wh);
+    wh.flags = InputHint | StateHint | WindowGroupHint;
+    wh.input = True;
+    wh.initial_state = IconicState;
+    wh.window_group = top;
+    int whset = XSetWMHints(d, top, &wh);
+    XSync(d, False);
+    XWMHints *gwh = XGetWMHints(d, top);
+    printf("wm.hints2=%d,%d,%d,%d,%lu,%d\n", whset != 0, gwh != NULL,
+           gwh ? (gwh->flags & InputHint) != 0 : -1,
+           gwh ? (gwh->flags & StateHint) != 0 : -1,
+           gwh ? (unsigned long)gwh->initial_state : 0UL,
+           gwh ? (gwh->window_group == top) : -1);
+    if (gwh) XFree(gwh);
+
+    Atom delete_atom = XInternAtom(d, "WM_DELETE_WINDOW", False);
+    Atom focus_atom = XInternAtom(d, "WM_TAKE_FOCUS", False);
+    Atom wm_protocols[2] = { delete_atom, focus_atom };
+    Atom *gprots = NULL;
+    int nprot = 0;
+    int pset = XSetWMProtocols(d, top, wm_protocols, 2);
+    XSync(d, False);
+    int pget = XGetWMProtocols(d, top, &gprots, &nprot);
+    printf("wm.protocols=%d,%d,%d,%d,%d\n", pset != 0, pget != 0, nprot,
+           nprot > 0 && gprots && gprots[0] == delete_atom,
+           nprot > 1 && gprots && gprots[1] == focus_atom);
+    if (gprots) XFree(gprots);
+
+    XSetIconName(d, top, "diff-icon");
+    XSync(d, False);
+    char *gicon = NULL;
+    int icon_ok = XGetIconName(d, top, &gicon);
+    out_str("wm.icon", icon_ok ? gicon : "(none)");
+    if (gicon) XFree(gicon);
+
+    XSetTransientForHint(d, c2, top);
+    XSync(d, False);
+    Window trans = None;
+    int tget = XGetTransientForHint(d, c2, &trans);
+    printf("wm.transient=%d,%d,%d\n", tget != 0, trans != None, trans == top);
+
     char *argv[] = { (char *)"diff", (char *)"-flag", (char *)"arg" };
     XTextProperty tp;
     memset(&tp, 0, sizeof tp);
@@ -235,6 +301,24 @@ static void check_display(Display *d)
     if (gargv) {
         for (int i = 0; i < gargc; i++) printf(",%s", gargv[i] ? gargv[i] : "(null)");
         XFreeStringList(gargv);
+    }
+    putchar('\n');
+
+    char *mach_list[] = { (char *)"diff-host" };
+    XTextProperty mtp;
+    memset(&mtp, 0, sizeof mtp);
+    if (XStringListToTextProperty(mach_list, 1, &mtp)) {
+        XSetWMClientMachine(d, top, &mtp);
+        if (mtp.value) XFree(mtp.value);
+        memset(&mtp, 0, sizeof mtp);
+    }
+    XTextProperty gmtp;
+    memset(&gmtp, 0, sizeof gmtp);
+    int mok = XGetWMClientMachine(d, top, &gmtp);
+    printf("wm.clientmachine=%d,%lu,", mok, (unsigned long)gmtp.nitems);
+    if (mok && gmtp.value) {
+        for (unsigned long i = 0; i < gmtp.nitems; i++) putchar(gmtp.value[i]);
+        XFree(gmtp.value);
     }
     putchar('\n');
 

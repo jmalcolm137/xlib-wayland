@@ -169,14 +169,17 @@ static void check_xrm(void)
 
     XrmBinding bindings[8];
     XrmQuark quarks[8];
-    XrmStringToBindingQuarkList("a*b.c", bindings, quarks);
-    printf("xrm-binding-list=");
-    for (int i = 0; i < 4 && quarks[i] != NULLQUARK; i++) {
-        if (i) putchar(',');
-        printf("%s:%s", bindings[i] == XrmBindTightly ? "tight" : "loose",
-               XrmQuarkToString(quarks[i]));
+    const char *binding_specs[] = { "a*b.c", "*x.y*z", "a*b*c.d*e" };
+    for (size_t bi = 0; bi < sizeof binding_specs / sizeof binding_specs[0]; bi++) {
+        XrmStringToBindingQuarkList(binding_specs[bi], bindings, quarks);
+        printf("xrm-binding-list.%zu=", bi);
+        for (int i = 0; i < 8 && quarks[i] != NULLQUARK; i++) {
+            if (i) putchar(',');
+            printf("%s:%s", bindings[i] == XrmBindTightly ? "tight" : "loose",
+                   XrmQuarkToString(quarks[i]));
+        }
+        putchar('\n');
     }
-    putchar('\n');
 
     XrmPutLineResource(&db, "prog.added: yes");
     xrm_dump("xrm-added", db, "prog.added", "Prog.Added");
@@ -232,7 +235,10 @@ static void check_geometry(void)
 {
     const char *cases[] = {
         "100x200+10+20", "100x200-10-20", "+10-20", "x200+5+6",
-        "100x200", "bad", "100x+10+10", "100x200+10+20junk", ""
+        "100x200", "bad", "100x+10+10", "100x200+10+20junk", "",
+        "0x0+0+0", "10x20-5+7", "x+0+0", "x-1-2", "100x200+10-20",
+        " 100x200+1+2", "100x200+1+2 ", "100X200+1+2", "100x200+1-0",
+        "100x200++1+2", "100x200+1+2+3", "-10x-20-1-2", "1x1+65535+65535"
     };
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
         int x = -1, y = -1;
@@ -246,7 +252,9 @@ static void check_keysyms(void)
 {
     const char *names[] = {
         "a", "A", "Return", "BackSpace", "space", "Tab", "Escape",
-        "F1", "F35", "Left", "Right", "NoSuchKeysymName", ""
+        "F1", "F35", "Left", "Right", "NoSuchKeysymName", "",
+        "eacute", "EuroSign", "XF86AudioPlay", "ISO_Left_Tab", "Shift_L",
+        "Control_L", "Num_Lock", "Prior", "Next", "KP_Enter", "U+00e9"
     };
     for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) {
         KeySym ks = XStringToKeysym(names[i]);
@@ -261,6 +269,10 @@ static void check_keysyms(void)
     printf("case.A=0x%lx,0x%lx\n", (unsigned long)lower, (unsigned long)upper);
     XConvertCase(XK_Return, &lower, &upper);
     printf("case.Return=0x%lx,0x%lx\n", (unsigned long)lower, (unsigned long)upper);
+    XConvertCase(XK_1, &lower, &upper);
+    printf("case.1=0x%lx,0x%lx\n", (unsigned long)lower, (unsigned long)upper);
+    XConvertCase(XK_space, &lower, &upper);
+    printf("case.space=0x%lx,0x%lx\n", (unsigned long)lower, (unsigned long)upper);
 }
 
 static void check_textprops(void)
