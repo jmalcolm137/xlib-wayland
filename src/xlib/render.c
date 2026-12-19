@@ -2609,20 +2609,18 @@ void mw_render_fini(Display *d)
 /* Fill one Render query reply.  Shared by the awaited reply and by the replies
  * delivered to async handlers. */
 /* Fills the raw 32-byte Render reply record. */
-static void mw_render_build(Display *d, int minor, void *rep)
+static void mw_render_build(Display *d, int minor, void *__sized_by(32) rep)
 {
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
-    unsigned char *__single r = MW_FORGE_PTR(unsigned char *, rep);
-    for (size_t i = 0; i < 32; i++)
-        *MW_AT(unsigned char, r, i) = 0;
-    *MW_AT(unsigned char, r, 0) = 1;   /* X_Reply */
+    unsigned char out[32] = {0};
+    out[0] = 1;   /* X_Reply */
     switch (minor) {
     case X_RenderQueryVersion: {
-        xRenderQueryVersionReply *__single v =
-            MW_FORGE_PTR(xRenderQueryVersionReply *, rep);
-        v->type = 1;   /* X_Reply */
-        v->majorVersion = MW_RENDER_MAJOR;
-        v->minorVersion = MW_RENDER_MINOR;
+        xRenderQueryVersionReply v = {0};
+        v.type = 1;   /* X_Reply */
+        v.majorVersion = MW_RENDER_MAJOR;
+        v.minorVersion = MW_RENDER_MINOR;
+        memcpy(out, &v, sizeof v);
         break;
     }
     case X_RenderQueryPictFormats: {
@@ -2631,8 +2629,7 @@ static void mw_render_build(Display *d, int minor, void *rep)
         dp->render_reply_data = NULL;
         dp->render_reply_len = 0;
         build_pict_formats(d, &v, &dp->render_reply_data, &dp->render_reply_len);
-        for (size_t i = 0; i < sizeof v; i++)
-            *MW_AT(unsigned char, r, i) = *MW_AT(const unsigned char, &v, i);
+        memcpy(out, &v, sizeof v);
         dp->render_reply_off = 0;
         break;
     }
@@ -2640,16 +2637,17 @@ static void mw_render_build(Display *d, int minor, void *rep)
         /* no aliases, no filters */
         break;
     case X_RenderQueryPictIndexValues:
-        /* No index values; the zeroed reply (r[4..7] is numIndexValues). */
+        /* No index values; the zeroed reply (out[4..7] is numIndexValues). */
         break;
     default:
         break;
     }
+    memcpy(rep, out, sizeof out);
 }
 
 /* The reply _XReply is waiting for: the last queued query. */
 /* Pops the raw pending-query queue and builds the reply record. */
-int mw_render_reply(Display *d, void *rep)
+int mw_render_reply(Display *d, void *__sized_by(32) rep)
 {
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (dp->render_npending <= 0) return 0;

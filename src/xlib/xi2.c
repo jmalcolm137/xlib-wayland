@@ -49,27 +49,18 @@
 #define MW_XI_TOUCH_ID       6        /* the touch device, when present */
 
 /* A reply is 32 bytes: type, subtype, sequence, length, then 24 bytes of
- * payload.  Writing at explicit offsets keeps the layout obvious.  The
- * caller's reply buffer arrives as an unannotated void *, so this fixed-size
- * struct view is the audited wire boundary. */
-struct xi_reply { unsigned char b[32]; };
-
-static struct xi_reply *xi_reply_view(void *repbuf)
+ * payload.  Writing at explicit offsets keeps the layout obvious. */
+static void put16(unsigned char *__bidi_indexable r, int off, unsigned v)
 {
-    return MW_FORGE_PTR(struct xi_reply *, repbuf);
+    r[off] = (unsigned char)v;
+    r[off + 1] = (unsigned char)(v >> 8);
 }
-
-static void put16(struct xi_reply *r, int off, unsigned v)
+static void put32(unsigned char *__bidi_indexable r, int off, unsigned v)
 {
-    r->b[off] = (unsigned char)v;
-    r->b[off + 1] = (unsigned char)(v >> 8);
-}
-static void put32(struct xi_reply *r, int off, unsigned v)
-{
-    r->b[off] = (unsigned char)v;
-    r->b[off + 1] = (unsigned char)(v >> 8);
-    r->b[off + 2] = (unsigned char)(v >> 16);
-    r->b[off + 3] = (unsigned char)(v >> 24);
+    r[off] = (unsigned char)v;
+    r[off + 1] = (unsigned char)(v >> 8);
+    r[off + 2] = (unsigned char)(v >> 16);
+    r[off + 3] = (unsigned char)(v >> 24);
 }
 
 /* A device in the synthetic set.  kind: 1 pointer, 2 keyboard, 3 touch. */
@@ -326,14 +317,14 @@ static void build_device_info(Display *d, int filter, int *count, size_t *len)
 
 static MwXiSelect *_Nullable xi_select_find(Display *d, Window win, bool create);
 
-int mw_xi2_reply(Display *d, void *repbuf)
+int mw_xi2_reply(Display *d, void *__sized_by(32) repbuf)
 {
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (!dp->xi2_req || dp->xi2_req_len < 4 ||
         xi_req_u8(dp, 0) != MW_XI_OPCODE) return False;
     int req_len = dp->xi2_req_len;
-    struct xi_reply *rep = xi_reply_view(repbuf);
-    memset(rep->b, 0, sizeof rep->b);
+    unsigned char rep_buf[32] = {0};
+    unsigned char *__bidi_indexable rep = rep_buf;
     unsigned minor = xi_req_u8(dp, 1);
     int filter = req_len >= 8 ? (int)(xi_req_u8(dp, 4) |
                                       (xi_req_u8(dp, 5) << 8)) : 0;
@@ -343,8 +334,8 @@ int mw_xi2_reply(Display *d, void *repbuf)
                   ((uint32_t)xi_req_u8(dp, 5) << 8) |
                   ((uint32_t)xi_req_u8(dp, 6) << 16) |
                   ((uint32_t)xi_req_u8(dp, 7) << 24);
-    rep->b[0] = 1;              /* X_Reply */
-    rep->b[1] = (unsigned char)minor;
+    rep[0] = 1;              /* X_Reply */
+    rep[1] = (unsigned char)minor;
     dp->xi2_req_len = dp->xi2_req_len;
     dp->xi2_req = NULL;      /* answered */
     if (MW_TRACE())
@@ -354,12 +345,12 @@ int mw_xi2_reply(Display *d, void *repbuf)
     case MW_XI_GET_EXT_VERSION:      /* legacy XInput version query */
         put16(rep, 8, 2);            /* major_version */
         put16(rep, 10, 4);           /* minor_version */
-        rep->b[12] = 1;                 /* present */
-        return True;
+        rep[12] = 1;                 /* present */
+        break;
     case MW_XI_QUERY_VERSION:
         put16(rep, 8, 2);
         put16(rep, 10, 4);
-        return True;
+        break;
     case MW_XI_QUERY_DEVICE: {
         /* xXIQueryDeviceReq: reqType, ReqType, length, then deviceid. */
         int count = 0; size_t len = 0;
@@ -369,15 +360,15 @@ int mw_xi2_reply(Display *d, void *repbuf)
                     filter, count, len);
         put16(rep, 8, count);                 /* num_devices */
         put32(rep, 4, (unsigned)(len / 4));   /* reply length */
-        return True;
+        break;
     }
     case MW_XI_LIST_PROPERTIES:
         put16(rep, 8, 0);                     /* num_properties */
         put32(rep, 4, 0);
-        return True;
+        break;
     case MW_XI_GET_PROPERTY:
         put32(rep, 4, 0);                     /* no such property */
-        return True;
+        break;
     case MW_XI_GET_SELECTED_EVENTS: {
         Window win = sel_win;
         MwXiSelect *_Nullable s = xi_select_find(d, win, false);
@@ -387,7 +378,7 @@ int mw_xi2_reply(Display *d, void *repbuf)
         if (!any || !s) {
             put16(rep, 8, 0);
             put32(rep, 4, 0);
-            return True;
+            break;
         }
         /* One mask over all devices (deviceid 0), 128 bits = 16 bytes.  The
          * request layer merges XISelectEvents' per-device masks, so a single
@@ -400,11 +391,13 @@ int mw_xi2_reply(Display *d, void *repbuf)
         xi2_set_payload(dp, buf, sizeof buf);
         put16(rep, 8, 1);                    /* num_masks */
         put32(rep, 4, (unsigned)(sizeof buf / 4));
-        return True;
+        break;
     }
     default:
-        return True;                          /* empty reply, no data */
+        break;                                /* empty reply, no data */
     }
+    memcpy(repbuf, rep_buf, sizeof rep_buf);
+    return True;
 }
 
 /* Serve the variable-length payload of a synthesised reply.  Returns -1 when

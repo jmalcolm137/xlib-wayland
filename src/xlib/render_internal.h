@@ -12,7 +12,7 @@ typedef struct {
     bool      (*enabled)(void);
     void      (*request)(Display *d, const unsigned char *req, size_t len,
                          unsigned long seq);
-    int       (*reply)(Display *d, void *rep);
+    int       (*reply)(Display *d, void *__sized_by(32) rep);
     int       (*read)(Display *d, char *__sized_by_or_null(size) data, size_t size);
     void      (*dispatch_async)(Display *d);
 } MwExtOps;
@@ -20,7 +20,7 @@ typedef struct {
 bool mw_ext_dispatch_request(Display *d,
                              const unsigned char *__counted_by_or_null(len) req,
                              size_t len, unsigned long seq);
-int  mw_ext_reply(Display *d, void *_Nullable rep);
+int  mw_ext_reply(Display *d, void *__sized_by_or_null(32) rep);
 int  mw_ext_read(Display *d, char *__sized_by_or_null(size) data, size_t size);
 
 /* Render extension (render.c) */
@@ -29,7 +29,7 @@ void mw_render_request(Display *d, const unsigned char *req, size_t len,
                        unsigned long seq);
 MW_EXPORT void mw_render_finish(Display *d);
 void mw_render_fini(Display *d);
-int  mw_render_reply(Display *d, void *rep);
+int  mw_render_reply(Display *d, void *__sized_by(32) rep);
 int  mw_render_read(Display *d, char *__sized_by_or_null(size) data, size_t size);
 void mw_render_drain(Display *d);
 void mw_render_dispatch_async(Display *d);

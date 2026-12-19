@@ -1195,7 +1195,7 @@ void      mw_flush_damage(Display *d);
 void      mw_flush_damage_deferred(Display *d);
 
 /* xi2.c — minimal XInput2 reply surface for libXi clients. */
-int         mw_xi2_reply(Display *d, void *repbuf);
+int         mw_xi2_reply(Display *d, void *__sized_by(32) repbuf);
 int        mw_xi2_read(Display *d, char *__sized_by_or_null(size) data, size_t size);
 void       mw_xi2_forget_request(Display *d);
 /* Process a no-reply XI request (XISelectEvents) as it is drained. */

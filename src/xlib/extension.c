@@ -93,7 +93,7 @@ bool mw_ext_dispatch_request(Display *d,
     return false;
  }
 
-int mw_ext_reply(Display *d, void *_Nullable rep)
+int mw_ext_reply(Display *d, void *__sized_by_or_null(32) rep)
 {
     for (size_t i = 0; i < MW_EXT_COUNT; i++) {
         const MwExtOps *ops = &mw_ext_table[i];
