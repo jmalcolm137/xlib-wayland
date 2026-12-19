@@ -227,11 +227,27 @@ mw_strdup_bounded(const char *__counted_by(n) s, size_t n)
     return strndup(s, n);
 }
 
-/* setlocale changes process-global thread state; keep eager setup calls in
- * one audited boundary for callers initializing before threads start. */
-static inline void mw_setlocale(int category, const char *locale)
+/* setlocale changes process-global thread state and returns an untagged static
+ * C string; keep both the mutation and current-locale read in one audited
+ * libc ABI boundary. */
+static inline char *__null_terminated _Nullable
+mw_locale_call(int category, const char *__null_terminated _Nullable locale)
 {
-    __unsafe { (void)setlocale(category, locale); }
+    char *__null_terminated _Nullable loc = NULL;
+    __unsafe {
+        const char *raw = setlocale(category, locale);
+        if (raw)
+            loc = __unsafe_forge_null_terminated(char *, (void *)(uintptr_t)raw);
+    }
+    return loc;
+}
+static inline void mw_setlocale(int category, const char *__null_terminated locale)
+{
+    (void)mw_locale_call(category, locale);
+}
+static inline char *__null_terminated _Nullable mw_current_locale(int category)
+{
+    return mw_locale_call(category, NULL);
 }
 
 /* setenv/unsetenv are libc process-environment mutations outside Safe C's
@@ -240,27 +256,18 @@ static inline void mw_setlocale(int category, const char *locale)
 static inline char *__null_terminated _Nullable
 mw_env_update(const char *name _Noescape, const char *val _Noescape, int save)
 {
-    char *copy = NULL;
+    char *__null_terminated _Nullable copy = NULL;
     if (save) {
         const char *__null_terminated _Nullable old = getenv(name);
-        if (old) {
-            __unsafe {
-                copy = __unsafe_forge_single(char *, strdup(old));
-            }
-        }
+        if (old) copy = strdup(old);
     }
     /* POSIX setenv/unsetenv have no Safe C memory contracts in the system
-     * headers; these process-environment mutations are confined here, and the
-     * returned copy restores its NUL-terminated contract at the same boundary. */
-    if (val) {
-        __unsafe { (void)setenv(name, val, 1); }
-    } else {
-        __unsafe { (void)unsetenv(name); }
+     * headers; these process-environment mutations are confined here. */
+    __unsafe {
+        if (val) (void)setenv(name, val, 1);
+        else (void)unsetenv(name);
     }
-    if (!copy) return NULL;
-    char *__null_terminated result;
-    __unsafe { result = __unsafe_forge_null_terminated(char *, copy); }
-    return result;
+    return copy;
 }
 
 /* mmap/munmap have no Safe C access contracts; keep both raw shared-mapping
@@ -268,11 +275,11 @@ mw_env_update(const char *name _Noescape, const char *val _Noescape, int save)
 static inline void *_Nullable mw_shm_map(int op, void *_Nullable addr,
                                           size_t size, int fd)
 {
-    if (op == 1) {
-        __unsafe { (void)munmap(addr, size); }
-        return NULL;
-    }
     __unsafe {
+        if (op == 1) {
+            (void)munmap(addr, size);
+            return NULL;
+        }
         return mmap(addr, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
     }
 }
@@ -288,23 +295,32 @@ static inline int mw_mkdir(char *__counted_by(n) path, size_t n, mode_t mode)
 /* posix_spawnp needs the mutable process environment and an access-size
  * contract Safe C cannot express; keep this one spawn boundary audited. */
 static inline int mw_posix_spawn_motif(pid_t *pid,
-                                       const char *file,
-                                       const char *profile,
-                                       const char *target)
+                                       const char *__null_terminated file,
+                                       const char *__null_terminated profile,
+                                       const char *__null_terminated target)
 {
     extern char **environ;
-    char *argv[7];
-    int ret;
-    __unsafe {
-        argv[0] = __unsafe_forge_single(char *, (void *)(uintptr_t)file);
-        argv[1] = __unsafe_forge_single(char *, (void *)"decor");
-        argv[2] = __unsafe_forge_single(char *, (void *)"-a");
-        argv[3] = __unsafe_forge_single(char *, (void *)(uintptr_t)profile);
-        argv[4] = __unsafe_forge_single(char *, (void *)"-t");
-        argv[5] = __unsafe_forge_single(char *, (void *)(uintptr_t)target);
-        argv[6] = NULL;
-        ret = posix_spawnp(pid, file, NULL, NULL, argv, environ);
+    const char *__null_terminated args[6] = { file, "decor", "-a", profile, "-t", target };
+    char *__single _Nullable argv[7];
+    int got = 0;
+    for (int i = 0; i < 6; i++) {
+        char *__null_terminated _Nullable term = mw_strdup(args[i]);
+        if (!term) break;
+        char *plain = mw_abi_str(term);
+        if (!plain) { free(term); break; }
+        argv[i] = plain;
+        got++;
     }
+    argv[6] = NULL;
+    if (got != 6) {
+        for (int i = 0; i < got; i++) free(argv[i]);
+        return -1;
+    }
+    int ret;
+    /* POSIX posix_spawnp has no Safe C header contract and takes a mutable
+     * legacy argv array; keep only the call itself in this boundary. */
+    __unsafe { ret = posix_spawnp(pid, file, NULL, NULL, argv, environ); }
+    for (int i = 0; i < 6; i++) free(argv[i]);
     return ret;
 }
 

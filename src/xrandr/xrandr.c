@@ -11,23 +11,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Xorg packs the trailing name/output arrays into the same allocation as the
- * public RandR struct; these two typed helpers expose the tail with the
- * declared element type after the caller computed its offset and size. */
-static char *__single xrr_trailing_char(uintptr_t base, size_t off)
-{
-    __unsafe {
-        return __unsafe_forge_single(char *,
-            (void *)(base + off));
-    }
-}
-static RROutput *__single xrr_trailing_output(uintptr_t base, size_t off)
-{
-    __unsafe {
-        return __unsafe_forge_single(RROutput *,
-            (void *)(base + off));
-    }
-}
 
 Bool XRRQueryExtension(Display *d, int *event_base, int *error_base)
 {
@@ -116,21 +99,28 @@ void XRRFreeScreenResources(XRRScreenResources *r)
     free(r);
 }
 
+struct XrrModeBlock {
+    XRRModeInfo m;
+    size_t name_cap;
+    char name[] __counted_by(name_cap);
+};
+
 XRRModeInfo * _Nullable XRRAllocModeInfo(const char *name, int nameLength)
 {
     if (nameLength < 0) return NULL;
     size_t name_sz = (size_t)nameLength + 1;
-    XRRModeInfo *__single m = calloc(1, sizeof *m + name_sz);
-    if (!m) return NULL;
-    m->name = xrr_trailing_char((uintptr_t)m, sizeof *m);
-    m->nameLength = (unsigned)nameLength;
+    struct XrrModeBlock *__bidi_indexable block =
+        calloc(1, sizeof *block + name_sz);
+    if (!block) return NULL;
+    block->name_cap = name_sz;
+    block->m.name = block->name;
+    block->m.nameLength = (unsigned)nameLength;
     if (name && nameLength) {
         const char *__bidi_indexable nv = __null_terminated_to_indexable(name);
-        char *__bidi_indexable mv = mw_xlib_chars_mut(m->name, name_sz);
         for (int i = 0; i < nameLength; i++)
-            mv[i] = nv[i];
+            block->name[i] = nv[i];
     }
-    return m;
+    return &block->m;
 }
 
 void XRRFreeModeInfo(XRRModeInfo *m) { free(m); }
@@ -270,18 +260,25 @@ XRRMonitorInfo * _Nullable XRRGetMonitors(Display *d, Window w, Bool get_active,
 
 /* As in Xorg, a monitor and its outputs are one allocation, so either
  * XRRFreeMonitors or XFree releases it. */
+struct XrrMonitorBlock {
+    XRRMonitorInfo m;
+    size_t nout;
+    RROutput outputs[] __counted_by(nout);
+};
+
 XRRMonitorInfo * _Nullable XRRAllocateMonitor(Display *dpy, int noutput)
 {
     (void)dpy;
     if (noutput < 0) return NULL;
-    if ((size_t)noutput > (SIZE_MAX - sizeof(XRRMonitorInfo)) / sizeof(RROutput))
+    if ((size_t)noutput > (SIZE_MAX - sizeof(struct XrrMonitorBlock)) / sizeof(RROutput))
         return NULL;
-    XRRMonitorInfo *__single m =
-        calloc(1, sizeof *m + (size_t)noutput * sizeof(RROutput));
-    if (!m) return NULL;
-    m->outputs = xrr_trailing_output((uintptr_t)m, sizeof *m);
-    m->noutput = noutput;
-    return m;
+    struct XrrMonitorBlock *__bidi_indexable block =
+        calloc(1, sizeof *block + (size_t)noutput * sizeof(RROutput));
+    if (!block) return NULL;
+    block->nout = (size_t)noutput;
+    block->m.outputs = block->outputs;
+    block->m.noutput = noutput;
+    return &block->m;
 }
 
 void XRRFreeMonitors(XRRMonitorInfo *monitors) { free(monitors); }
@@ -514,17 +511,25 @@ Status XRRGetCrtcTransform(Display *dpy, RRCrtc crtc,
 {
     (void)dpy; (void)crtc;
     if (!attributes) return False;
-    XRRCrtcTransformAttributes *__single a =
-        calloc(1, sizeof *a + 1);
-    if (!a) return False;
-    char *empty = xrr_trailing_char((uintptr_t)a, sizeof *a);
+    struct XrrTransformBlock {
+        XRRCrtcTransformAttributes a;
+        size_t cap;
+        char empty[] __counted_by(cap);
+    };
+    struct XrrTransformBlock *__bidi_indexable block =
+        calloc(1, sizeof *block + 1);
+    if (!block) return False;
+    block->cap = 1;
+    block->empty[0] = 0;
     for (int i = 0; i < 3; i++) {
-        a->pendingTransform.matrix[i][i] = XDoubleToFixed(1);
-        a->currentTransform.matrix[i][i] = XDoubleToFixed(1);
+        block->a.pendingTransform.matrix[i][i] = XDoubleToFixed(1);
+        block->a.currentTransform.matrix[i][i] = XDoubleToFixed(1);
     }
-    a->pendingFilter = a->currentFilter = empty;
-    a->pendingParams = a->currentParams = NULL;
-    *attributes = a;
+    block->a.pendingFilter = block->empty;
+    block->a.currentFilter = block->empty;
+    block->a.pendingParams = NULL;
+    block->a.currentParams = NULL;
+    *attributes = &block->a;
     return True;
 }
 

@@ -184,8 +184,9 @@ Status mw_shape_query_extents(Display *d, Window w, Bool *bounding_shaped,
     return 1;
 }
 
-XRectangle *_Nullable mw_shape_get_rectangles(Display *d, Window w, int kind, int *count,
-                                int *ordering)
+XRectangle *__counted_by(*count) _Nullable
+mw_shape_get_rectangles(Display *d, Window w, int kind, int *count,
+                        int *ordering)
 {
     (void)kind;
     MwWindow *win = mw_window(d, w);

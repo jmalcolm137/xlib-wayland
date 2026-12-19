@@ -15,22 +15,13 @@
 
 #include <X11/XKBlib.h>
 #include "harness.h"
-/* XKB/font/modifier arrays are exposed as raw public Xlib pointers without
- * bounds annotations; restore typed views after the checked size/count. */
-static XCharStruct *__bidi_indexable
-xchar_array(XCharStruct *p, size_t n)
-{
-    (void)n;
-    __unsafe { return __unsafe_forge_bidi_indexable(XCharStruct *, p, n); }
-}
+/* XModifierKeymap stores a raw public KeyCode array; KeyCode is unsigned
+ * char, so the shared checked byte view exposes it after the count check. */
 static KeyCode *__bidi_indexable
 modifier_keys(XModifierKeymap *mm)
 {
     size_t n = (size_t)mm->max_keypermod * 8;
-    (void)n;
-    __unsafe {
-        return __unsafe_forge_bidi_indexable(KeyCode *, mm->modifiermap, n);
-    }
+    return mw_xlib_bytes_mut(mm->modifiermap, n);
 }
 
 
@@ -843,34 +834,36 @@ static void check_font_metrics(Display *d)
         ((XFontStruct *__single _Nullable)(XLoadQueryFont(d, "fixed")));
     CHECK(fs && fs->per_char);
     if (!fs || !fs->per_char) return;
-    XCharStruct *__bidi_indexable chars =
-        xchar_array(fs->per_char, 256);
-    XCharStruct *W = &chars['W'];
-    XCharStruct *I = &chars['i'];
+    int dir = 0, asc = 0, desc = 0;
+    XCharStruct W, I;
+    char wc = 'W', ic = 'i';
+    XTextExtents(fs, &wc, 1, &dir, &asc, &desc, &W);
+    XTextExtents(fs, &ic, 1, &dir, &asc, &desc, &I);
     /* rbearing is the ink's right edge from the origin (lbearing + ink
      * width), not the right side bearing. */
-    CHECK(W->rbearing > W->lbearing);
-    CHECK(W->rbearing >= W->width / 2 && W->rbearing <= W->width + 2);
+    CHECK(W.rbearing > W.lbearing);
+    CHECK(W.rbearing >= W.width / 2 && W.rbearing <= W.width + 2);
 
     /* The font's bounds cover every character, not just 'x'. */
     int minw = 1 << 30, maxw = 0, maxr = -1000;
     for (int c = 32; c < 127; c++) {
-        XCharStruct *pc = &chars[c];
-        if (pc->width < minw) minw = pc->width;
-        if (pc->width > maxw) maxw = pc->width;
-        if (pc->rbearing > maxr) maxr = pc->rbearing;
+        XCharStruct pc;
+        char ch = (char)c;
+        XTextExtents(fs, &ch, 1, &dir, &asc, &desc, &pc);
+        if (pc.width < minw) minw = pc.width;
+        if (pc.width > maxw) maxw = pc.width;
+        if (pc.rbearing > maxr) maxr = pc.rbearing;
     }
     CHECK(fs->max_bounds.width >= maxw && fs->min_bounds.width <= minw);
     CHECK(fs->max_bounds.rbearing >= maxr);
 
     /* XTextExtents places each character at its pen position. */
-    int dir, asc, desc;
     XCharStruct all;
     XTextExtents(fs, "iW", 2, &dir, &asc, &desc, &all);
-    CHECK(all.width == I->width + W->width);
-    CHECK(all.rbearing == I->width + W->rbearing);
-    int lb = I->lbearing < I->width + W->lbearing ? I->lbearing
-                                                  : I->width + W->lbearing;
+    CHECK(all.width == I.width + W.width);
+    CHECK(all.rbearing == I.width + W.rbearing);
+    int lb = I.lbearing < I.width + W.lbearing ? I.lbearing
+                                               : I.width + W.lbearing;
     CHECK(all.lbearing == lb);
     CHECK(asc == fs->ascent && all.ascent > 0);
 

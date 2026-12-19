@@ -36,16 +36,6 @@ static bool xres_reserve(char *__bidi_indexable _Nullable *buf, size_t *len,
     return true;
 }
 
-/* scandir allocates a pointer array and returns its element count; this single
- * documented cast recovers the counted array view for the libc ABI. */
-static struct dirent **__bidi_indexable dirent_list_view(struct dirent **list, int n)
-{
-    (void)n;
-    __unsafe {
-        return __unsafe_forge_bidi_indexable(struct dirent **, list, (size_t)n);
-    }
-}
-
 /* Append n bytes, then a newline unless they already end with one. */
 static void append_str(char *__bidi_indexable _Nullable *buf, size_t *len,
                        size_t *cap, const char *__bidi_indexable s, size_t n)
@@ -105,9 +95,29 @@ static void append_file(char *__bidi_indexable _Nullable *buf, size_t *len,
     free(text);
 }
 
-static int xres_alphasort(const struct dirent **a, const struct dirent **b)
+struct XresName {
+    char *__null_terminated name;
+    struct XresName *_Nullable next;
+};
+
+static struct XresName *_Nullable
+names_add(struct XresName *_Nullable head, const char *__counted_by(n) name, size_t n)
 {
-    return alphasort(a, b);
+    char *__null_terminated copy = mw_strdup_bounded(name, n);
+    if (!copy) return head;
+    struct XresName *node = calloc(1, sizeof *node);
+    if (!node) { free(copy); return head; }
+    node->name = copy;
+    if (!head || strcmp(node->name, head->name) < 0) {
+        node->next = head;
+        return node;
+    }
+    struct XresName *cur = head;
+    while (cur->next && strcmp(node->name, cur->next->name) >= 0)
+        cur = cur->next;
+    node->next = cur->next;
+    cur->next = node;
+    return head;
 }
 
 static void append_dir(char *__bidi_indexable _Nullable *buf, size_t *len,
@@ -118,36 +128,42 @@ static void append_dir(char *__bidi_indexable _Nullable *buf, size_t *len,
     if (stat(dir, &st) != 0) return;
     if (S_ISREG(st.st_mode)) { append_file(buf, len, cap, dir); return; }
     if (!S_ISDIR(st.st_mode)) return;
-    struct dirent **__single _Nullable list = NULL;
-    int n = scandir(dir, &list, NULL, xres_alphasort);
-    if (n < 0) return;
-    if (!list) return;
-    if ((size_t)n > SIZE_MAX / sizeof *list) { free(list); return; }
-    struct dirent **__bidi_indexable entries = dirent_list_view(list, n);
+    char *dir_s = mw_abi_str(dir);
+    if (!dir_s) return;
+    DIR *__single _Nullable d = opendir(dir_s);
+    if (!d) return;
+    struct XresName *_Nullable names = NULL;
+    for (;;) {
+        struct dirent *_Nullable ent = readdir(d);
+        if (!ent) break;
+        if (ent->d_name[0] == '.') continue;
+        size_t n = 0;
+        while (n < sizeof ent->d_name && ent->d_name[n]) n++;
+        if (n == 0 || n >= sizeof ent->d_name) continue;
+        names = names_add(names, ent->d_name, n);
+    }
+    closedir(d);
     const char *__bidi_indexable dv = __null_terminated_to_indexable(dir);
     char path[PATH_MAX];
-    for (int i = 0; i < n; i++) {
-        struct dirent *__single _Nullable ent = entries[i];
-        if (ent && ent->d_name[0] != '.') {
-            size_t di = 0;
-            while (dv[di] && di + 1 < sizeof path)
-                path[di] = dv[di], di++;
-            if (di + 1 < sizeof path)
-                path[di++] = '/';
-            for (size_t j = 0;
-                 ent->d_name[j] && di + 1 < sizeof path;
-                 j++)
-                path[di++] = ent->d_name[j];
-            path[di] = 0;
-            struct stat es;
-            if (stat(path, &es) == 0 && S_ISREG(es.st_mode))
-                append_file(buf, len, cap, path);
-        }
-        free(entries[i]);
+    for (struct XresName *it = names; it; ) {
+        struct XresName *next = it->next;
+        const char *__bidi_indexable nm = __null_terminated_to_indexable(it->name);
+        size_t di = 0;
+        while (dv[di] && di + 1 < sizeof path)
+            path[di] = dv[di], di++;
+        if (di + 1 < sizeof path)
+            path[di++] = '/';
+        for (size_t j = 0; nm[j] && di + 1 < sizeof path; j++)
+            path[di++] = nm[j];
+        path[di] = 0;
+        struct stat es;
+        if (stat(path, &es) == 0 && S_ISREG(es.st_mode))
+            append_file(buf, len, cap, path);
+        free(it->name);
+        free(it);
+        it = next;
     }
-    free(list);
 }
-
 void mw_load_resources(Display *d)
 {
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));

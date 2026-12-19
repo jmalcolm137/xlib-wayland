@@ -21,14 +21,6 @@
 #include <fcntl.h>
 #include <errno.h>
 
-/* The Wayland protocol objects embed struct wl_proxy as their first member;
- * wl_proxy_get_version takes that base type for any protocol proxy ABI. */
-static uint32_t proxy_version(void *p)
-{
-    if (!p) return 0;
-    __unsafe { return wl_proxy_get_version((struct wl_proxy *)p); }
-}
-
 /* Wayland protocol listener registration takes type-erased callback data. */
 
 static int buffer_create(MwToplevel *tl, int w, int h);
@@ -942,7 +934,7 @@ void mw_toplevel_reposition(MwToplevel *tl)
         XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_SLIDE_X |
         XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_SLIDE_Y |
         XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_FLIP_Y);
-    if (proxy_version(tl->xdg_popup) >= 3)
+    if (dp->wm_base_version >= 3)
         xdg_popup_reposition(tl->xdg_popup, pos, ++tl->reposition_token);
     xdg_positioner_destroy(pos);
     if (MW_TRACE())
@@ -1260,7 +1252,8 @@ static void toplevel_render_one(MwToplevel *tl)
         tl->ack_serial = 0;
     }
 
-    uint32_t sv = proxy_version(surface);
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
+    uint32_t sv = dp->wl_compositor_version;
     if (sv >= 3) wl_surface_set_buffer_scale(surface, sc);
     wl_surface_attach(surface, buf->buffer, 0, 0);
     int ns = 0;

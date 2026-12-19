@@ -80,17 +80,6 @@ void XcursorImagesSetName(XcursorImages *images, const char *__null_terminated _
     images->name = copy;
  }
 
-/* As in libXcursor, the text follows the struct in the same block. */
-static char *__null_terminated comment_tail(XcursorComment *comment)
-{
-    /* The public API defines comment->comment as text allocated immediately
-     * after the XcursorComment object; this interior-tail pointer is the
-     * required public Xcursor ABI, so the single offset cast is documented. */
-    __unsafe {
-        return __unsafe_forge_single(char *__null_terminated,
-            (void *)((uintptr_t)comment + sizeof *comment));
-    }
-}
 
 static int xcur_comment_read(XcursorFile *file, char *__null_terminated comment,
                              int len)
@@ -127,16 +116,24 @@ static int xcur_comment_write(XcursorFile *file,
 XcursorComment *XcursorCommentCreate(XcursorUInt comment_type, int length)
 {
     if (length < 0 || length > XCURSOR_COMMENT_MAX_LEN) return NULL;
-    XcursorComment *__single comment = ((XcursorComment *__single)(calloc(1, sizeof *comment + (size_t)length + 1)));
+    XcursorComment *__single comment =
+        ((XcursorComment *__single)(calloc(1, sizeof *comment)));
     if (!comment) return NULL;
+    char *text = calloc((size_t)length + 1, 1);
+    if (!text) {
+        free(comment);
+        return NULL;
+    }
     comment->version = XCURSOR_COMMENT_VERSION;
     comment->comment_type = comment_type;
-    comment->comment = comment_tail(comment);
+    comment->comment = mw_xlib_cstr(text);
     return comment;
  }
 
 void XcursorCommentDestroy(XcursorComment *comment)
 {
+    if (!comment) return;
+    free(comment->comment);
     free(comment);
  }
 

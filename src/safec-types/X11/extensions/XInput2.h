@@ -4,6 +4,8 @@
 #pragma clang safe_c types
 int XISelectEvents(Display *dpy, Window win,
                    XIEventMask *__counted_by(num_masks) masks, int num_masks);
-XIEventMask *_Nullable XIGetSelectedEvents(Display *dpy, Window win,
-                                           int *_Nullable num_masks_return);
+XIEventMask *__counted_by(*num_masks_return) _Nullable
+XIGetSelectedEvents(Display *dpy, Window win, int *num_masks_return);
+XIDeviceInfo *__counted_by(*ndevices_return) _Nullable
+XIQueryDevice(Display *dpy, int deviceid, int *ndevices_return);
 #endif

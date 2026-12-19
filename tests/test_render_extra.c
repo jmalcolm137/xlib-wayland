@@ -185,17 +185,6 @@ static int xft_render(void)
 }
 
 
-/* XIGetSelectedEvents returns a counted raw XIEventMask array; expose it
- * with the public XInput2 ABI bounds for this test walk. */
-static XIEventMask *__bidi_indexable
-xi_event_mask_array(XIEventMask *list, int n)
-{
-    (void)n;
-    __unsafe {
-        return __unsafe_forge_bidi_indexable(XIEventMask *, list, (size_t)n);
-    }
-}
-
 static int xi_selected(void)
 {
 
@@ -213,10 +202,9 @@ static int xi_selected(void)
     XFlush(d);
 
     int n = 0;
-    XIEventMask *__single _Nullable r = XIGetSelectedEvents(d, w, &n);
-    if (!r) return 0;
+    XIEventMask *masks = XIGetSelectedEvents(d, w, &n);
+    if (!masks) return 0;
     int motion = 0;
-    XIEventMask *__bidi_indexable masks = xi_event_mask_array(r, n);
     for (int i = 0; i < n; i++) {
         XIEventMask *mask = &masks[i];
         const unsigned char *__bidi_indexable mb =
@@ -228,7 +216,7 @@ static int xi_selected(void)
                     if (ev == XI_Motion) motion = 1;
                 }
     }
-    free(r);
+    free(masks);
     return n >= 1 && motion;
 }
 

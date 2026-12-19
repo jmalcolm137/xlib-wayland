@@ -705,15 +705,23 @@ XFontSet _Nullable XCreateFontSet(Display *d, _Xconst char *base_font_name_list,
                      (unsigned short)(xf->ascent + xf->descent) };
     xf->fs_extents.max_logical_extent = r;
     xf->fs_extents.max_ink_extent = r;
-    return mw_xfont_fontset(xf);
+    struct _XOC *__single oc = calloc(1, sizeof *oc);
+    if (!oc) {
+        release_font_id(d, xf->id);
+        return NULL;
+    }
+    oc->font = xf;
+    return oc;
 }
 
 /* The set's font goes like any other: when nothing (no GC borrowing it in
  * the middle of a draw) refers to it any more. */
 void XFreeFontSet(Display *d, XFontSet fs)
 {
+    if (!fs) return;
     MwXFont *__single xf = mw_fontset_xfont(fs);
     if (xf) release_font_id(d, xf->id);
+    free(fs);
  }
 
 int XFontsOfFontSet(XFontSet fs, XFontStruct **_Nullable *font_struct_list,

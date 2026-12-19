@@ -245,12 +245,6 @@ static void xcursor_files(const char *__null_terminated dir _Noescape,
     rmdir(icons);
     free(cpath_s);
 }
-/* Fontconfig returns NUL-terminated text through its unsigned-char typedef;
- * restore the public C-string contract at this external ABI boundary. */
-static const char *__null_terminated fc_cstr(const FcChar8 *s)
-{
-    __unsafe { return __unsafe_forge_null_terminated(const char *, s); }
-}
 /* fontconfig's legacy parser takes a borrowed FcChar8 name without Safe C's
  * noescape annotation; keep that external ABI call at one checked wrapper. */
 static FcPattern *_Nullable fc_name_parse(const char *__null_terminated name)
@@ -269,10 +263,10 @@ static void xlfd_checks(void)
         double dv = 0;
         FcResult fr = FcPatternGetString(p, FC_FAMILY, 0, &s);
         CHECK(fr == FcResultMatch);
-        CHECK(s && !strcmp(fc_cstr(s), "fixed"));
+        CHECK(s && !strcmp(mw_xlib_cstr((char *)s), "fixed"));
         fr = FcPatternGetString(p, FC_FOUNDRY, 0, &s);
         CHECK(fr == FcResultMatch);
-        CHECK(s && !strcmp(fc_cstr(s), "misc"));
+        CHECK(s && !strcmp(mw_xlib_cstr((char *)s), "misc"));
         CHECK(FcPatternGetInteger(p, FC_WEIGHT, 0, &i) == FcResultMatch &&
               i == FC_WEIGHT_MEDIUM);
         CHECK(FcPatternGetInteger(p, FC_SLANT, 0, &i) == FcResultMatch &&

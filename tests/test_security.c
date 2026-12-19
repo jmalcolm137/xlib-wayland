@@ -28,8 +28,8 @@
 #include <unistd.h>
 
 #include "harness.h"
-/* XKB and Render public request/map structs carry raw arrays or wire-layout
- * allocations; these typed views restore bounds for the regression tests. */
+/* XKB map structs carry raw public arrays; these typed views restore bounds
+ * for the regression tests. */
 static struct _XkbKeyType *__bidi_indexable
 xkb_key_type_at(struct _XkbKeyType *types, int n)
 {
@@ -48,42 +48,8 @@ xkb_key_name_at(struct _XkbKeyNameRec *keys, int n)
                                              (size_t)n);
     }
 }
-/* Render wire request structs are overlaid on the Xlib request byte buffer. */
-static xRenderCreateLinearGradientReq *__single
-render_linear_req(char *rq)
-{
-    __unsafe {
-        return __unsafe_forge_single(xRenderCreateLinearGradientReq *,
-            (void *)(uintptr_t)rq);
-    }
-}
-static xRenderCreateRadialGradientReq *__single
-render_radial_req(char *rq)
-{
-    __unsafe {
-        return __unsafe_forge_single(xRenderCreateRadialGradientReq *,
-            (void *)(uintptr_t)rq);
-    }
-}
-static xRenderChangePictureReq *__single
-render_change_req(char *rq)
-{
-    __unsafe {
-        return __unsafe_forge_single(xRenderChangePictureReq *,
-            (void *)(uintptr_t)rq);
-    }
-}
-static xRenderSetPictureFilterReq *__single
-render_filter_req(char *rq)
-{
-    __unsafe {
-        return __unsafe_forge_single(xRenderSetPictureFilterReq *,
-            (void *)(uintptr_t)rq);
-    }
-}
-
-
-char *_Nullable _XGetRequest(Display *d, unsigned char type, size_t len);
+char *__sized_by_or_null(len) _Nullable
+_XGetRequest(Display *d, unsigned char type, size_t len);
 
 static double now_s(void)
 {
@@ -489,42 +455,46 @@ static void check_render_requests(Display *d, Window root)
                       XRenderFindStandardFormat(d, PictStandardARGB32), 0, NULL);
     XSync(d, False);
 
-    char *__single _Nullable rq = _XGetRequest(d, (unsigned char)op,
-                                               sz_xRenderCreateLinearGradientReq);
-    xRenderCreateLinearGradientReq *__single lg = rq ?
-        render_linear_req(rq) : NULL;
-    CHECK(lg != NULL);
-    if (lg) {
-        lg->renderReqType = X_RenderCreateLinearGradient;
-        lg->pid = (CARD32)mw_alloc_id(d);
-        lg->nStops = 1u << 20;              /* 12 MiB of stops, none sent */
+    char *rq = _XGetRequest(d, (unsigned char)op,
+                            sz_xRenderCreateLinearGradientReq);
+    xRenderCreateLinearGradientReq lg;
+    CHECK(rq != NULL);
+    if (rq) {
+        memcpy(&lg, rq, sizeof lg);
+        lg.renderReqType = X_RenderCreateLinearGradient;
+        lg.pid = (CARD32)mw_alloc_id(d);
+        lg.nStops = 1u << 20;               /* 12 MiB of stops, none sent */
+        memcpy(rq, &lg, sizeof lg);
     }
     rq = _XGetRequest(d, (unsigned char)op,
                       sz_xRenderCreateRadialGradientReq);
-    xRenderCreateRadialGradientReq *__single rg = rq ?
-        render_radial_req(rq) : NULL;
-    if (rg) {
-        rg->renderReqType = X_RenderCreateRadialGradient;
-        rg->pid = (CARD32)mw_alloc_id(d);
-        rg->nStops = 0xffffffffu;
+    if (rq) {
+        xRenderCreateRadialGradientReq rg;
+        memcpy(&rg, rq, sizeof rg);
+        rg.renderReqType = X_RenderCreateRadialGradient;
+        rg.pid = (CARD32)mw_alloc_id(d);
+        rg.nStops = 0xffffffffu;
+        memcpy(rq, &rg, sizeof rg);
     }
     /* Every value bit set, no values carried. */
     rq = _XGetRequest(d, (unsigned char)op, sz_xRenderChangePictureReq);
-    xRenderChangePictureReq *__single cp = rq ?
-        render_change_req(rq) : NULL;
-    if (cp) {
-        cp->renderReqType = X_RenderChangePicture;
-        cp->picture = (CARD32)pic;
-        cp->mask = 0xffffffffu;
+    if (rq) {
+        xRenderChangePictureReq cp;
+        memcpy(&cp, rq, sizeof cp);
+        cp.renderReqType = X_RenderChangePicture;
+        cp.picture = (CARD32)pic;
+        cp.mask = 0xffffffffu;
+        memcpy(rq, &cp, sizeof cp);
     }
     /* A filter name longer than the request. */
     rq = _XGetRequest(d, (unsigned char)op, sz_xRenderSetPictureFilterReq);
-    xRenderSetPictureFilterReq *__single sf = rq ?
-        render_filter_req(rq) : NULL;
-    if (sf) {
-        sf->renderReqType = X_RenderSetPictureFilter;
-        sf->picture = (CARD32)pic;
-        sf->nbytes = 0xffff;
+    if (rq) {
+        xRenderSetPictureFilterReq sf;
+        memcpy(&sf, rq, sizeof sf);
+        sf.renderReqType = X_RenderSetPictureFilter;
+        sf.picture = (CARD32)pic;
+        sf.nbytes = 0xffff;
+        memcpy(rq, &sf, sizeof sf);
     }
     XSync(d, False);
 

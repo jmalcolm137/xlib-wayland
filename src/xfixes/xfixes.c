@@ -278,7 +278,44 @@ void XFixesSetWindowShapeRegion(Display *dpy, Window win, int shape_kind,
     mw_xfixes_set_window_shape(dpy, win, shape_kind, x_off, y_off, r);
 }
 
-/* One malloc block (struct, pixels, name), freed with XFree, as in libXfixes. */
+/* Cursor atom names are interned process-wide: XFixesGetCursorImage returns
+ * one XFree-able block holding the public struct plus trailing pixel words,
+ * while the returned name points at this immutable cache entry (valid for the
+ * process lifetime and never freed separately by clients). */
+struct XFixesNameEntry {
+    Atom atom;
+    char *__null_terminated name;
+    struct XFixesNameEntry *_Nullable next;
+};
+static struct XFixesNameEntry *_Nullable xfixes_names;
+
+static const char *__null_terminated xfixes_name_for(Display *dpy, Atom atom)
+{
+    for (struct XFixesNameEntry *e = xfixes_names; e; e = e->next)
+        if (e->atom == atom) return e->name;
+    char *__single _Nullable raw = atom != None ? XGetAtomName(dpy, atom) : NULL;
+    const char *__null_terminated src = raw ? mw_xlib_cstr(raw) : "";
+    char *__null_terminated copy = mw_strdup(src);
+    if (raw) XFree(raw);
+    if (!copy) abort();
+    struct XFixesNameEntry *__single e =
+        ((struct XFixesNameEntry *__single)calloc(1, sizeof *e));
+    if (!e) abort();
+    e->atom = atom;
+    e->name = copy;
+    e->next = xfixes_names;
+    xfixes_names = e;
+    return e->name;
+}
+
+/* The public struct is the first member so XFree(ci) frees the whole block;
+ * trailing pixels live in a counted flexible array and need no cast. */
+struct MwXFixesCursorBlock {
+    XFixesCursorImage ci;
+    size_t nwords;
+    unsigned long data[] __counted_by(nwords);
+};
+
 XFixesCursorImage *_Nullable XFixesGetCursorImage(Display *dpy)
 {
     int w = 0, h = 0, xhot = 0, yhot = 0;
@@ -288,59 +325,40 @@ XFixesCursorImage *_Nullable XFixesGetCursorImage(Display *dpy)
         mw_xfixes_cursor_pixels(dpy, &w, &h, &xhot, &yhot, &serial, &atom);
     if (!px_raw) return NULL;
     uint32_t *px = px_raw;
-    char *__single _Nullable name = atom != None ? XGetAtomName(dpy, atom) : NULL;
-    const char *__null_terminated name_s =
-        name ? mw_xlib_cstr(name) : "";
     size_t npix = (size_t)w * (size_t)h;
-    size_t nlen = strlen(name_s) + 1;
-    XFixesCursorImage *__single _Nullable ci_raw =
-        malloc(sizeof *ci_raw + npix * sizeof(unsigned long) + nlen);
-    if (!ci_raw) {
-        if (name) XFree(name);
+    if (npix > (SIZE_MAX - sizeof(struct MwXFixesCursorBlock)) /
+                   sizeof(unsigned long)) {
         free(px);
         return NULL;
     }
-    XFixesCursorImage *ci = ci_raw;
+    size_t nwords = npix ? npix : 1;
+    struct MwXFixesCursorBlock *__bidi_indexable block = calloc(
+        1, sizeof *block + nwords * sizeof(unsigned long));
+    if (!block) {
+        free(px);
+        return NULL;
+    }
+    block->nwords = nwords;
     Window root, child;
     int rx = 0, ry = 0, wx, wy;
     unsigned int mask;
     XQueryPointer(dpy, XDefaultRootWindow(dpy), &root, &child, &rx, &ry,
                   &wx, &wy, &mask);
-    ci->x = (short)rx;
-    ci->y = (short)ry;
-    ci->width = (unsigned short)w;
-    ci->height = (unsigned short)h;
-    ci->xhot = (unsigned short)xhot;
-    ci->yhot = (unsigned short)yhot;
-    ci->cursor_serial = serial;
+    block->ci.x = (short)rx;
+    block->ci.y = (short)ry;
+    block->ci.width = (unsigned short)w;
+    block->ci.height = (unsigned short)h;
+    block->ci.xhot = (unsigned short)xhot;
+    block->ci.yhot = (unsigned short)yhot;
+    block->ci.cursor_serial = serial;
     const uint32_t *__bidi_indexable pxv = mw_xlib_u32_view(px, npix);
-    unsigned long *__bidi_indexable pixels = NULL;
-    char *__single n = NULL;
-    char *__bidi_indexable nv = NULL;
-    /* XFixesGetCursorImage returns one allocation holding the struct,
-     * pixel words, and name; Xorg clients free it with XFree, so the interior
-     * pointers must stay inside this single Xlib-ABI block. */
-    __unsafe {
-        unsigned char *base = (unsigned char *)ci_raw;
-        pixels = __unsafe_forge_bidi_indexable(unsigned long *,
-            base + sizeof *ci_raw, npix);
-        nv = __unsafe_forge_bidi_indexable(char *,
-            base + sizeof *ci_raw + npix * sizeof(unsigned long), nlen);
-        ci->pixels = __unsafe_forge_single(unsigned long *,
-            base + sizeof *ci_raw);
-        n = __unsafe_forge_single(char *,
-            base + sizeof *ci_raw + npix * sizeof(unsigned long));
-    }
     for (size_t i = 0; i < npix; i++)
-        pixels[i] = (unsigned long)pxv[i];
-    const char *__bidi_indexable name_v = __null_terminated_to_indexable(name_s);
-    for (size_t i = 0; i < nlen; i++)
-        nv[i] = name_v[i];
-    ci->atom = atom;
-    ci->name = mw_xlib_cstr(n);
-    if (name) XFree(name);
+        block->data[i] = (unsigned long)pxv[i];
+    block->ci.pixels = block->data;
+    block->ci.atom = atom;
+    block->ci.name = xfixes_name_for(dpy, atom);
     free(px);
-    return ci;
+    return &block->ci;
 }
 
 void XFixesHideCursor(Display *dpy, Window win)

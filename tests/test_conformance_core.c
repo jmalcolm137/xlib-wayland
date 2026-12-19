@@ -21,12 +21,6 @@ static XPointer xrm_word_pointer(uintptr_t v)
         return __unsafe_forge_single(XPointer, (void *)v);
     }
 }
-/* XTextProperty.value is an untagged public byte buffer viewed as a C string
- * by these checks; restore its terminated string view at this ABI point. */
-static const char *__null_terminated tp_cstr(const unsigned char *p)
-{
-    __unsafe { return __unsafe_forge_null_terminated(const char *, p); }
-}
 
 static int bytes_eq(const char *__null_terminated s,
                     const char *__null_terminated lit, size_t n)
@@ -573,17 +567,17 @@ static void check_icccm_and_props(Display *d, Window w)
     XTextProperty got_tp;
     memset(&got_tp, 0, sizeof got_tp);
     CHECK(XGetWMName(d, w, &got_tp) && got_tp.value &&
-          strcmp(tp_cstr(got_tp.value),
+          strcmp(mw_xlib_cstr((char *)got_tp.value),
                  "Window Title") == 0);
     XFree(got_tp.value);
     memset(&got_tp, 0, sizeof got_tp);
     CHECK(XGetWMIconName(d, w, &got_tp) && got_tp.value &&
-          strcmp(tp_cstr(got_tp.value),
+          strcmp(mw_xlib_cstr((char *)got_tp.value),
                  "Window Title") == 0);
     XFree(got_tp.value);
     memset(&got_tp, 0, sizeof got_tp);
     CHECK(XGetWMClientMachine(d, w, &got_tp) && got_tp.value &&
-          strcmp(tp_cstr(got_tp.value),
+          strcmp(mw_xlib_cstr((char *)got_tp.value),
                  "Window Title") == 0);
     XFree(got_tp.value);
     XFree(tp.value);

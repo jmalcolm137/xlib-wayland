@@ -61,14 +61,8 @@ static void mw_compose_init(Display *d)
     if (dp->xkb_compose_state || !dp->xkb_ctx) return;
 
     const char *__null_terminated loc = "C";
-    char *__single _Nullable raw_loc = NULL;
-    /* libc setlocale returns an untagged const char* borrow; this boundary
-     * only restores the NUL-terminated string contract for reading. */
-    __unsafe {
-        raw_loc = __unsafe_forge_single(char *,
-            (void *)setlocale(LC_CTYPE, NULL));
-    }
-    if (raw_loc) loc = mw_xlib_cstr(raw_loc);
+    char *__null_terminated _Nullable cur_loc = mw_current_locale(LC_CTYPE);
+    if (cur_loc) loc = cur_loc;
     /* An application that never called setlocale() reports "C", which has no
      * compose sequences; fall back to the environment's locale. */
     if (!*loc || strcmp(loc, "C") == 0 || strcmp(loc, "POSIX") == 0) {

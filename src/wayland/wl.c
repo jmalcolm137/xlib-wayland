@@ -189,6 +189,7 @@ static void registry_global(void *data, struct wl_registry *reg, uint32_t name,
                dp->wl_compositor == NULL) {
         uint32_t v = version < 5 ? version : 5;
         dp->wl_compositor = wl_bind_compositor(reg, name, v);
+        dp->wl_compositor_version = v;
     } else if (strcmp(interface, wl_shm_interface.name) == 0 &&
                dp->wl_shm == NULL) {
         dp->wl_shm = wl_bind_shm(reg, name, 1);
@@ -196,6 +197,7 @@ static void registry_global(void *data, struct wl_registry *reg, uint32_t name,
                dp->wm_base == NULL) {
         uint32_t v = version < 6 ? version : 6;
         dp->wm_base = wl_bind_wm_base(reg, name, v);
+        dp->wm_base_version = v;
     } else if (strcmp(interface, wl_seat_interface.name) == 0 &&
                dp->wl_seat == NULL) {
         uint32_t v = version < 7 ? version : 7;

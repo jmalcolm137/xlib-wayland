@@ -47,20 +47,23 @@ struct _XftDraw {
     int         nclip;
 };
 
-/* The public XftFont is the first member so an XftFont* can be cast to this. */
-typedef struct {
+/* The public XftFont is the first member; active wrappers are indexed by the
+ * public member address so no prefix-pointer conversion is needed. */
+typedef struct MwXftFont {
     XftFont pub;
     struct MwFont *_Unchecked raster;
     int     ref;
+    struct MwXftFont *_Nullable next;
 } MwXftFont;
 
-/* XftFont is the first member of MwXftFont; the public Xft API only exposes
- * XftFont*, so this ABI prefix cast recovers our wrapper. */
-static MwXftFont *mw_xft_impl(XftFont *pub)
+static MwXftFont *_Nullable mw_xft_fonts;
+
+static MwXftFont *__single mw_xft_impl(XftFont *pub)
 {
-    /* Public XftFont is the first member of the internal MwXftFont wrapper;
-     * this prefix conversion is the Xft ABI boundary. */
-    __unsafe { return (MwXftFont *)pub; }
+    for (struct MwXftFont *f = mw_xft_fonts; f; f = f->next)
+        if ((const void *)&f->pub == (const void *)pub)
+            return f;
+    abort();
 }
 
 static FT_Face _Nullable xft_face(XftFont *pub)
@@ -75,23 +78,6 @@ static int xft_load_glyph(FT_Face face, FT_UInt glyph)
     return FT_Load_Glyph(face, glyph, FT_LOAD_NO_HINTING | FT_LOAD_NO_BITMAP);
 }
 
-/* Xft's character-width entry points accept an untyped string pointer plus a
- * width; this recovers a plain byte view for the UTF-8 paths. */
-static const char *__sized_by(len) xft_cbytes(const void *p, int len)
-{
-    (void)len;
-    /* Xft entry points take untyped string pointers plus a byte count; this
-     * documented ABI wrapper preserves the public libXft signature. */
-    __unsafe { return (const char *)p; }
-}
-
-/* Fontconfig returns allocated C strings but its public header does not
- * declare the terminator attribute; restore it for the checked copy loop. */
-static const FcChar8 *__null_terminated xft_fcstr(const FcChar8 *s)
-{
-    /* Fontconfig returns NUL-terminated C strings through a plain FcChar8*. */
-    __unsafe { return (const FcChar8 *__null_terminated)s; }
-}
 
 static unsigned xft_argb(const XftColor *c)
 { 
@@ -112,8 +98,8 @@ static unsigned xft_argb(const XftColor *c)
 /* ------------------------------------------------ character conversion */
 
 /* Convert 8/16/32-bit characters to UTF-8.  The 8-bit form is Latin-1. */
-static char *_Nullable to_utf8(const void *s, int len, int bits,
-                               int *out_len)
+static char *__sized_by_or_null(*out_len) _Nullable
+to_utf8(const void *s, int len, int bits, int *out_len)
 {
     *out_len = 0;
     if (len < 0 || len > INT_MAX / 4 - 1) return NULL;
@@ -192,8 +178,8 @@ static FcChar32 *_Nullable utf16_to_ucs4(const FcChar8 *s,
     return u;
 }
 
-static char *_Nullable utf16_to_utf8(const FcChar8 *s, FcEndian endian,
-                                      int len, int *out_len)
+static char *__sized_by_or_null(*out_len) _Nullable
+utf16_to_utf8(const FcChar8 *s, FcEndian endian, int len, int *out_len)
 {
     int n = 0;
     FcChar32 *__single _Nullable u = utf16_to_ucs4(s, endian, len, &n);
@@ -319,23 +305,22 @@ Bool XftDrawSetClipRectangles(XftDraw *draw, int xOrigin, int yOrigin,
     return True;
  }
 
+static void draw_utf8(XftDraw *draw, _Xconst XftColor *color, XftFont *pub,
+                      int x, int y, const char *__sized_by(len) s, int len)
+{
+    if (!draw || !color || !pub || !s || len <= 0) return;
+    mw_xft_draw_utf8(draw->dpy, draw->drawable, mw_xft_impl(pub)->raster,
+                     x, y, s, len, xft_argb(color), draw->clip, draw->nclip);
+ }
+
 static void draw_string(XftDraw *draw, _Xconst XftColor *color, XftFont *pub,
                         int x, int y, const void *s, int len, int bits)
 {
     if (!draw || !color || !pub || len <= 0) return;
     int n = len;
-    char *__single _Nullable conv = NULL;
-    if (bits) {
-        conv = to_utf8(s, len, bits, &n);
-        if (!conv) return;
-        mw_xft_draw_utf8(draw->dpy, draw->drawable, mw_xft_impl(pub)->raster,
-                         x, y, xft_cbytes(conv, n), n, xft_argb(color),
-                         draw->clip, draw->nclip);
-    } else {
-        mw_xft_draw_utf8(draw->dpy, draw->drawable, mw_xft_impl(pub)->raster,
-                         x, y, xft_cbytes(s, len), len, xft_argb(color),
-                         draw->clip, draw->nclip);
-    }
+    char *__single _Nullable conv = to_utf8(s, len, bits, &n);
+    if (!conv) return;
+    draw_utf8(draw, color, pub, x, y, conv, n);
     free(conv);
  }
 
@@ -361,7 +346,7 @@ void XftDrawStringUtf8(XftDraw *draw, _Xconst XftColor *color, XftFont *pub,
                        int x, int y,
                        _Xconst FcChar8 *__counted_by_or_null(len) string,
                        int len)
-{  draw_string(draw, color, pub, x, y, string, len, 0);  }
+{  draw_utf8(draw, color, pub, x, y, (const char *)string, len);  }
 
 void XftDrawStringUtf16(XftDraw *draw, _Xconst XftColor *color, XftFont *pub,
                         int x, int y,
@@ -371,7 +356,7 @@ void XftDrawStringUtf16(XftDraw *draw, _Xconst XftColor *color, XftFont *pub,
     int n = 0;
     char *__single _Nullable u = utf16_to_utf8(string, endian, len, &n);
     if (!u) return;
-    draw_string(draw, color, pub, x, y, u, n, 0);
+    draw_utf8(draw, color, pub, x, y, u, n);
     free(u);
  }
 
@@ -417,6 +402,8 @@ XftFont *_Nullable XftFontOpenPattern(Display *dpy, FcPattern *pattern)
     f->pub.max_advance_width = mw_xft_max_advance(f->raster);
     f->pub.charset = NULL;
     f->pub.pattern = pattern;      /* Xft takes ownership of the pattern */
+    f->next = mw_xft_fonts;
+    mw_xft_fonts = f;
     return &f->pub;
  }
 
@@ -426,6 +413,15 @@ void XftFontClose(Display *dpy, XftFont *pub)
     if (!pub) return;
     MwXftFont *__single f = ((MwXftFont *__single)mw_xft_impl(pub));
     if (--f->ref > 0) return;
+    MwXftFont *prev = NULL;
+    for (MwXftFont *it = mw_xft_fonts; it; it = it->next) {
+        if (it == f) {
+            if (prev) prev->next = it->next;
+            else mw_xft_fonts = it->next;
+            break;
+        }
+        prev = it;
+    }
     mw_xft_font_close(f->raster);
     if (pub->pattern) FcPatternDestroy(pub->pattern);
     free(f);
@@ -500,20 +496,26 @@ static void set_extents(XftFont *pub, const char *__sized_by(n) u, int n,
     extents->yOff   = 0;
  }
 
-static void text_extents(Display *dpy, XftFont *pub, const void *s, int len,
-                         int bits, XGlyphInfo *extents)
-{ 
+static void text_extents_utf8(Display *dpy, XftFont *pub,
+                              const char *__sized_by(len) s, int len,
+                              XGlyphInfo *extents)
+{
     (void)dpy;
     if (!extents) return;
     if (!pub) { memset(extents, 0, sizeof *extents); return; }
-    if (!bits) {
-        set_extents(pub, xft_cbytes(s, len), len, extents);
-        return;
-    }
+    if (s) set_extents(pub, s, len, extents);
+ }
+
+static void text_extents(Display *dpy, XftFont *pub, const void *s, int len,
+                         int bits, XGlyphInfo *extents)
+{
+    (void)dpy;
+    if (!extents) return;
+    if (!pub) { memset(extents, 0, sizeof *extents); return; }
     int n = 0;
     char *__single _Nullable u = to_utf8(s, len, bits, &n);
     if (!u) { memset(extents, 0, sizeof *extents); return; }
-    set_extents(pub, xft_cbytes(u, n), n, extents);
+    set_extents(pub, u, n, extents);
     free(u);
  }
 
@@ -535,7 +537,7 @@ void XftTextExtents32(Display *dpy, XftFont *pub,
 void XftTextExtentsUtf8(Display *dpy, XftFont *pub,
                         _Xconst FcChar8 *__counted_by_or_null(len) string,
                         int len, XGlyphInfo *extents)
-{  text_extents(dpy, pub, string, len, 0, extents);  }
+{  text_extents_utf8(dpy, pub, (const char *)string, len, extents);  }
 
 void XftTextExtentsUtf16(Display *dpy, XftFont *pub,
                          _Xconst FcChar8 *__counted_by_or_null(len) string,
@@ -544,7 +546,7 @@ void XftTextExtentsUtf16(Display *dpy, XftFont *pub,
     int n = 0;
     char *__single _Nullable u = utf16_to_utf8(string, endian, len, &n);
     if (!u) { if (extents) memset(extents, 0, sizeof *extents); return; }
-    text_extents(dpy, pub, u, n, 0, extents);
+    text_extents_utf8(dpy, pub, u, n, extents);
     free(u);
  }
 
@@ -600,12 +602,12 @@ FcBool XftNameUnparse(FcPattern *pat, char *__sized_by_or_null(len) dest,
 {
     FcChar8 *__single _Nullable s = FcNameUnparse(pat);
     if (!s) return False;
+    char *__null_terminated cs = mw_xlib_cstr((char *)s);
     if (dest && len > 0) {
-        const FcChar8 *__bidi_indexable sp =
-            __null_terminated_to_indexable(xft_fcstr(s));
+        const char *__bidi_indexable sp = __null_terminated_to_indexable(cs);
         size_t lim = (size_t)len - 1;
         size_t i = 0;
-        for (; i < lim && sp[i]; i++) dest[i] = (char)sp[i];
+        for (; i < lim && sp[i]; i++) dest[i] = sp[i];
         dest[i] = 0;
     }
     free(s);

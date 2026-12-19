@@ -193,7 +193,8 @@ Status XShapeQueryExtents(Display *dpy, Window w, Bool *bounding_shaped,
                                   clip_shaped, xcs, ycs, wcs, hcs);
 }
 
-XRectangle *_Nullable XShapeGetRectangles(Display *dpy, Window w, int kind, int *count,
+XRectangle *__counted_by(*count) _Nullable
+XShapeGetRectangles(Display *dpy, Window w, int kind, int *count,
                                 int *ordering)
 { return mw_shape_get_rectangles(dpy, w, kind, count, ordering); }
 
@@ -224,6 +225,38 @@ Status XShmQueryVersion(Display *dpy, int *major, int *minor, Bool *pixmaps)
 /* MW_XSHM_EVENT_BASE / MW_XSYNC_* are imported from mw_ext.h. */
 int XShmGetEventBase(Display *dpy) { (void)dpy; return MW_XSHM_EVENT_BASE; }
 
+/* XImage.obdata is a public char* opaque slot; store a pointerless heap token
+ * there and map it back to the caller's XShmSegmentInfo without casting the
+ * pointerful segment structure through char*. */
+struct XshmBinding {
+    char *token;
+    XShmSegmentInfo *info;
+    struct XshmBinding *_Nullable next;
+};
+static struct XshmBinding *_Nullable xshm_bindings;
+
+static char *_Nullable xshm_token_for(XShmSegmentInfo *si)
+{
+    for (struct XshmBinding *b = xshm_bindings; b; b = b->next)
+        if (b->info == si) return b->token;
+    char *__single tok = malloc(1);
+    struct XshmBinding *__single b = ((struct XshmBinding *__single)calloc(1, sizeof *b));
+    if (!tok || !b) { free(tok); free(b); return NULL; }
+    b->token = tok;
+    b->info = si;
+    b->next = xshm_bindings;
+    xshm_bindings = b;
+    return tok;
+}
+
+static XShmSegmentInfo *_Nullable xshm_info_for(char *token)
+{
+    if (!token) return NULL;
+    for (struct XshmBinding *b = xshm_bindings; b; b = b->next)
+        if (b->token == token) return b->info;
+    return NULL;
+}
+
 /* The image struct is Xlib's, but its pixels belong to the caller's shm
  * segment, so destruction must not free them (XDestroyImage would). */
 static int xshm_destroy_image(XImage *image)
@@ -239,14 +272,7 @@ XImage *_Nullable XShmCreateImage(Display *dpy, Visual *visual, unsigned int dep
     XImage *__single image = ((XImage *__single)(XCreateImage(dpy, visual, depth, format, 0, data,
                                  width, height, 32, 0)));
     if (!image) return NULL;
-    /* XImage.obdata is an opaque char* in the Xlib ABI; libXext stores the
-     * caller's XShmSegmentInfo pointer there, so this single opaque-pointer
-     * conversion is required by the public XShm API. */
-    image->obdata = NULL;
-    if (shminfo)
-        __unsafe {
-            image->obdata = __unsafe_forge_single(char *, (void *)shminfo);
-        }
+    image->obdata = shminfo ? xshm_token_for(shminfo) : NULL;
     image->f.destroy_image = xshm_destroy_image;
     return image;
 }
@@ -279,12 +305,8 @@ Bool XShmPutImage(Display *dpy, Drawable d, GC gc, XImage *image,
         ce.drawable = d;
         ce.major_code = 143;                /* MIT-SHM major opcode */
         ce.minor_code = 3;                  /* X_ShmPutImage */
-        XShmSegmentInfo *__single _Nullable si = NULL;
-        if (image && image->obdata)
-            __unsafe {
-                si = __unsafe_forge_single(XShmSegmentInfo *,
-                                           (void *)image->obdata);
-            }
+        XShmSegmentInfo *__single _Nullable si =
+            image ? xshm_info_for(image->obdata) : NULL;
         ce.shmseg = si ? si->shmseg : 0;
         ce.offset = 0;
         mw_queue_event(dpy, mw_event_from_member(&ce));

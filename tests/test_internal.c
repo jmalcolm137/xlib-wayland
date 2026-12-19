@@ -55,29 +55,13 @@ static XCrossingEvent *ev_crossing(XEvent *e)
 {
     return mw_event_crossing(e);
 }
-/* Legacy XPointer callback closures use the public Xlib XPointer callback ABI. */
-static XPointer xptr_word(uintptr_t v)
-{
-    __unsafe { return __unsafe_forge_single(XPointer, (void *)v); }
-}
-/* Generated Wayland listener function pointers expect a nonnull opaque proxy
- * pointer; these direct callback invocations only exercise the event body and
- * never dereference it, so the legacy zero token restores that argument type. */
-static struct zwp_text_input_v3 *__single ti_stub(void)
-{
-    __unsafe {
-        return __unsafe_forge_single(struct zwp_text_input_v3 *, (void *)0);
-    }
-}
 /* XModifierKeymap stores its raw KeyCode array in the public Xlib struct;
- * restore the bounded view after computing its checked element count. */
+ * KeyCode is unsigned char, so the shared byte view exposes it after the
+ * checked element count. */
 static KeyCode *__bidi_indexable modifier_keys(XModifierKeymap *mm)
 {
     size_t n = (size_t)mm->max_keypermod * 8;
-    (void)n;
-    __unsafe {
-        return __unsafe_forge_bidi_indexable(KeyCode *, mm->modifiermap, n);
-    }
+    return mw_xlib_bytes_mut(mm->modifiermap, n);
 }
 
 static bool contains_raw(const char *__null_terminated _Nullable s,
@@ -133,11 +117,14 @@ static void put_expose(Display *d, Window w, int x, int y, int wd, int ht,
     mw_put_event(d, mw_event_from_member(&ev));
 }
 
+static char tag_chars[16];
 static Bool is_tag(Display *d, XEvent *e, XPointer a)
 {
     (void)d;
+    long tag = mw_event_client_const(e)->data.l[0];
     return ev_any(e)->type == ClientMessage &&
-           mw_event_client_const(e)->data.l[0] == (long)a;
+           tag >= 0 && tag < (long)sizeof tag_chars &&
+           a == &tag_chars[tag];
 }
 
 /* QLength() reads dp->qlen directly; every way of taking an event out of the
@@ -149,7 +136,7 @@ static void check_queue_length(Display *d, Window w)
     for (long i = 0; i < 6; i++) put_client_message(d, w, i);
     CHECK(dp->qlen == 6);
     XEvent ev;
-    CHECK(XCheckIfEvent(d, &ev, is_tag, xptr_word(3)) &&
+    CHECK(XCheckIfEvent(d, &ev, is_tag, &tag_chars[3]) &&
           ev_client(&ev)->data.l[0] == 3);
     CHECK(dp->qlen == 5 && dp->qcount == 5);
     CHECK(XCheckTypedEvent(d, ClientMessage, &ev) &&
@@ -157,7 +144,7 @@ static void check_queue_length(Display *d, Window w)
     CHECK(dp->qlen == 4);
     CHECK(XCheckTypedWindowEvent(d, w, ClientMessage, &ev));
     CHECK(dp->qlen == 3);
-    CHECK(XIfEvent(d, &ev, is_tag, xptr_word(5)) &&
+    CHECK(XIfEvent(d, &ev, is_tag, &tag_chars[5]) &&
           ev_client(&ev)->data.l[0] == 5);
     CHECK(dp->qlen == 2);
     /* The remaining order is preserved: 2, 4. */
@@ -691,14 +678,17 @@ static void check_xim(Display *d, Window w)
     XSetInputFocus(d, w, RevertToParent, CurrentTime);
     drain(d);
     const struct zwp_text_input_v3_listener *__single l = mw_xim_text_input_listener();
+    struct zwp_text_input_v3 *__single ti =
+        ((struct zwp_text_input_v3 *__single)(MWD(d)->text_input));
+    if (!ti) return;
     KeyCode bs = XKeysymToKeycode(d, XK_BackSpace);
     XEvent ev;
     char buf[64];
     KeySym ks;
     Status st;
-    l->commit_string(mw_wl_cb_data_display(d), ti_stub(), "h\xc3\xa9");                  /* "hé" */
+    l->commit_string(mw_wl_cb_data_display(d), ti, "h\xc3\xa9");                  /* "hé" */
     CHECK(MWD(d)->qlen == 0);                                   /* not before done */
-    l->done(mw_wl_cb_data_display(d), ti_stub(), 1);
+    l->done(mw_wl_cb_data_display(d), ti, 1);
     CHECK(XCheckTypedWindowEvent(d, w, KeyPress, &ev) &&
           mw_event_key_const(&ev)->keycode == 0);
     int n = Xutf8LookupString(ic, mw_event_key(&ev),
@@ -707,9 +697,9 @@ static void check_xim(Display *d, Window w)
           (unsigned char)buf[2] == 0xa9);
     drain(d);
     /* Replace the é (2 bytes, one character) with e. */
-    l->commit_string(mw_wl_cb_data_display(d), ti_stub(), "e");
-    l->delete_surrounding_text(mw_wl_cb_data_display(d), ti_stub(), 2, 0);
-    l->done(mw_wl_cb_data_display(d), ti_stub(), 2);
+    l->commit_string(mw_wl_cb_data_display(d), ti, "e");
+    l->delete_surrounding_text(mw_wl_cb_data_display(d), ti, 2, 0);
+    l->done(mw_wl_cb_data_display(d), ti, 2);
     int backs = 0, commits = 0, order_ok = 1;
     while (XCheckMaskEvent(d, KeyPressMask, &ev)) {
         KeyCode kc = mw_event_key_const(&ev)->keycode;
@@ -723,8 +713,8 @@ static void check_xim(Display *d, Window w)
     }
     CHECK(backs == 1 && commits == 1 && order_ok);
     /* Beyond what was committed here, a byte counts as a character. */
-    l->delete_surrounding_text(mw_wl_cb_data_display(d), ti_stub(), 4, 0);       /* "he" + 2 unknown */
-    l->done(mw_wl_cb_data_display(d), ti_stub(), 3);
+    l->delete_surrounding_text(mw_wl_cb_data_display(d), ti, 4, 0);       /* "he" + 2 unknown */
+    l->done(mw_wl_cb_data_display(d), ti, 3);
     backs = 0;
     while (XCheckMaskEvent(d, KeyPressMask, &ev))
         if (mw_event_key_const(&ev)->keycode == bs) backs++;
@@ -1447,12 +1437,12 @@ char dir[] = "/tmp/mw-mwm-XXXXXX";
     rmdir(dir);
 }
 
+static Window expose_target;
 static Bool expose_for(Display *d, XEvent *e, XPointer a)
 {
-    (void)d;
+    (void)d; (void)a;
     return ev_any(e)->type == Expose &&
-           mw_event_expose_const(e)->window ==
-               (Window)mw_xlib_long_view(a, 1)[0];
+           mw_event_expose_const(e)->window == expose_target;
 }
 
 /* As on X: a window mapped inside an unmapped parent is not viewable and gets
@@ -1467,12 +1457,13 @@ static void check_expose_on_viewable(Display *d, Window root)
     XSelectInput(d, child, ExposureMask);
     drain(d);
     XEvent ev;
+    expose_target = child;
     XMapWindow(d, child);
     XSync(d, False);
-    CHECK(!XCheckIfEvent(d, &ev, expose_for, xptr_word((uintptr_t)&child)));
+    CHECK(!XCheckIfEvent(d, &ev, expose_for, &tag_chars[0]));
     XMapWindow(d, parent);
     XSync(d, False);
-    CHECK(XCheckIfEvent(d, &ev, expose_for, xptr_word((uintptr_t)&child)));
+    CHECK(XCheckIfEvent(d, &ev, expose_for, &tag_chars[0]));
     XDestroyWindow(d, top);
     drain(d);
 }

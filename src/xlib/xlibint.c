@@ -155,17 +155,18 @@ int _XSend(Display *d, _Xconst char *data, long size)
     return 1;
 }
 
-char *_Nullable _XGetRequest(Display *d, unsigned char type, size_t len)
+char *__sized_by_or_null(len) _Nullable
+_XGetRequest(Display *d, unsigned char type, size_t len)
 {
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     /* The 16-bit length field caps a core request at 256 KiB; a larger (or
      * sub-header) length would be truncated on the wire and desynchronise
      * mw_render_drain's walk of the buffer. */
     if (len < 4 || len > 0xffffu * 4u) return NULL;
-    len = (len + 3) & ~(size_t)3;
+    size_t rlen = (len + 3) & ~(size_t)3;
     if (!dp->buffer) return NULL;
 
-    char *__bidi_indexable req_buf = outbuf_begin_request(d, dp, type, len);
+    char *__bidi_indexable req_buf = outbuf_begin_request(d, dp, type, rlen);
     if (!req_buf) return NULL;
     char *__single req = dp->last_req;
     if (!req) return NULL;
@@ -177,12 +178,11 @@ char *_Nullable _XGetRequest(Display *d, unsigned char type, size_t len)
     /* The caller fills this buffer with the request and _XReply then answers
      * it; remember it so an extension request can be synthesised (xi2.c). */
     mw_xi2_forget_request(d);
-    unsigned char *__bidi_indexable ub =
-        mw_xlib_bytes_mut(req, len);
-    _Set(dp->xi2_req, dp->xi2_req_len, ub, (int)len);
+    char *__bidi_indexable view = mw_xlib_chars_mut(req, len);
+    _Set(dp->xi2_req, dp->xi2_req_len, (unsigned char *)view, (int)rlen);
     if (MW_TRACE_RENDER())
-        fprintf(stderr, "MW: _XGetRequest type=%d len=%zu\n", type, len);
-    return req;
+        fprintf(stderr, "MW: _XGetRequest type=%d len=%zu\n", type, rlen);
+    return view;
 }
 
 int _XReply(Display *d, void *__sized_by_or_null(32) rep, int extra, Bool discard)

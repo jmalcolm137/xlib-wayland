@@ -49,17 +49,6 @@ static int ext_handler(Display *d, _Xconst char *__null_terminated ext,
 }
 
 
-/* XShapeGetRectangles returns a public XRectangle array plus count; restore
- * the counted view for this test walk. */
-static XRectangle *__bidi_indexable
-rect_array(XRectangle *r, int n)
-{
-    (void)n;
-    __unsafe {
-        return __unsafe_forge_bidi_indexable(XRectangle *, r, (size_t)n);
-    }
-}
-
 static void check_shape(Display *d, Window w)
 {
 
@@ -70,11 +59,9 @@ static void check_shape(Display *d, Window w)
     XRectangle r[2] = { { 0, 0, 10, 10 }, { 20, 0, 10, 10 } };
     XShapeCombineRectangles(d, w, ShapeBounding, 0, 0, r, 2, ShapeSet, Unsorted);
     int n = 0, ord = 0;
-    XRectangle *__single _Nullable got =
-        XShapeGetRectangles(d, w, ShapeBounding, &n, &ord);
+    XRectangle *got = XShapeGetRectangles(d, w, ShapeBounding, &n, &ord);
     if (got && n == 2) {
-        XRectangle *__bidi_indexable gv = rect_array(got, n);
-        CHECK(gv[1].x == 20 && gv[1].width == 10);
+        CHECK(got[1].x == 20 && got[1].width == 10);
     } else CHECK(0);
     if (got) XFree(got);
 
@@ -92,8 +79,7 @@ static void check_shape(Display *d, Window w)
     XDestroyRegion(reg);
     got = XShapeGetRectangles(d, w, ShapeBounding, &n, &ord);
     if (got && n == 1) {
-        XRectangle *__bidi_indexable gv = rect_array(got, n);
-        CHECK(gv[0].x == 1 && gv[0].width == 4);
+        CHECK(got[0].x == 1 && got[0].width == 4);
     } else CHECK(0);
     if (got) XFree(got);
 
@@ -111,11 +97,10 @@ static void check_shape(Display *d, Window w)
     CHECK(bs && xb == 10 && yb == 20 && wb == 6 && hb == 4);
     got = XShapeGetRectangles(d, w, ShapeBounding, &n, &ord);
     if (got && n == 2) {
-        XRectangle *__bidi_indexable gv = rect_array(got, n);
-        CHECK(gv[0].x == 10 && gv[0].y == 20 &&
-              gv[0].width == 4 && gv[0].height == 2 &&
-              gv[1].x == 14 && gv[1].y == 22 &&
-              gv[1].width == 2 && gv[1].height == 2);
+        CHECK(got[0].x == 10 && got[0].y == 20 &&
+              got[0].width == 4 && got[0].height == 2 &&
+              got[1].x == 14 && got[1].y == 22 &&
+              got[1].width == 2 && got[1].height == 2);
     } else CHECK(0);
     if (got) XFree(got);
     XFreePixmap(d, mask);

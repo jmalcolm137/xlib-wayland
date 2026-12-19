@@ -45,6 +45,7 @@
 #endif
 
 #include <wayland-client.h>
+#include "wl_opaque.h"
 #include <xkbcommon/xkbcommon.h>
 #include <pixman.h>
 #include <X11/extensions/renderproto.h>
@@ -574,7 +575,10 @@ struct _XPrivate;
 struct _XrmHashBucketRec;
 
 struct _XOM { Display *_Unchecked _Nullable display; };
-struct _XOC { struct _XOM *_Unchecked _Nullable om; };
+struct _XOC {
+    struct _XOM *_Unchecked _Nullable om;
+    struct MwXFont *_Nullable font;   /* XFontSet handle payload */
+};
 
 struct _XIC;
 
@@ -707,8 +711,10 @@ typedef struct _XDisplay {
     struct wl_display          *_Unchecked _Nullable wl_display;
     struct wl_registry         *_Unchecked _Nullable wl_registry;
     struct wl_compositor       *_Unchecked _Nullable wl_compositor;
+    uint32_t                    wl_compositor_version;
     struct wl_shm              *_Unchecked _Nullable wl_shm;
     struct xdg_wm_base         *_Unchecked _Nullable wm_base;
+    uint32_t                    wm_base_version;
     struct wl_seat             *_Unchecked _Nullable wl_seat;
     struct wl_keyboard         *_Unchecked _Nullable wl_keyboard;
     struct wl_pointer          *_Unchecked _Nullable wl_pointer;
@@ -1223,18 +1229,11 @@ Atom  mw_intern_atom(Display *d, const char *__null_terminated _Nullable name,
 char *__null_terminated _Nullable mw_atom_name(Display *d, Atom a);
 void  mw_init_atoms(Display *d);
 
-/* XFontSet is the public opaque XOC pointer type, while this shim's font
- * sets are internal MwXFont objects handed out only by XCreateFontSet.  The
- * public header cannot express that internal type, so these two documented
- * casts are the ABI boundary between the opaque handle and the object. */
+/* XFontSet is the public opaque XOC pointer type; its private _XOC payload
+ * holds the internal MwXFont directly, so accessors stay typed. */
 static inline MwXFont *_Nullable mw_fontset_xfont(XFontSet fs)
 {
-    if (!fs) return NULL;
-    __unsafe { return (MwXFont *)fs; }
-}
-static inline XFontSet mw_xfont_fontset(MwXFont *xf)
-{
-    __unsafe { return (XFontSet)xf; }
+    return fs ? fs->font : NULL;
 }
 
 char *__null_terminated _Nullable mw_strdup_term(const char *__null_terminated _Nullable s _Noescape);

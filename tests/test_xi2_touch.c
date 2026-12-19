@@ -14,18 +14,9 @@
 #include <string.h>
 #include <unistd.h>
 
-/* XInput2 returns counted raw arrays (devices and class pointers) without
- * Safe C bounds annotations; restore bounded views for the test's checks. */
-static const XIDeviceInfo *__bidi_indexable
-xi_device_array(const XIDeviceInfo *devs, int n)
-{
-    (void)n;
-    __unsafe {
-        return __unsafe_forge_bidi_indexable(const XIDeviceInfo *, devs,
-                                             (size_t)n);
-    }
-}
-/* Class pointer arrays are count-paired in the public XI2 ABI. */
+
+/* XIDeviceInfo.classes is a public XI2 pointer array paired with
+ * num_classes; restore the bounded view for this test walk. */
 static XIAnyClassInfo *__single *__bidi_indexable
 xi_class_array(XIAnyClassInfo **classes, int n)
 {
@@ -51,10 +42,9 @@ int main(void)
 
     /* The touch device comes from the Wayland seat's touch capability. */
     int ndev = 0;
-    XIDeviceInfo *__single _Nullable devs_raw = XIQueryDevice(d, XIAllDevices, &ndev);
+    XIDeviceInfo *devs = XIQueryDevice(d, XIAllDevices, &ndev);
     int touchdev = 0;
-    if (devs_raw && ndev > 0) {
-        const XIDeviceInfo *__bidi_indexable devs = xi_device_array(devs_raw, ndev);
+    if (devs && ndev > 0) {
         for (int i = 0; i < ndev; i++) {
             const XIDeviceInfo *di = &devs[i];
             XIAnyClassInfo **classes =

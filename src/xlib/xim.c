@@ -157,13 +157,11 @@ static XPointer xim_xpointer(const void *_Nullable p)
 }
 /* setlocale returns an untagged static C string; XLocaleOfIM exposes it as
  * the public Xlib char* ABI result. */
-static char *xim_locale_abi(void)
+static char *__null_terminated _Nullable xim_locale_abi(void)
 {
-    const char *__single loc = setlocale(LC_CTYPE, NULL);
-    __unsafe {
-        return __unsafe_forge_single(char *,
-            (void *)(uintptr_t)(loc ? loc : "C"));
-    }
+    char *__null_terminated _Nullable loc = mw_current_locale(LC_CTYPE);
+    if (!loc) return mw_abi_cstr("C");
+    return loc;
 }
 /* XSetICValues passes preedit/status text through a public XIMText union;
  * the union has pointer members of different pointee types, so store the
@@ -895,10 +893,10 @@ Status XCloseIM(XIM im)
 Display *_Nullable XDisplayOfIM(XIM im) { return im ? im->display : NULL; }
 /* Returns the locale string from setlocale; the legacy const/mutable string
  * cast stays at this audited boundary. */
-char *XLocaleOfIM(XIM im)
+char *_Nullable XLocaleOfIM(XIM im)
 {
     (void)im;
-    return xim_locale_abi();
+    return mw_abi_str(xim_locale_abi());
 }
 /* Pack XIMStyles and its array into a single allocation so the caller's
  * single XFree() frees everything without leaking. */

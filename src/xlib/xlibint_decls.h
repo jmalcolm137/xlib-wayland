@@ -16,7 +16,8 @@
 int           _XFlush(Display *d);
 void          _XFlushGCCache(Display *d, GC gc);
 int           _XSend(Display *d, _Xconst char *data, long size);
-char         *_Nullable _XGetRequest(Display *d, unsigned char type, size_t len);
+char         *__sized_by_or_null(len) _Nullable
+_XGetRequest(Display *d, unsigned char type, size_t len);
 int           _XReply(Display *d, void *__sized_by_or_null(32) rep, int extra, Bool discard);
 int           _XRead(Display *d, char *__sized_by_or_null(size) data, long size);
 int           _XRead32(Display *d, long *data, long len);
