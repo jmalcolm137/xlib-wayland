@@ -1318,7 +1318,7 @@ unsigned char *_Nullable mw_prop_get(Display *d, Window w, Atom prop,
                                      Atom req_type, int expected_fmt,
                                      unsigned long *_Nullable nitems_out);
 int       mw_set_prop(Display *d, MwWindow *win, Atom a, Atom type, int format,
-                      const unsigned char *data, unsigned long nitems);
+                      const unsigned char *_Nullable data, unsigned long nitems);
 int       mw_del_prop(Display *d, MwWindow *win, Atom a);
 
 /* selection (selection.c) */

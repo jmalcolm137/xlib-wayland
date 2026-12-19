@@ -459,7 +459,7 @@ unsigned char *_Nullable mw_prop_get(Display *d, Window w, Atom prop,
 /* Stores a copy of raw property bytes with an extra NUL terminator for
  * legacy internal string readers; audited byte-buffer ownership boundary. */
 int mw_set_prop(Display *d, MwWindow *win, Atom a, Atom type, int format,
-                const unsigned char *data, unsigned long nitems)
+                const unsigned char *_Nullable data, unsigned long nitems)
 {
     size_t unit = format == 8 ? 1 : format == 16 ? 2 : 4;
     if (nitems > (SIZE_MAX - 1) / unit) return 0;

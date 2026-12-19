@@ -28,7 +28,6 @@
    4 src/xlib/xkb.c
   38 src/xlib/xlibint.c
    3 src/xlib/xmb.c
-  20 src/xlib/xresources.c
    5 src/xrandr/xrandr.c
   21 tests/clip_wl.c
   31 tests/clip_x.c

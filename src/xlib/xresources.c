@@ -16,19 +16,50 @@
 #include <sys/stat.h>
 #include <limits.h>
 
+static bool xres_reserve(char *__bidi_indexable _Nullable *buf, size_t *len,
+                         size_t *cap, size_t need)
+{
+    if (need <= *cap && *buf) return true;
+    size_t ncap = *cap ? *cap : 4096;
+    while (ncap < need) {
+        if (ncap > SIZE_MAX / 2) { ncap = need; break; }
+        ncap *= 2;
+    }
+    if (ncap < need || ncap == 0) return false;
+    char *__bidi_indexable nb = malloc(ncap);
+    if (!nb) return false;
+    if (*buf)
+        for (size_t i = 0; i < *len; i++) nb[i] = (*buf)[i];
+    free(*buf);
+    *buf = nb;
+    *cap = ncap;
+    return true;
+}
+
+/* scandir allocates a pointer array and returns its element count; this single
+ * documented cast recovers the counted array view for the libc ABI. */
+static struct dirent **__bidi_indexable dirent_list_view(struct dirent **list, int n)
+{
+    (void)n;
+    __unsafe {
+        return __unsafe_forge_bidi_indexable(struct dirent **, list, (size_t)n);
+    }
+}
+
 /* Append n bytes, then a newline unless they already end with one. */
-static void append_str(char *_Nullable *buf, size_t *len, size_t *cap,
-                       const char *s _Noescape, size_t n)
+static void append_str(char *__bidi_indexable _Nullable *buf, size_t *len,
+                       size_t *cap, const char *__bidi_indexable s, size_t n)
 {
     if (n > SIZE_MAX - 2 || *len > SIZE_MAX - n - 2) return;
-    if (!MW_GROW(*buf, *cap, *len + n + 2)) return;
-    char *b = MW_FORGE_PTR(char *, *buf);
+    if (!xres_reserve(buf, len, cap, *len + n + 2)) return;
+    char *__bidi_indexable b = *buf;
+    if (!b) return;
     for (size_t i = 0; i < n; i++)
-        *MW_AT(char, b, *len + i) = *MW_AT(const char, s, i);
+        b[*len + i] = s[i];
     *len += n;
-    if (n == 0 || *MW_AT(const char, s, n - 1) != '\n')
-        *MW_AT(char, b, (*len)++) = '\n';
-    *MW_AT(char, b, *len) = 0;
+    if (n == 0 || s[n - 1] != '\n')
+        b[(*len)++] = '\n';
+    b[*len] = 0;
 }
 
 /* A resource file goes in as it is.  Reading it line by line and adding a
@@ -37,8 +68,8 @@ static void append_str(char *_Nullable *buf, size_t *len, size_t *cap,
  * translation tables) short, and split lines longer than the buffer. */
 #define XRES_FILE_MAX ((size_t)4 << 20)
 
-static void append_file(char *_Nullable *buf, size_t *len, size_t *cap,
-                        const char *__null_terminated path)
+static void append_file(char *__bidi_indexable _Nullable *buf, size_t *len,
+                        size_t *cap, const char *__null_terminated path)
 {
     if (!path || !*path) return;
     FILE *__single f = ((FILE *__single)(fopen(path, "r")));
@@ -48,24 +79,24 @@ static void append_file(char *_Nullable *buf, size_t *len, size_t *cap,
         fclose(f);
         return;
     }
-    char *__single _Nullable text_raw = malloc(65536);
-    if (!text_raw) { fclose(f); return; }
-    char *text = MW_FORGE_PTR(char *, text_raw);
+    char *__bidi_indexable text = malloc(65536);
+    if (!text) { fclose(f); return; }
     size_t tl = 0, tc = 65536;
     for (;;) {
         if (tl >= XRES_FILE_MAX) break;
         if (tl == tc) {
             size_t nc = tc * 2;
             if (nc > XRES_FILE_MAX) nc = XRES_FILE_MAX;
-            char *__single _Nullable nt_raw = malloc(nc);
-            if (!nt_raw) { free(text); fclose(f); return; }
-            for (size_t i = 0; i < tl; i++)
-                *MW_AT(char, nt_raw, i) = *MW_AT(const char, text, i);
+            char *__bidi_indexable nt = malloc(nc);
+            if (!nt) { free(text); fclose(f); return; }
+            for (size_t i = 0; i < tl; i++) nt[i] = text[i];
             free(text);
-            text = MW_FORGE_PTR(char *, nt_raw);
+            text = nt;
             tc = nc;
         }
-        size_t n = fread(MW_AT(char, text, tl), 1, tc - tl, f);
+        _Slice(char, space, text, tl, tc - tl);
+        (void)space_n;
+        size_t n = fread(space, 1, space_n, f);
         if (n == 0) break;
         tl += n;
     }
@@ -79,8 +110,8 @@ static int xres_alphasort(const struct dirent **a, const struct dirent **b)
     return alphasort(a, b);
 }
 
-static void append_dir(char *_Nullable *buf, size_t *len, size_t *cap,
-                       const char *__null_terminated dir)
+static void append_dir(char *__bidi_indexable _Nullable *buf, size_t *len,
+                       size_t *cap, const char *__null_terminated dir)
 {
     if (!dir) return;
     struct stat st;
@@ -90,26 +121,29 @@ static void append_dir(char *_Nullable *buf, size_t *len, size_t *cap,
     struct dirent **__single _Nullable list = NULL;
     int n = scandir(dir, &list, NULL, xres_alphasort);
     if (n < 0) return;
+    if (!list) return;
+    if ((size_t)n > SIZE_MAX / sizeof *list) { free(list); return; }
+    struct dirent **__bidi_indexable entries = dirent_list_view(list, n);
+    const char *__bidi_indexable dv = __null_terminated_to_indexable(dir);
     char path[PATH_MAX];
     for (int i = 0; i < n; i++) {
-        struct dirent *ent = *MW_AT(struct dirent *, list, (size_t)i);
-        if (*MW_AT(const char, ent->d_name, 0) != '.') {
-            const char *__bidi_indexable dv = __null_terminated_to_indexable(dir);
+        struct dirent *__single _Nullable ent = entries[i];
+        if (ent && ent->d_name[0] != '.') {
             size_t di = 0;
             while (dv[di] && di + 1 < sizeof path)
                 path[di] = dv[di], di++;
             if (di + 1 < sizeof path)
                 path[di++] = '/';
             for (size_t j = 0;
-                 *MW_AT(const char, ent->d_name, j) && di + 1 < sizeof path;
+                 ent->d_name[j] && di + 1 < sizeof path;
                  j++)
-                path[di++] = *MW_AT(const char, ent->d_name, j);
+                path[di++] = ent->d_name[j];
             path[di] = 0;
             struct stat es;
             if (stat(path, &es) == 0 && S_ISREG(es.st_mode))
                 append_file(buf, len, cap, path);
         }
-        free(*MW_AT(struct dirent *, list, (size_t)i));
+        free(entries[i]);
     }
     free(list);
 }
@@ -117,7 +151,7 @@ static void append_dir(char *_Nullable *buf, size_t *len, size_t *cap,
 void mw_load_resources(Display *d)
 {
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
-    char *__single _Nullable buf = NULL;
+    char *__bidi_indexable _Nullable buf = NULL;
     size_t len = 0, cap = 0;
 
     char path[PATH_MAX];
@@ -160,8 +194,9 @@ void mw_load_resources(Display *d)
     }
 
     if (!buf) {
-        char *dup = strdup("");
-        buf = dup ? MW_FORGE_PTR(char *, dup) : NULL;
+        char *__bidi_indexable dup = malloc(1);
+        if (dup) dup[0] = 0;
+        buf = dup;
         len = 0;
         cap = 1;
     }
@@ -179,10 +214,11 @@ void mw_load_resources(Display *d)
         unsigned long sn = 0;
         unsigned char *__single sd = ((unsigned char *__single)(NULL));
         if (mw_smprop_lookup(d, rm, &st, &sf, &sn, &sd)) {
-            if (sd && sn > 0)
-                append_str(&buf, &len, &cap,
-                           MW_FORGE_PTR(const char *, sd),
-                           (size_t)sn);
+            if (sd && sn > 0) {
+                const char *__bidi_indexable sdv =
+                    (const char *)mw_xlib_text_bytes(sd, (size_t)sn);
+                append_str(&buf, &len, &cap, sdv, (size_t)sn);
+            }
             free(sd);
         }
     }
@@ -194,7 +230,9 @@ void mw_load_resources(Display *d)
     Window root = MWSCR(d)->root;
     if (root) {
         Atom ra = mw_intern_atom(d, "RESOURCE_MANAGER", False);
+        const unsigned char *__bidi_indexable raw =
+            buf ? mw_xlib_text_bytes(buf, len) : NULL;
         mw_set_prop(d, mw_window(d, root), ra, XA_STRING, 8,
-                    MW_FORGE_PTR(const unsigned char *, buf), (unsigned long)len);
+                    raw, (unsigned long)len);
     }
 }
