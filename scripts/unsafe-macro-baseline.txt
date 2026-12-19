@@ -5,7 +5,6 @@
    1 src/xlib/mw_poll.h
   38 src/xlib/mw_safe.h
    2 src/xlib/render.c
- 141 src/xlib/resource.c
    4 src/xlib/xkb.c
    5 src/xrandr/xrandr.c
   21 tests/clip_wl.c

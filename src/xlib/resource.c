@@ -38,14 +38,93 @@
 #include <X11/Xresource.h>
 #pragma GCC visibility pop
 
-/* Raw quark-array accessor used by checked resource paths after their own
- * bounds checks. */
-#define RES_AT(type, base, i) MW_AT(type, base, i)
+/* Public Xrm APIs pass legacy raw arrays without Safe C bounds annotations.
+ * These typed view helpers restore explicit bounds at that ABI boundary once
+ * the caller, sentinel scan or public length argument has established them. */
+static const XrmQuark *__bidi_indexable
+xrm_quark_view(XrmQuarkList q, size_t n)
+{
+    (void)n;
+    __unsafe { return __unsafe_forge_bidi_indexable(const XrmQuark *, q, n); }
+}
+static XrmQuark *__bidi_indexable
+xrm_quark_mut(XrmQuarkList q, size_t n)
+{
+    (void)n;
+    __unsafe { return __unsafe_forge_bidi_indexable(XrmQuark *, q, n); }
+}
+static const XrmBinding *__bidi_indexable
+xrm_binding_view(XrmBindingList b, size_t n)
+{
+    (void)n;
+    __unsafe { return __unsafe_forge_bidi_indexable(const XrmBinding *, b, n); }
+}
+static XrmBinding *__bidi_indexable
+xrm_binding_mut(XrmBindingList b, size_t n)
+{
+    (void)n;
+    __unsafe { return __unsafe_forge_bidi_indexable(XrmBinding *, b, n); }
+}
+static XrmOptionDescRec *__bidi_indexable
+xrm_options_view(XrmOptionDescList options, size_t n)
+{
+    (void)n;
+    __unsafe {
+        return __unsafe_forge_bidi_indexable(XrmOptionDescRec *, options, n);
+    }
+}
+static char *__null_terminated _Nullable *__bidi_indexable
+xrm_cstr_array_view(char *__null_terminated _Nullable *argv, size_t n)
+{
+    (void)n;
+    __unsafe {
+        return __unsafe_forge_bidi_indexable(
+            char *__null_terminated _Nullable *, argv, n);
+    }
+}
+static XrmHashTable *__bidi_indexable
+xrm_hash_list_view(XrmHashTable *list, size_t n)
+{
+    (void)n;
+    __unsafe {
+        return __unsafe_forge_bidi_indexable(XrmHashTable *, list, n);
+    }
+}
+/* XrmHashTable is the public packed pointer/integer search-list ABI. */
+static XrmHashTable
+xrm_hash_from_word(uintptr_t v)
+{
+    __unsafe { return __unsafe_forge_single(XrmHashTable, (void *)v); }
+}
+static XrmDatabase
+xrm_db_from_hash(XrmHashTable v)
+{
+    __unsafe { return __unsafe_forge_single(XrmDatabase, (void *)(uintptr_t)v); }
+}
+/* Legacy resource parsers and command parsing pass substrings as pointers
+ * into an existing NUL-terminated buffer; restore that string contract after
+ * the caller has bounded the offset. */
+static char *__null_terminated
+xrm_cstr_at(char *__null_terminated s, size_t off)
+{
+    __unsafe {
+        return __unsafe_forge_null_terminated(char *,
+            (void *)((uintptr_t)s + off));
+    }
+}
+static const char *__null_terminated
+xrm_cstr_at_const(const char *__null_terminated s, size_t off)
+{
+    __unsafe {
+        return __unsafe_forge_null_terminated(const char *,
+            (void *)((uintptr_t)s + off));
+    }
+}
 
 /* ================================================================== quarks */
 
 typedef struct QuarkNode {
-    struct QuarkNode *_Unchecked _Nullable next;
+    struct QuarkNode *_Nullable next;
     unsigned long     hash;
     XrmQuark          quark;
     char             *__null_terminated _Nullable name;
@@ -55,7 +134,7 @@ typedef struct QuarkNode {
 
 static pthread_mutex_t quark_lock = PTHREAD_MUTEX_INITIALIZER;
 static QuarkNode *quark_buckets[QUARK_BUCKETS];
-static char     *__null_terminated _Nullable *_Nullable quark_names = NULL;
+static char     *__null_terminated _Nullable *__bidi_indexable _Nullable quark_names = NULL;
 static int        quark_count = 0;
 static int        quark_cap = 0;
 static XrmQuark   next_unique = -1;
@@ -84,16 +163,14 @@ grow_quarks(int need)
     int ncap = quark_cap ? quark_cap : 64;
     while (ncap <= need)
         ncap *= 2;
-    char *__null_terminated _Nullable *__single nn =
+    char *__null_terminated _Nullable *__bidi_indexable nn =
         calloc((size_t)ncap, sizeof(char *));
     if (!nn)
         return False;
-    if (quark_names) {
+    if (quark_names)
         for (int i = 0; i < quark_cap; i++)
-            *RES_AT(char *__null_terminated _Nullable, nn, i) =
-                *RES_AT(char *__null_terminated _Nullable, quark_names, i);
-        free(quark_names);
-    }
+            nn[i] = quark_names[i];
+    free(quark_names);
     quark_names = nn;
     quark_cap = ncap;
     return True;
@@ -108,9 +185,8 @@ intern(const char *__null_terminated s)
         return NULLQUARK;
     unsigned long h = hash_string(s);
     pthread_mutex_lock(&quark_lock);
-    for (QuarkNode *__single n = *RES_AT(QuarkNode *, quark_buckets,
-                                           h % QUARK_BUCKETS);
-         n; n = MW_FORGE_PTR(QuarkNode *, n->next))
+    for (QuarkNode *__single n = quark_buckets[h % QUARK_BUCKETS];
+         n; n = n->next)
         if (n->hash == h && n->name && strcmp(n->name, s) == 0) {
             XrmQuark q = n->quark;
             pthread_mutex_unlock(&quark_lock);
@@ -126,13 +202,13 @@ intern(const char *__null_terminated s)
     const char *__bidi_indexable si = __null_terminated_to_indexable(s);
     size_t len = 0;
     while (si[len]) len++;
-    char *__single _Nullable copy = malloc(len + 1);
+    char *__bidi_indexable copy = malloc(len + 1);
     if (!copy) {
         pthread_mutex_unlock(&quark_lock);
         return NULLQUARK;
     }
     for (size_t i = 0; i <= len; i++)
-        *MW_AT(char, copy, i) = si[i];
+        copy[i] = si[i];
 
     QuarkNode *__single _Nullable node = malloc(sizeof *node);
     if (!node) {
@@ -142,12 +218,11 @@ intern(const char *__null_terminated s)
     }
     node->hash = h;
     node->quark = q;
-    node->name = MW_FORGE_PTR(char *__null_terminated, copy);
-    node->next = *RES_AT(QuarkNode *, quark_buckets, h % QUARK_BUCKETS);
-    *RES_AT(QuarkNode *, quark_buckets, h % QUARK_BUCKETS) = node;
+    node->name = mw_xlib_cstr(copy);
+    node->next = quark_buckets[h % QUARK_BUCKETS];
+    quark_buckets[h % QUARK_BUCKETS] = node;
     if (quark_names)
-        *RES_AT(char *__null_terminated _Nullable, quark_names, (int)q) =
-            MW_FORGE_PTR(char *__null_terminated, copy);
+        quark_names[(int)q] = node->name;
     quark_count = (int)q;
     pthread_mutex_unlock(&quark_lock);
     return q;
@@ -207,10 +282,10 @@ XrmQuarkToString(XrmQuark quark)
 {
     pthread_mutex_lock(&quark_lock);
     char *__single _Nullable res = NULL;
-    if (quark > 0 && (int)quark <= quark_count)
-        res = MW_FORGE_PTR(char *,
-                           *RES_AT(char *__null_terminated _Nullable,
-                                   quark_names, quark));
+    if (quark > 0 && (int)quark <= quark_count && quark_names) {
+        char *__null_terminated _Nullable name = quark_names[(int)quark];
+        if (name) res = mw_abi_str(name);
+    }
     pthread_mutex_unlock(&quark_lock);
     return res;
 }
@@ -219,10 +294,14 @@ XrmQuarkToString(XrmQuark quark)
 static int
 quark_list_len(XrmQuarkList q)
 {
+    if (!q) return 0;
+    /* The public list is NULLQUARK-terminated and has no count parameter; scan
+     * its terminator at this single raw ABI boundary. */
     int n = 0;
-    if (q)
-        while (*RES_AT(const XrmQuark, q, n) != NULLQUARK)
-            n++;
+    __unsafe {
+        const XrmQuark *p = q;
+        while (*p != NULLQUARK) { n++; p++; }
+    }
     return n;
  }
 
@@ -235,8 +314,10 @@ XrmStringToQuarkList(_Xconst char *__null_terminated _Nullable name,
 {
     if (!quarks)
         return;
+    size_t cap = name ? strlen(name) + 2 : 1;
+    XrmQuark *__bidi_indexable qv = xrm_quark_mut(quarks, cap);
     if (!name) {
-        *RES_AT(XrmQuark, quarks, 0) = NULLQUARK;
+        qv[0] = NULLQUARK;
         return;
     }
 
@@ -250,10 +331,10 @@ XrmStringToQuarkList(_Xconst char *__null_terminated _Nullable name,
                 size_t len = i - start;
                 char *__null_terminated _Nullable tmp = strndup(&s[start], len);
                 if (tmp) {
-                    *RES_AT(XrmQuark, quarks, have++) = intern(tmp);
+                    qv[have++] = intern(tmp);
                     free(tmp);
                 } else {
-                    *RES_AT(XrmQuark, quarks, have++) = NULLQUARK;
+                    qv[have++] = NULLQUARK;
                 }
             }
             if (c == '\0')
@@ -261,7 +342,7 @@ XrmStringToQuarkList(_Xconst char *__null_terminated _Nullable name,
             start = i + 1;
         }
     }
-    *RES_AT(XrmQuark, quarks, have) = NULLQUARK;
+    qv[have] = NULLQUARK;
  }
 
 /* Tokenizes a C string into caller binding/quark arrays. */
@@ -275,10 +356,13 @@ XrmStringToBindingQuarkList(_Xconst char *__null_terminated _Nullable name,
         XrmStringToQuarkList(name, quarks);
         return;
     }
+    size_t cap = name ? strlen(name) + 2 : 1;
+    XrmQuark *__bidi_indexable qv = xrm_quark_mut(quarks, cap);
     if (!name) {
-        *RES_AT(XrmQuark, quarks, 0) = NULLQUARK;
+        qv[0] = NULLQUARK;
         return;
     }
+    XrmBinding *__bidi_indexable bv = xrm_binding_mut(bindings, cap);
 
     const char *__bidi_indexable s = __null_terminated_to_indexable(name);
     XrmBinding binding = XrmBindTightly;
@@ -290,12 +374,12 @@ XrmStringToBindingQuarkList(_Xconst char *__null_terminated _Nullable name,
             if (i > start) {
                 size_t len = i - start;
                 char *__null_terminated _Nullable tmp = strndup(&s[start], len);
-                *RES_AT(XrmBinding, bindings, have) = binding;
+                bv[have] = binding;
                 if (tmp) {
-                    *RES_AT(XrmQuark, quarks, have) = intern(tmp);
+                    qv[have] = intern(tmp);
                     free(tmp);
                 } else {
-                    *RES_AT(XrmQuark, quarks, have) = NULLQUARK;
+                    qv[have] = NULLQUARK;
                 }
                 have++;
                 binding = XrmBindTightly;
@@ -307,24 +391,24 @@ XrmStringToBindingQuarkList(_Xconst char *__null_terminated _Nullable name,
                 binding = XrmBindLoosely;
         }
     }
-    *RES_AT(XrmQuark, quarks, have) = NULLQUARK;
+    qv[have] = NULLQUARK;
  }
 
 /* ============================================================== database */
 
 typedef struct RmEntry {
-    struct RmEntry *_Unchecked _Nullable next;
+    struct RmEntry *_Nullable next;
     int             n;          /* number of components */
-    XrmBinding     *_Unchecked _Nullable bindings;   /* [n] */
-    XrmQuark       *_Unchecked _Nullable quarks;     /* [n] */
+    XrmBinding     *__bidi_indexable _Nullable bindings;   /* [n] */
+    XrmQuark       *__bidi_indexable _Nullable quarks;     /* [n] */
     XrmRepresentation type;
     unsigned int    size;       /* value byte count (String values include NUL) */
-    char           *_Unchecked _Nullable value;
+    char           *__bidi_indexable _Nullable value;
 } RmEntry;
 
 struct _XrmHashBucketRec {
-    RmEntry          *_Unchecked _Nullable entries;
-    RmEntry          *_Unchecked _Nullable tail;
+    RmEntry          *_Nullable entries;
+    RmEntry          *_Nullable tail;
 };
 
 static XrmDatabase _Nullable
@@ -349,9 +433,9 @@ destroy_database(XrmDatabase _Nullable db)
 {
     if (!db)
         return;
-    RmEntry *__single e = ((RmEntry *__single)(db->entries));
+    RmEntry *__single e = db->entries;
     while (e) {
-        RmEntry *__single next = ((RmEntry *__single)(e->next));
+        RmEntry *__single next = e->next;
         free_entry(e);
         e = next;
     }
@@ -365,14 +449,16 @@ entry_key_equal(const RmEntry *e, XrmBindingList _Nullable bindings,
 {
     int i;
     if (!quarks || !e->quarks || !e->bindings) return False;
+    const XrmQuark *__bidi_indexable qv =
+        xrm_quark_view(quarks, (size_t)e->n);
+    const XrmBinding *__bidi_indexable bv =
+        bindings ? xrm_binding_view(bindings, (size_t)e->n) : NULL;
     for (i = 0; i < e->n; i++)
-        if (*RES_AT(const XrmQuark, e->quarks, i) !=
-            *RES_AT(const XrmQuark, quarks, i))
+        if (e->quarks[i] != qv[i])
             return False;
     for (i = 0; i < e->n; i++) {
-        XrmBinding b = bindings ? *RES_AT(const XrmBinding, bindings, i)
-                                : XrmBindTightly;
-        if (*RES_AT(const XrmBinding, e->bindings, i) != b)
+        XrmBinding b = bv ? bv[i] : XrmBindTightly;
+        if (e->bindings[i] != b)
             return False;
     }
     return True;
@@ -387,26 +473,32 @@ put_entry(XrmDatabase db, XrmBindingList bindings, XrmQuarkList quarks,
     RmEntry *__single e;
     unsigned int sz;
 
-    if (!db || !quarks || *RES_AT(const XrmQuark, quarks, 0) == NULLQUARK)
+    if (!db || !quarks)
         return;
     n = quark_list_len(quarks);
     if (n <= 0)
         return;
+    const XrmQuark *__bidi_indexable qv =
+        xrm_quark_view(quarks, (size_t)n);
+    const XrmBinding *__bidi_indexable bv =
+        bindings ? xrm_binding_view(bindings, (size_t)n) : NULL;
 
     for (e = db->entries; e; e = e->next) {
         if (e->n == n && entry_key_equal(e, bindings, quarks)) {
             free(e->value);
             e->value = NULL;
             e->size = 0;
-            char *__single copy = NULL;
+            char *__bidi_indexable _Nullable copy = NULL;
             sz = value ? value->size : 0;
             if (sz && value && value->addr) {
                 copy = malloc((size_t)sz + 1);
                 if (!copy)
                     return;
+                const unsigned char *__bidi_indexable src =
+                    mw_xlib_text_bytes(value->addr, sz);
                 for (unsigned int i = 0; i < sz; i++)
-                    *RES_AT(char, copy, i) = *RES_AT(const char, value->addr, i);
-                *RES_AT(char, copy, sz) = '\0';
+                    copy[i] = (char)src[i];
+                copy[sz] = '\0';
             }
             e->type = type;
             e->size = sz;
@@ -426,21 +518,23 @@ put_entry(XrmDatabase db, XrmBindingList bindings, XrmQuarkList quarks,
         return;
     }
     for (int i = 0; i < n; i++) {
-        *RES_AT(XrmBinding, e->bindings, i) =
-            bindings ? *RES_AT(const XrmBinding, bindings, i) : XrmBindTightly;
-        *RES_AT(XrmQuark, e->quarks, i) = *RES_AT(const XrmQuark, quarks, i);
+        e->bindings[i] = bv ? bv[i] : XrmBindTightly;
+        e->quarks[i] = qv[i];
     }
 
     sz = value ? value->size : 0;
     if (sz && value && value->addr) {
-        e->value = malloc((size_t)sz + 1);
-        if (!e->value) {
+        char *__bidi_indexable v = malloc((size_t)sz + 1);
+        if (!v) {
             free_entry(e);
             return;
         }
+        const unsigned char *__bidi_indexable src =
+            mw_xlib_text_bytes(value->addr, sz);
         for (unsigned int i = 0; i < sz; i++)
-            *RES_AT(char, e->value, i) = *RES_AT(const char, value->addr, i);
-        *RES_AT(char, e->value, sz) = '\0';
+            v[i] = (char)src[i];
+        v[sz] = '\0';
+        e->value = v;
     }
     e->type = type;
     e->size = sz;
@@ -481,8 +575,10 @@ match_rank(XrmQuark v, XrmQuark name, XrmQuark cls, Bool tight)
  */
 /* Recursive wildcard matcher over entry/query quark lists. */
 static Bool
-match_rec(const RmEntry *e, int ei, int qi, XrmQuarkList names,
-          XrmQuarkList classes, int m, int *ranks)
+match_rec(const RmEntry *e, int ei, int qi,
+          const XrmQuark *__bidi_indexable _Nullable names,
+          const XrmQuark *__bidi_indexable _Nullable classes,
+          int m, int *__bidi_indexable ranks)
 {
     XrmQuark v;
     if (!e->quarks || !e->bindings || !names || !classes || !ranks)
@@ -492,35 +588,33 @@ match_rec(const RmEntry *e, int ei, int qi, XrmQuarkList names,
     if (qi > m)
         return False;
 
-    v = *RES_AT(const XrmQuark, e->quarks, ei);
-    if (*RES_AT(const XrmBinding, e->bindings, ei) == XrmBindTightly) {
+    v = e->quarks[ei];
+    if (e->bindings[ei] == XrmBindTightly) {
         int r;
         int old;
         if (qi >= m)
             return False;
-        r = match_rank(v, *RES_AT(const XrmQuark, names, qi),
-                       *RES_AT(const XrmQuark, classes, qi), True);
+        r = match_rank(v, names[qi], classes[qi], True);
         if (r < 0)
             return False;
-        old = *RES_AT(int, ranks, qi);
-        *RES_AT(int, ranks, qi) = r;
+        old = ranks[qi];
+        ranks[qi] = r;
         if (match_rec(e, ei + 1, qi + 1, names, classes, m, ranks))
             return True;
-        *RES_AT(int, ranks, qi) = old;
+        ranks[qi] = old;
         return False;
     } else {
         int j;
         for (j = qi; j < m; j++) {
-            int r = match_rank(v, *RES_AT(const XrmQuark, names, j),
-                               *RES_AT(const XrmQuark, classes, j), False);
+            int r = match_rank(v, names[j], classes[j], False);
             int old;
             if (r < 0)
                 continue;
-            old = *RES_AT(int, ranks, j);
-            *RES_AT(int, ranks, j) = r;
+            old = ranks[j];
+            ranks[j] = r;
             if (match_rec(e, ei + 1, j + 1, names, classes, m, ranks))
                 return True;
-            *RES_AT(int, ranks, j) = old;
+            ranks[j] = old;
         }
         return False;
     }
@@ -541,8 +635,8 @@ best_match(XrmDatabase db, XrmQuarkList names, XrmQuarkList classes, int m)
 {
     RmEntry *__single _Nullable best = NULL;
     int stack_ranks[32], stack_best[32];
-    int *__single ranks = stack_ranks;
-    int *__single best_ranks = stack_best;
+    int *__bidi_indexable ranks = stack_ranks;
+    int *__bidi_indexable best_ranks = stack_best;
     if (m > 32) {
         ranks = malloc((size_t)m * sizeof(int));
         best_ranks = malloc((size_t)m * sizeof(int));
@@ -555,10 +649,13 @@ best_match(XrmDatabase db, XrmQuarkList names, XrmQuarkList classes, int m)
         if (best_ranks != stack_best) free(best_ranks);
         return NULL;
     }
+    const XrmQuark *__bidi_indexable nv =
+        xrm_quark_view(names, (size_t)m);
+    const XrmQuark *__bidi_indexable cv =
+        classes ? xrm_quark_view(classes, (size_t)m) : NULL;
 
-    XrmQuark last_n = *RES_AT(const XrmQuark, names, m - 1);
-    XrmQuark last_c = classes ? *RES_AT(const XrmQuark, classes, m - 1)
-                              : NULLQUARK;
+    XrmQuark last_n = nv[m - 1];
+    XrmQuark last_c = cv ? cv[m - 1] : NULLQUARK;
 
     for (e = db->entries; e; e = e->next) {
         int i;
@@ -566,17 +663,17 @@ best_match(XrmDatabase db, XrmQuarkList names, XrmQuarkList classes, int m)
             continue;
         /* Fast reject on the leaf quark: in Xrm the final component of a rule
          * must match the final component of the query (name, class, or '?'). */
-        XrmQuark eq = *RES_AT(const XrmQuark, e->quarks, e->n - 1);
+        XrmQuark eq = e->quarks[e->n - 1];
         if (eq != last_n && eq != last_c && eq != quark_ANY)
             continue;
         for (i = 0; i < m; i++)
-            *RES_AT(int, ranks, i) = RANK_SKIP;
-        if (!match_rec(e, 0, 0, names, classes, m, ranks))
+            ranks[i] = RANK_SKIP;
+        if (!match_rec(e, 0, 0, nv, cv, m, ranks))
             continue;
         if (!best || cmp_ranks(ranks, best_ranks, m) < 0) {
             best = e;
             for (i = 0; i < m; i++)
-                *RES_AT(int, best_ranks, i) = *RES_AT(int, ranks, i);
+                best_ranks[i] = ranks[i];
         }
     }
 
@@ -663,21 +760,17 @@ XrmPutStringResource(XrmDatabase _Nullable *pdb, _Xconst char *__null_terminated
 
 /* ======================================================= database parsing */
 
-/* Read one logical line, honouring backslash-newline continuations and
- * stripping the leading whitespace of a continuation.  Returns a malloc'd
- * NUL-terminated string and advances *pp past the consumed input. */
-/* Parses continuation/escape lines with raw input-pointer advancement and a
- * growable malloc byte buffer. */
+/* Read one logical line from an already bounded string view at *pos,
+ * honouring backslash-newline continuations and stripping the leading
+ * whitespace of a continuation.  Returns a malloc'd NUL-terminated string and
+ * advances *pos past the consumed input. */
 static char *__null_terminated _Nullable
-read_logical_line(const char *__null_terminated *pp)
+read_logical_line_at(const char *__bidi_indexable p, size_t *pos)
 {
-    const char *__bidi_indexable p = __null_terminated_to_indexable(*pp);
-    size_t cap = 128, len = 0, i = 0;
-    char *__single _Nullable b = malloc(cap);
-    if (!b) {
-        *pp = MW_FORGE_PTR(const char *__null_terminated, (uintptr_t)*pp + i);
+    size_t cap = 128, len = 0, i = *pos;
+    char *__bidi_indexable b = malloc(cap);
+    if (!b)
         return NULL;
-    }
     for (;;) {
         unsigned char c = (unsigned char)p[i];
         if (c == '\0') break;
@@ -695,26 +788,29 @@ read_logical_line(const char *__null_terminated *pp)
         }
         if (len + 2 > cap) {
             size_t ncap = cap * 2;
-            char *__single nb = realloc(b, ncap);
+            char *__bidi_indexable nb = malloc(ncap);
             if (!nb) {
                 free(b);
-                *pp = MW_FORGE_PTR(const char *__null_terminated, (uintptr_t)*pp + i);
+                *pos = i;
                 return NULL;
             }
+            for (size_t k = 0; k < len; k++)
+                nb[k] = b[k];
+            free(b);
             b = nb;
             cap = ncap;
         }
-        *MW_AT(char, b, len++) = (char)c;
+        b[len++] = (char)c;
         i++;
     }
-    *MW_AT(char, b, len) = '\0';
-    *pp = MW_FORGE_PTR(const char *__null_terminated, (uintptr_t)*pp + i);
-    return MW_FORGE_PTR(char *__null_terminated, b);
+    b[len] = '\0';
+    *pos = i;
+    return mw_xlib_cstr(b);
 }
 
 /* Process backslash escapes in a value in place; returns the same pointer. */
 /* Escape expansion with in-place raw read/write character pointers. */
-static char *
+static char *__null_terminated
 unescape_inplace(char *__null_terminated s)
 {
     char *__bidi_indexable p = __null_terminated_to_indexable(s);
@@ -746,7 +842,7 @@ unescape_inplace(char *__null_terminated s)
         }
     }
     p[w] = '\0';
-    return MW_FORGE_PTR(char *, s);
+    return s;
 }
 
 /* Destructive resource-line tokenizer using checked in-place trimming. */
@@ -785,8 +881,7 @@ parse_one_line(XrmDatabase db, char *__null_terminated line)
             tend--;
         p[tend] = '\0';
         if (p[tstart])
-            type = XrmStringToQuark(MW_FORGE_PTR(const char *__null_terminated,
-                                                (uintptr_t)line + tstart));
+            type = XrmStringToQuark(xrm_cstr_at(line, tstart));
         lend = eq;
         while (lend > lstart && (p[lend - 1] == ' ' || p[lend - 1] == '\t'))
             lend--;
@@ -795,10 +890,8 @@ parse_one_line(XrmDatabase db, char *__null_terminated line)
 
     size_t rstart = colon + 1;
     while (p[rstart] == ' ' || p[rstart] == '\t') rstart++;
-    char *__null_terminated rhs_term =
-        MW_FORGE_PTR(char *__null_terminated, (uintptr_t)line + rstart);
-    char *rhs = unescape_inplace(rhs_term);
-    (void)rhs;
+    char *__null_terminated rhs_term = xrm_cstr_at(line, rstart);
+    (void)unescape_inplace(rhs_term);
     size_t rlen = 0;
     while (p[rstart + rlen]) rlen++;
 
@@ -810,11 +903,10 @@ parse_one_line(XrmDatabase db, char *__null_terminated line)
         free(quarks);
         return;
     }
-    const char *__null_terminated lhs =
-        MW_FORGE_PTR(const char *__null_terminated, (uintptr_t)line + lstart);
+    const char *__null_terminated lhs = xrm_cstr_at(line, lstart);
     XrmStringToBindingQuarkList(lhs, bindings, quarks);
 
-    value.addr = MW_FORGE_PTR(XPointer, (uintptr_t)line + rstart);
+    value.addr = mw_abi_str(xrm_cstr_at(line, rstart));
     value.size = (unsigned int)(rlen + 1);
     put_entry(db, bindings, quarks, type, &value);
 
@@ -851,20 +943,20 @@ static void include_file(XrmDatabase db, const char *__null_terminated line,
         return;
     size_t nlen = e - q - 1;
     size_t dlen = (lp[q + 1] != '/' && dir) ? strlen(dir) : 0;
-    char *__single _Nullable path = malloc(dlen + 1 + nlen + 1);
+    char *__bidi_indexable path = malloc(dlen + 1 + nlen + 1);
     if (!path) return;
     if (dlen) {
         const char *__bidi_indexable dp = __null_terminated_to_indexable(dir);
         for (size_t i = 0; i < dlen; i++)
-            *MW_AT(char, path, i) = dp[i];
-        *MW_AT(char, path, dlen) = '/';
+            path[i] = dp[i];
+        path[dlen] = '/';
         for (size_t i = 0; i < nlen; i++)
-            *MW_AT(char, path, dlen + 1 + i) = lp[q + 1 + i];
-        *MW_AT(char, path, dlen + 1 + nlen) = 0;
+            path[dlen + 1 + i] = lp[q + 1 + i];
+        path[dlen + 1 + nlen] = 0;
     } else {
         for (size_t i = 0; i < nlen; i++)
-            *MW_AT(char, path, i) = lp[q + 1 + i];
-        *MW_AT(char, path, nlen) = 0;
+            path[i] = lp[q + 1 + i];
+        path[nlen] = 0;
     }
     char *__null_terminated _Nullable text =
         read_in_file(mw_xlib_cstr(path));
@@ -873,8 +965,8 @@ static void include_file(XrmDatabase db, const char *__null_terminated line,
         bool have_slash = false;
         size_t plen = dlen + (dlen ? 1 : 0) + nlen;
         for (size_t i = 0; i < plen; i++)
-            if (*MW_AT(const char, path, i) == '/') { slash = i; have_slash = true; }
-        if (have_slash) *MW_AT(char, path, slash) = 0;
+            if (path[i] == '/') { slash = i; have_slash = true; }
+        if (have_slash) path[slash] = 0;
         parse_database_in(db, text, True,
                           have_slash ? mw_xlib_cstr(path)
                                      : NULL,
@@ -903,10 +995,9 @@ parse_database_in(XrmDatabase db, const char *__null_terminated data, Bool doall
     if (!includes)
         includes = &local_includes;
 
-    const char *__null_terminated cur = data;
+    const char *__bidi_indexable p = __null_terminated_to_indexable(data);
+    size_t pos = 0;
     for (;;) {
-        const char *__bidi_indexable p = __null_terminated_to_indexable(cur);
-        size_t pos = 0;
         while (p[pos] == ' ' || p[pos] == '\t' || p[pos] == '\n' || p[pos] == '\r')
             pos++;
         if (!p[pos])
@@ -914,7 +1005,6 @@ parse_database_in(XrmDatabase db, const char *__null_terminated data, Bool doall
         if (p[pos] == '!') {          /* comment */
             while (p[pos] && p[pos] != '\n')
                 pos++;
-            cur = MW_FORGE_PTR(const char *__null_terminated, (uintptr_t)cur + pos);
             continue;
         }
         if (p[pos] == '#') {          /* directive: only #include is known */
@@ -930,23 +1020,22 @@ parse_database_in(XrmDatabase db, const char *__null_terminated data, Bool doall
                 if (p[k + j] != include_kw[j]) { is_include = false; break; }
             if (is_include) {
                 size_t l = end - start;
-                char *__single _Nullable line = malloc(l + 1);
+                char *__bidi_indexable line = malloc(l + 1);
                 if (line) {
                     for (size_t j = 0; j < l; j++)
-                        *MW_AT(char, line, j) = p[start + j];
-                    *MW_AT(char, line, l) = 0;
+                        line[j] = p[start + j];
+                    line[l] = 0;
                     include_file(db,
                                  mw_xlib_cstr(line),
                                  dir, depth, includes);
                     free(line);
                 }
             }
-            cur = MW_FORGE_PTR(const char *__null_terminated, (uintptr_t)cur + pos);
             continue;
         }
-        cur = MW_FORGE_PTR(const char *__null_terminated, (uintptr_t)cur + pos);
         {
-            char *__null_terminated _Nullable line = read_logical_line(&cur);
+            char *__null_terminated _Nullable line =
+                read_logical_line_at(p, &pos);
             if (!line)
                 break;
             parse_one_line(db, line);
@@ -1161,13 +1250,13 @@ XrmQGetResource(XrmDatabase db, XrmNameList quark_name,
                 XrmValue *_Nullable value_return)
 {
     int m;
-    XrmQuark *__single zero_classes = ((XrmQuark *__single)(NULL));
+    XrmQuark *__bidi_indexable zero_classes = NULL;
     XrmClassList classes = quark_class;
 
     xrm_init_once();
     m = quark_list_len(quark_name);
     if (classes == NULL && m > 0) {
-        zero_classes = (XrmQuark *)calloc((size_t)m, sizeof(XrmQuark));
+        zero_classes = calloc((size_t)m, sizeof(XrmQuark));
         if (!zero_classes) {
             if (quark_type_return) *quark_type_return = NULLQUARK;
             if (value_return) { value_return->addr = (XPointer)NULL; value_return->size = 0; }
@@ -1255,25 +1344,29 @@ XrmQGetSearchList(XrmDatabase db, XrmNameList names, XrmClassList classes,
 
     if (!list_return || list_length < 1)
         return False;
+    XrmHashTable *__bidi_indexable lv =
+        xrm_hash_list_view(list_return, (size_t)list_length);
     if (!db) {
-        *RES_AT(XrmHashTable, list_return, 0) = MW_FORGE_PTR(XrmHashTable, 0);
+        lv[0] = xrm_hash_from_word(0);
         return True;
     }
     if (list_length < 3 + 2 * n)
         return False;
-    *RES_AT(XrmHashTable, list_return, 0) =
-        MW_FORGE_PTR(XrmHashTable, &search_marker);
-    *RES_AT(XrmHashTable, list_return, 1) = MW_FORGE_PTR(XrmHashTable, db);
-    *RES_AT(XrmHashTable, list_return, 2) = MW_FORGE_PTR(XrmHashTable, (uintptr_t)n);
-    for (int i = 0; i < n; i++) {
-        *RES_AT(XrmHashTable, list_return, 3 + i) =
-            MW_FORGE_PTR(XrmHashTable,
-                         (uintptr_t)*RES_AT(const XrmQuark, names, i));
-        *RES_AT(XrmHashTable, list_return, 3 + n + i) =
-            MW_FORGE_PTR(XrmHashTable,
-                         (uintptr_t)(classes
-                             ? *RES_AT(const XrmQuark, classes, i)
-                             : NULLQUARK));
+    if (n > 0 && !names)
+        return False;
+    lv[0] = xrm_hash_from_word((uintptr_t)&search_marker);
+    lv[1] = xrm_hash_from_word((uintptr_t)db);
+    lv[2] = xrm_hash_from_word((uintptr_t)n);
+    if (n > 0) {
+        const XrmQuark *__bidi_indexable nv =
+            xrm_quark_view(names, (size_t)n);
+        const XrmQuark *__bidi_indexable cv =
+            classes ? xrm_quark_view(classes, (size_t)n) : NULL;
+        for (int i = 0; i < n; i++) {
+            lv[3 + i] = xrm_hash_from_word((uintptr_t)nv[i]);
+            lv[3 + n + i] = xrm_hash_from_word(
+                (uintptr_t)(cv ? cv[i] : NULLQUARK));
+        }
     }
     return True;
 }
@@ -1284,22 +1377,38 @@ Bool
 XrmQGetSearchResource(XrmHashTable *searchList, XrmName name, XrmClass class,
                       XrmRepresentation *pType, XrmValue *pValue)
 {
-    if (!searchList ||
-        *RES_AT(const XrmHashTable, searchList, 0) !=
-            MW_FORGE_PTR(XrmHashTable, &search_marker)) {
+    if (!searchList) {
         if (pType)
             *pType = NULLQUARK;
         if (pValue) {
-            pValue->addr = MW_FORGE_PTR(XPointer, 0);
+            pValue->addr = (XPointer)NULL;
             pValue->size = 0;
         }
         return False;
     }
-    XrmDatabase db = MW_FORGE_PTR(XrmDatabase,
-                                  *RES_AT(const XrmHashTable, searchList, 1));
-    int n = (int)(intptr_t)*RES_AT(const XrmHashTable, searchList, 2);
+    XrmHashTable *__bidi_indexable lv = xrm_hash_list_view(searchList, 3);
+    if (lv[0] != xrm_hash_from_word((uintptr_t)&search_marker)) {
+        if (pType)
+            *pType = NULLQUARK;
+        if (pValue) {
+            pValue->addr = (XPointer)NULL;
+            pValue->size = 0;
+        }
+        return False;
+    }
+    XrmDatabase db = xrm_db_from_hash(lv[1]);
+    int n = (int)(intptr_t)lv[2];
+    if (n < 0 || (size_t)n > (SIZE_MAX - 5) / 2) {
+        if (pType) *pType = NULLQUARK;
+        if (pValue) {
+            pValue->addr = (XPointer)NULL;
+            pValue->size = 0;
+        }
+        return False;
+    }
+    lv = xrm_hash_list_view(searchList, 3 + 2 * (size_t)n);
     XrmQuark nstack[32], cstack[32];
-    XrmQuark *__single qn = nstack, *qc = cstack;
+    XrmQuark *__bidi_indexable qn = nstack, *qc = cstack;
     if (n + 2 > 32) {
         qn = malloc((size_t)(n + 2) * sizeof *qn);
         qc = malloc((size_t)(n + 2) * sizeof *qc);
@@ -1307,24 +1416,22 @@ XrmQGetSearchResource(XrmHashTable *searchList, XrmName name, XrmClass class,
             free(qn); free(qc);
             if (pType) *pType = NULLQUARK;
             if (pValue) {
-                pValue->addr = MW_FORGE_PTR(XPointer, 0);
+                pValue->addr = (XPointer)NULL;
                 pValue->size = 0;
             }
             return False;
         }
     }
     for (int i = 0; i < n; i++) {
-        *RES_AT(XrmQuark, qn, i) = (XrmQuark)(intptr_t)
-            *RES_AT(const XrmHashTable, searchList, 3 + i);
-        *RES_AT(XrmQuark, qc, i) = (XrmQuark)(intptr_t)
-            *RES_AT(const XrmHashTable, searchList, 3 + n + i);
+        qn[i] = (XrmQuark)(intptr_t)lv[3 + i];
+        qc[i] = (XrmQuark)(intptr_t)lv[3 + n + i];
     }
-    *RES_AT(XrmQuark, qn, n) = name;
-    *RES_AT(XrmQuark, qc, n) = class;
-    *RES_AT(XrmQuark, qn, n + 1) = NULLQUARK;
-    *RES_AT(XrmQuark, qc, n + 1) = NULLQUARK;
+    qn[n] = name;
+    qc[n] = class;
+    qn[n + 1] = NULLQUARK;
+    qc[n + 1] = NULLQUARK;
     Bool result = XrmQGetResource(db, qn, qc, pType, pValue);
-    if (qn != nstack) { free(qn); free(qc); }
+    if (n + 2 > 32) { free(qn); free(qc); }
     return result;
 }
 
@@ -1337,8 +1444,10 @@ typedef Bool (*XrmEnumProc)(XrmDatabase *, XrmBindingList, XrmQuarkList,
  * the prefix is consumed and the residual length satisfies the mode. */
 /* Recursive enumeration-prefix matcher. */
 static Bool
-enum_match_rec(const RmEntry *e, int ei, int qi, XrmQuarkList names,
-               XrmQuarkList classes, int m, int mode, int *remaining)
+enum_match_rec(const RmEntry *e, int ei, int qi,
+               const XrmQuark *__bidi_indexable _Nullable names,
+               const XrmQuark *__bidi_indexable _Nullable classes,
+               int m, int mode, int *remaining)
 {
     XrmQuark v;
     if (!e->quarks || !e->bindings || !names || !classes || !remaining)
@@ -1354,18 +1463,16 @@ enum_match_rec(const RmEntry *e, int ei, int qi, XrmQuarkList names,
     if (ei >= e->n)
         return False;
 
-    v = *RES_AT(const XrmQuark, e->quarks, ei);
-    if (*RES_AT(const XrmBinding, e->bindings, ei) == XrmBindTightly) {
-        if (match_rank(v, *RES_AT(const XrmQuark, names, qi),
-                       *RES_AT(const XrmQuark, classes, qi), True) < 0)
+    v = e->quarks[ei];
+    if (e->bindings[ei] == XrmBindTightly) {
+        if (match_rank(v, names[qi], classes[qi], True) < 0)
             return False;
         return enum_match_rec(e, ei + 1, qi + 1, names, classes, m, mode,
                               remaining);
     } else {
         int j;
         for (j = qi; j < m; j++) {
-            if (match_rank(v, *RES_AT(const XrmQuark, names, j),
-                           *RES_AT(const XrmQuark, classes, j), False) < 0)
+            if (match_rank(v, names[j], classes[j], False) < 0)
                 continue;
             if (enum_match_rec(e, ei + 1, j + 1, names, classes, m, mode,
                                remaining))
@@ -1391,18 +1498,21 @@ XrmEnumerateDatabase(XrmDatabase db, XrmNameList name_prefix,
 
     m = quark_list_len(name_prefix);
     if (!class_prefix && m > 0) class_prefix = name_prefix;
+    const XrmQuark *__bidi_indexable nv =
+        name_prefix ? xrm_quark_view(name_prefix, m > 0 ? (size_t)m : 1) : NULL;
+    const XrmQuark *__bidi_indexable cv =
+        class_prefix ? xrm_quark_view(class_prefix, m > 0 ? (size_t)m : 1) : NULL;
     for (e = db->entries; e; e = e->next) {
         int remaining = 0;
 
-        if (!enum_match_rec(e, 0, 0, name_prefix, class_prefix, m, mode,
-                            &remaining))
+        if (!enum_match_rec(e, 0, 0, nv, cv, m, mode, &remaining))
             continue;
         if (!e->bindings || !e->quarks)
             continue;
 
-        XrmBinding *__single bindings =
+        XrmBinding *__bidi_indexable bindings =
             malloc((size_t)(e->n + 1) * sizeof(XrmBinding));
-        XrmQuark *__single quarks =
+        XrmQuark *__bidi_indexable quarks =
             malloc((size_t)(e->n + 1) * sizeof(XrmQuark));
         if (!bindings || !quarks) {
             free(bindings);
@@ -1410,13 +1520,11 @@ XrmEnumerateDatabase(XrmDatabase db, XrmNameList name_prefix,
             continue;
         }
         for (int i = 0; i < e->n; i++) {
-            *RES_AT(XrmBinding, bindings, i) =
-                *RES_AT(const XrmBinding, e->bindings, i);
-            *RES_AT(XrmQuark, quarks, i) =
-                *RES_AT(const XrmQuark, e->quarks, i);
+            bindings[i] = e->bindings[i];
+            quarks[i] = e->quarks[i];
         }
-        *RES_AT(XrmBinding, bindings, e->n) = XrmBindTightly;
-        *RES_AT(XrmQuark, quarks, e->n) = NULLQUARK;
+        bindings[e->n] = XrmBindTightly;
+        quarks[e->n] = NULLQUARK;
 
         XrmValue v;
         v.addr = (XPointer)e->value;
@@ -1434,19 +1542,23 @@ XrmEnumerateDatabase(XrmDatabase db, XrmNameList name_prefix,
 
 /* ========================================================== file writing */
 
-/* Walks raw binding/quark arrays while printing resource names. */
+/* Walks public binding/quark arrays while printing resource names. */
 static void
 dump_binding_quarks(FILE *f, XrmBindingList bindings, XrmQuarkList quarks)
 {
+    if (!quarks || !bindings) return;
+    int n = quark_list_len(quarks);
+    const XrmQuark *__bidi_indexable qv = xrm_quark_view(quarks, (size_t)n + 1);
+    const XrmBinding *__bidi_indexable bv =
+        xrm_binding_view(bindings, (size_t)n);
     Bool seen = False;
-    for (int i = 0; *RES_AT(const XrmQuark, quarks, i) != NULLQUARK; i++) {
-        if (*RES_AT(const XrmBinding, bindings, i) == XrmBindLoosely)
+    for (int i = 0; i < n; i++) {
+        if (bv[i] == XrmBindLoosely)
             fputc('*', f);
         else if (seen)
             fputc('.', f);
         seen = True;
-        XrmString _Nullable qs =
-            XrmQuarkToString(*RES_AT(const XrmQuark, quarks, i));
+        XrmString _Nullable qs = XrmQuarkToString(qv[i]);
         if (qs)
             fputs(mw_xlib_cstr(qs), f);
     }
@@ -1458,15 +1570,16 @@ dump_value(FILE *f, XrmRepresentation type, XrmValue *value)
 {
     unsigned int i = value->size;
     if (!value->addr) return;
-    const unsigned char *__single s = (const unsigned char *)value->addr;
+    const unsigned char *__bidi_indexable s =
+        mw_xlib_text_bytes(value->addr, value->size);
     if (type == quark_String) {
         if (i)
             i--;                  /* drop the trailing NUL */
     }
-    if (i && (*s == ' ' || *s == '\t'))
+    if (i && (s[0] == ' ' || s[0] == '\t'))
         fputc('\\', f);           /* preserve leading whitespace */
     for (unsigned int k = 0; k < i; k++) {
-        unsigned char c = *RES_AT(const unsigned char, s, k);
+        unsigned char c = s[k];
         if (c == '\n')
             fputs("\\n", f);
         else if (c == '\\')
@@ -1478,12 +1591,27 @@ dump_value(FILE *f, XrmRepresentation type, XrmValue *value)
     }
  }
 
-/* Enumeration callback invoking the raw value/name dump helpers. */
+/* The XrmEnumProc closure carries the caller's FILE* in the public XPointer
+ * opaque slot; recover it only for this dump callback pair. */
+static FILE *__single xrm_closure_file(XPointer closure)
+{
+    __unsafe {
+        return __unsafe_forge_single(FILE *, (void *)(uintptr_t)closure);
+    }
+}
+static XPointer xrm_file_xpointer(FILE *f)
+{
+    __unsafe {
+        return __unsafe_forge_single(XPointer, (void *)(uintptr_t)f);
+    }
+}
+
+/* Enumeration callback invoking the value/name dump helpers. */
 static Bool
 dump_proc(XrmDatabase *db, XrmBindingList bindings, XrmQuarkList quarks,
           XrmRepresentation *type, XrmValue *value, XPointer closure)
 {
-    FILE *__single f = MW_FORGE_PTR(FILE *, closure);
+    FILE *__single f = xrm_closure_file(closure);
 
     (void)db;
     dump_binding_quarks(f, bindings, quarks);
@@ -1491,11 +1619,12 @@ dump_proc(XrmDatabase *db, XrmBindingList bindings, XrmQuarkList quarks,
         fputs(":\t", f);
     else {
         fputc('=', f);
-        const char *ts = XrmQuarkToString(*type);
-        for (size_t i = 0;; i++) {
-            char c = *MW_AT(const char, ts, i);
-            if (!c) break;
-            fputc(c, f);
+        XrmString _Nullable ts = XrmQuarkToString(*type);
+        if (ts) {
+            const char *__bidi_indexable tv =
+                __null_terminated_to_indexable(mw_xlib_cstr(ts));
+            for (size_t i = 0; tv[i]; i++)
+                fputc(tv[i], f);
         }
         fputs(":\t", f);
     }
@@ -1518,7 +1647,7 @@ XrmPutFileDatabase(XrmDatabase db, const char *__null_terminated fileName _Noesc
         return;
     xrm_init_once();
     XrmEnumerateDatabase(db, &empty, &empty, XrmEnumAllLevels, dump_proc,
-                         MW_FORGE_PTR(XPointer, f));
+                         xrm_file_xpointer(f));
     fclose(f);
 }
 /* ========================================================= display hooks */
@@ -1566,31 +1695,24 @@ put_command_resource(XrmDatabase *pdb, XrmQuark prefix,
                      const char *__null_terminated value)
 {
     size_t cap = strlen(specifier ? specifier : "") + 3;
-    XrmBinding *__single bindings = malloc(cap * sizeof(XrmBinding));
-    XrmQuark *__single quarks = malloc(cap * sizeof(XrmQuark));
+    XrmBinding *__bidi_indexable bindings = malloc(cap * sizeof(XrmBinding));
+    XrmQuark *__bidi_indexable quarks = malloc(cap * sizeof(XrmQuark));
 
     if (!bindings || !quarks) {
         free(bindings);
         free(quarks);
         return;
     }
-    *RES_AT(XrmBinding, bindings, 0) = XrmBindTightly;
-    *RES_AT(XrmQuark, quarks, 0) = prefix;
+    bindings[0] = XrmBindTightly;
+    quarks[0] = prefix;
     XrmStringToBindingQuarkList(specifier ? specifier : "",
-                                RES_AT(XrmBinding, bindings, 1),
-                                RES_AT(XrmQuark, quarks, 1));
+                                bindings + 1, quarks + 1);
     XrmQPutStringResource(pdb, bindings, quarks, value ? value : "");
     free(bindings);
     free(quarks);
  }
 
 /* Checked accessors and compressed-argv store for the legacy argv parser. */
-static XrmOptionDescRec *__single
-opt_at(XrmOptionDescList options, int i)
-{
-    return RES_AT(XrmOptionDescRec, options, i);
-}
-
 static const char *__null_terminated
 opt_name(XrmOptionDescRec *__single opt)
 {
@@ -1611,19 +1733,18 @@ opt_value(XrmOptionDescRec *__single opt)
 }
 
 static const char *__null_terminated
-argv_arg(char *__null_terminated _Nullable *argv, int i)
+argv_arg(char *__null_terminated _Nullable *__bidi_indexable argv, int i)
 {
-    char *__null_terminated _Nullable v =
-        *RES_AT(char *__null_terminated _Nullable, argv, i);
+    char *__null_terminated _Nullable v = argv[i];
     return v ? v : "";
 }
 
 static int
-argv_save(char *__null_terminated _Nullable *argv, int write, int read)
+argv_save(char *__null_terminated _Nullable *__bidi_indexable argv,
+          int write, int read)
 {
-    char *__null_terminated _Nullable v =
-        *RES_AT(char *__null_terminated _Nullable, argv, read);
-    *RES_AT(char *__null_terminated _Nullable, argv, write) = v;
+    char *__null_terminated _Nullable v = argv[read];
+    argv[write] = v;
     return write + 1;
 }
 
@@ -1660,6 +1781,12 @@ XrmParseCommand(XrmDatabase _Nullable *pdb, XrmOptionDescList options, int num_o
     ri = 1; /* keep argv[0] (program name) */
     ai = 1;
     qprefix = XrmStringToName(prefix ? prefix : "");
+    size_t options_n = num_options > 0 ? (size_t)num_options : 0;
+    XrmOptionDescRec *__bidi_indexable opts =
+        (options && options_n) ? xrm_options_view(options, options_n) : NULL;
+    size_t argv_n = endi > 0 ? (size_t)endi + 1 : 1;
+    char *__null_terminated _Nullable *__bidi_indexable args =
+        xrm_cstr_array_view(argv, argv_n);
 
     table_is_sorted = (myargc > 2) ? Check : DontCare;
 
@@ -1669,27 +1796,31 @@ XrmParseCommand(XrmDatabase _Nullable *pdb, XrmOptionDescList options, int num_o
         argP = NULL;
 
         for (i = 0; i < num_options; ++i) {
-            XrmOptionDescRec *__single opt = opt_at(options, i);
+            if (!opts) break;
+            XrmOptionDescRec *opt = &opts[i];
             if (table_is_sorted == Check && i > 0 &&
-                strcmp(opt_name(opt), opt_name(opt_at(options, i - 1))) < 0)
+                strcmp(opt_name(opt), opt_name(&opts[i - 1])) < 0)
                 table_is_sorted = NotSorted;
 
-            const char *__null_terminated cur = argv_arg(argv, ri);
+            const char *__null_terminated cur = argv_arg(args, ri);
+            const char *__bidi_indexable optv =
+                __null_terminated_to_indexable(opt_name(opt));
+            const char *__bidi_indexable curv =
+                __null_terminated_to_indexable(cur);
             size_t arg_off = 0, opt_off = 0;
             for (;;) {
-                optchar = *RES_AT(char, opt_name(opt), opt_off);
+                optchar = optv[opt_off];
                 opt_off++;
                 if (!optchar)
                     break;
-                argchar = *RES_AT(char, cur, arg_off);
+                argchar = curv[arg_off];
                 arg_off++;
                 if (!argchar)
                     break;
                 if (argchar != optchar)
                     break;
             }
-            argP = MW_FORGE_PTR(const char *__null_terminated,
-                                (uintptr_t)cur + arg_off);
+            argP = xrm_cstr_at_const(cur, arg_off);
 
             if (!optchar) {
                 if (!argP || !*argP || opt->argKind == XrmoptionStickyArg ||
@@ -1706,7 +1837,7 @@ XrmParseCommand(XrmDatabase _Nullable *pdb, XrmOptionDescList options, int num_o
             }
 
             if (table_is_sorted == Check && i > 0 &&
-                strcmp(opt_name(opt), opt_name(opt_at(options, i - 1))) < 0)
+                strcmp(opt_name(opt), opt_name(&opts[i - 1])) < 0)
                 table_is_sorted = NotSorted;
         }
         if (table_is_sorted == Check && i >= num_options - 1)
@@ -1714,7 +1845,7 @@ XrmParseCommand(XrmDatabase _Nullable *pdb, XrmOptionDescList options, int num_o
 
         /* The standard "-xrm resourcestring" request, honoured even when the
          * caller's option table does not list it. */
-        const char *__null_terminated curArg = argv_arg(argv, ri);
+        const char *__null_terminated curArg = argv_arg(args, ri);
         if (matches != 1 &&
             (strcmp(curArg, "-xrm") == 0 || strcmp(curArg, "+xrm") == 0) &&
             myargc > 1) {
@@ -1722,13 +1853,14 @@ XrmParseCommand(XrmDatabase _Nullable *pdb, XrmOptionDescList options, int num_o
             --myargc;
             --(*argc);
             --(*argc);
-            XrmPutLineResource(pdb, argv_arg(argv, ri));
+            XrmPutLineResource(pdb, argv_arg(args, ri));
             continue;
         }
 
         if (matches == 1) {
             i = foundOption;
-            XrmOptionDescRec *__single opt = opt_at(options, i);
+            if (!opts) return;
+            XrmOptionDescRec *opt = &opts[i];
             switch (opt->argKind) {
             case XrmoptionNoArg: {
                 const char *__null_terminated _Nullable value = opt_value(opt);
@@ -1756,9 +1888,9 @@ XrmParseCommand(XrmDatabase _Nullable *pdb, XrmOptionDescList options, int num_o
                     --(*argc);
                     --(*argc);
                     put_command_resource(pdb, qprefix, opt_spec(opt),
-                                         argv_arg(argv, ri));
+                                         argv_arg(args, ri));
                 } else {
-                    ai = argv_save(argv, ai, ri);
+                    ai = argv_save(args, ai, ri);
                 }
                 break;
 
@@ -1768,24 +1900,24 @@ XrmParseCommand(XrmDatabase _Nullable *pdb, XrmOptionDescList options, int num_o
                     --myargc;
                     --(*argc);
                     --(*argc);
-                    XrmPutLineResource(pdb, argv_arg(argv, ri));
+                    XrmPutLineResource(pdb, argv_arg(args, ri));
                 } else {
-                    ai = argv_save(argv, ai, ri);
+                    ai = argv_save(args, ai, ri);
                 }
                 break;
 
             case XrmoptionSkipArg:
-                ai = argv_save(argv, ai, ri);
+                ai = argv_save(args, ai, ri);
                 if (myargc > 1) {
                     --myargc;
                     ++ri;
-                    ai = argv_save(argv, ai, ri);
+                    ai = argv_save(args, ai, ri);
                 }
                 break;
 
             case XrmoptionSkipLine:
                 for (; myargc > 0; myargc--) {
-                    ai = argv_save(argv, ai, ri);
+                    ai = argv_save(args, ai, ri);
                     ++ri;
                 }
                 break;
@@ -1795,7 +1927,7 @@ XrmParseCommand(XrmDatabase _Nullable *pdb, XrmOptionDescList options, int num_o
                 if (j > myargc)
                     j = myargc;
                 for (; j > 0; j--) {
-                    ai = argv_save(argv, ai, ri);
+                    ai = argv_save(args, ai, ri);
                     ++ri;
                     myargc--;
                 }
@@ -1805,14 +1937,14 @@ XrmParseCommand(XrmDatabase _Nullable *pdb, XrmOptionDescList options, int num_o
             }
 
             default:
-                ai = argv_save(argv, ai, ri);
+                ai = argv_save(args, ai, ri);
                 break;
             }
         } else {
-            ai = argv_save(argv, ai, ri);   /* compress arglist */
+            ai = argv_save(args, ai, ri);   /* compress arglist */
         }
     }
 
     if (ai < endi)
-        *RES_AT(char *__null_terminated _Nullable, argv, ai) = NULL;
+        args[ai] = NULL;
 }

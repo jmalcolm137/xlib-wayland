@@ -11,6 +11,7 @@
   25 src/xlib/mw_event.h
   12 src/xlib/mw_safe.h
    2 src/xlib/render.c
+  14 src/xlib/resource.c
   20 src/xlib/xim.c
    1 src/xlib/xlibint.c
    1 src/xlib/xresources.c
