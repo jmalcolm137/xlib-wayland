@@ -12,6 +12,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
+#include <fcntl.h>
 
 static int checks, failures;
 
@@ -227,6 +229,39 @@ static void check_xrm(void)
     xrm_dump("xrm-combined-only2", db, "prog.only2", "Prog.Only2");
     XrmCombineDatabase(cmd, &db, True);
     xrm_dump("xrm-combined-title2", db, "prog.title", "Prog.Title");
+    out_str("xrm-locale", XrmLocaleOfDatabase(db));
+    out_long("xrm-perm-quark", XrmPermStringToQuark("perm.quark") ==
+             XrmStringToQuark("perm.quark"));
+    out_str("xrm-null-quark", XrmQuarkToString(NULLQUARK));
+
+    /* File database loading (including %include-free comment/continuation
+     * parsing) uses the same parser entry point as the string database. */
+    char tmpl[] = "/tmp/mw-diff-xrm-XXXXXX";
+    int tfd = mkstemp(tmpl);
+    if (tfd >= 0) {
+        const char file_spec[] =
+            "! comment\n"
+            "file.title: From File\n"
+            "file.count: 42\n"
+            "file*level: deep\n";
+        const char *wp = file_spec;
+        size_t wleft = sizeof file_spec - 1;
+        while (wleft) {
+            ssize_t n = write(tfd, wp, wleft);
+            if (n <= 0) break;
+            wp += n; wleft -= (size_t)n;
+        }
+        close(tfd);
+        XrmDatabase fdb = XrmGetFileDatabase(tmpl);
+        check("xrm-file-db", fdb != NULL);
+        xrm_dump("xrm-file-title", fdb, "file.title", "File.Title");
+        xrm_dump("xrm-file-count", fdb, "file.count", "File.Count");
+        xrm_dump("xrm-file-level", fdb, "file.other.level", "File.Other.Level");
+        if (fdb) XrmDestroyDatabase(fdb);
+        unlink(tmpl);
+    } else {
+        printf("FAIL xrm-file-db\n");
+    }
 
     XrmDestroyDatabase(db);
 }
@@ -254,7 +289,11 @@ static void check_keysyms(void)
         "a", "A", "Return", "BackSpace", "space", "Tab", "Escape",
         "F1", "F35", "Left", "Right", "NoSuchKeysymName", "",
         "eacute", "EuroSign", "XF86AudioPlay", "ISO_Left_Tab", "Shift_L",
-        "Control_L", "Num_Lock", "Prior", "Next", "KP_Enter", "U+00e9"
+        "Control_L", "Num_Lock", "Prior", "Next", "KP_Enter", "U+00e9",
+        "U+20ac", "U+1F600", "U+e9", "U+110000", "dead_acute",
+        "Multi_key", "Mode_switch", "XF86AudioRaiseVolume", "Greek_alpha",
+        "Cyrillic_ya", "KP_Home", "XF86Back", "U+0000", "U+007f", "U+00a0",
+        "U+00a1", "XK_a", "0x61"
     };
     for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) {
         KeySym ks = XStringToKeysym(names[i]);
@@ -273,6 +312,17 @@ static void check_keysyms(void)
     printf("case.1=0x%lx,0x%lx\n", (unsigned long)lower, (unsigned long)upper);
     XConvertCase(XK_space, &lower, &upper);
     printf("case.space=0x%lx,0x%lx\n", (unsigned long)lower, (unsigned long)upper);
+    const KeySym case_syms[] = {
+        XK_agrave, XK_Agrave, XK_ssharp, XK_ntilde, XK_Ntilde,
+        XK_ydiaeresis, XK_adiaeresis, XK_section, XK_Greek_alpha,
+        XK_Cyrillic_ya, XK_eacute, XK_Eacute, XK_question, XK_exclam
+    };
+    for (size_t i = 0; i < sizeof case_syms / sizeof case_syms[0]; i++) {
+        XConvertCase(case_syms[i], &lower, &upper);
+        printf("case.extra.%zu=0x%lx:0x%lx,0x%lx\n", i,
+               (unsigned long)case_syms[i], (unsigned long)lower,
+               (unsigned long)upper);
+    }
 }
 
 static void check_textprops(void)

@@ -110,7 +110,7 @@ xlib_sources = files(
   'src/xlib/dnd.c', 'src/xlib/xsettings.c', 'src/xlib/fdio.c',
   'src/xlib/xdnd.c', 'src/xlib/xfixes.c', 'src/xlib/xsync.c',
   'src/xlib/xdamage.c', 'src/xlib/session.c', 'src/xlib/xinerama.c',
-  'src/xlib/util.c', 'src/xlib/layout.c')
+  'src/xlib/util.c', 'src/xlib/layout.c', 'src/xlib/mw_locale.c')
 
 libx11_deps = [x_headers, wl_dep, wcursor_dep, xkb_dep, cairo_dep, ft_dep, fc_dep,
                pixman_dep, threads_dep, m_dep]

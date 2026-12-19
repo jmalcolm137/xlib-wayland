@@ -227,32 +227,41 @@ mw_strdup_bounded(const char *__counted_by(n) s, size_t n)
     return strndup(s, n);
 }
 
-/* setlocale changes process-global thread state and returns an untagged static
- * C string; keep both the mutation and current-locale read in one audited
- * libc ABI boundary. */
-static inline char *__null_terminated _Nullable
-mw_locale_call(int category, const char *__null_terminated _Nullable locale)
+/* Locale queries use the audited read-only wrapper in src/xlib/mw_locale.c
+ * because Safe C rejects all types-file contracts for setlocale().  Locale
+ * initialisation for tests uses the checked per-thread newlocale/uselocale
+ * API directly; it is inline so test objects need no private library export. */
+static inline int mw_locale_mask(int category)
 {
-    char *__null_terminated _Nullable loc = NULL;
-    __unsafe {
-        const char *raw = setlocale(category, locale);
-        if (raw)
-            loc = __unsafe_forge_null_terminated(char *, (void *)(uintptr_t)raw);
+    switch (category) {
+    case LC_CTYPE:    return LC_CTYPE_MASK;
+    case LC_NUMERIC:  return LC_NUMERIC_MASK;
+    case LC_TIME:     return LC_TIME_MASK;
+    case LC_COLLATE:  return LC_COLLATE_MASK;
+    case LC_MONETARY: return LC_MONETARY_MASK;
+    case LC_MESSAGES: return LC_MESSAGES_MASK;
+    case LC_ALL:      return LC_ALL_MASK;
+    default:          return 0;
     }
-    return loc;
 }
 static inline void mw_setlocale(int category, const char *__null_terminated locale)
 {
-    (void)mw_locale_call(category, locale);
+    int mask = mw_locale_mask(category);
+    if (!mask) return;
+    locale_t nl = newlocale(mask, locale, (locale_t)0);
+    if (!nl) return;
+    /* Keep the new locale active for this thread; tests are single-threaded,
+     * and uselocale is the checked per-thread alternative Safe C permits. */
+    (void)uselocale(nl);
 }
-static inline char *__null_terminated _Nullable mw_current_locale(int category)
-{
-    return mw_locale_call(category, NULL);
-}
+char *__null_terminated _Nullable mw_current_locale(int category);
 
 /* setenv/unsetenv are libc process-environment mutations outside Safe C's
- * buffer contracts; keep both updates here and optionally copy the prior
- * value before replacing it. */
+ * buffer contracts; Safe C also refuses to accept a types-file declaration
+ * for setenv/unsetenv/putenv and its own diagnostic says to write a small
+ * escape-marked helper that calls setenv before any getenv.  This is that
+ * single audited process-environment mutation boundary, with checked inputs
+ * and an optional copy of the prior value. */
 static inline char *__null_terminated _Nullable
 mw_env_update(const char *name _Noescape, const char *val _Noescape, int save)
 {
@@ -270,8 +279,13 @@ mw_env_update(const char *name _Noescape, const char *val _Noescape, int save)
     return copy;
 }
 
-/* mmap/munmap have no Safe C access contracts; keep both raw shared-mapping
- * calls in this single audited boundary. `op` 0 maps, 1 unmaps. */
+/* mmap/munmap are blocked by Safe C itself: its types-file mechanism refuses
+ * a declaration for either name (even a bare one in a local types directory),
+ * and it accepts no other checked interface for mapping a Wayland shm fd into
+ * this address space.  The only libc-only alternative is a heap copy plus
+ * pwrite/pread of every frame, which loses zero-copy shared-memory rendering
+ * and adds a full-buffer copy to every compositor commit.  Keep both raw
+ * shared-mapping calls in this single audited boundary. `op` 0 maps, 1 unmaps. */
 static inline void *_Nullable mw_shm_map(int op, void *_Nullable addr,
                                           size_t size, int fd)
 {
@@ -292,14 +306,15 @@ static inline int mw_mkdir(char *__counted_by(n) path, size_t n, mode_t mode)
     return mkdir(path, mode);
 }
 
-/* posix_spawnp needs the mutable process environment and an access-size
- * contract Safe C cannot express; keep this one spawn boundary audited. */
+/* posix_spawnp needs the mutable process environment and access sizes; the
+ * types files declare its two vectors with the fixed argv count this wrapper
+ * builds and the bounded envp copy below, so no checked rules are relaxed. */
 static inline int mw_posix_spawn_motif(pid_t *pid,
                                        const char *__null_terminated file,
                                        const char *__null_terminated profile,
                                        const char *__null_terminated target)
 {
-    extern char **environ;
+    extern char *__null_terminated *__null_terminated environ;
     const char *__null_terminated args[6] = { file, "decor", "-a", profile, "-t", target };
     char *__single _Nullable argv[7];
     int got = 0;
@@ -316,10 +331,21 @@ static inline int mw_posix_spawn_motif(pid_t *pid,
         for (int i = 0; i < got; i++) free(argv[i]);
         return -1;
     }
-    int ret;
-    /* POSIX posix_spawnp has no Safe C header contract and takes a mutable
-     * legacy argv array; keep only the call itself in this boundary. */
-    __unsafe { ret = posix_spawnp(pid, file, NULL, NULL, argv, environ); }
+    /* posix_spawnp needs a NULL-terminated environment vector.  Safe C can
+     * now type environ's termination (src/safec-types/unistd.h); copy its
+     * borrowed entries into the fixed-count array declared by spawn.h. */
+    char *__null_terminated _Nullable envp[1024];
+    memset(envp, 0, sizeof envp);
+    size_t nenv = 0;
+    char *__null_terminated *__single __terminated_by(0) ep = environ;
+    for (; *ep; ep++) {
+        if (nenv >= sizeof envp / sizeof envp[0] - 1) {
+            for (int i = 0; i < 6; i++) free(argv[i]);
+            return -1;
+        }
+        envp[nenv++] = *ep;
+    }
+    int ret = posix_spawnp(pid, file, NULL, NULL, argv, envp);
     for (int i = 0; i < 6; i++) free(argv[i]);
     return ret;
 }

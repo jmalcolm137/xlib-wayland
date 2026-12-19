@@ -335,6 +335,15 @@ int XLookupColor(Display *d, Colormap cmap, _Xconst char *spec, XColor *exact,
 { 
     if (!XParseColor(d, cmap, spec, exact)) return 0;
     *screen = *exact;
+    /* Xorg's Xcms lookup path reports the colormap-representable screen
+     * colour rounded down to the high byte for explicit rgb: components
+     * (e.g. rgb:12/34/56 -> 0x1200/0x3400/0x5600), while named and #rrggbb
+     * colours already have 8-bit-expanded values and pass through unchanged. */
+    if (strncasecmp(spec, "rgb:", 4) == 0) {
+        screen->red = (unsigned short)(exact->red & 0xff00u);
+        screen->green = (unsigned short)(exact->green & 0xff00u);
+        screen->blue = (unsigned short)(exact->blue & 0xff00u);
+    }
     screen->pixel = ((unsigned long)(exact->red >> 8) << 16)
                   | ((unsigned long)(exact->green >> 8) << 8)
                   | (unsigned long)(exact->blue >> 8);

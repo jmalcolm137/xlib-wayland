@@ -110,6 +110,14 @@ static void check_display(Display *d)
     XSync(d, False);
     print_geom(d, c1, "c1.configured");
 
+    XMoveWindow(d, c2, 12, 13);
+    XResizeWindow(d, c2, 44, 33);
+    XSync(d, False);
+    print_geom(d, c2, "c2.moved-resized");
+    XMoveResizeWindow(d, c2, 14, 15, 46, 35);
+    XSync(d, False);
+    print_geom(d, c2, "c2.move-resize");
+
     /* Stacking among controlled children. */
     XWindowChanges wc;
     memset(&wc, 0, sizeof wc);
@@ -143,6 +151,11 @@ static void check_display(Display *d)
     out_str("atom.a1-name", n1);
     if (n1) XFree((char *)n1);
     printf("atom.identity=%d,%d,%d\n", a1 != None, a1 == a1b, a1 != a2);
+    Atom missing_atom = XInternAtom(d, "MW_DIFF_ABSENT_ATOM", True);
+    Atom created_atom = XInternAtom(d, "MW_DIFF_CREATED_ATOM", False);
+    Atom found_atom = XInternAtom(d, "MW_DIFF_CREATED_ATOM", True);
+    printf("atom.only-if-exists=%d,%d,%d\n", missing_atom == None,
+           created_atom != None, found_atom == created_atom);
 
     const unsigned char data1[] = "value-one";
     XChangeProperty(d, top, a1, XA_STRING, 8, PropModeReplace, data1, 9);
@@ -213,11 +226,38 @@ static void check_display(Display *d)
     XDeleteProperty(d, top, a3);
     XSync(d, False);
 
+    /* 32-bit property payload round trip. */
+    Atom a32 = XInternAtom(d, "MW_DIFF_PROP_32", False);
+    long vals32[3] = { 0x11223344L, 0xfffffffbL, 7L };
+    XChangeProperty(d, top, a32, XA_CARDINAL, 32, PropModeReplace,
+                    (const unsigned char *)vals32, 3);
+    XSync(d, False);
+    at = None; af = -1; ni = 0; ba = 0; prop = NULL;
+    gr = XGetWindowProperty(d, top, a32, 0, 64, False, XA_CARDINAL,
+                            &at, &af, &ni, &ba, &prop);
+    printf("prop32.get=%d,%d,%lu,%lu,%d", gr, af, ni, ba, prop != NULL);
+    if (prop) {
+        const long *lp = (const long *)prop;
+        for (unsigned long i = 0; i < ni && i < 3; i++)
+            printf(",0x%lx", (unsigned long)lp[i] & 0xffffffffUL);
+        XFree(prop);
+    }
+    putchar('\n');
+
     /* ICCCM WM properties on an unmanaged override-redirect window. */
     XStoreName(d, top, "diff-title");
     char *wn = NULL;
     if (XFetchName(d, top, &wn)) { out_str("wm.name", wn); if (wn) XFree(wn); }
     else printf("wm.name=(none)\n");
+    XTextProperty gname;
+    memset(&gname, 0, sizeof gname);
+    int gnok = XGetWMName(d, top, &gname);
+    printf("wm.getname=%d,%lu,", gnok, (unsigned long)gname.nitems);
+    if (gnok && gname.value) {
+        for (unsigned long i = 0; i < gname.nitems; i++) putchar(gname.value[i]);
+        XFree(gname.value);
+    }
+    putchar('\n');
 
     XClassHint ch;
     ch.res_name = (char *)"diffres";
@@ -280,6 +320,15 @@ static void check_display(Display *d)
     int icon_ok = XGetIconName(d, top, &gicon);
     out_str("wm.icon", icon_ok ? gicon : "(none)");
     if (gicon) XFree(gicon);
+    XTextProperty gicon_tp;
+    memset(&gicon_tp, 0, sizeof gicon_tp);
+    int giconok = XGetWMIconName(d, top, &gicon_tp);
+    printf("wm.geticonname=%d,%lu,", giconok, (unsigned long)gicon_tp.nitems);
+    if (giconok && gicon_tp.value) {
+        for (unsigned long i = 0; i < gicon_tp.nitems; i++) putchar(gicon_tp.value[i]);
+        XFree(gicon_tp.value);
+    }
+    putchar('\n');
 
     XSetTransientForHint(d, c2, top);
     XSync(d, False);
@@ -347,6 +396,15 @@ static void check_display(Display *d)
     printf("colour.rgb=%u,%u,%u,%d,%u,%u,%u\n",
            c1c.red, c1c.green, c1c.blue, c1c.flags,
            c2c.red, c2c.green, c2c.blue);
+    const char *lookup_specs[] = { "navy", "rgb:12/34/56", "#abc", "bad-colour" };
+    for (size_t li = 0; li < sizeof lookup_specs / sizeof lookup_specs[0]; li++) {
+        XColor ex, sc;
+        memset(&ex, 0, sizeof ex);
+        memset(&sc, 0, sizeof sc);
+        int lr = XLookupColor(d, DefaultColormap(d, s), lookup_specs[li], &ex, &sc);
+        printf("colour.lookup.%zu=%d,%u,%u,%u,%u,%u,%u\n", li, lr,
+               ex.red, ex.green, ex.blue, sc.red, sc.green, sc.blue);
+    }
     XColor alloc1 = c1c, alloc2 = c2c;
     int ac1 = XAllocColor(d, DefaultColormap(d, s), &alloc1);
     int ac2 = XAllocColor(d, DefaultColormap(d, s), &alloc2);
@@ -371,6 +429,13 @@ static void check_display(Display *d)
     }
     XFreeGC(d, gc);
     XFreePixmap(d, pm);
+
+    /* Reparenting updates both window trees and translation. */
+    XReparentWindow(d, c3, c2, 2, 3);
+    XSync(d, False);
+    print_geom(d, c3, "c3.reparented");
+    query_children(d, c2, "children.c2-reparent");
+    query_children(d, top, "children.top-reparent");
 
     /* Error codes for bad window operations. */
     XSetErrorHandler(error_handler);
