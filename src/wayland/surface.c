@@ -720,10 +720,10 @@ void mw_wm_net_wm_state(Display *d, XClientMessageEvent *cm)
     Atom fs = mw_intern_atom(d, "_NET_WM_STATE_FULLSCREEN", True);
     Atom mv = mw_intern_atom(d, "_NET_WM_STATE_MAXIMIZED_VERT", True);
     Atom mh = mw_intern_atom(d, "_NET_WM_STATE_MAXIMIZED_HORZ", True);
-    long *cdata = MW_FORGE_PTR(long *, &cm->data);
-    long action = *MW_AT(long, cdata, 0);              /* 0 remove, 1 add, 2 toggle */
+    long *__counted_by(5) cdata = mw_event_client_data_l(cm);
+    long action = cdata[0];              /* 0 remove, 1 add, 2 toggle */
     for (int i = 0; i < 2; i++) {
-        Atom a = (Atom)*MW_AT(long, cdata, (size_t)(1 + i));
+        Atom a = (Atom)cdata[1 + i];
         if (!a) continue;
         if (a == fs) {
             bool on = (action == 1) || (action == 2 && !win->tl->fullscreen);
@@ -757,8 +757,8 @@ void mw_wm_moveresize(Display *d, XClientMessageEvent *cm)
     uint32_t serial = dp->last_press_serial ? dp->last_press_serial
                                             : dp->last_input_serial;
     if (!serial) return;
-    long *cdata = MW_FORGE_PTR(long *, &cm->data);
-    long direction = *MW_AT(long, cdata, 2);
+    long *__counted_by(5) cdata = mw_event_client_data_l(cm);
+    long direction = cdata[2];
     if (direction == 8) {                 /* _NET_WM_MOVERESIZE_MOVE */
         if (!mw_motif_no_move(d, win->id))
             xdg_toplevel_move(tl->xdg_toplevel, dp->wl_seat, serial);
@@ -776,7 +776,7 @@ void mw_wm_moveresize(Display *d, XClientMessageEvent *cm)
             XDG_TOPLEVEL_RESIZE_EDGE_LEFT,
         };
         xdg_toplevel_resize(tl->xdg_toplevel, dp->wl_seat, serial,
-                            *MW_AT(const uint32_t, edges, (size_t)direction));
+                            edges[(size_t)direction]);
     } else {
         return;
     }
