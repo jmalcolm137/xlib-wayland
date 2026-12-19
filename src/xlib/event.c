@@ -281,8 +281,7 @@ void mw_put_event(Display *d, XEvent *ev)
     XEvent tmp;
     memset(&tmp, 0, sizeof tmp);
     size_t evsz = mw_event_size(ev_any->type);
-    for (size_t i = 0; i < evsz; i++)
-        *MW_AT(unsigned char, &tmp, i) = *MW_AT(const unsigned char, ev, i);
+    mw_event_copy_bytes(&tmp, ev, evsz);
     XAnyEvent *tany = mw_event_any(&tmp);
     tany->display = d;
     /* Serials must increase monotonically: clients compare them.  In
@@ -746,8 +745,7 @@ int XSendEvent(Display *d, Window w, Bool propagate, long event_mask, XEvent *ev
     /* Callers pass the specific event structure, smaller than an XEvent;
      * copy only that type's size. */
     size_t evsz = mw_event_size((int)etype);
-    for (size_t i = 0; i < evsz; i++)
-        *MW_AT(unsigned char, &copy, i) = *MW_AT(const unsigned char, event_in, i);
+    mw_event_copy_bytes(&copy, event_in, evsz);
     /* A cookie's data pointer is the sender's memory; the queue would free
      * it once the event is taken. */
     if (etype == GenericEvent)

@@ -16,6 +16,13 @@ static inline XEvent *mw_event_from_member(const void *p)
 {
     __unsafe { return (XEvent *)p; }
 }
+/* XEvent's untagged public union members differ in size; assembling a
+ * delivered event copies exactly mw_event_size(type) bytes from the member
+ * structure.  This is the required Xlib ABI byte view. */
+static inline void mw_event_copy_bytes(XEvent *dst, const void *src, size_t n)
+{
+    __unsafe { __builtin_memcpy(dst, src, n); }
+}
 static inline XAnyEvent *mw_event_any(XEvent *e)
 {
     __unsafe { return (XAnyEvent *)e; }
