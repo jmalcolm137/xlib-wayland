@@ -114,15 +114,17 @@ void mw_shape_combine_shape(Display *d, Window dest, int kind, int x_off, int y_
     if (s && s->has_shape) {
         int n = 0;
         pixman_box32_t *__single boxes = ((pixman_box32_t *__single)(pixman_region32_rectangles(&s->shape, &n)));
-        XRectangle *__single rects = n > 0 ? MW_FORGE_PTR(XRectangle *, malloc((size_t)n * sizeof *rects)) : NULL;
-        if (n > 0 && !rects) return;
-        for (int i = 0; i < n; i++) {
-            const pixman_box32_t *box = MW_AT(const pixman_box32_t, boxes, (size_t)i);
-            XRectangle *ri = MW_AT(XRectangle, rects, (size_t)i);
-            ri->x = (short)box->x1;
-            ri->y = (short)box->y1;
-            ri->width = (unsigned short)(box->x2 - box->x1);
-            ri->height = (unsigned short)(box->y2 - box->y1);
+        XRectangle *__bidi_indexable rects = NULL;
+        if (n > 0) {
+            rects = malloc((size_t)n * sizeof *rects);
+            if (!rects) return;
+            for (int i = 0; i < n; i++) {
+                const pixman_box32_t *box = MW_AT(const pixman_box32_t, boxes, (size_t)i);
+                rects[i].x = (short)box->x1;
+                rects[i].y = (short)box->y1;
+                rects[i].width = (unsigned short)(box->x2 - box->x1);
+                rects[i].height = (unsigned short)(box->y2 - box->y1);
+            }
         }
         mw_shape_combine_rectangles(d, dest, kind, x_off, y_off, rects, n, op, YXBanded);
         free(rects);
@@ -187,15 +189,19 @@ XRectangle *_Nullable mw_shape_get_rectangles(Display *d, Window w, int kind, in
     else pixman_region32_init_rect(&reg, 0, 0, (unsigned)win->w, (unsigned)win->h);
     int n = 0;
     pixman_box32_t *__single boxes = ((pixman_box32_t *__single)(pixman_region32_rectangles(&reg, &n)));
-    XRectangle *__single out = n ? MW_FORGE_PTR(XRectangle *, malloc(sizeof(XRectangle) * n)) : NULL;
-    if (n && !out) n = 0;
-    for (int i = 0; i < n; i++) {
-        const pixman_box32_t *box = MW_AT(const pixman_box32_t, boxes, (size_t)i);
-        XRectangle *ri = MW_AT(XRectangle, out, (size_t)i);
-        ri->x = (short)box->x1;
-        ri->y = (short)box->y1;
-        ri->width = (unsigned short)(box->x2 - box->x1);
-        ri->height = (unsigned short)(box->y2 - box->y1);
+    XRectangle *__bidi_indexable out = NULL;
+    if (n) {
+        out = malloc(sizeof(XRectangle) * n);
+        if (!out) n = 0;
+    }
+    if (n && out) {
+        for (int i = 0; i < n; i++) {
+            const pixman_box32_t *box = MW_AT(const pixman_box32_t, boxes, (size_t)i);
+            out[i].x = (short)box->x1;
+            out[i].y = (short)box->y1;
+            out[i].width = (unsigned short)(box->x2 - box->x1);
+            out[i].height = (unsigned short)(box->y2 - box->y1);
+        }
     }
     if (count) *count = n;
     pixman_region32_fini(&reg);
