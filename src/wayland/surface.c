@@ -157,7 +157,7 @@ static int buf_alloc(MwBuf *b, MwToplevel *tl, int idx,
 
     MwWindow *__single _Nullable win = tl->win;
     if (!win || !win->d) return -1;
-    Display *__single d = MW_FORGE_PTR(Display *, win->d);
+    Display *__single d = win->d;
     XDisplayImpl *__single dp = MW_FORGE_PTR(XDisplayImpl *, MWD(d));
     if (pw <= 0 || ph <= 0 || pw > 32768 || ph > 32768) return -1;
     uint64_t size64 = (uint64_t)pw * 4u * (uint64_t)ph;
@@ -208,7 +208,7 @@ static int buffer_create(MwToplevel *tl, int w, int h)
     if (w <= 0 || h <= 0) return -1;
     MwWindow *__single _Nullable win = tl->win;
     if (!win || !win->d) return -1;
-    Display *__single d = MW_FORGE_PTR(Display *, win->d);
+    Display *__single d = win->d;
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (!dp->wl_shm) return -1;
 
@@ -222,8 +222,8 @@ static int buffer_create(MwToplevel *tl, int w, int h)
         tl->viewport = wp_viewporter_get_viewport(dp->viewporter, tl->surface);
     bool crop = tl->viewport != NULL;
 
-    MwBuf *b0 = MW_AT(MwBuf, tl->bufs, 0);
-    MwBuf *b1 = MW_AT(MwBuf, tl->bufs, 1);
+    MwBuf *__single b0 = &tl->bufs[0];
+    MwBuf *__single b1 = &tl->bufs[1];
     bool keep = crop && b0->buffer && tl->buf_scale == sc &&
                 tl->cap_w >= pw && tl->cap_h >= ph;
     if (keep && (tl->cap_w > MW_BUF_QUANTUM || tl->cap_h > MW_BUF_QUANTUM) &&
@@ -815,7 +815,7 @@ void mw_toplevel_map(MwToplevel *tl)
     if (!tl) return;
     MwWindow *__single _Nullable win = tl->win;
     if (!win || !win->d) return;
-    Display *__single d = MW_FORGE_PTR(Display *, win->d);
+    Display *__single d = win->d;
     if (MW_TRACE())
         fprintf(stderr, "MW: map id=0x%lx %dx%d override=%d csd=%d\n",
                 win->id, win->w, win->h, win->override_redirect, tl->csd);
@@ -1094,14 +1094,14 @@ static void toplevel_render_one(MwToplevel *tl)
     if (!tl->configured) { tl->dirty = true; return; }
     MwWindow *__single _Nullable win = tl->win;
     if (!win || !win->d || !tl->surface) return;
-    Display *__single d = MW_FORGE_PTR(Display *, win->d);
+    Display *__single d = win->d;
     struct wl_surface *__single surface =
         MW_FORGE_PTR(struct wl_surface *, tl->surface);
 
     /* The output scale can change at runtime (the window moved to another
      * monitor, or the compositor's scale changed): buffers made for the old
      * scale are too small to wrap at the new one. */
-    MwBuf *buf0 = MW_AT(MwBuf, tl->bufs, 0);
+    MwBuf *__single buf0 = &tl->bufs[0];
     if (buf0->buffer && tl->buf_scale != mw_display_scale(d))
         if (buffer_create(tl, tl->width, tl->height) != 0) return;
     int w = tl->width, h = tl->height;
@@ -1110,7 +1110,7 @@ static void toplevel_render_one(MwToplevel *tl)
     /* Double buffering: draw into a buffer the compositor is not reading. */
     int idx = -1;
     for (int i = 0; i < 2; i++) {
-        MwBuf *bi = MW_AT(MwBuf, tl->bufs, (size_t)i);
+        MwBuf *__single bi = &tl->bufs[i];
         if (!bi->busy && bi->buffer) { idx = i; break; }
     }
     if (idx < 0) {
@@ -1121,12 +1121,12 @@ static void toplevel_render_one(MwToplevel *tl)
         }
         idx = (tl->last_idx + 1) & 1;
         if (MW_TRACE()) fprintf(stderr, "MW: buffer REUSE (stalled) -> %d\n", idx);
-        if (!MW_AT(MwBuf, tl->bufs, (size_t)idx)->buffer) return;
+        if (!tl->bufs[idx].buffer) return;
     }
 
     /* Cache the MwSurface wrapper on MwBuf across frames of the same size/scale. */
     int sc = mw_display_scale(d);
-    MwBuf *buf = MW_AT(MwBuf, tl->bufs, (size_t)idx);
+    MwBuf *__single buf = &tl->bufs[idx];
     if (!buf->frame || buf->frame_w != w || buf->frame_h != h ||
         buf->frame_scale != sc) {
         if (buf->frame) mw_surface_destroy(buf->frame);
@@ -1139,7 +1139,7 @@ static void toplevel_render_one(MwToplevel *tl)
     }
     tl->frame = buf->frame;
     if (!tl->frame) return;
-    MwSurface *__single frame = MW_FORGE_PTR(MwSurface *, tl->frame);
+    MwSurface *__single frame = tl->frame;
 
     /* Compute the exact region to paint into this buffer (accounting for
      * double-buffering) and the region to report as damage to the compositor. */
@@ -1275,7 +1275,7 @@ static void toplevel_render_one(MwToplevel *tl)
     pixman_region32_fini(&submit_dmg);
 
     uint64_t now = (uint64_t)mw_now();
-    MW_AT(MwBuf, tl->bufs, (size_t)idx)->busy = true;
+    tl->bufs[idx].busy = true;
     tl->last_idx = idx;
     tl->last_commit_ms = now;
     tl->last_flush_ms = now;
