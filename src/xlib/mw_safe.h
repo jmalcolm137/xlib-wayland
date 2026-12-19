@@ -28,6 +28,7 @@
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <locale.h>
+#include <wchar.h>
 #include <spawn.h>
 #include <unistd.h>
 
@@ -104,6 +105,19 @@ mw_xlib_u32_mut(void *_Unchecked p, size_t n)
 {
     (void)n;
     __unsafe { return __unsafe_forge_bidi_indexable(uint32_t *, p, n); }
+}
+/* Public Xlib wide-character strings arrive as untagged wchar_t* without a
+ * Safe C terminator annotation; measure with libc wcslen and expose the
+ * bounded view so callers can index the string checked. */
+static inline const wchar_t *__bidi_indexable _Nullable
+mw_xlib_wcs_view(const wchar_t *__single _Nullable s)
+{
+    if (!s) return NULL;
+    __unsafe {
+        size_t n = wcslen(s);
+        (void)n;
+        return __unsafe_forge_bidi_indexable(const wchar_t *, s, n + 1);
+    }
 }
 static inline const long *__bidi_indexable
 mw_xlib_long_view(const void *_Unchecked p, size_t n)

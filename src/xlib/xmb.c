@@ -305,9 +305,10 @@ char *_Nullable XSetOCValues(XOC oc, ...) {  (void)oc; return NULL;  }
 
 static size_t wc_len(const wchar_t *__single _Nullable w)
 {
-    if (!w) return 0;
+    const wchar_t *__bidi_indexable wv = mw_xlib_wcs_view(w);
+    if (!wv) return 0;
     size_t n = 0;
-    while (*MW_AT(const wchar_t, w, n) != 0) n++;
+    while (wv[n] != 0) n++;
     return n;
 }
 
@@ -334,8 +335,9 @@ int XwcTextListToTextProperty(Display *d,
     for (int i = 0; i < count; i++) {
         wchar_t *__single _Nullable w = list[i];
         if (w) {
-            for (size_t k = 0; *MW_AT(const wchar_t, w, k); k++) {
-                unsigned int c = (unsigned int)*MW_AT(const wchar_t, w, k);
+            const wchar_t *__bidi_indexable wv = mw_xlib_wcs_view(w);
+            for (size_t k = 0; wv && wv[k]; k++) {
+                unsigned int c = (unsigned int)wv[k];
                 if (latin1) {
                     if (c > 0xFF) { c = '?'; unconvertible++; }
                     buf[o++] = (unsigned char)c;
