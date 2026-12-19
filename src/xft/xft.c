@@ -58,7 +58,9 @@ typedef struct {
  * XftFont*, so this ABI prefix cast recovers our wrapper. */
 static MwXftFont *mw_xft_impl(XftFont *pub)
 {
-    return MW_FORGE_PTR(MwXftFont *, pub);
+    /* Public XftFont is the first member of the internal MwXftFont wrapper;
+     * this prefix conversion is the Xft ABI boundary. */
+    __unsafe { return (MwXftFont *)pub; }
 }
 
 static FT_Face _Nullable xft_face(XftFont *pub)
@@ -78,14 +80,17 @@ static int xft_load_glyph(FT_Face face, FT_UInt glyph)
 static const char *__sized_by(len) xft_cbytes(const void *p, int len)
 {
     (void)len;
-    return (const char *)MW_FORGE_PTR(XPointer, p);
+    /* Xft entry points take untyped string pointers plus a byte count; this
+     * documented ABI wrapper preserves the public libXft signature. */
+    __unsafe { return (const char *)p; }
 }
 
 /* Fontconfig returns allocated C strings but its public header does not
  * declare the terminator attribute; restore it for the checked copy loop. */
 static const FcChar8 *__null_terminated xft_fcstr(const FcChar8 *s)
 {
-    return MW_FORGE_PTR(const FcChar8 *__null_terminated, s);
+    /* Fontconfig returns NUL-terminated C strings through a plain FcChar8*. */
+    __unsafe { return (const FcChar8 *__null_terminated)s; }
 }
 
 static unsigned xft_argb(const XftColor *c)
@@ -106,41 +111,52 @@ static unsigned xft_argb(const XftColor *c)
 
 /* ------------------------------------------------ character conversion */
 
-static int utf8_put(unsigned int c, char *o)
-{ 
-    return (int)mw_utf8_put((unsigned char *)o, c);
- }
-
 /* Convert 8/16/32-bit characters to UTF-8.  The 8-bit form is Latin-1. */
 static char *_Nullable to_utf8(const void *s, int len, int bits,
                                int *out_len)
 {
     *out_len = 0;
     if (len < 0 || len > INT_MAX / 4 - 1) return NULL;
+    size_t mul = bits == 8 ? 2 : 4;
+    if ((size_t)len > SIZE_MAX / mul - 1) return NULL;
+    size_t cap = (size_t)len * mul + 1;
+    char *__single _Nullable o = malloc(cap);
+    if (!o) return NULL;
+    unsigned char *__bidi_indexable ov = mw_xlib_bytes_mut(o, cap);
+    int n = 0;
     if (bits == 8) {
-        char *__single _Nullable o = malloc((size_t)len * 2 + 1);
-        if (!o) return NULL;
-        int n = 0;
+        const unsigned char *__bidi_indexable in =
+            mw_xlib_text_bytes(s, (size_t)len);
         for (int i = 0; i < len; i++) {
-            unsigned char ch = *MW_AT(const unsigned char, s, (size_t)i);
-            n += utf8_put(ch, MW_AT(char, o, (size_t)n));
+            unsigned char ch = in[(size_t)i];
+            n += (int)mw_utf8_put(ov + (size_t)n, ch);
         }
-        *MW_AT(char, o, (size_t)n) = 0;
+        ov[(size_t)n] = 0;
         *out_len = n;
         return o;
     }
-    char *__single _Nullable o = malloc((size_t)len * 4 + 1);
-    if (!o) return NULL;
-    int n = 0;
+    size_t unit = bits == 16 ? 2 : 4;
+    if ((size_t)len > SIZE_MAX / unit) { free(o); return NULL; }
+    const unsigned char *__bidi_indexable in =
+        mw_xlib_text_bytes(s, (size_t)len * unit);
     for (int i = 0; i < len; i++) {
         unsigned int c;
-        if (bits == 16)
-            c = *MW_AT(const unsigned short, s, (size_t)i);
-        else
-            c = *MW_AT(const unsigned int, s, (size_t)i);
-        n += utf8_put(c, MW_AT(char, o, (size_t)n));
+        if (bits == 16) {
+            uint16_t v16 = 0;
+            _Slice(const unsigned char, sp, in, (size_t)i * 2, 2);
+            (void)sp_n;
+            memcpy(&v16, sp, sizeof v16);
+            c = v16;
+        } else {
+            uint32_t v32 = 0;
+            _Slice(const unsigned char, sp, in, (size_t)i * 4, 4);
+            (void)sp_n;
+            memcpy(&v32, sp, sizeof v32);
+            c = v32;
+        }
+        n += (int)mw_utf8_put(ov + (size_t)n, c);
     }
-    *MW_AT(char, o, (size_t)n) = 0;
+    ov[(size_t)n] = 0;
     *out_len = n;
     return o;
 }
@@ -152,15 +168,26 @@ static FcChar32 *_Nullable utf16_to_ucs4(const FcChar8 *s,
 {
     *n = 0;
     if (!s || len < 0) return NULL;
-    FcChar32 *__single _Nullable u = malloc(((size_t)len / 2 + 1) * sizeof *u);
+    size_t slots = (size_t)len / 2 + 1;
+    if (slots > SIZE_MAX / sizeof(FcChar32)) return NULL;
+    FcChar32 *__single _Nullable u = malloc(slots * sizeof *u);
     if (!u) return NULL;
-    while (len > 1) {
-        int used = FcUtf16ToUcs4(s, endian, MW_AT(FcChar32, u, (size_t)*n),
-                                 len);
-        if (used <= 0) { free(u); *n = 0; return NULL; }
-        (*n)++;
-        s = MW_FORGE_PTR(const FcChar8 *, (uintptr_t)s + (size_t)used);
-        len -= used;
+    FcChar32 *__bidi_indexable uv = mw_xlib_u32_mut(u, slots);
+    if (len > 0) {
+        const unsigned char *__bidi_indexable raw =
+            mw_xlib_text_bytes((const void *)s, (size_t)len);
+        size_t off = 0;
+        while (len > 1) {
+            _Slice(const unsigned char, sp, raw, off, (size_t)len);
+            (void)sp_n;
+            FcChar32 val = 0;
+            int used = FcUtf16ToUcs4(sp, endian, &val, len);
+            if (used <= 0) { free(u); *n = 0; return NULL; }
+            uv[(size_t)*n] = val;
+            (*n)++;
+            off += (size_t)used;
+            len -= used;
+        }
     }
     return u;
 }
@@ -1175,28 +1202,41 @@ enum {
     XFT_TX_16BE, XFT_TX_16LE, XFT_TX_32BE, XFT_TX_32LE
 };
 
-static FcChar32 xft_get_char(const void *s, int i, int mode)
+static FcChar32 xft_get_char(const unsigned char *__bidi_indexable s, int i,
+                             int mode)
 {
     switch (mode) {
-    case XFT_TX_8:    return (FcChar32)*MW_AT(const unsigned char, s, (size_t)i);
-    case XFT_TX_16:   return (FcChar32)*MW_AT(const FcChar16, s, (size_t)i);
-    case XFT_TX_32:   return *MW_AT(const FcChar32, s, (size_t)i);
+    case XFT_TX_8:    return (FcChar32)s[(size_t)i];
+    case XFT_TX_16: {
+        uint16_t v = 0;
+        _Slice(const unsigned char, sp, s, (size_t)i * 2, 2);
+        (void)sp_n;
+        memcpy(&v, sp, sizeof v);
+        return (FcChar32)v;
+    }
+    case XFT_TX_32: {
+        uint32_t v = 0;
+        _Slice(const unsigned char, sp, s, (size_t)i * 4, 4);
+        (void)sp_n;
+        memcpy(&v, sp, sizeof v);
+        return (FcChar32)v;
+    }
     case XFT_TX_16BE:
-        return ((FcChar32)*MW_AT(const unsigned char, s, (size_t)i * 2) << 8) |
-               (FcChar32)*MW_AT(const unsigned char, s, (size_t)i * 2 + 1);
+        return ((FcChar32)s[(size_t)i * 2] << 8) |
+               (FcChar32)s[(size_t)i * 2 + 1];
     case XFT_TX_16LE:
-        return ((FcChar32)*MW_AT(const unsigned char, s, (size_t)i * 2 + 1) << 8) |
-               (FcChar32)*MW_AT(const unsigned char, s, (size_t)i * 2);
+        return ((FcChar32)s[(size_t)i * 2 + 1] << 8) |
+               (FcChar32)s[(size_t)i * 2];
     case XFT_TX_32BE:
-        return ((FcChar32)*MW_AT(const unsigned char, s, (size_t)i * 4) << 24) |
-               ((FcChar32)*MW_AT(const unsigned char, s, (size_t)i * 4 + 1) << 16) |
-               ((FcChar32)*MW_AT(const unsigned char, s, (size_t)i * 4 + 2) << 8) |
-               (FcChar32)*MW_AT(const unsigned char, s, (size_t)i * 4 + 3);
+        return ((FcChar32)s[(size_t)i * 4] << 24) |
+               ((FcChar32)s[(size_t)i * 4 + 1] << 16) |
+               ((FcChar32)s[(size_t)i * 4 + 2] << 8) |
+               (FcChar32)s[(size_t)i * 4 + 3];
     case XFT_TX_32LE:
-        return ((FcChar32)*MW_AT(const unsigned char, s, (size_t)i * 4 + 3) << 24) |
-               ((FcChar32)*MW_AT(const unsigned char, s, (size_t)i * 4 + 2) << 16) |
-               ((FcChar32)*MW_AT(const unsigned char, s, (size_t)i * 4 + 1) << 8) |
-               (FcChar32)*MW_AT(const unsigned char, s, (size_t)i * 4);
+        return ((FcChar32)s[(size_t)i * 4 + 3] << 24) |
+               ((FcChar32)s[(size_t)i * 4 + 2] << 16) |
+               ((FcChar32)s[(size_t)i * 4 + 1] << 8) |
+               (FcChar32)s[(size_t)i * 4];
     }
     return 0;
 }
@@ -1206,10 +1246,16 @@ static void text_render(Display *dpy, int op, Picture src, XftFont *pub,
                         const void *string, int len, int mode)
 {
     if (!pub || !string || len <= 0) { mw_render_finish(dpy); return; }
+    size_t unit = (mode == XFT_TX_8) ? 1 :
+                  (mode == XFT_TX_16 || mode == XFT_TX_16BE ||
+                   mode == XFT_TX_16LE) ? 2 : 4;
+    if ((size_t)len > SIZE_MAX / (unit * sizeof(int))) return;
     FT_UInt *__bidi_indexable gl = malloc(sizeof *gl * (size_t)len);
     if (!gl) return;
+    const unsigned char *__bidi_indexable raw =
+        mw_xlib_text_bytes((const void *)string, (size_t)len * unit);
     for (int i = 0; i < len; i++)
-        gl[i] = XftCharIndex(dpy, pub, xft_get_char(string, i, mode));
+        gl[i] = XftCharIndex(dpy, pub, xft_get_char(raw, i, mode));
     XftGlyphRender(dpy, op, src, pub, dst, srcx, srcy, x, y, gl, len);
     free(gl);
  }
