@@ -222,17 +222,24 @@ int main(void)
     xdg_toplevel_set_title(tl, "drag target");
 
     int fd = make_shm_file(W * H * 4);
-    void *__single _Nullable data = mw_shm_map(0, NULL, (size_t)W * H * 4, fd);
-    if (!data) return 1;
+    if (fd < 0) return 1;
+    size_t fill_len = (size_t)W * H * 4;
+    unsigned char *__single fillbuf = malloc(fill_len);
+    if (!fillbuf) return 1;
+    unsigned char *__bidi_indexable fill = mw_xlib_bytes_mut(fillbuf, fill_len);
+    memset(fill, 0x40, fill_len);
+    size_t written = 0;
+    while (written < fill_len) {
+        ssize_t n = write(fd, fill + written, fill_len - written);
+        if (n <= 0) { free(fillbuf); return 1; }
+        written += (size_t)n;
+    }
+    free(fillbuf);
     struct wl_shm_pool *__single pool = ((struct wl_shm_pool *__single)(wl_shm_create_pool(shm, fd, W * H * 4)));
     g_buf = wl_shm_pool_create_buffer(pool, 0, W, H, W * 4,
                                       WL_SHM_FORMAT_XRGB8888);
     wl_shm_pool_destroy(pool);
     close(fd);
-    unsigned char *__bidi_indexable fill =
-        mw_xlib_bytes_mut(data, (size_t)W * H * 4);
-    for (size_t i = 0; i < (size_t)W * H * 4; i++)
-        fill[i] = 0x40;
     xdg_surface_set_window_geometry(xs, 0, 0, W, H);
 
     g_surf = surf;

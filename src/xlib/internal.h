@@ -508,6 +508,7 @@ typedef struct MwBuf {
     struct wl_shm_pool *_Unchecked _Nullable pool;
     void               *_Unchecked _Nullable data;
     size_t              size;
+    int                 fd;       /* shm memfd kept open for pwrite sync, -1 */
     int                 stride;
     MwSurface          *_Unchecked _Nullable frame;
     int                 frame_w, frame_h, frame_scale;

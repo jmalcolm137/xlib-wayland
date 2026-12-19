@@ -127,16 +127,38 @@ static void mw_toplevel_request_frame(MwToplevel *tl)
 
 /* --------------------------------------------------------------- buffers */
 
-/* Releases the shared-memory mapping and Wayland buffer/pool handles. */
+/* Releases the shared-memory backing store and Wayland buffer/pool handles. */
 static void buf_free(MwBuf *b)
 {
     if (b->buffer) { wl_buffer_destroy(b->buffer); b->buffer = NULL; }
     if (b->pool)   { wl_shm_pool_destroy(b->pool);   b->pool = NULL; }
     if (b->frame)  { mw_surface_destroy(b->frame);   b->frame = NULL; }
-    if (b->data)   { (void)mw_shm_map(1, b->data, b->size, -1); b->data = NULL; }
+    if (b->fd >= 0) { close(b->fd); b->fd = -1; }
+    if (b->data)   { free(b->data); b->data = NULL; }
     b->size = 0;
     b->frame_w = b->frame_h = b->frame_scale = 0;
     b->busy = false;
+}
+/* Copies the heap-rendered frame into the shm file the compositor reads.
+ * Safe C refuses types-file declarations for mmap/munmap, so the client
+ * never maps the shm fd: rendering targets allocate memory and this explicit
+ * pwrite sync publishes it before attach/commit. */
+static int buf_sync(MwBuf *b)
+{
+    if (!b || b->fd < 0 || !b->data || b->size == 0) return -1;
+    const unsigned char *__bidi_indexable bytes =
+        mw_xlib_text_bytes(b->data, b->size);
+    size_t off = 0;
+    while (off < b->size) {
+        ssize_t n = pwrite(b->fd, bytes + off, b->size - off, (off_t)off);
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            return -1;
+        }
+        if (n == 0) return -1;
+        off += (size_t)n;
+    }
+    return 0;
 }
 static void buffer_destroy(MwToplevel *tl)
 {
@@ -162,22 +184,23 @@ static int buf_alloc(MwBuf *b, MwToplevel *tl, int idx,
     int fd = memfd_create("motif-wl-shm", MFD_CLOEXEC);
     if (fd < 0) return -1;
     if (ftruncate(fd, (off_t)size) < 0) { close(fd); return -1; }
-    void *__single data = mw_shm_map(0, NULL, size, fd);
-    if (data == MAP_FAILED) { close(fd); return -1; }
+    void *__single _Nullable data = calloc(1, size);
+    if (!data) { close(fd); return -1; }
     struct wl_shm_pool *__single pool = ((struct wl_shm_pool *__single)(wl_shm_create_pool(dp->wl_shm, fd, (int32_t)size)));
-    close(fd);
-    if (!pool) { (void)mw_shm_map(1, data, size, -1); return -1; }
+    if (!pool) { free(data); close(fd); return -1; }
     struct wl_buffer *__single buf = ((struct wl_buffer *__single)(wl_shm_pool_create_buffer(pool, 0, pw, ph, stride,
                                                       WL_SHM_FORMAT_ARGB8888)));
     if (!buf) {
         wl_shm_pool_destroy(pool);
-        (void)mw_shm_map(1, data, size, -1);
+        free(data);
+        close(fd);
         return -1;
     }
     b->buffer = buf;
     b->pool = pool;
     b->data = data;
     b->size = size;
+    b->fd = fd;
     b->stride = stride;
     b->frame = NULL;
     b->frame_w = b->frame_h = b->frame_scale = 0;
@@ -364,6 +387,8 @@ void mw_toplevel_create(MwWindow *win)
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     MwToplevel *__single tl = ((MwToplevel *__single)(calloc(1, sizeof *tl)));
     if (!tl) return;
+    tl->bufs[0].fd = -1;
+    tl->bufs[1].fd = -1;
     tl->win = win;
     win->tl = tl;
     pixman_region32_init(&tl->damage);
@@ -1255,6 +1280,9 @@ static void toplevel_render_one(MwToplevel *tl)
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     uint32_t sv = dp->wl_compositor_version;
     if (sv >= 3) wl_surface_set_buffer_scale(surface, sc);
+    mw_surface_flush(frame);
+    if (buf_sync(buf) != 0 && MW_TRACE())
+        fprintf(stderr, "MW: buffer sync failed for 0x%lx\n", win->id);
     wl_surface_attach(surface, buf->buffer, 0, 0);
     int ns = 0;
     const pixman_box32_t *__bidi_indexable sb =

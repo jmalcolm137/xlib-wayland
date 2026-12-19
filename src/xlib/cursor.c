@@ -10,6 +10,7 @@
 #include <string.h>
 #include <unistd.h>
 #include <fcntl.h>
+#include <errno.h>
 #include <sys/mman.h>
 
 struct cursor_name { unsigned int glyph; const char *__null_terminated name; };
@@ -141,8 +142,8 @@ int XFreeCursor(Display *d, Cursor cursor)
  }
 
 /* An ARGB cursor buffer for an XcursorImage (no libwayland-cursor theme). */
-/* Shared-memory cursor buffers use mmap/munmap and libwayland shm pools;
- * this syscall/ABI boundary stays in an audited helper. */
+/* Shared-memory cursor buffers write pixels into the memfd directly instead
+ * of mapping it; keeps mmap/munmap out of the cursor path. */
 static struct wl_buffer *_Nullable
 make_argb_buffer(Display *d, const uint32_t *__counted_by((size_t)w * (size_t)h) pix, int w, int h)
 {
@@ -153,14 +154,23 @@ make_argb_buffer(Display *d, const uint32_t *__counted_by((size_t)w * (size_t)h)
     int fd = memfd_create("mw-cursor", MFD_CLOEXEC);
     if (fd < 0) return NULL;
     if (ftruncate(fd, (off_t)size) < 0) { close(fd); return NULL; }
-    void *__single map = mw_shm_map(0, NULL, size, fd);
-    if (!map || map == MAP_FAILED) { close(fd); return NULL; }
-    memcpy(map, pix, size);
+    const unsigned char *__bidi_indexable bytes =
+        mw_xlib_text_bytes(pix, size);
+    size_t off = 0;
+    while (off < size) {
+        ssize_t n = pwrite(fd, bytes + off, size - off, (off_t)off);
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            close(fd);
+            return NULL;
+        }
+        if (n == 0) { close(fd); return NULL; }
+        off += (size_t)n;
+    }
     struct wl_shm_pool *__single pool = ((struct wl_shm_pool *__single)(wl_shm_create_pool(dp->wl_shm, fd, (int32_t)size)));
     struct wl_buffer *__single buf = ((struct wl_buffer *__single)(wl_shm_pool_create_buffer(pool, 0, w, h, w * 4,
                                                       WL_SHM_FORMAT_ARGB8888)));
     wl_shm_pool_destroy(pool);
-    (void)mw_shm_map(1, map, size, -1);
     close(fd);
     return buf;
 }

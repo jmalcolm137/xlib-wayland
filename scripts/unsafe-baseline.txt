@@ -3,7 +3,7 @@
    1 src/xlib/keymap.c
   30 src/xlib/mw_event.h
    1 src/xlib/mw_locale.c
-  24 src/xlib/mw_safe.h
+  23 src/xlib/mw_safe.h
    1 src/xlib/render.c
   14 src/xlib/resource.c
   18 src/xlib/xim.c

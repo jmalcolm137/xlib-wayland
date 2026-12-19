@@ -279,25 +279,6 @@ mw_env_update(const char *name _Noescape, const char *val _Noescape, int save)
     return copy;
 }
 
-/* mmap/munmap are blocked by Safe C itself: its types-file mechanism refuses
- * a declaration for either name (even a bare one in a local types directory),
- * and it accepts no other checked interface for mapping a Wayland shm fd into
- * this address space.  The only libc-only alternative is a heap copy plus
- * pwrite/pread of every frame, which loses zero-copy shared-memory rendering
- * and adds a full-buffer copy to every compositor commit.  Keep both raw
- * shared-mapping calls in this single audited boundary. `op` 0 maps, 1 unmaps. */
-static inline void *_Nullable mw_shm_map(int op, void *_Nullable addr,
-                                          size_t size, int fd)
-{
-    __unsafe {
-        if (op == 1) {
-            (void)munmap(addr, size);
-            return NULL;
-        }
-        return mmap(addr, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-    }
-}
-
 /* mkdir is a raw filesystem syscall boundary; keep its path-count contract
  * here while callers retain checked buffers. */
 static inline int mw_mkdir(char *__counted_by(n) path, size_t n, mode_t mode)

@@ -1,6 +1,7 @@
 /* hc_capture.c — PNG screenshot capture for headless-compositor. */
 #include "mw_safe.h"
 #include "hc.h"
+#include <errno.h>
 
 /* ------------------------------------------------------------------ */
 /* PNG output                                                          */
@@ -49,7 +50,6 @@ static int buffer_to_rgba(struct mw_buffer *buf, uint8_t *_Nullable *out, int *o
 	int is_argb;
 	size_t need, maplen;
 	struct stat st;
-	void *__single base;
 	uint8_t *__single rgba;
 
 	if (!buf || buf->fd < 0 || buf->stride <= 0 || buf->offset < 0)
@@ -71,13 +71,38 @@ static int buffer_to_rgba(struct mw_buffer *buf, uint8_t *_Nullable *out, int *o
 		return -1;
 	maplen = (size_t)st.st_size;
 
-	base = mw_shm_map(0, NULL, maplen, buf->fd);
-	if (!base || base == MAP_FAILED)
+	unsigned char *__single base = malloc(maplen);
+	if (!base)
 		return -1;
+	unsigned char *__bidi_indexable basedst = mw_xlib_bytes_mut(base, maplen);
+	size_t got = 0;
+	while (got < maplen) {
+		unsigned char chunk[4096];
+		size_t want = maplen - got;
+		if (want > sizeof chunk)
+			want = sizeof chunk;
+		ssize_t n = pread(buf->fd, chunk, want, (off_t)got);
+		if (n < 0) {
+			if (errno == EINTR)
+				continue;
+			free(base);
+			return -1;
+		}
+		if (n == 0)
+			break;
+		size_t take = (size_t)n;
+		for (size_t i = 0; i < take; i++)
+			basedst[got + i] = chunk[i];
+		got += take;
+	}
+	if (got < need) {
+		free(base);
+		return -1;
+	}
 
 	rgba = malloc((size_t)w * (size_t)h * 4u);
 	if (!rgba) {
-		(void)mw_shm_map(1, base, maplen, -1);
+		free(base);
 		return -1;
 	}
 
@@ -119,7 +144,7 @@ static int buffer_to_rgba(struct mw_buffer *buf, uint8_t *_Nullable *out, int *o
 		}
 	}
 
-	(void)mw_shm_map(1, base, maplen, -1);
+	free(base);
 	*out = rgba;
 	*out_w = w;
 	*out_h = h;
