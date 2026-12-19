@@ -481,27 +481,22 @@ void mw_toplevel_create(MwWindow *win)
         char sub_id[160];
         const char *__null_terminated app_id = "org.motif.wayland";
         if (XGetClassHint(d, win->id, &ch) && ch.res_name) {
-            if (*MW_AT(char, ch.res_name, 0))
-                app_id = MW_FORGE_PTR(const char *__null_terminated, ch.res_name);
-            else if (ch.res_class && *MW_AT(char, ch.res_class, 0))
-                app_id = MW_FORGE_PTR(const char *__null_terminated, ch.res_class);
+            if (*ch.res_name)
+                app_id = mw_xlib_cstr(ch.res_name);
+            else if (ch.res_class && *ch.res_class)
+                app_id = mw_xlib_cstr(ch.res_class);
         }
-        if (ch.res_class &&
-            strcmp(MW_FORGE_PTR(const char *__null_terminated, ch.res_class),
-                   "Dtwm") == 0) {
-            if (ch.res_name &&
-                strcmp(MW_FORGE_PTR(const char *__null_terminated, ch.res_name),
-                       "FrontPanel") == 0) {
+        if (ch.res_class && strcmp(mw_xlib_cstr(ch.res_class), "Dtwm") == 0) {
+            if (ch.res_name && strcmp(mw_xlib_cstr(ch.res_name), "FrontPanel") == 0) {
                 app_id = "FrontPanel";
             } else {
                 const char *__null_terminated rn =
-                    (ch.res_name && *MW_AT(char, ch.res_name, 0)) ?
-                    MW_FORGE_PTR(const char *__null_terminated, ch.res_name) : "sub";
+                    (ch.res_name && *ch.res_name) ? mw_xlib_cstr(ch.res_name) : "sub";
                 snprintf(sub_id, sizeof sub_id, "FrontPanelSubpanel-%s", rn);
                 for (size_t j = 0; j + 1 < sizeof sub_id && sub_id[j]; j++)
                     if (sub_id[j] == ' ' || sub_id[j] == '\t')
                         sub_id[j] = '-';
-                app_id = MW_FORGE_PTR(const char *__null_terminated, sub_id);
+                app_id = mw_xlib_cstr(sub_id);
             }
         }
         char wl_str[MW_WL_STRING_MAX];
@@ -514,8 +509,8 @@ void mw_toplevel_create(MwWindow *win)
 
         char *__single _Nullable name = NULL;
         const char *__null_terminated tname = "Motif";
-        if (XFetchName(d, win->id, &name) && name && *MW_AT(char, name, 0))
-            tname = MW_FORGE_PTR(const char *__null_terminated, name);
+        if (XFetchName(d, win->id, &name) && name && *name)
+            tname = mw_xlib_cstr(name);
         mw_wl_string(wl_str, sizeof wl_str, tname, false);
         xdg_toplevel_set_title(tl->xdg_toplevel, wl_str);
         free(tl->title);

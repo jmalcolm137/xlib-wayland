@@ -68,6 +68,14 @@ static inline char *_Nullable mw_abi_str(const char *__null_terminated _Nullable
     if (!s) return NULL;
     __unsafe { return __unsafe_forge_single(char *, (const void *)(uintptr_t)s); }
 }
+/* Real Xorg Xlib headers return/accept plain char * strings without Safe C's
+ * __null_terminated qualifier.  These audited ABI boundaries restore the
+ * string contract for legacy Xlib handles; callers have already established
+ * the pointer is a NUL-terminated Xlib string. */
+static inline char *__null_terminated mw_xlib_cstr(char *p)
+{
+    __unsafe { return __unsafe_forge_null_terminated(char *, p); }
+}
 static inline char *_Nullable mw_cstr(const char *s)
 {
     return mw_abi_str(MW_FORGE_PTR(const char *__null_terminated, s));
