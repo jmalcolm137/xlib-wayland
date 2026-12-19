@@ -53,7 +53,7 @@ static inline const XClientMessageEvent *mw_event_client_const(const XEvent *e)
  * views; returning the long-view array requires this documented cast. */
 static inline long *__counted_by(5) mw_event_client_data_l(XClientMessageEvent *cm)
 {
-    __unsafe { return cm->data.l; }
+    return cm->data.l;
 }
 static inline XConfigureEvent *mw_event_configure(XEvent *e)
 {
