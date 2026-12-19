@@ -224,17 +224,16 @@ int main(void)
     int fd = make_shm_file(W * H * 4);
     if (fd < 0) return 1;
     size_t fill_len = (size_t)W * H * 4;
-    unsigned char *__single fillbuf = malloc(fill_len);
-    if (!fillbuf) return 1;
-    unsigned char *__bidi_indexable fill = mw_xlib_bytes_mut(fillbuf, fill_len);
+    unsigned char *__bidi_indexable fill = malloc(fill_len);
+    if (!fill) return 1;
     memset(fill, 0x40, fill_len);
     size_t written = 0;
     while (written < fill_len) {
         ssize_t n = write(fd, fill + written, fill_len - written);
-        if (n <= 0) { free(fillbuf); return 1; }
+        if (n <= 0) { free(fill); return 1; }
         written += (size_t)n;
     }
-    free(fillbuf);
+    free(fill);
     struct wl_shm_pool *__single pool = ((struct wl_shm_pool *__single)(wl_shm_create_pool(shm, fd, W * H * 4)));
     g_buf = wl_shm_pool_create_buffer(pool, 0, W, H, W * 4,
                                       WL_SHM_FORMAT_XRGB8888);

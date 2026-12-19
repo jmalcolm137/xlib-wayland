@@ -92,7 +92,7 @@ static void hex(const char *__null_terminated s, char *out)
     static const char hx[] = "0123456789abcdef";
     const char *__bidi_indexable sv = __null_terminated_to_indexable(s);
     size_t out_n = strlen(s) * 2 + 1;
-    char *__bidi_indexable ov = mw_xlib_chars_mut(out, out_n);
+    char *__bidi_indexable ov = (char *)mw_xlib_bytes_mut(out, out_n);
     size_t i = 0, j = 0;
     while (sv[i] != 0) {
         unsigned char c = (unsigned char)sv[i];

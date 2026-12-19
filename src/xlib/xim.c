@@ -163,6 +163,29 @@ static char *__null_terminated _Nullable xim_locale_abi(void)
     if (!loc) return mw_abi_cstr("C");
     return loc;
 }
+/* Reads the public XIMPreeditDrawCallbackStruct delivered in an XIM
+ * callback's opaque XPointer call-data slot; this is the required XIM ABI
+ * callback boundary and copies the preedit string into the caller's buffer. */
+bool mw_xim_preedit_text(XPointer call, char *__counted_by(cap) out, size_t cap)
+{
+    if (!call || !out || cap == 0) return false;
+    const char *__null_terminated _Nullable s = NULL;
+    __unsafe {
+        const XIMPreeditDrawCallbackStruct *d =
+            (const XIMPreeditDrawCallbackStruct *)(const void *)call;
+        if (d->text && d->text->string.multi_byte)
+            s = __unsafe_forge_null_terminated(const char *,
+                                               d->text->string.multi_byte);
+    }
+    if (!s) return false;
+    size_t n = strlen(s);
+    if (n >= cap) n = cap - 1;
+    const char *__bidi_indexable sv = __null_terminated_to_indexable(s);
+    for (size_t i = 0; i < n; i++) out[i] = sv[i];
+    out[n] = 0;
+    return true;
+}
+
 /* XSetICValues passes preedit/status text through a public XIMText union;
  * the union has pointer members of different pointee types, so store the
  * selected multi_byte member in this typed boundary. */
@@ -1361,7 +1384,7 @@ static int im_lookup(struct _XIC *ic, XKeyEvent *event, char *_Nullable buffer,
             return len;
         }
         if (len > 0) {
-            char *__bidi_indexable bv = mw_xlib_chars_mut(buffer, (size_t)nbytes);
+            char *__bidi_indexable bv = (char *)mw_xlib_bytes_mut(buffer, (size_t)nbytes);
             const char *__bidi_indexable sv = __null_terminated_to_indexable(s);
             for (int i = 0; i < len; i++) bv[i] = sv[i];
         }
@@ -1429,7 +1452,7 @@ static int im_lookup(struct _XIC *ic, XKeyEvent *event, char *_Nullable buffer,
         return n;
     }
     if (n > 0 && buffer) {
-        char *__bidi_indexable bv = mw_xlib_chars_mut(buffer, (size_t)nbytes);
+        char *__bidi_indexable bv = (char *)mw_xlib_bytes_mut(buffer, (size_t)nbytes);
         for (int i = 0; i < n; i++) bv[i] = tmp[i];
     }
     if (status)
@@ -1532,7 +1555,7 @@ int XwcLookupString(XIC ic, XKeyEvent *event, wchar_t *buffer, int nchars,
         if (status) *status = XLookupNone;
         return 0;
     }
-    char *__bidi_indexable mbv = mw_xlib_chars_mut(mb, (size_t)(n > 0 ? n : 0));
+    char *__bidi_indexable mbv = (char *)mw_xlib_bytes_mut(mb, (size_t)(n > 0 ? n : 0));
     int count = 0;
     for (int i = 0; i < n; count++) {
         uint32_t cp;

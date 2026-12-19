@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdbool.h>
 #include <wchar.h>
 
 #include "harness.h"
@@ -180,9 +181,23 @@ static void check_xmb_fontset(Display *d, Drawable dr, GC gc)
     if (got_w && ngot == 2) {
         wchar_t **__bidi_indexable wv =
             mw_xlib_wcs_list_view(got_w, (size_t)ngot);
-        const wchar_t *__null_terminated g0 = mw_xlib_wcs_cstr(wv[0]);
-        const wchar_t *__null_terminated g1 = mw_xlib_wcs_cstr(wv[1]);
-        CHECK(wcscmp(g0, L"Wide1") == 0 && wcscmp(g1, L"Wide2") == 0);
+        const wchar_t *__bidi_indexable g0 = mw_xlib_wcs_view(wv[0]);
+        const wchar_t *__bidi_indexable g1 = mw_xlib_wcs_view(wv[1]);
+        const wchar_t *__bidi_indexable e0 = mw_xlib_wcs_view(w1);
+        const wchar_t *__bidi_indexable e1 = mw_xlib_wcs_view(w2);
+        bool ok = false;
+        if (g0 && g1 && e0 && e1) {
+            ok = true;
+            for (size_t i = 0; ok; i++) {
+                if (g0[i] != e0[i]) ok = false;
+                if (!g0[i]) break;
+            }
+            for (size_t i = 0; ok; i++) {
+                if (g1[i] != e1[i]) ok = false;
+                if (!g1[i]) break;
+            }
+        }
+        CHECK(ok);
     }
     if (got_w)
         XwcFreeStringList(mw_xlib_wcslist(got_w));

@@ -251,6 +251,23 @@ static void add_touch(struct xibuf *b, int devid, int ntouch)
     xb_u16(b, devid); xb_u8(b, MW_XI_DIRECT_TOUCH); xb_u8(b, ntouch);
 }
 
+/* XIDeviceInfo.classes is the public XInput2 pointer array paired with
+ * num_classes; restore its bounded view at this XInput2 ABI boundary. */
+bool mw_xi2_device_has_class(const XIDeviceInfo *device, int class_type)
+{
+    if (!device || !device->classes || device->num_classes <= 0) return false;
+    XIAnyClassInfo *__single *__bidi_indexable classes = NULL;
+    __unsafe {
+        classes = __unsafe_forge_bidi_indexable(XIAnyClassInfo *__single *,
+            device->classes, (size_t)device->num_classes);
+    }
+    for (int i = 0; i < device->num_classes; i++) {
+        XIAnyClassInfo *ci = classes[i];
+        if (ci && ci->type == class_type) return true;
+    }
+    return false;
+}
+
 static void add_device(struct xibuf *b, int id, int use, int attach,
                        const char *__null_terminated name, int nclasses)
 {

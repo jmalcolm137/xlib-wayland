@@ -82,25 +82,8 @@ static inline wchar_t **__null_terminated mw_xlib_wcslist(wchar_t **p)
 {
     __unsafe { return __unsafe_forge_single(wchar_t **__null_terminated, p); }
 }
-static inline const wchar_t *__null_terminated mw_xlib_wcs_cstr(wchar_t *p)
-{
-    __unsafe {
-        return __unsafe_forge_single(const wchar_t *__null_terminated, p);
-    }
-}
 /* Xlib Xrm/Xmb APIs expose string arrays as raw pointer-to-pointer plus a
  * count; these views bind that established count to the legacy Xlib layout. */
-/* Public Xlib string-list ABI: caller's count pairs a raw pointer list with
- * no Safe C bounds annotation; restore the bounded view only. */
-static inline char *__null_terminated _Nullable *__bidi_indexable
-mw_xlib_cstr_list_view(char *__null_terminated _Nullable *p, size_t n)
-{
-    (void)n;
-    __unsafe {
-        return __unsafe_forge_bidi_indexable(
-            char *__null_terminated _Nullable *, p, n);
-    }
-}
 /* Public Xlib string-list ABI view bounded by the caller's element count. */
 static inline char *__single *__bidi_indexable
 mw_xlib_strlist_view(char **p, size_t n)
@@ -208,13 +191,6 @@ mw_xlib_bytes_mut(void *_Unchecked p, size_t n)
 {
     (void)n;
     __unsafe { return __unsafe_forge_bidi_indexable(unsigned char *, p, n); }
-}
-/* Public Xlib raw char output buffer paired with an external byte count. */
-static inline char *__bidi_indexable
-mw_xlib_chars_mut(void *_Unchecked p, size_t n)
-{
-    (void)n;
-    __unsafe { return __unsafe_forge_bidi_indexable(char *, p, n); }
 }
 
 static inline char *__null_terminated _Nullable

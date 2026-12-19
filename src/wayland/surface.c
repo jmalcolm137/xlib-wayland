@@ -134,8 +134,9 @@ static void buf_free(MwBuf *b)
     if (b->pool)   { wl_shm_pool_destroy(b->pool);   b->pool = NULL; }
     if (b->frame)  { mw_surface_destroy(b->frame);   b->frame = NULL; }
     if (b->fd >= 0) { close(b->fd); b->fd = -1; }
-    if (b->data)   { free(b->data); b->data = NULL; }
-    b->size = 0;
+    free(b->pixels);
+    _Set(b->pixels, b->size, NULL, 0);
+    b->data = NULL;
     b->frame_w = b->frame_h = b->frame_scale = 0;
     b->busy = false;
 }
@@ -146,11 +147,9 @@ static void buf_free(MwBuf *b)
 static int buf_sync(MwBuf *b)
 {
     if (!b || b->fd < 0 || !b->data || b->size == 0) return -1;
-    const unsigned char *__bidi_indexable bytes =
-        mw_xlib_text_bytes(b->data, b->size);
     size_t off = 0;
     while (off < b->size) {
-        ssize_t n = pwrite(b->fd, bytes + off, b->size - off, (off_t)off);
+        ssize_t n = pwrite(b->fd, b->pixels + off, b->size - off, (off_t)off);
         if (n < 0) {
             if (errno == EINTR) continue;
             return -1;
@@ -184,22 +183,27 @@ static int buf_alloc(MwBuf *b, MwToplevel *tl, int idx,
     int fd = memfd_create("motif-wl-shm", MFD_CLOEXEC);
     if (fd < 0) return -1;
     if (ftruncate(fd, (off_t)size) < 0) { close(fd); return -1; }
-    void *__single _Nullable data = calloc(1, size);
-    if (!data) { close(fd); return -1; }
+    _Set(b->pixels, b->size, calloc(1, size), size);
+    if (!b->pixels) { close(fd); return -1; }
     struct wl_shm_pool *__single pool = ((struct wl_shm_pool *__single)(wl_shm_create_pool(dp->wl_shm, fd, (int32_t)size)));
-    if (!pool) { free(data); close(fd); return -1; }
+    if (!pool) {
+        free(b->pixels);
+        _Set(b->pixels, b->size, NULL, 0);
+        close(fd);
+        return -1;
+    }
     struct wl_buffer *__single buf = ((struct wl_buffer *__single)(wl_shm_pool_create_buffer(pool, 0, pw, ph, stride,
                                                       WL_SHM_FORMAT_ARGB8888)));
     if (!buf) {
         wl_shm_pool_destroy(pool);
-        free(data);
+        free(b->pixels);
+        _Set(b->pixels, b->size, NULL, 0);
         close(fd);
         return -1;
     }
     b->buffer = buf;
     b->pool = pool;
-    b->data = data;
-    b->size = size;
+    b->data = b->pixels;
     b->fd = fd;
     b->stride = stride;
     b->frame = NULL;

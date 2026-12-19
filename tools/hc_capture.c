@@ -71,10 +71,9 @@ static int buffer_to_rgba(struct mw_buffer *buf, uint8_t *_Nullable *out, int *o
 		return -1;
 	maplen = (size_t)st.st_size;
 
-	unsigned char *__single base = malloc(maplen);
+	unsigned char *__bidi_indexable base = malloc(maplen);
 	if (!base)
 		return -1;
-	unsigned char *__bidi_indexable basedst = mw_xlib_bytes_mut(base, maplen);
 	size_t got = 0;
 	while (got < maplen) {
 		unsigned char chunk[4096];
@@ -92,7 +91,7 @@ static int buffer_to_rgba(struct mw_buffer *buf, uint8_t *_Nullable *out, int *o
 			break;
 		size_t take = (size_t)n;
 		for (size_t i = 0; i < take; i++)
-			basedst[got + i] = chunk[i];
+			base[got + i] = chunk[i];
 		got += take;
 	}
 	if (got < need) {
@@ -106,7 +105,7 @@ static int buffer_to_rgba(struct mw_buffer *buf, uint8_t *_Nullable *out, int *o
 		return -1;
 	}
 
-	const uint8_t *__bidi_indexable src = mw_xlib_text_bytes(base, maplen);
+	const uint8_t *__bidi_indexable src = base;
 	uint8_t *__bidi_indexable dst =
 		mw_xlib_bytes_mut(rgba, (size_t)w * (size_t)h * 4u);
 	is_argb = (buf->format == WL_SHM_FORMAT_ARGB8888);

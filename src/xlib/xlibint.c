@@ -68,7 +68,7 @@ static char *__bidi_indexable _Nullable outbuf_grow(Display *d,
                     (uintptr_t)bufmax > (uintptr_t)bufptr)
         ? (size_t)((uintptr_t)bufmax - (uintptr_t)bufptr) : 0;
     if (avail >= need && used <= cap) {
-        char *__bidi_indexable view = mw_xlib_chars_mut(buffer, cap);
+        char *__bidi_indexable view = (char *)mw_xlib_bytes_mut(buffer, cap);
         return view + used;
     }
     mw_render_drain(d);
@@ -91,7 +91,7 @@ static char *__bidi_indexable _Nullable outbuf_grow(Display *d,
     char *__bidi_indexable nb = malloc(ncap);
     if (!nb) return NULL;
     if (used) {
-        char *__bidi_indexable old = mw_xlib_chars_mut(buffer, used);
+        char *__bidi_indexable old = (char *)mw_xlib_bytes_mut(buffer, used);
         memcpy(nb, old, used);
     }
     free(buffer);
@@ -178,7 +178,7 @@ _XGetRequest(Display *d, unsigned char type, size_t len)
     /* The caller fills this buffer with the request and _XReply then answers
      * it; remember it so an extension request can be synthesised (xi2.c). */
     mw_xi2_forget_request(d);
-    char *__bidi_indexable view = mw_xlib_chars_mut(req, len);
+    char *__bidi_indexable view = (char *)mw_xlib_bytes_mut(req, len);
     _Set(dp->xi2_req, dp->xi2_req_len, (unsigned char *)view, (int)rlen);
     if (MW_TRACE_RENDER())
         fprintf(stderr, "MW: _XGetRequest type=%d len=%zu\n", type, rlen);
@@ -366,7 +366,7 @@ char *_Nullable _XGetAsyncReply(Display *d, char *replbuf, void *rep, char *buf,
     size_t extra_bytes = extra > 0 ? (size_t)extra * 4 : 0;
     if (extra > 0 && extra_bytes / 4 != (size_t)extra) return replbuf;
     size_t total = 32 + extra_bytes;
-    char *__bidi_indexable out = mw_xlib_chars_mut(replbuf, total);
+    char *__bidi_indexable out = (char *)mw_xlib_bytes_mut(replbuf, total);
     if (rep) {
         const unsigned char *__bidi_indexable rv =
             mw_xlib_text_bytes(rep, 32);

@@ -234,6 +234,30 @@ static void check_xrm(void)
              XrmStringToQuark("perm.quark"));
     out_str("xrm-null-quark", XrmQuarkToString(NULLQUARK));
 
+    /* Quark-list lookup, search lists and search-resource queries. */
+    XrmQuark qnames[8], qclasses[8];
+    XrmStringToQuarkList("prog.background", qnames);
+    XrmStringToQuarkList("Prog.Background", qclasses);
+    XrmRepresentation qtype = NULLQUARK;
+    XrmValue qval;
+    qval.addr = NULL; qval.size = 0;
+    Bool qok = XrmQGetResource(db, qnames, qclasses, &qtype, &qval);
+    printf("xrm-qget=%d,%s,", qok, XrmQuarkToString(qtype));
+    if (qok && qval.addr && qval.size) {
+        for (size_t i = 0; i < qval.size && ((const char *)qval.addr)[i]; i++)
+            putchar(((const char *)qval.addr)[i]);
+    }
+    putchar('\n');
+    XrmHashTable slist[16];
+    memset(slist, 0, sizeof slist);
+    Bool slok = XrmQGetSearchList(db, qnames, qclasses, slist, 16);
+    qtype = NULLQUARK;
+    qval.addr = NULL; qval.size = 0;
+    Bool srok = slok && XrmQGetSearchResource(slist, qnames[0], qclasses[0],
+                                              &qtype, &qval);
+    printf("xrm-qsearch=%d,%d,%s\n", slok, srok,
+           qtype ? XrmQuarkToString(qtype) : "(null)");
+
     /* File database loading (including %include-free comment/continuation
      * parsing) uses the same parser entry point as the string database. */
     char tmpl[] = "/tmp/mw-diff-xrm-XXXXXX";

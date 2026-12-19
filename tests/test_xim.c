@@ -14,6 +14,7 @@
  */
 #include "mw_safe.h"
 #include "mw_event.h"
+#include "internal.h"
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 
@@ -46,8 +47,12 @@ static void preedit_done(XIM im, XPointer cd, XPointer call)
 static void preedit_draw(XIM im, XPointer cd, XPointer call)
 {
 
-    (void)im; (void)cd; (void)call;
-    printf("XIM:PREEDIT-DRAW\n");
+    (void)im; (void)cd;
+    char text[256];
+    if (call && mw_xim_preedit_text(call, text, sizeof text) && text[0])
+        printf("XIM:PREEDIT-DRAW %s\n", text);
+    else
+        printf("XIM:PREEDIT-DRAW -\n");
     fflush(stdout);
     got_draw = 1;
 }

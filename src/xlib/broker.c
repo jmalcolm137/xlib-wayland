@@ -282,7 +282,7 @@ void mw_broker_init(Display *d)
         size_t tlen = pos - tstart;
         char *__single _Nullable dup = malloc(tlen + 1);
         if (!dup) break;
-        char *__bidi_indexable dupv = mw_xlib_chars_mut(dup, tlen + 1);
+        char *__bidi_indexable dupv = (char *)mw_xlib_bytes_mut(dup, tlen + 1);
         for (size_t i = 0; i < tlen; i++) dupv[i] = envs[tstart + i];
         dupv[tlen] = 0;
         char *__null_terminated _Nullable dupt = mw_xlib_cstr(dup);

@@ -54,7 +54,7 @@ int main(void)
                                 (size_t)img->bytes_per_line * img->height,
                                 IPC_CREAT | 0600);
             info.shmaddr = info.shmid >= 0
-                ? mw_xlib_chars_mut(shmat(info.shmid, NULL, 0),
+                ? (char *)mw_xlib_bytes_mut(shmat(info.shmid, NULL, 0),
                     (size_t)img->bytes_per_line * (size_t)img->height)
                 : NULL;
             if (info.shmaddr && (uintptr_t)info.shmaddr != (uintptr_t)-1) {

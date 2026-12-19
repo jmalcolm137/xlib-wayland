@@ -512,6 +512,7 @@ typedef struct MwBuf {
     struct wl_buffer   *_Unchecked _Nullable buffer;
     struct wl_shm_pool *_Unchecked _Nullable pool;
     void               *_Unchecked _Nullable data;
+    unsigned char      *__sized_by(size) _Nullable pixels;
     size_t              size;
     int                 fd;       /* shm memfd kept open for pwrite sync, -1 */
     int                 stride;
@@ -1341,7 +1342,10 @@ void      mw_flush_damage(Display *d);
  * deferred -- the client blocking (or XSync) flushes unconditionally. */
 void      mw_flush_damage_deferred(Display *d);
 
+bool        mw_xim_preedit_text(XPointer call, char *__counted_by(cap) out,
+                                size_t cap);
 /* xi2.c — minimal XInput2 reply surface for libXi clients. */
+bool        mw_xi2_device_has_class(const XIDeviceInfo *device, int class_type);
 int         mw_xi2_reply(Display *d, void *__sized_by(32) repbuf);
 int        mw_xi2_read(Display *d, char *__sized_by_or_null(size) data, size_t size);
 void       mw_xi2_forget_request(Display *d);

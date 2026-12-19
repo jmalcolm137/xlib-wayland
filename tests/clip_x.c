@@ -139,7 +139,7 @@ static int serve_incr(Display *d, Window w, long total)
     Atom targets = XInternAtom(d, "TARGETS", False);
     char *__single _Nullable data = malloc((size_t)total);
     if (!data) return 1;
-    char *__bidi_indexable dv = mw_xlib_chars_mut(data, (size_t)total);
+    char *__bidi_indexable dv = (char *)mw_xlib_bytes_mut(data, (size_t)total);
     for (long i = 0; i < total; i++)
         dv[(size_t)i] = (char)('a' + i % 26);
     Window req = None;

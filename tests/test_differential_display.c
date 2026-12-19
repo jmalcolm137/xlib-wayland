@@ -40,6 +40,10 @@ static void print_win_attrs(Display *d, Window w, const char *tag)
            a.x, a.y, a.width, a.height, a.border_width,
            a.map_state, a.override_redirect, a.class,
            a.your_event_mask);
+    printf("%s.attrs2=%d,%d,%d,%d,%lu,%d,%ld,%d,%d\n", tag, ok,
+           a.bit_gravity, a.win_gravity, a.backing_store, a.backing_planes,
+           a.save_under, a.do_not_propagate_mask,
+           a.colormap != None, a.visual != NULL);
 }
 
 static void print_geom(Display *d, Window w, const char *tag)
@@ -109,6 +113,9 @@ static void check_display(Display *d)
                      &(XWindowChanges){ .x = 9, .y = 10, .width = 35, .height = 24, .border_width = 1 });
     XSync(d, False);
     print_geom(d, c1, "c1.configured");
+    XSetWindowBorderWidth(d, c1, 4);
+    XSync(d, False);
+    print_geom(d, c1, "c1.border4");
 
     XMoveWindow(d, c2, 12, 13);
     XResizeWindow(d, c2, 44, 33);
@@ -158,6 +165,26 @@ static void check_display(Display *d)
            created_atom != None, found_atom == created_atom);
     Atom sel_none = XInternAtom(d, "MW_DIFF_SEL_NONE", False);
     printf("selection.none-owner=%d\n", XGetSelectionOwner(d, sel_none) == None);
+
+    /* Batch atom interning and name lookup. */
+    char *batch_names_in[3] = {
+        (char *)"MW_DIFF_BATCH_A", (char *)"MW_DIFF_BATCH_B",
+        (char *)"MW_DIFF_BATCH_C"
+    };
+    Atom batch_atoms[3] = { None, None, None };
+    Status batch_ok = XInternAtoms(d, batch_names_in, 3, False, batch_atoms);
+    char *batch_names_out[3] = { NULL, NULL, NULL };
+    Status names_ok = XGetAtomNames(d, batch_atoms, 3, batch_names_out);
+    printf("atom.batch=%d,%d,%d,%d,%d", batch_ok, names_ok,
+           batch_atoms[0] != None && batch_atoms[1] != None &&
+           batch_atoms[2] != None,
+           batch_atoms[0] != batch_atoms[1],
+           batch_atoms[1] != batch_atoms[2]);
+    for (int bi = 0; bi < 3; bi++) {
+        printf(",%s", batch_names_out[bi] ? batch_names_out[bi] : "(null)");
+        if (batch_names_out[bi]) XFree(batch_names_out[bi]);
+    }
+    putchar('\n');
 
     const unsigned char data1[] = "value-one";
     XChangeProperty(d, top, a1, XA_STRING, 8, PropModeReplace, data1, 9);
@@ -445,11 +472,26 @@ static void check_display(Display *d)
     int ac2 = XAllocColor(d, DefaultColormap(d, s), &alloc2);
     printf("colour.alloc=%d,%d,%d\n", ac1, ac2,
            alloc1.pixel != alloc2.pixel);
+    XColor queried = alloc1;
+    int qok = XQueryColor(d, DefaultColormap(d, s), &queried);
+    printf("colour.query=%d,%u,%u,%u,%d\n", qok, queried.red,
+           queried.green, queried.blue, queried.flags);
 
     Pixmap pm = XCreatePixmap(d, top, 40, 30, DefaultDepth(d, s));
+    print_geom(d, pm, "pixmap");
     GC gc = XCreateGC(d, pm, 0, NULL);
     XSetForeground(d, gc, alloc1.pixel);
+    XSetBackground(d, gc, 0x123456UL);
+    XSetLineAttributes(d, gc, 3, LineSolid, CapButt, JoinMiter);
+    XSetFunction(d, gc, GXxor);
+    XGCValues gcv;
+    memset(&gcv, 0, sizeof gcv);
+    int gcvok = XGetGCValues(d, gc, GCForeground | GCBackground | GCLineWidth |
+                             GCFunction, &gcv);
+    printf("gc.values=%d,%lu,%lu,%d,%d\n", gcvok, gcv.foreground,
+           gcv.background, gcv.line_width, gcv.function);
     XFillRectangle(d, pm, gc, 0, 0, 40, 30);
+    XSetFunction(d, gc, GXcopy);
     XSetForeground(d, gc, alloc2.pixel);
     XFillRectangle(d, pm, gc, 5, 6, 10, 8);
     XSync(d, False);
@@ -496,12 +538,123 @@ static void check_display(Display *d)
     XGetErrorDatabaseText(d, "NoSuch", "x", "DEF", db, sizeof db);
     out_str("errdb.nosuch", db);
 
+    /* UTF-8 text list/property round trip. */
+    char *utf8_list[2] = { (char *)"hello \xc3\xa9", (char *)"world" };
+    XTextProperty utp;
+    memset(&utp, 0, sizeof utp);
+    Status uok = Xutf8TextListToTextProperty(d, utf8_list, 2,
+                                             XUTF8StringStyle, &utp);
+    const char *uenc = utp.encoding != None ? XGetAtomName(d, utp.encoding) : NULL;
+    printf("utf8.tp=%d,%d,%d,%lu,%s\n", uok, utp.format != 0, utp.encoding != None,
+           (unsigned long)utp.nitems, uenc ? uenc : "(null)");
+    if (uenc) XFree((char *)uenc);
+    char **uback = NULL;
+    int nuback = 0;
+    Status ub = uok ? Xutf8TextPropertyToTextList(d, &utp, &uback, &nuback) : -1;
+    printf("utf8.back=%d,%d", ub, nuback);
+    for (int i = 0; i < nuback; i++) {
+        printf(",%s", uback[i] ? uback[i] : "(null)");
+    }
+    putchar('\n');
+    if (uback) XFreeStringList(uback);
+    if (utp.value) XFree(utp.value);
+
+    /* Combined XSetWMProperties write and legacy readbacks. */
+    char *wn_s[] = { (char *)"PropsTitle" };
+    char *wi_s[] = { (char *)"PropsIcon" };
+    XTextProperty wn_tp, wi_tp;
+    memset(&wn_tp, 0, sizeof wn_tp);
+    memset(&wi_tp, 0, sizeof wi_tp);
+    XStringListToTextProperty(wn_s, 1, &wn_tp);
+    XStringListToTextProperty(wi_s, 1, &wi_tp);
+    XClassHint pch = { (char *)"propres", (char *)"PropClass" };
+    XSizeHints psh;
+    memset(&psh, 0, sizeof psh);
+    psh.flags = PPosition | PSize;
+    psh.x = 21; psh.y = 22; psh.width = 300; psh.height = 200;
+    XWMHints pwh;
+    memset(&pwh, 0, sizeof pwh);
+    pwh.flags = InputHint | WindowGroupHint;
+    pwh.input = False;
+    pwh.window_group = top;
+    char *pargv[] = { (char *)"prog", (char *)"-x", (char *)"y" };
+    XSetWMProperties(d, top, &wn_tp, &wi_tp, pargv, 3, &psh, &pwh, &pch);
+    XSync(d, False);
+    if (wn_tp.value) XFree(wn_tp.value);
+    if (wi_tp.value) XFree(wi_tp.value);
+    XTextProperty gwn, gwi;
+    memset(&gwn, 0, sizeof gwn);
+    memset(&gwi, 0, sizeof gwi);
+    int gwnok = XGetWMName(d, top, &gwn);
+    int gwiok = XGetWMIconName(d, top, &gwi);
+    printf("wm.props.names=%d,%d,%lu,", gwnok, gwiok, (unsigned long)gwn.nitems);
+    if (gwnok && gwn.value)
+        for (unsigned long i = 0; i < gwn.nitems; i++) putchar(gwn.value[i]);
+    printf(",%.*s\n", (int)gwi.nitems, gwi.value ? (char *)gwi.value : "");
+    if (gwn.value) XFree(gwn.value);
+    if (gwi.value) XFree(gwi.value);
+    char **pback = NULL; int pnback = 0;
+    int pcok = XGetCommand(d, top, &pback, &pnback);
+    printf("wm.props.command=%d,%d", pcok, pnback);
+    for (int i = 0; i < pnback; i++) printf(",%s", pback[i] ? pback[i] : "(null)");
+    putchar('\n');
+    if (pback) XFreeStringList(pback);
+    XClassHint pchg = { NULL, NULL };
+    int pchok = XGetClassHint(d, top, &pchg);
+    printf("wm.props.class=%d,%s,%s\n", pchok,
+           pchg.res_name ? pchg.res_name : "(null)",
+           pchg.res_class ? pchg.res_class : "(null)");
+    if (pchg.res_name) XFree(pchg.res_name);
+    if (pchg.res_class) XFree(pchg.res_class);
+    XSizeHints pshg; memset(&pshg, 0, sizeof pshg);
+    long psupplied = 0;
+    int pshok = XGetWMNormalHints(d, top, &pshg, &psupplied);
+    printf("wm.props.hints=%d,%ld,%d,%d,%d\n", pshok, psupplied,
+           pshg.x, pshg.y, pshg.width);
+    XWMHints *pwhg = XGetWMHints(d, top);
+    printf("wm.props.wmhints=%d,%d,%d,%d\n", pwhg != NULL,
+           pwhg ? (pwhg->flags & InputHint) != 0 : -1,
+           pwhg ? pwhg->input != 0 : -1,
+           pwhg ? pwhg->window_group == top : -1);
+    if (pwhg) XFree(pwhg);
+
     /* Reparenting updates both window trees and translation. */
     XReparentWindow(d, c3, c2, 2, 3);
     XSync(d, False);
     print_geom(d, c3, "c3.reparented");
     query_children(d, c2, "children.c2-reparent");
     query_children(d, top, "children.top-reparent");
+
+    /* Synthetic ClientMessage delivery to the window creator. */
+    Atom cm_atom = XInternAtom(d, "MW_DIFF_CLIENT_MESSAGE", False);
+    XEvent sent;
+    memset(&sent, 0, sizeof sent);
+    sent.xclient.type = ClientMessage;
+    sent.xclient.display = d;
+    sent.xclient.window = top;
+    sent.xclient.message_type = cm_atom;
+    sent.xclient.format = 32;
+    sent.xclient.data.l[0] = 0x1234;
+    sent.xclient.data.l[1] = 42;
+    int send_ok = XSendEvent(d, top, False, NoEventMask, &sent);
+    XSync(d, False);
+    int got_cm = 0;
+    long cm_l0 = -1, cm_l1 = -1;
+    for (int tries = 0; tries < 100; tries++) {
+        while (XPending(d)) {
+            XEvent ev;
+            XNextEvent(d, &ev);
+            if (ev.type == ClientMessage && ev.xclient.message_type == cm_atom) {
+                got_cm = 1;
+                cm_l0 = ev.xclient.data.l[0];
+                cm_l1 = ev.xclient.data.l[1];
+            }
+        }
+        if (got_cm) break;
+        XSync(d, False);
+    }
+    printf("event.clientmessage=%d,%d,%ld,%ld\n", send_ok, got_cm,
+           cm_l0, cm_l1);
 
     /* Error codes for bad window operations. */
     XSetErrorHandler(error_handler);

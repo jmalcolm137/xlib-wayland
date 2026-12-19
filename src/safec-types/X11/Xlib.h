@@ -49,6 +49,9 @@ Status XGetCommand(Display *dpy, Window w,
 void XFreeStringList(char **__null_terminated _Nullable list);
 int XFreeFontPath(char **__null_terminated list);
 int XSync(Display *dpy, Bool discard);
+unsigned long XBlackPixel(Display *dpy, int screen);
+unsigned long XWhitePixel(Display *dpy, int screen);
+int XClearWindow(Display *dpy, Window w);
 int XFreeExtensionList(char **__null_terminated _Nullable list);
 int XChangeProperty(Display *dpy, Window w, Atom property, Atom type,
                     int format, int mode, const unsigned char *data,

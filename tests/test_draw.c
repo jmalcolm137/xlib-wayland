@@ -137,7 +137,7 @@ int main(int argc, const char *__null_terminated _Static const *__counted_by(arg
                 KeySym ks;
                 int n = XLookupString(ke, buf, sizeof buf, &ks, NULL);
                 printf("KeyPress keysym=0x%lx str=", ks);
-                char *__bidi_indexable bv = mw_xlib_chars_mut(buf, (size_t)n);
+                char *__bidi_indexable bv = (char *)mw_xlib_bytes_mut(buf, (size_t)n);
                 for (int i = 0; i < n; i++) putchar(bv[i]);
                 putchar('\n');
                 break;

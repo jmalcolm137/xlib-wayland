@@ -274,6 +274,7 @@ MwWindow *_Nullable mw_create_window(Display *d, Window parent, int x, int y, in
     win->bit_gravity = ForgetGravity;
     win->win_gravity = NorthWestGravity;
     win->backing_store = NotUseful;
+    win->backing_planes = 0xffffffffUL;   /* Xorg default: 32-bit AllPlanes */
     win->event_mask = 0;
 
     if (attr) {

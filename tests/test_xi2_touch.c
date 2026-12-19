@@ -7,6 +7,7 @@
  */
 #include "mw_safe.h"
 #include "mw_event.h"
+#include "internal.h"
 #include <X11/Xlib.h>
 #include <X11/extensions/XInput2.h>
 
@@ -31,8 +32,14 @@ int main(void)
     /* The touch device comes from the Wayland seat's touch capability. */
     int ndev = 0;
     XIDeviceInfo *devs = XIQueryDevice(d, XIAllDevices, &ndev);
-    (void)devs;
     int touchdev = 0;
+    if (devs && ndev > 0) {
+        for (int i = 0; i < ndev; i++) {
+            if (mw_xi2_device_has_class(&devs[i], XITouchClass))
+                touchdev = devs[i].deviceid;
+        }
+    }
+    printf("XI2:devices=%d touchdevice=%d\n", ndev, touchdev);
 
     Window w = XCreateSimpleWindow(d, XDefaultRootWindow(d), 0, 0, 64, 64, 0, 0, 0);
     XSelectInput(d, w, ExposureMask);
@@ -67,7 +74,6 @@ int main(void)
             if (de->evtype == XI_TouchBegin) begin = 1;
             else if (de->evtype == XI_TouchUpdate) update = 1;
             else if (de->evtype == XI_TouchEnd) end = 1;
-            if (de->deviceid > 0) touchdev = de->deviceid;
             printf("XI2:event evtype=%d device=%d source=%d id=%d x=%.0f y=%.0f\n",
                    de->evtype, de->deviceid, de->sourceid, de->detail,
                    de->event_x, de->event_y);
@@ -76,7 +82,6 @@ int main(void)
         if (!(begin && update && end)) usleep(10000);
     }
 
-    printf("XI2:devices=%d touchdevice=%d\n", ndev, touchdev);
     printf("XI2:RESULT begin=%d update=%d end=%d\n", begin, update, end);
     return (touchdev && begin && update && end) ? 0 : 1;
 }

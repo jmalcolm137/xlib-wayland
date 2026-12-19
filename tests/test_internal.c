@@ -1667,7 +1667,7 @@ static void *_Nullable thread_stress_fn(void *arg)
         snprintf(qname, sizeof qname, "mw_mt_quark_%d_%d", a->id, i % 16);
         char *__single _Nullable qcopy = malloc(64);
         if (!qcopy) { ok = 0; continue; }
-        char *__bidi_indexable qv = mw_xlib_chars_mut(qcopy, 64);
+        char *__bidi_indexable qv = (char *)mw_xlib_bytes_mut(qcopy, 64);
         size_t qlen = 0;
         while (qname[qlen]) {
             qv[qlen] = qname[qlen];

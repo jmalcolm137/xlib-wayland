@@ -310,10 +310,10 @@ if get_option('tests')
 
   # XIM bridge: an input context that receives a scripted preedit and commit
   # from the headless compositor's text-input server (tests/test_xim.c).
-  executable('test_xim', 'tests/test_xim.c',
+  executable('test_xim', 'tests/test_xim.c', client_proto_headers,
     include_directories: inc,
-    dependencies: [wl_dep],
-    link_with: libx11,
+    dependencies: libx11_deps,
+    objects: libx11.extract_all_objects(recursive: true),
     install: false)
 
   # X11 behavioral conformance suites (Region, Context, Xrm, ICCCM, Color, Compat).
@@ -412,10 +412,10 @@ if get_option('tests')
     install: false)
 
   # XInput2 touch: device classes from the Wayland seat, XI_Touch* events.
-  executable('test_xi2_touch', 'tests/test_xi2_touch.c',
+  executable('test_xi2_touch', 'tests/test_xi2_touch.c', client_proto_headers,
     include_directories: inc,
-    dependencies: [wl_dep, xi_dep],
-    link_with: [libx11],
+    dependencies: libx11_deps + [xi_dep],
+    objects: libx11.extract_all_objects(recursive: true),
     install: false)
 
   # X11 session protocol: WM_SAVE_YOURSELF / WM_DELETE_WINDOW relayed.

@@ -62,7 +62,7 @@ static bool hc_next_token(const char *__null_terminated line _Noescape,
 	}
 	size_t len = p - start;
 	if (len >= cap) len = cap - 1;
-	char *__bidi_indexable outv = mw_xlib_chars_mut(out, cap);
+	char *__bidi_indexable outv = (char *)mw_xlib_bytes_mut(out, cap);
 	for (size_t i = 0; i < len; i++) outv[i] = l[start + i];
 	outv[len] = 0;
 	*cursor = (p < n) ? p + 1 : p;
