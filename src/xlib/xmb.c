@@ -386,14 +386,10 @@ int XwcTextPropertyToTextList(Display *d, _Xconst XTextProperty *tp,
         int j = 0;
         while (off < k) {
             if (utf8) {
-                const unsigned char *__single p =
-                    MW_FORGE_PTR(const unsigned char *,
-                                 (uintptr_t)tp->value + off);
-                const unsigned char *__single end =
-                    MW_FORGE_PTR(const unsigned char *,
-                                 (uintptr_t)tp->value + k);
+                const unsigned char *__bidi_indexable p = &val[off];
+                const unsigned char *__bidi_indexable end = &val[k];
                 uint32_t cp = mw_utf8_next(&p, end);
-                size_t next = (size_t)((uintptr_t)p - (uintptr_t)tp->value);
+                size_t next = (size_t)(p - val);
                 if (next <= off) next = off + 1;
                 w[j++] = (wchar_t)cp;
                 off = next;
@@ -494,22 +490,20 @@ static bool locale_is_utf8(void)
  }
 
 /* Decode one character at byte offset *off in base[0..limit). */
-static unsigned int text_next_at(const unsigned char *__single base,
+static unsigned int text_next_at(const unsigned char *__bidi_indexable base,
                                  size_t limit, size_t *off, bool utf8)
 {
     if (*off >= limit) return 0;
     if (utf8) {
-        const unsigned char *__single p =
-            MW_FORGE_PTR(const unsigned char *, (uintptr_t)base + *off);
-        const unsigned char *__single e =
-            MW_FORGE_PTR(const unsigned char *, (uintptr_t)base + limit);
+        const unsigned char *__bidi_indexable p = &base[*off];
+        const unsigned char *__bidi_indexable e = &base[limit];
         uint32_t cp = mw_utf8_next(&p, e);
-        size_t next = (size_t)((uintptr_t)p - (uintptr_t)base);
+        size_t next = (size_t)(p - base);
         if (next <= *off) next = *off + 1;
         *off = next;
         return cp;
     }
-    unsigned char c = *MW_AT(const unsigned char, base, *off);
+    unsigned char c = base[*off];
     (*off)++;
     return c;
 }
@@ -527,8 +521,8 @@ static int text_list_to_property(
         const char *__null_terminated p = si ? si : "";
         size_t len = strlen(p);
         total += len * 4 + 1;
-        const unsigned char *__single base =
-            MW_FORGE_PTR(const unsigned char *, p);
+        const unsigned char *__bidi_indexable base =
+            (const unsigned char *)__null_terminated_to_indexable(p);
         size_t off = 0;
         while (off < len)
             if (text_next_at(base, len, &off, utf8_in) > 0xFF)
@@ -562,8 +556,8 @@ static int text_list_to_property(
         char *__null_terminated _Nullable si = list[i];
         const char *__null_terminated p = si ? si : "";
         size_t len = strlen(p);
-        const unsigned char *__single base =
-            MW_FORGE_PTR(const unsigned char *, p);
+        const unsigned char *__bidi_indexable base =
+            (const unsigned char *)__null_terminated_to_indexable(p);
         size_t off = 0;
         while (off < len) {
             unsigned int c = text_next_at(base, len, &off, utf8_in);

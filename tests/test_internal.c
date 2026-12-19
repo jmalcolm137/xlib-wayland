@@ -1490,16 +1490,16 @@ static void check_phase4_consolidation(Display *d, Window root)
 {
     /* Shared UTF-8 helpers (utf8.h). */
     unsigned char ub[16];
+    unsigned char *__bidi_indexable ubp = ub;
     size_t n = 0;
-    n += mw_utf8_put(MW_AT(unsigned char, ub, n), 'A');
-    n += mw_utf8_put(MW_AT(unsigned char, ub, n), 0x00E9u);    /* é */
-    n += mw_utf8_put(MW_AT(unsigned char, ub, n), 0x20ACu);    /* € */
-    n += mw_utf8_put(MW_AT(unsigned char, ub, n), 0x1F600u);   /* 😀 */
-    n += mw_utf8_put(MW_AT(unsigned char, ub, n), 0xD800u);    /* surrogate -> U+FFFD */
+    n += mw_utf8_put(ubp + n, 'A');
+    n += mw_utf8_put(ubp + n, 0x00E9u);    /* é */
+    n += mw_utf8_put(ubp + n, 0x20ACu);    /* € */
+    n += mw_utf8_put(ubp + n, 0x1F600u);   /* 😀 */
+    n += mw_utf8_put(ubp + n, 0xD800u);    /* surrogate -> U+FFFD */
     CHECK(n == 1 + 2 + 3 + 4 + 3);
-    const unsigned char *__single p = MW_AT(const unsigned char, ub, 0);
-    const unsigned char *end = MW_FORGE_PTR(const unsigned char *,
-                                             (uintptr_t)ub + n);
+    const unsigned char *__bidi_indexable p = ubp;
+    const unsigned char *__bidi_indexable end = ubp + n;
     CHECK(mw_utf8_next(&p, end) == 'A');
     CHECK(mw_utf8_next(&p, end) == 0x00E9u);
     CHECK(mw_utf8_next(&p, end) == 0x20ACu);
@@ -1830,23 +1830,22 @@ static void check_hardening_coverage(Display *d, Window root)
     /* 5. UTF-8 helper: valid multibyte + overlong rejection. */
     {
         const unsigned char e_acute[] = { 0xc3, 0xa9 };
-        const unsigned char *__single p = MW_AT(const unsigned char, e_acute, 0);
-        const unsigned char *end = MW_FORGE_PTR(const unsigned char *,
-                                                 (uintptr_t)e_acute + 2);
+        const unsigned char *__bidi_indexable p = e_acute;
+        const unsigned char *__bidi_indexable end = e_acute + 2;
         CHECK(mw_utf8_next(&p, end) == 0xe9 && p == end);
         const unsigned char euro[] = { 0xe2, 0x82, 0xac };
-        p = MW_AT(const unsigned char, euro, 0);
-        end = MW_FORGE_PTR(const unsigned char *, (uintptr_t)euro + 3);
+        p = euro;
+        end = euro + 3;
         CHECK(mw_utf8_next(&p, end) == 0x20ac && p == end);
         const unsigned char overlong2[] = { 0xc0, 0x80 };
         CHECK(mw_utf8_seq_len(overlong2, 2) == 0);
-        p = MW_AT(const unsigned char, overlong2, 0);
-        end = MW_FORGE_PTR(const unsigned char *, (uintptr_t)overlong2 + 2);
+        p = overlong2;
+        end = overlong2 + 2;
         CHECK(mw_utf8_next(&p, end) == 0xFFFDu);
         const unsigned char overlong3[] = { 0xe0, 0x80, 0x80 };
         CHECK(mw_utf8_seq_len(overlong3, 3) == 0);
-        p = MW_AT(const unsigned char, overlong3, 0);
-        end = MW_FORGE_PTR(const unsigned char *, (uintptr_t)overlong3 + 3);
+        p = overlong3;
+        end = overlong3 + 3;
         CHECK(mw_utf8_next(&p, end) == 0xFFFDu);
     }
 
