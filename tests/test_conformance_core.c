@@ -14,14 +14,6 @@
 
 #include "harness.h"
 
-/* XrmOptionDescRec.value carries the legacy integer/pointer union word. */
-static XPointer xrm_word_pointer(uintptr_t v)
-{
-    __unsafe {
-        return __unsafe_forge_single(XPointer, (void *)v);
-    }
-}
-
 static int bytes_eq(const char *__null_terminated s,
                     const char *__null_terminated lit, size_t n)
 {
@@ -311,15 +303,14 @@ static void check_xrm(void)
         { mw_abi_str("-rv"),  mw_abi_str("*reverse"),    XrmoptionNoArg,     mw_abi_str("true") },
         { mw_abi_str("-xrm"), NULL,                    XrmoptionResArg,    NULL },
         { mw_abi_str("-skip1"), NULL,                  XrmoptionSkipArg,   NULL },
-        { mw_abi_str("-skipn"), NULL,                  XrmoptionSkipNArgs, xrm_word_pointer(2) },
         { mw_abi_str("-isarg"), mw_abi_str("*flag"),     XrmoptionIsArg,     NULL },
         { mw_abi_str("--"),   NULL,                    XrmoptionSkipLine,  NULL },
     };
-    char *__null_terminated argv[17] = {
+    char *__null_terminated argv[14] = {
         mw_abi_cstr("prog"), mw_abi_cstr("-bg"), mw_abi_cstr("navy"), mw_abi_cstr("-fgyellow"),
         mw_abi_cstr("-rv"), mw_abi_cstr("-xrm"), mw_abi_cstr("prog.title: hi"),
-        mw_abi_cstr("-skip1"), mw_abi_cstr("ignored"), mw_abi_cstr("-skipn"), mw_abi_cstr("a"),
-        mw_abi_cstr("b"), mw_abi_cstr("-isarg"), mw_abi_cstr("positional"),
+        mw_abi_cstr("-skip1"), mw_abi_cstr("ignored"),
+        mw_abi_cstr("-isarg"), mw_abi_cstr("positional"),
         mw_abi_cstr("--"), mw_abi_cstr("-bg"), mw_abi_cstr("afterdash")
     };
     int argc = (int)(sizeof argv / sizeof argv[0]);

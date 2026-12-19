@@ -107,7 +107,7 @@ XkbDescPtr _Nullable XkbGetKeyboardByName(Display *dpy, unsigned int deviceSpec,
 
 /* Public XKB map structs carry plain arrays with separate size/count fields;
  * restore bounded typed views at this XKB ABI boundary for indexed walks. */
-static XkbKeyTypeRec *__bidi_indexable
+XkbKeyTypeRec *__bidi_indexable
 xkb_types_view(XkbKeyTypeRec *types, size_t n)
 {
     (void)n;

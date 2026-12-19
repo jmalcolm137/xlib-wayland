@@ -10,7 +10,3 @@
    2 src/xlib/xkb.c
    1 src/xlib/xlibint.c
    2 src/xlib/xtcompat.c
-   1 tests/test_conformance_core.c
-   2 tests/test_security.c
-   1 tests/test_xi2_touch.c
-   2 tests/test_xim.c

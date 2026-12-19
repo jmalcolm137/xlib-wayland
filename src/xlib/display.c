@@ -823,12 +823,62 @@ int (*XSetIOErrorHandler(int (*handler)(Display *)))(Display *)
     return old;
  }
 
+/* XErrorDB is the resource file libX11 consults for XGetErrorText and
+ * XGetErrorDatabaseText; load it once on demand. */
+static pthread_once_t mw_err_db_once = PTHREAD_ONCE_INIT;
+static XrmDatabase _Nullable mw_err_db;
+static void mw_load_error_db(void)
+{
+    mw_err_db = XrmGetFileDatabase("/usr/share/X11/XErrorDB");
+}
+
+static int mw_error_db_lookup(const char *__null_terminated _Nullable name _Noescape,
+                              const char *__null_terminated _Nullable msg _Noescape,
+                              const char *__null_terminated _Nullable def _Noescape,
+                              char *__counted_by_or_null(len) _Nullable buf,
+                              int len)
+{
+    if (!buf || len <= 0) return 0;
+    const char *defv = def ? def : "";
+    if (name && msg) {
+        char key[512];
+        int kn = snprintf(key, sizeof key, "%s.%s", name, msg);
+        if (kn > 0 && (size_t)kn < sizeof key) {
+            pthread_once(&mw_err_db_once, mw_load_error_db);
+            XrmDatabase db = mw_err_db;
+            if (db) {
+                char *__single _Nullable type = NULL;
+                XrmValue val;
+                val.addr = NULL;
+                val.size = 0;
+                if (XrmGetResource(db, key, key, &type, &val) &&
+                    val.addr && val.size) {
+                    const unsigned char *__bidi_indexable v =
+                        mw_xlib_text_bytes(val.addr, val.size);
+                    size_t take = val.size;
+                    if (take >= (size_t)len) take = (size_t)len - 1;
+                    for (size_t i = 0; i < take; i++) buf[i] = (char)v[i];
+                    buf[take] = 0;
+                    return 0;
+                }
+            }
+        }
+    }
+    snprintf(buf, (size_t)len, "%s", defv);
+    return 0;
+}
+
 int XGetErrorText(Display *d, int code, char *_Nullable buffer, int length)
 {
     (void)d;
     if (!buffer || length <= 0) return 0;
-    snprintf(buffer, (size_t)length, "X error %d", code);
-    return 0;
+    char codebuf[32];
+    snprintf(codebuf, sizeof codebuf, "%d", code);
+    if (code == 0) {
+        snprintf(buffer, (size_t)length, "%s", codebuf);
+        return 0;
+    }
+    return mw_error_db_lookup("XProtoError", codebuf, codebuf, buffer, length);
  }
 
 int XGetErrorDatabaseText(Display *d, _Xconst char *__null_terminated _Nullable name,
@@ -836,12 +886,9 @@ int XGetErrorDatabaseText(Display *d, _Xconst char *__null_terminated _Nullable 
                           _Xconst char *__null_terminated _Nullable def,
                           char *__counted_by_or_null(len) _Nullable buf, int len)
 {
-    (void)d; (void)name; (void)msg;
-    if (!buf || len <= 0) return 0;
-    snprintf(buf, (size_t)len, "%s", def ? def : "");
-    return 0;
+    (void)d;
+    return mw_error_db_lookup(name, msg, def, buf, len);
  }
-
 char *XResourceManagerString(Display *d)
 {  return MWD(d)->xdefaults;  }
 char *XScreenResourceString(Screen *screen)

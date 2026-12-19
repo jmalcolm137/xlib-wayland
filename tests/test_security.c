@@ -28,26 +28,6 @@
 #include <unistd.h>
 
 #include "harness.h"
-/* XKB map structs carry raw public arrays; these typed views restore bounds
- * for the regression tests. */
-static struct _XkbKeyType *__bidi_indexable
-xkb_key_type_at(struct _XkbKeyType *types, int n)
-{
-    (void)n;
-    __unsafe {
-        return __unsafe_forge_bidi_indexable(struct _XkbKeyType *, types,
-                                             (size_t)n);
-    }
-}
-static struct _XkbKeyNameRec *__bidi_indexable
-xkb_key_name_at(struct _XkbKeyNameRec *keys, int n)
-{
-    (void)n;
-    __unsafe {
-        return __unsafe_forge_bidi_indexable(struct _XkbKeyNameRec *, keys,
-                                             (size_t)n);
-    }
-}
 char *__sized_by_or_null(len) _Nullable
 _XGetRequest(Display *d, unsigned char type, size_t len);
 
@@ -412,9 +392,9 @@ static void check_xkb_alloc(Display *d)
     CHECK(XkbAllocClientMap(xkb, XkbKeyTypesMask, 8) == Success);
     CHECK(xkb->map && xkb->map->size_types >= 8);
     if (xkb->map && xkb->map->size_types >= 8) {
-        struct _XkbKeyType *__bidi_indexable types =
-            xkb_key_type_at(xkb->map->types, xkb->map->size_types);
-        struct _XkbKeyType *kt = &types[7];
+        XkbKeyTypeRec *__bidi_indexable types =
+            xkb_types_view(xkb->map->types, xkb->map->size_types);
+        XkbKeyTypeRec *kt = &types[7];
         memset(kt, 0, sizeof *kt);   /* ASan */
     }
     CHECK(xkb->map->num_types == 2);      /* existing types kept */
@@ -426,9 +406,10 @@ static void check_xkb_alloc(Display *d)
     CHECK(XkbGetNames(d, XkbKeyNamesMask, xkb) == Success);
     CHECK(xkb->names && xkb->names->keys);
     if (xkb->names && xkb->names->keys) {
-        struct _XkbKeyNameRec *__bidi_indexable keys =
-            xkb_key_name_at(xkb->names->keys, 256);
-        keys[255].name[0] = 'A';
+        unsigned char *__bidi_indexable keys =
+            mw_xlib_bytes_mut(xkb->names->keys,
+                256 * sizeof(XkbKeyNameRec));
+        keys[255 * sizeof(XkbKeyNameRec)] = 'A';
     }
 
     CHECK(XkbAllocCompatMap(xkb, XkbSymInterpMask, 3) == Success);

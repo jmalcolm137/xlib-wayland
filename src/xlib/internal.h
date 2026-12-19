@@ -101,6 +101,11 @@ void     mw_send_selection_notify(Display *d, Window requestor, Atom selection,
 #define MW_DEFAULT_H 800
 #define MW_DEFAULT_DPI 96
 
+/* Shared XKB checked map-array view (implementation in xkb.c). */
+struct _XkbKeyType;
+struct _XkbKeyType *__bidi_indexable xkb_types_view(struct _XkbKeyType *types,
+                                                   size_t n);
+
 /* XID allocation base: must not collide with None(0)/PointerRoot(1)/etc. */
 #define MW_XID_BASE 0x00400000UL
 

@@ -37,8 +37,8 @@ void XrmPutStringResource(XrmDatabase _Nullable *database,
                           _Xconst char *__null_terminated specifier,
                           _Xconst char *__null_terminated str);
 Bool XrmGetResource(XrmDatabase database,
-                    _Xconst char *__null_terminated _Nullable name_str,
-                    _Xconst char *__null_terminated _Nullable class_str,
+                    _Xconst char *__null_terminated _Nullable name_str _Noescape,
+                    _Xconst char *__null_terminated _Nullable class_str _Noescape,
                     char *_Nullable *pType_str, XrmValue *value_return);
 void XrmPutFileDatabase(XrmDatabase db,
                         _Xconst char *__null_terminated fileName _Noescape);

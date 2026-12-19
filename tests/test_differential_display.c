@@ -465,6 +465,37 @@ static void check_display(Display *d)
     XFreeGC(d, gc);
     XFreePixmap(d, pm);
 
+    /* Error text and XErrorDB lookup. */
+    const int err_codes[] = { 0, 1, 2, 3, 17, 18, 100, -1 };
+    for (size_t ei = 0; ei < sizeof err_codes / sizeof err_codes[0]; ei++) {
+        char eb[128];
+        memset(eb, 0, sizeof eb);
+        int er = XGetErrorText(d, err_codes[ei], eb, sizeof eb);
+        char label[64];
+        snprintf(label, sizeof label, "errtext.%d", err_codes[ei]);
+        printf("%s.ret=%d\n", label, er);
+        out_str(label, eb);
+    }
+    char db[128];
+    memset(db, 0, sizeof db);
+    XGetErrorDatabaseText(d, "XProtoError", "0", "DEF", db, sizeof db);
+    out_str("errdb.xproto.0", db);
+    memset(db, 0, sizeof db);
+    XGetErrorDatabaseText(d, "XProtoError", "3", "DEF", db, sizeof db);
+    out_str("errdb.xproto.3", db);
+    memset(db, 0, sizeof db);
+    XGetErrorDatabaseText(d, "XProtoError", "18", "DEF", db, sizeof db);
+    out_str("errdb.xproto.18", db);
+    memset(db, 0, sizeof db);
+    XGetErrorDatabaseText(d, "XRequest", "1", "DEF", db, sizeof db);
+    out_str("errdb.xrequest.1", db);
+    memset(db, 0, sizeof db);
+    XGetErrorDatabaseText(d, "XlibMessage", "XError", "DEF", db, sizeof db);
+    out_str("errdb.xlibmessage.xerror", db);
+    memset(db, 0, sizeof db);
+    XGetErrorDatabaseText(d, "NoSuch", "x", "DEF", db, sizeof db);
+    out_str("errdb.nosuch", db);
+
     /* Reparenting updates both window trees and translation. */
     XReparentWindow(d, c3, c2, 2, 3);
     XSync(d, False);

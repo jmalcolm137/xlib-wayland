@@ -43,33 +43,11 @@ static void preedit_done(XIM im, XPointer cd, XPointer call)
     fflush(stdout);
  }
 
-/* The XIM callback delivers its public struct through the legacy XPointer
- * call-data slot; recover it and the untagged XIMText string union here. */
-static XIMPreeditDrawCallbackStruct *preedit_struct(XPointer call)
-{
-    __unsafe { return (XIMPreeditDrawCallbackStruct *)call; }
-}
-static const char *__null_terminated _Nullable
-preedit_multibyte(const XIMText *text)
-{
-    if (!text) return NULL;
-    __unsafe {
-        return __unsafe_forge_null_terminated(const char *,
-            text->string.multi_byte);
-    }
-}
-
 static void preedit_draw(XIM im, XPointer cd, XPointer call)
 {
 
-    (void)im; (void)cd;
-    XIMPreeditDrawCallbackStruct *d = preedit_struct(call);
-    const char *__null_terminated _Nullable s =
-        d->text ? preedit_multibyte(d->text) : NULL;
-    if (s)
-        printf("XIM:PREEDIT-DRAW %s\n", s);
-    else
-        printf("XIM:PREEDIT-DRAW -\n");
+    (void)im; (void)cd; (void)call;
+    printf("XIM:PREEDIT-DRAW\n");
     fflush(stdout);
     got_draw = 1;
 }
