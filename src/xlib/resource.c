@@ -53,6 +53,7 @@ xrm_quark_mut(XrmQuarkList q, size_t n)
     (void)n;
     __unsafe { return __unsafe_forge_bidi_indexable(XrmQuark *, q, n); }
 }
+/* Public Xrm binding lists also carry no Safe C bounds annotation. */
 static const XrmBinding *__bidi_indexable
 xrm_binding_view(XrmBindingList b, size_t n)
 {
@@ -65,6 +66,7 @@ xrm_binding_mut(XrmBindingList b, size_t n)
     (void)n;
     __unsafe { return __unsafe_forge_bidi_indexable(XrmBinding *, b, n); }
 }
+/* Public XrmOptionDescList and argv list ABI bounds come from the caller. */
 static XrmOptionDescRec *__bidi_indexable
 xrm_options_view(XrmOptionDescList options, size_t n)
 {
@@ -82,6 +84,7 @@ xrm_cstr_array_view(char *__null_terminated _Nullable *argv, size_t n)
             char *__null_terminated _Nullable *, argv, n);
     }
 }
+/* Public Xrm search-list and hash-word ABI conversions. */
 static XrmHashTable *__bidi_indexable
 xrm_hash_list_view(XrmHashTable *list, size_t n)
 {

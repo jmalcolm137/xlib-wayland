@@ -89,6 +89,8 @@ static inline const wchar_t *__null_terminated mw_xlib_wcs_cstr(wchar_t *p)
 }
 /* Xlib Xrm/Xmb APIs expose string arrays as raw pointer-to-pointer plus a
  * count; these views bind that established count to the legacy Xlib layout. */
+/* Public Xlib string-list ABI: caller's count pairs a raw pointer list with
+ * no Safe C bounds annotation; restore the bounded view only. */
 static inline char *__null_terminated _Nullable *__bidi_indexable
 mw_xlib_cstr_list_view(char *__null_terminated _Nullable *p, size_t n)
 {
@@ -98,6 +100,7 @@ mw_xlib_cstr_list_view(char *__null_terminated _Nullable *p, size_t n)
             char *__null_terminated _Nullable *, p, n);
     }
 }
+/* Public Xlib string-list ABI view bounded by the caller's element count. */
 static inline char *__single *__bidi_indexable
 mw_xlib_strlist_view(char **p, size_t n)
 {
@@ -106,6 +109,7 @@ mw_xlib_strlist_view(char **p, size_t n)
         return __unsafe_forge_bidi_indexable(char *__single *, p, n);
     }
 }
+/* Public Xlib wide-string-list ABI view bounded by the caller's count. */
 static inline wchar_t *__single *__bidi_indexable
 mw_xlib_wcs_list_view(wchar_t **p, size_t n)
 {
@@ -195,12 +199,15 @@ mw_xlib_long_mut(void *_Unchecked p, size_t n)
     (void)n;
     __unsafe { return __unsafe_forge_bidi_indexable(long *, p, n); }
 }
+/* Public Xlib raw byte output buffer paired with an external byte count;
+ * the ABI cannot carry Safe C bounds, so restore the mutable view. */
 static inline unsigned char *__bidi_indexable
 mw_xlib_bytes_mut(void *_Unchecked p, size_t n)
 {
     (void)n;
     __unsafe { return __unsafe_forge_bidi_indexable(unsigned char *, p, n); }
 }
+/* Public Xlib raw char output buffer paired with an external byte count. */
 static inline char *__bidi_indexable
 mw_xlib_chars_mut(void *_Unchecked p, size_t n)
 {
@@ -242,6 +249,9 @@ mw_env_update(const char *name _Noescape, const char *val _Noescape, int save)
             }
         }
     }
+    /* POSIX setenv/unsetenv have no Safe C memory contracts in the system
+     * headers; these process-environment mutations are confined here, and the
+     * returned copy restores its NUL-terminated contract at the same boundary. */
     if (val) {
         __unsafe { (void)setenv(name, val, 1); }
     } else {

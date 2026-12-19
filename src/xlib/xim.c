@@ -123,12 +123,15 @@ static void *__single _Nullable xim_long_void(long value)
             (void *)(uintptr_t)(unsigned long)value);
     }
 }
+/* XVaCreateNestedList/XIM nested attribute lists cross the public XIM ABI as
+ * untyped void* or long words; these helpers restore MwArg pointer/list views. */
 static const MwArg *__single _Nullable xim_args_from_void(
     const void *__single _Nullable p)
 {
     if (!p) return NULL;
     __unsafe { return (const MwArg *)p; }
 }
+/* Index into the externally supplied MwArg list after its caller bounded it. */
 static const MwArg *__single _Nullable xim_arg_at(
     const MwArg *__single _Nullable list, size_t i)
 {
@@ -138,10 +141,13 @@ static const MwArg *__single _Nullable xim_arg_at(
             (void *)((uintptr_t)list + i * sizeof *list));
     }
 }
+/* XIMProc/XICProc are declared with an XIM* argument, but toolkits cast the
+ * callback to take the XIC* identity instead; this is required XIM ABI. */
 static XIM xim_im_from_ic(struct _XIC *ic)
 {
     __unsafe { return (XIM)ic; }
 }
+/* Public XIM callback data uses the Xlib XPointer ABI token. */
 static XPointer xim_xpointer(const void *_Nullable p)
 {
     __unsafe {
@@ -149,6 +155,8 @@ static XPointer xim_xpointer(const void *_Nullable p)
             (void *)(uintptr_t)p);
     }
 }
+/* setlocale returns an untagged static C string; XLocaleOfIM exposes it as
+ * the public Xlib char* ABI result. */
 static char *xim_locale_abi(void)
 {
     const char *__single loc = setlocale(LC_CTYPE, NULL);
@@ -164,6 +172,8 @@ static void xim_text_set_multibyte(XIMText *xt, char *s)
 {
     __unsafe { xt->string.multi_byte = s; }
 }
+/* Legacy XGetIMValues/XSetICValues varargs ABI: Safe C cannot inspect
+ * va_arg types or counts, and the XIM attribute protocol fixes them. */
 static const char *__null_terminated _Nullable xim_va_key(va_list *ap)
 {
     const char *__null_terminated p = NULL;

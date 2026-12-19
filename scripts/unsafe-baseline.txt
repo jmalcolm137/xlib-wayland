@@ -21,7 +21,7 @@
    2 src/xrandr/xrandr.c
    2 tests/test_conformance_core.c
    2 tests/test_core.c
-   5 tests/test_internal.c
+   3 tests/test_internal.c
    1 tests/test_render_extra.c
    6 tests/test_security.c
    1 tests/test_xcursor_xft.c

@@ -25,6 +25,7 @@ xi_device_array(const XIDeviceInfo *devs, int n)
                                              (size_t)n);
     }
 }
+/* Class pointer arrays are count-paired in the public XI2 ABI. */
 static XIAnyClassInfo *__single *__bidi_indexable
 xi_class_array(XIAnyClassInfo **classes, int n)
 {

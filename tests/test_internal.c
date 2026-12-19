@@ -55,7 +55,7 @@ static XCrossingEvent *ev_crossing(XEvent *e)
 {
     return mw_event_crossing(e);
 }
-/* Legacy XPointer callback closures and type-erased object-table test slots. */
+/* Legacy XPointer callback closures use the public Xlib XPointer callback ABI. */
 static XPointer xptr_word(uintptr_t v)
 {
     __unsafe { return __unsafe_forge_single(XPointer, (void *)v); }
@@ -1641,20 +1641,25 @@ typedef struct {
     int      id;
     int      ok;
 } ThreadTestArg;
-/* pthread_create's C ABI passes an untyped void* context; this pair is the
- * minimal pointer round-trip for the test's owned argument record. */
-static ThreadTestArg *thread_arg(void *arg)
+static ThreadTestArg thread_test_args[4];
+struct ThreadToken { int index; };
+static struct ThreadToken thread_tokens[4];
+
+/* pthread_create passes an untyped void* context; the pointerless token
+ * addresses are compared without forging them back into a typed pointer. */
+static int thread_token_index(void *arg)
 {
-    __unsafe { return (ThreadTestArg *)arg; }
-}
-static void *thread_arg_void(ThreadTestArg *a)
-{
-    __unsafe { return __unsafe_forge_single(void *, a); }
+    for (int i = 0; i < 4; i++)
+        if (arg == (void *)&thread_tokens[i])
+            return i;
+    return -1;
 }
 
 static void *_Nullable thread_stress_fn(void *arg)
 {
-    ThreadTestArg *__single a = thread_arg(arg);
+    int idx = thread_token_index(arg);
+    if (idx < 0) return NULL;
+    ThreadTestArg *__single a = &thread_test_args[idx];
     Display *__single _Nullable d = a->d;
     if (!d) { a->ok = 0; return NULL; }
     Colormap cmap = XDefaultColormap(d, XDefaultScreen(d));
@@ -1945,18 +1950,18 @@ static void check_hardening_coverage(Display *d, Window root)
     /* 7. Multi-threaded stress test (XLockDisplay + XParseColor + Xrm). */
     {
         pthread_t th[4];
-        ThreadTestArg args[4];
         for (int i = 0; i < 4; i++) {
-            ThreadTestArg *a = &args[i];
+            ThreadTestArg *a = &thread_test_args[i];
             a->d = d;
             a->id = i;
             a->ok = 0;
+            thread_tokens[i].index = i;
             CHECK(pthread_create(&th[i], NULL, thread_stress_fn,
-                                 thread_arg_void(a)) == 0);
+                                 (void *)&thread_tokens[i]) == 0);
         }
         for (int i = 0; i < 4; i++) {
             pthread_join(th[i], NULL);
-            CHECK(args[i].ok == 1);
+            CHECK(thread_test_args[i].ok == 1);
         }
     }
 }

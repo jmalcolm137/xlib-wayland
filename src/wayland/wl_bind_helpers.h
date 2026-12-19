@@ -17,6 +17,8 @@ static inline struct wl_compositor *__single _Nullable wl_bind_compositor(
 {
     void *__single p = wl_registry_bind(reg, name, &wl_compositor_interface, version);
     if (!p) return NULL;
+    /* Required Wayland client ABI boundary: wl_registry_bind returns void*
+     * though this interface's generated proxy is struct wl_compositor*. */
     __unsafe {
         return __unsafe_forge_single(struct wl_compositor *,
             (void *)(uintptr_t)p);
@@ -27,6 +29,8 @@ static inline struct wl_shm *__single _Nullable wl_bind_shm(
 {
     void *__single p = wl_registry_bind(reg, name, &wl_shm_interface, version);
     if (!p) return NULL;
+    /* Required Wayland client ABI boundary: wl_registry_bind returns void*
+     * though this interface's generated proxy is struct wl_shm*. */
     __unsafe {
         return __unsafe_forge_single(struct wl_shm *,
             (void *)(uintptr_t)p);
@@ -37,6 +41,8 @@ static inline struct xdg_wm_base *__single _Nullable wl_bind_wm_base(
 {
     void *__single p = wl_registry_bind(reg, name, &xdg_wm_base_interface, version);
     if (!p) return NULL;
+    /* Required Wayland client ABI boundary: wl_registry_bind returns void*
+     * though this interface's generated proxy is struct xdg_wm_base*. */
     __unsafe {
         return __unsafe_forge_single(struct xdg_wm_base *,
             (void *)(uintptr_t)p);
@@ -47,6 +53,8 @@ static inline struct wl_seat *__single _Nullable wl_bind_seat(
 {
     void *__single p = wl_registry_bind(reg, name, &wl_seat_interface, version);
     if (!p) return NULL;
+    /* Required Wayland client ABI boundary: wl_registry_bind returns void*
+     * though this interface's generated proxy is struct wl_seat*. */
     __unsafe {
         return __unsafe_forge_single(struct wl_seat *,
             (void *)(uintptr_t)p);
@@ -57,6 +65,8 @@ static inline struct wl_output *__single _Nullable wl_bind_output(
 {
     void *__single p = wl_registry_bind(reg, name, &wl_output_interface, version);
     if (!p) return NULL;
+    /* Required Wayland client ABI boundary: wl_registry_bind returns void*
+     * though this interface's generated proxy is struct wl_output*. */
     __unsafe {
         return __unsafe_forge_single(struct wl_output *,
             (void *)(uintptr_t)p);
@@ -67,6 +77,8 @@ static inline struct zxdg_decoration_manager_v1 *__single _Nullable wl_bind_deco
 {
     void *__single p = wl_registry_bind(reg, name, &zxdg_decoration_manager_v1_interface, version);
     if (!p) return NULL;
+    /* Required Wayland client ABI boundary: wl_registry_bind returns void*
+     * though this interface's generated proxy is struct zxdg_decoration_manager_v1*. */
     __unsafe {
         return __unsafe_forge_single(struct zxdg_decoration_manager_v1 *,
             (void *)(uintptr_t)p);
@@ -77,6 +89,8 @@ static inline struct wp_viewporter *__single _Nullable wl_bind_viewporter(
 {
     void *__single p = wl_registry_bind(reg, name, &wp_viewporter_interface, version);
     if (!p) return NULL;
+    /* Required Wayland client ABI boundary: wl_registry_bind returns void*
+     * though this interface's generated proxy is struct wp_viewporter*. */
     __unsafe {
         return __unsafe_forge_single(struct wp_viewporter *,
             (void *)(uintptr_t)p);
@@ -87,6 +101,8 @@ static inline struct wl_data_device_manager *__single _Nullable wl_bind_dnd_mgr(
 {
     void *__single p = wl_registry_bind(reg, name, &wl_data_device_manager_interface, version);
     if (!p) return NULL;
+    /* Required Wayland client ABI boundary: wl_registry_bind returns void*
+     * though this interface's generated proxy is struct wl_data_device_manager*. */
     __unsafe {
         return __unsafe_forge_single(struct wl_data_device_manager *,
             (void *)(uintptr_t)p);
@@ -97,6 +113,8 @@ static inline struct zwp_text_input_manager_v3 *__single _Nullable wl_bind_text_
 {
     void *__single p = wl_registry_bind(reg, name, &zwp_text_input_manager_v3_interface, version);
     if (!p) return NULL;
+    /* Required Wayland client ABI boundary: wl_registry_bind returns void*
+     * though this interface's generated proxy is struct zwp_text_input_manager_v3*. */
     __unsafe {
         return __unsafe_forge_single(struct zwp_text_input_manager_v3 *,
             (void *)(uintptr_t)p);
@@ -107,6 +125,8 @@ static inline struct zwp_primary_selection_device_manager_v1 *__single _Nullable
 {
     void *__single p = wl_registry_bind(reg, name, &zwp_primary_selection_device_manager_v1_interface, version);
     if (!p) return NULL;
+    /* Required Wayland client ABI boundary: wl_registry_bind returns void*
+     * though this interface's generated proxy is struct zwp_primary_selection_device_manager_v1*. */
     __unsafe {
         return __unsafe_forge_single(struct zwp_primary_selection_device_manager_v1 *,
             (void *)(uintptr_t)p);
@@ -117,6 +137,8 @@ static inline struct ext_input_observation_manager_v1 *__single _Nullable wl_bin
 {
     void *__single p = wl_registry_bind(reg, name, &ext_input_observation_manager_v1_interface, version);
     if (!p) return NULL;
+    /* Required Wayland client ABI boundary: wl_registry_bind returns void*
+     * though this interface's generated proxy is struct ext_input_observation_manager_v1*. */
     __unsafe {
         return __unsafe_forge_single(struct ext_input_observation_manager_v1 *,
             (void *)(uintptr_t)p);

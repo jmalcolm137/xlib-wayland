@@ -48,6 +48,7 @@ xkb_key_name_at(struct _XkbKeyNameRec *keys, int n)
                                              (size_t)n);
     }
 }
+/* Render wire request structs are overlaid on the Xlib request byte buffer. */
 static xRenderCreateLinearGradientReq *__single
 render_linear_req(char *rq)
 {

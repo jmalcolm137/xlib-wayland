@@ -49,6 +49,8 @@ static int ext_handler(Display *d, _Xconst char *__null_terminated ext,
 }
 
 
+/* XShapeGetRectangles returns a public XRectangle array plus count; restore
+ * the counted view for this test walk. */
 static XRectangle *__bidi_indexable
 rect_array(XRectangle *r, int n)
 {
