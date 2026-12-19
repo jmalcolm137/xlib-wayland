@@ -241,16 +241,15 @@ void mw_xfixes_set_picture_clip(Display *d, unsigned long picture, int x_origin,
     p->has_clip_mask = 0;
     p->clip_mask = None;
     if (!region) return;
-    XRectangle *__single rects = ((XRectangle *__single)(NULL));
-    int n = mw_region_rectangles(region, &rects);
+    int n = mw_region_rect_count(region);
     pixman_region32_init(&p->clip);
     p->has_clip = 1;
     for (int i = 0; i < n; i++) {
-        const XRectangle *r = MW_AT(const XRectangle, rects, i);
-        pixman_region32_union_rect(&p->clip, &p->clip, r->x + x_origin,
-                                   r->y + y_origin, r->width, r->height);
+        XRectangle r;
+        if (mw_region_rect_at(region, i, &r))
+            pixman_region32_union_rect(&p->clip, &p->clip, r.x + x_origin,
+                                       r.y + y_origin, r.width, r.height);
     }
-    free(rects);
  }
 
 /* XFixesCreateRegionFromPicture: the picture's rectangle clip, added to

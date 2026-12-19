@@ -177,14 +177,14 @@ void mw_xdamage_add(Display *d, Drawable drawable, unsigned long region)
 {
     Region src = mw_xfixes_region(d, region);
     if (!src) return;
-    XRectangle *__single _Nullable rects = NULL;
-    int n = mw_region_rectangles(src, &rects);
-    if (rects && n > 0)
-        for (MwDamage *dm = MWD(d)->damages; dm; dm = dm->next)
-            if (dm->drawable == drawable)
-                for (int i = 0; i < n; i++)
-                    damage_add(d, dm, *MW_AT(const XRectangle, rects, i));
-    free(rects);
+    int n = mw_region_rect_count(src);
+    for (MwDamage *dm = MWD(d)->damages; dm; dm = dm->next)
+        if (dm->drawable == drawable)
+            for (int i = 0; i < n; i++) {
+                XRectangle r;
+                if (mw_region_rect_at(src, i, &r))
+                    damage_add(d, dm, r);
+            }
  }
 
 /* XDamageSubtract: repair None takes all the damage, otherwise the part in

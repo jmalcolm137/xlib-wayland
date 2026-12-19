@@ -1103,6 +1103,26 @@ Region _Nullable XPolygonRegion(XPoint *__counted_by(n) points, int n,
  * count, with *out malloc'd (NULL when empty), or -1 on allocation failure. */
 __attribute__((visibility("default")))
 /* Allocates/copies raw rectangles from pixman box arrays. */
+int mw_region_rect_count(Region r)
+{
+    int n = 0;
+    (void)pixman_region32_rectangles(&r->pix, &n);
+    return n;
+}
+
+bool mw_region_rect_at(Region r, int index, XRectangle *out)
+{
+    int n = 0;
+    pixman_box32_t *b = pixman_region32_rectangles(&r->pix, &n);
+    if (!out || index < 0 || index >= n) return false;
+    pixman_box32_t *box = box_at(b, index);
+    out->x = (short)box->x1;
+    out->y = (short)box->y1;
+    out->width = (unsigned short)(box->x2 - box->x1);
+    out->height = (unsigned short)(box->y2 - box->y1);
+    return true;
+}
+
 int mw_region_rectangles(Region r, XRectangle *_Nullable *out)
 {
     *out = NULL;

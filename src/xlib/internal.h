@@ -1548,4 +1548,7 @@ static inline void *mw_wl_cb_data(const void *p)
     __unsafe { return __unsafe_forge_single(void *, p); }
 }
 
+int mw_region_rect_count(Region r);
+bool mw_region_rect_at(Region r, int index, XRectangle *out);
+
 #endif /* MW_XLIB_INTERNAL_H */

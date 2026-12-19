@@ -24,16 +24,15 @@
    1 src/xlib/mw_poll.h
   40 src/xlib/mw_safe.h
   17 src/xlib/region.c
- 114 src/xlib/render.c
+ 113 src/xlib/render.c
  141 src/xlib/resource.c
    2 src/xlib/selection.c
    1 src/xlib/session.c
   22 src/xlib/utf8.h
    1 src/xlib/window.c
    1 src/xlib/xcursor_io.h
-   1 src/xlib/xdamage.c
    2 src/xlib/xdnd.c
-   2 src/xlib/xfixes.c
+   1 src/xlib/xfixes.c
    3 src/xlib/xi2.c
   88 src/xlib/xim.c
    4 src/xlib/xkb.c

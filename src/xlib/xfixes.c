@@ -259,17 +259,16 @@ void mw_xfixes_set_window_shape(Display *d, Window win, int kind, int x_off,
     if (w->has_shape) pixman_region32_fini(&w->shape);
     w->has_shape = false;
     if (region) {
-        XRectangle *__single _Nullable rects = NULL;
-        int n = mw_region_rectangles(region, &rects);
+        int n = mw_region_rect_count(region);
         pixman_region32_init(&w->shape);
         w->has_shape = true;
-        for (int i = 0; rects && i < n; i++) {
-            const XRectangle *__single r = MW_AT(const XRectangle, rects, i);
-            pixman_region32_union_rect(&w->shape, &w->shape,
-                                       r->x + x_off, r->y + y_off,
-                                       r->width, r->height);
+        for (int i = 0; i < n; i++) {
+            XRectangle r;
+            if (mw_region_rect_at(region, i, &r))
+                pixman_region32_union_rect(&w->shape, &w->shape,
+                                           r.x + x_off, r.y + y_off,
+                                           r.width, r.height);
         }
-        free(rects);
     }
     mw_window_damage(w);
  }
