@@ -4,6 +4,7 @@
  * Inherits, image cursors; XLFD parsing, font listing and retargeting an
  * XftDraw.  The file and parsing checks need no display. */
 #include "mw_safe.h"
+#include "mw_event.h"
 #include <X11/Xlib.h>
 #include <X11/Xcursor/Xcursor.h>
 #include <fontconfig/fontconfig.h>
@@ -52,12 +53,12 @@ read_file(const char *__null_terminated path _Noescape, size_t *n)
     return buf;
  }
 
-static void put32(unsigned char *p, unsigned v)
+static void put32(unsigned char *__bidi_indexable p, unsigned v)
 {
-    *MW_AT(unsigned char, p, 0) = (unsigned char)v;
-    *MW_AT(unsigned char, p, 1) = (unsigned char)(v >> 8);
-    *MW_AT(unsigned char, p, 2) = (unsigned char)(v >> 16);
-    *MW_AT(unsigned char, p, 3) = (unsigned char)(v >> 24);
+    p[0] = (unsigned char)v;
+    p[1] = (unsigned char)(v >> 8);
+    p[2] = (unsigned char)(v >> 16);
+    p[3] = (unsigned char)(v >> 24);
 }
 
 static void xcursor_files(const char *__null_terminated dir _Noescape,
@@ -81,9 +82,9 @@ static void xcursor_files(const char *__null_terminated dir _Noescape,
         free(cpath_s);
         return;
     }
-    *MW_AT(XcursorImage *, images->images, 0) = im0;
-    *MW_AT(XcursorImage *, images->images, 1) = im1;
-    *MW_AT(XcursorImage *, images->images, 2) = im2;
+    images->images[0] = im0;
+    images->images[1] = im1;
+    images->images[2] = im2;
     _Set(images->images, images->nimage, images->images, 3);
     XcursorImagesSetName(images, "two-sizes");
     CHECK(images->name && !strcmp(images->name, "two-sizes"));
@@ -93,9 +94,11 @@ static void xcursor_files(const char *__null_terminated dir _Noescape,
     CHECK(comments && c);
     if (comments && c && c->comment && comments->comments) {
         static const char hello[] = "hello";
+        char *__bidi_indexable cv =
+            __null_terminated_to_indexable(c->comment);
         for (size_t i = 0; i < 6; i++)
-            *MW_AT(char, c->comment, i) = hello[i];
-        *MW_AT(XcursorComment *, comments->comments, 0) = c;
+            cv[i] = hello[i];
+        comments->comments[0] = c;
         _Set(comments->comments, comments->ncomment, comments->comments, 1);
     }
     CHECK(XcursorFilenameSave(cpath_s, comments, images));
@@ -161,34 +164,36 @@ static void xcursor_files(const char *__null_terminated dir _Noescape,
         CHECK(XcursorFilenameLoadAllImages(bad_s) == NULL);
         CHECK(XcursorFilenameLoadImages(bad_s, 22) == NULL);
 
-        unsigned char *__single m = MW_FORGE_PTR(unsigned char *, malloc(n));
-        if (m) {
+        unsigned char *__single _Nullable m_raw = malloc(n);
+        if (m_raw) {
+            unsigned char *__bidi_indexable mv = mw_xlib_bytes_mut(m_raw, n);
+            const unsigned char *__bidi_indexable bv =
+                mw_xlib_text_bytes(buf, n);
             for (size_t k = 0; k < n; k++)
-                *MW_AT(unsigned char, m, k) = *MW_AT(const unsigned char, buf, k);
-            put32(MW_AT(unsigned char, m, 12), 0x7fffffffu); /* absurd ntoc */
-            write_file(bad, m, n);
+                mv[k] = bv[k];
+            put32(&mv[12], 0x7fffffffu); /* absurd ntoc */
+            write_file(bad, m_raw, n);
             CHECK(XcursorFilenameLoadAllImages(bad_s) == NULL);
 
             /* The first table entry is the comment, the second the 16px image:
              * point its xhot past the width. */
             for (size_t k = 0; k < n; k++)
-                *MW_AT(unsigned char, m, k) = *MW_AT(const unsigned char, buf, k);
-            unsigned pos = (unsigned)*MW_AT(const unsigned char, m, 36) |
-                           ((unsigned)*MW_AT(const unsigned char, m, 37) << 8);
-            put32(MW_AT(unsigned char, m, (size_t)pos + 24), 17);
-            write_file(bad, m, n);
+                mv[k] = bv[k];
+            unsigned pos = (unsigned)mv[36] | ((unsigned)mv[37] << 8);
+            put32(&mv[(size_t)pos + 24], 17);
+            write_file(bad, m_raw, n);
             CHECK(XcursorFilenameLoadImage(bad_s, 16) == NULL);
 
             for (size_t k = 0; k < n; k++)
-                *MW_AT(unsigned char, m, k) = *MW_AT(const unsigned char, buf, k);
-            put32(MW_AT(unsigned char, m, 36), 0x00ffffffu); /* chunk past EOF */
-            write_file(bad, m, n);
+                mv[k] = bv[k];
+            put32(&mv[36], 0x00ffffffu); /* chunk past EOF */
+            write_file(bad, m_raw, n);
             CHECK(XcursorFilenameLoadImage(bad_s, 16) == NULL);
 
-            *MW_AT(unsigned char, m, 0) = 'Y';               /* bad magic */
-            write_file(bad, m, n);
+            mv[0] = 'Y';               /* bad magic */
+            write_file(bad, m_raw, n);
             CHECK(XcursorFilenameLoadImage(bad_s, 16) == NULL);
-            free(m);
+            free(m_raw);
         }
         unlink(bad);
         free(bad_s);
@@ -240,6 +245,19 @@ static void xcursor_files(const char *__null_terminated dir _Noescape,
     rmdir(icons);
     free(cpath_s);
 }
+static const char *__null_terminated fc_cstr(const FcChar8 *s)
+{
+    __unsafe { return __unsafe_forge_null_terminated(const char *, s); }
+}
+/* fontconfig's legacy parser takes a borrowed FcChar8 name without Safe C's
+ * noescape annotation; keep that external ABI call at one checked wrapper. */
+static FcPattern *_Nullable fc_name_parse(const char *__null_terminated name)
+{
+    FcPattern *p = NULL;
+    __unsafe { p = FcNameParse((const FcChar8 *)name); }
+    return p;
+}
+
 static void xlfd_checks(void)
 {
     FcPattern *__single p = ((FcPattern *__single)(XftXlfdParse("-misc-fixed-medium-r-normal--13-120-75-75-c-70-iso8859-1",
@@ -251,12 +269,10 @@ static void xlfd_checks(void)
         double dv = 0;
         FcResult fr = FcPatternGetString(p, FC_FAMILY, 0, &s);
         CHECK(fr == FcResultMatch);
-        CHECK(s && !strcmp(MW_FORGE_PTR(const char *__null_terminated, s),
-                           "fixed"));
+        CHECK(s && !strcmp(fc_cstr(s), "fixed"));
         fr = FcPatternGetString(p, FC_FOUNDRY, 0, &s);
         CHECK(fr == FcResultMatch);
-        CHECK(s && !strcmp(MW_FORGE_PTR(const char *__null_terminated, s),
-                           "misc"));
+        CHECK(s && !strcmp(fc_cstr(s), "misc"));
         CHECK(FcPatternGetInteger(p, FC_WEIGHT, 0, &i) == FcResultMatch &&
               i == FC_WEIGHT_MEDIUM);
         CHECK(FcPatternGetInteger(p, FC_SLANT, 0, &i) == FcResultMatch &&
@@ -308,8 +324,8 @@ int main(void)
     char dir[256];
     snprintf(dir, sizeof dir, "%s/xcurXXXXXX", mw_tmpdir());
     char *__single _Nullable tmp_raw = mkdtemp(dir);
-    char *__null_terminated _Nullable tmp = tmp_raw ?
-        MW_FORGE_PTR(char *__null_terminated, tmp_raw) : NULL;
+    char *__null_terminated _Nullable tmp = NULL;
+    if (tmp_raw) tmp = mw_xlib_cstr(tmp_raw);
     CHECK(tmp != NULL);
     char cursor_path[512] = "";
     if (tmp) xcursor_files(tmp, cursor_path, sizeof cursor_path);
@@ -334,8 +350,8 @@ int main(void)
     CHECK(anim && cs && cs->ref == 2);
     if (anim && cs && cs->ncursor == 2 && cs->cursors) {
         Cursor a = XcursorAnimateNext(anim), b = XcursorAnimateNext(anim);
-        CHECK(a == *MW_AT(Cursor, cs->cursors, 0) &&
-              b == *MW_AT(Cursor, cs->cursors, 1) &&
+        CHECK(a == cs->cursors[0] &&
+              b == cs->cursors[1] &&
               XcursorAnimateNext(anim) == a);
     }
     XcursorCursorsDestroy(cs);
@@ -356,7 +372,7 @@ int main(void)
     if (fs) FcFontSetDestroy(fs);
 
     /* XftFontInfo* + XftFontOpenInfo */
-    FcPattern *__single pat = ((FcPattern *__single)(FcNameParse(MW_FORGE_PTR(const FcChar8 *__null_terminated, "monospace:size=12"))));
+    FcPattern *__single pat = fc_name_parse("monospace:size=12");
     XftFontInfo *__single fi1 = ((XftFontInfo *__single)(XftFontInfoCreate(d, pat)));
     XftFontInfo *__single fi2 = ((XftFontInfo *__single)(XftFontInfoCreate(d, pat)));
     CHECK(fi1 && fi2 && XftFontInfoEqual(fi1, fi2) &&

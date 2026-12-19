@@ -5,6 +5,7 @@
  * XImage, fonts and events.  Draws for a fixed time then exits 0.
  */
 #include "mw_safe.h"
+#include "mw_event.h"
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <X11/Xatom.h>
@@ -79,7 +80,7 @@ int main(int argc, const char *__null_terminated _Static const *__counted_by(arg
     int scr = XDefaultScreen(d);
     char *__single _Nullable vendor = XServerVendor(d);
     printf("vendor       : %s\n",
-           vendor ? MW_FORGE_PTR(const char *__null_terminated, vendor) : "");
+           vendor ? mw_abi_str(mw_xlib_cstr(vendor)) : "");
     printf("protocol     : %d.%d\n", XProtocolVersion(d), XProtocolRevision(d));
     printf("screens      : %d\n", XScreenCount(d));
     printf("screen size  : %dx%d depth %d\n", XDisplayWidth(d, scr),
@@ -92,7 +93,7 @@ int main(int argc, const char *__null_terminated _Static const *__counted_by(arg
     Atom a = XInternAtom(d, "MOTIF_WAYLAND_TEST", False);
     char *__single _Nullable an = XGetAtomName(d, a);
     printf("atom roundtrip: %lu -> %s\n", a,
-           an ? MW_FORGE_PTR(const char *__null_terminated, an) : "");
+           an ? mw_xlib_cstr(an) : "");
     if (an) XFree(an);
 
     int W = 500, H = 300;
@@ -120,23 +121,24 @@ int main(int argc, const char *__null_terminated _Static const *__counted_by(arg
                 draw(d, w, gc, W, H);
                 break;
             case ConfigureNotify: {
-                XConfigureEvent *ce = MW_FORGE_PTR(XConfigureEvent *, &e);
+                XConfigureEvent *ce = mw_event_configure(&e);
                 printf("ConfigureNotify %dx%d\n", ce->width, ce->height);
                 break;
             }
             case ButtonPress: {
-                XButtonEvent *be = MW_FORGE_PTR(XButtonEvent *, &e);
+                XButtonEvent *be = mw_event_button(&e);
                 printf("ButtonPress button=%u at %d,%d\n", be->button,
                        be->x, be->y);
                 break;
             }
             case KeyPress: {
-                XKeyEvent *ke = MW_FORGE_PTR(XKeyEvent *, &e);
+                XKeyEvent *ke = mw_event_key(&e);
                 char buf[32];
                 KeySym ks;
                 int n = XLookupString(ke, buf, sizeof buf, &ks, NULL);
                 printf("KeyPress keysym=0x%lx str=", ks);
-                for (int i = 0; i < n; i++) putchar(*MW_AT(char, buf, (size_t)i));
+                char *__bidi_indexable bv = mw_xlib_chars_mut(buf, (size_t)n);
+                for (int i = 0; i < n; i++) putchar(bv[i]);
                 putchar('\n');
                 break;
             }

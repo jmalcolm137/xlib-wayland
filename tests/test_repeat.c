@@ -12,6 +12,7 @@
  * for 1.5s.
  */
 #include "mw_safe.h"
+#include "mw_event.h"
 #include <X11/Xlib.h>
 #include <stdio.h>
 #include <sys/time.h>
@@ -49,7 +50,7 @@ int main(void)
             XNextEvent(d, &e);
             if (e.type != KeyPress && e.type != KeyRelease)
                 continue;
-            XKeyEvent *ke = MW_FORGE_PTR(XKeyEvent *, &e);
+            XKeyEvent *ke = mw_event_key(&e);
             if (ke->keycode != 38)   /* evdev 30 + 8 */
                 continue;
             if (e.type == KeyRelease) { releases++; continue; }

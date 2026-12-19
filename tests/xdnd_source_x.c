@@ -6,6 +6,7 @@
  * targets, and start a Wayland drag.
  */
 #include "mw_safe.h"
+#include "mw_event.h"
 #include <X11/Xlib.h>
 #include <X11/Xatom.h>
 
@@ -48,11 +49,11 @@ int main(void)
         XEvent e;
         XNextEvent(d, &e);
         if (e.type == Expose) {
-            XExposeEvent *ex = MW_FORGE_PTR(XExposeEvent *, &e);
+            XExposeEvent *ex = mw_event_expose(&e);
             if (ex->count == 0) XClearWindow(d, w);
         } else if (e.type == SelectionRequest) {
             XSelectionRequestEvent *rq =
-                MW_FORGE_PTR(XSelectionRequestEvent *, &e);
+                mw_event_selection_request(&e);
             Atom prop = rq->property == None ? rq->target : rq->property;
             Atom t = rq->target;
             if (t == A(d, "TARGETS")) {
@@ -74,7 +75,7 @@ int main(void)
             se.target = t;
             se.property = prop;
             se.time = rq->time;
-            XSendEvent(d, rq->requestor, False, 0, MW_FORGE_PTR(XEvent *, &se));
+            XSendEvent(d, rq->requestor, False, 0, mw_event_from_member(&se));
             XFlush(d);
         }
     }

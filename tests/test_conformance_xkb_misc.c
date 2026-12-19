@@ -119,7 +119,9 @@ static void test_xrandr_extra(Display *d)
     CHECK(pr != NULL);
     if (pr) {
         for (int i = 0; i < pr->nproviders; i++) {
-            RRProvider prov = *MW_AT(RRProvider, pr->providers, (size_t)i);
+            const long *__bidi_indexable pv =
+                mw_xlib_long_view(pr->providers, (size_t)pr->nproviders);
+            RRProvider prov = (RRProvider)pv[i];
             XRRProviderInfo *pi = XRRGetProviderInfo(d, NULL, prov);
             if (pi) XRRFreeProviderInfo(pi);
             int nprops = 0;
@@ -154,7 +156,7 @@ static void test_xrandr_extra(Display *d)
             Atom actual_type = None;
             int actual_fmt = 0;
             unsigned long nitems = 0, bytes_after = 0;
-            RROutput out = *MW_AT(RROutput, res->outputs, 0);
+            RROutput out = res->outputs[0];
             unsigned char *__single _Nullable prop_data = NULL;
             int r = XRRGetOutputProperty(d, out, prop, 0, 128,
                                          False, False, AnyPropertyType,
@@ -196,7 +198,7 @@ static void test_compat_and_aliases(Display *d)
     XIconSize *__single _Nullable is_in_raw = XAllocIconSize();
     CHECK(is_in_raw != NULL);
     if (is_in_raw) {
-        XIconSize *is_in = MW_FORGE_PTR(XIconSize *, is_in_raw);
+        XIconSize *is_in = is_in_raw;
         is_in->min_width = 16; is_in->min_height = 16;
         is_in->max_width = 64; is_in->max_height = 64;
         is_in->width_inc = 16; is_in->height_inc = 16;
@@ -215,7 +217,7 @@ static void test_compat_and_aliases(Display *d)
     XStandardColormap *__single _Nullable sc_in_raw = XAllocStandardColormap();
     CHECK(sc_in_raw != NULL);
     if (!sc_in_raw) return;
-    XStandardColormap *sc_in = MW_FORGE_PTR(XStandardColormap *, sc_in_raw);
+    XStandardColormap *sc_in = sc_in_raw;
     sc_in->colormap = XDefaultColormap(d, XDefaultScreen(d));
     sc_in->red_max = 255; sc_in->red_mult = 65536;
     sc_in->green_max = 255; sc_in->green_mult = 256;
@@ -257,17 +259,17 @@ static void test_compat_and_aliases(Display *d)
     /* XmbSetWMProperties & Xutf8SetWMProperties */
     char appname[] = "testapp";
     char *__null_terminated argv[1];
-    argv[0] = MW_FORGE_PTR(char *__null_terminated, appname);
+    argv[0] = mw_xlib_cstr(appname);
     XmbSetWMProperties(d, w, "MbTitle", "MbIcon", argv, 1, &zh, NULL, NULL);
     char *__single _Nullable fetched = NULL;
     CHECK(XFetchName(d, w, &fetched) != 0 && fetched &&
-          strcmp(MW_FORGE_PTR(const char *__null_terminated, fetched), "MbTitle") == 0);
+          strcmp(mw_xlib_cstr(fetched), "MbTitle") == 0);
     if (fetched) XFree(fetched);
 
     Xutf8SetWMProperties(d, w, "Utf8Title", "Utf8Icon", argv, 1, &zh, NULL, NULL);
     fetched = NULL;
     CHECK(XFetchName(d, w, &fetched) != 0 && fetched &&
-          strcmp(MW_FORGE_PTR(const char *__null_terminated, fetched), "Utf8Title") == 0);
+          strcmp(mw_xlib_cstr(fetched), "Utf8Title") == 0);
     if (fetched) XFree(fetched);
 
     /* XAllocColorPlanes */
@@ -295,10 +297,10 @@ static void test_compat_and_aliases(Display *d)
     int npaths = -1;
     char **__single _Nullable fp = XGetFontPath(d, &npaths);
     CHECK(npaths >= 0);
-    if (fp) XFreeFontPath(MW_FORGE_PTR(char **__null_terminated, fp));
+    if (fp) XFreeFontPath(mw_xlib_strlist(fp));
     char fontdir[] = "/usr/share/fonts";
     char *__null_terminated dirs[1];
-    dirs[0] = MW_FORGE_PTR(char *__null_terminated, fontdir);
+    dirs[0] = mw_xlib_cstr(fontdir);
     CHECK(XSetFontPath(d, dirs, 1) != 0);
 
     char hostaddr[] = "\x7f\x00\x00\x01";

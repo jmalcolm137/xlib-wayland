@@ -11,6 +11,10 @@
 #define MW_EVENT_H
 
 #include <X11/Xlib.h>
+#include <X11/extensions/Xdamage.h>
+#include <X11/extensions/Xfixes.h>
+#include <X11/extensions/XShm.h>
+#include <X11/extensions/XInput2.h>
 
 static inline XEvent *mw_event_from_member(const void *p)
 {
@@ -118,5 +122,27 @@ static inline XReparentEvent *mw_event_reparent(XEvent *e)
 static inline XUnmapEvent *mw_event_unmap(XEvent *e)
 {
     __unsafe { return (XUnmapEvent *)e; }
+}
+static inline XDamageNotifyEvent *mw_event_damage(XEvent *e)
+{
+    __unsafe { return (XDamageNotifyEvent *)e; }
+}
+static inline XFixesSelectionNotifyEvent *mw_event_fixes_selection(XEvent *e)
+{
+    __unsafe { return (XFixesSelectionNotifyEvent *)e; }
+}
+static inline XShmCompletionEvent *mw_event_shm_completion(XEvent *e)
+{
+    __unsafe { return (XShmCompletionEvent *)e; }
+}
+/* XI2 event cookie payloads are public XGenericEventCookie.data pointers;
+ * recover the concrete XI2 event types at the same Xlib ABI boundary. */
+static inline XIEnterEvent *mw_event_xi_enter(void *p)
+{
+    __unsafe { return (XIEnterEvent *)p; }
+}
+static inline XIDeviceEvent *mw_event_xi_device(void *p)
+{
+    __unsafe { return (XIDeviceEvent *)p; }
 }
 #endif /* MW_EVENT_H */

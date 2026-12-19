@@ -9,6 +9,7 @@
  * uses, without pulling in the whole toolkit.
  */
 #include "mw_safe.h"
+#include "mw_event.h"
 #include "mw_parse.h"
 #include <X11/Xlib.h>
 #include <X11/Xatom.h>
@@ -46,9 +47,9 @@ static void serve(Display *d, XSelectionRequestEvent *r, const char *text)
     if (r->target == targets) {
         Atom list[3];
         int n = 0;
-        *MW_AT(Atom, list, (size_t)n++) = targets;
-        *MW_AT(Atom, list, (size_t)n++) = XA_STRING;
-        if (serve_target_atom) *MW_AT(Atom, list, (size_t)n++) = serve_target_atom;
+        list[n++] = targets;
+        list[n++] = XA_STRING;
+        if (serve_target_atom) list[n++] = serve_target_atom;
         XChangeProperty(d, r->requestor, prop, XA_ATOM, 32, PropModeReplace,
                         (const unsigned char *)list, n);
     } else {
@@ -67,7 +68,7 @@ static void serve(Display *d, XSelectionRequestEvent *r, const char *text)
     se.target = r->target;
     se.property = prop;
     se.time = r->time;
-    XSendEvent(d, r->requestor, False, 0, MW_FORGE_PTR(XEvent *, &se));
+    XSendEvent(d, r->requestor, False, 0, mw_event_from_member(&se));
     XFlush(d);
 }
 
@@ -77,7 +78,7 @@ static void pump_serving(Display *d, Window w, const char *text, int ms)
     for (int i = 0; i < ms / 20; i++) {
         XEvent ev;
         while (wait_typed(d, w, SelectionRequest, &ev, 0))
-            serve(d, MW_FORGE_PTR(XSelectionRequestEvent *, &ev), text);
+            serve(d, mw_event_selection_request(&ev), text);
         /* Also dispense anything else (the shim's Wayland translation happens
          * inside these calls) -- but serve a request that arrives meanwhile:
          * a Wayland peer's paste becomes a SelectionRequest during XPending,
@@ -85,7 +86,7 @@ static void pump_serving(Display *d, Window w, const char *text, int ms)
         while (XPending(d)) {
             XNextEvent(d, &ev);
             XSelectionRequestEvent *r =
-                MW_FORGE_PTR(XSelectionRequestEvent *, &ev);
+                mw_event_selection_request(&ev);
             if (ev.type == SelectionRequest && r->owner == w)
                 serve(d, r, text);
         }
@@ -111,7 +112,7 @@ static int do_convert_target(Display *d, Window w, Atom clip, Atom target)
         printf("GOT:<no-notify>\n");
         return 1;
     }
-    XSelectionEvent *se = MW_FORGE_PTR(XSelectionEvent *, &ev);
+    XSelectionEvent *se = mw_event_selection(&ev);
     if (se->property == None) {
         printf("GOT:<none>\n");
         return 1;
@@ -122,8 +123,9 @@ static int do_convert_target(Display *d, Window w, Atom clip, Atom target)
                        AnyPropertyType, &type, &format, &n, &ba, &data);
     if (!data) { printf("GOT:<no-data>\n"); return 1; }
     printf("GOT:");
+    const unsigned char *__bidi_indexable dv = mw_xlib_text_bytes(data, n);
     for (unsigned long i = 0; i < n; i++)
-        putchar(*MW_AT(const unsigned char, data, i));
+        putchar(dv[i]);
     putchar('\n');
     XFree(data);
     return 0;
@@ -137,8 +139,9 @@ static int serve_incr(Display *d, Window w, long total)
     Atom targets = XInternAtom(d, "TARGETS", False);
     char *__single _Nullable data = malloc((size_t)total);
     if (!data) return 1;
+    char *__bidi_indexable dv = mw_xlib_chars_mut(data, (size_t)total);
     for (long i = 0; i < total; i++)
-        *MW_AT(char, data, (size_t)i) = (char)('a' + i % 26);
+        dv[(size_t)i] = (char)('a' + i % 26);
     Window req = None;
     Atom prop = None;
     long sent = -1;                       /* -1: not started */
@@ -147,7 +150,7 @@ static int serve_incr(Display *d, Window w, long total)
         while (XPending(d)) {
             XNextEvent(d, &ev);
             XSelectionRequestEvent *r =
-                MW_FORGE_PTR(XSelectionRequestEvent *, &ev);
+                mw_event_selection_request(&ev);
             if (ev.type == SelectionRequest && r->owner == w) {
                 Atom p = r->property == None ? r->target : r->property;
                 if (r->target == targets) {
@@ -169,15 +172,16 @@ static int serve_incr(Display *d, Window w, long total)
                 se.requestor = r->requestor; se.selection = r->selection;
                 se.target = r->target; se.property = p; se.time = r->time;
                 XSendEvent(d, r->requestor, False, 0,
-                           MW_FORGE_PTR(XEvent *, &se));
+                           mw_event_from_member(&se));
             } else if (ev.type == PropertyNotify && sent >= 0) {
-                XPropertyEvent *pe = MW_FORGE_PTR(XPropertyEvent *, &ev);
+                XPropertyEvent *pe = mw_event_property(&ev);
                 if (pe->window == req && pe->atom == prop &&
                     pe->state == PropertyDelete) {
                     long n = total - sent > 65536 ? 65536 : total - sent;
+                    const unsigned char *__bidi_indexable chunk =
+                        (const unsigned char *__bidi_indexable)dv;
                     XChangeProperty(d, req, prop, XA_STRING, 8, PropModeReplace,
-                                    MW_FORGE_PTR(const unsigned char *,
-                                        (uintptr_t)data + (size_t)sent), (int)n);
+                                    &chunk[(size_t)sent], (int)n);
                     if (n == 0) {
                         printf("INCR-DONE\n");
                         fflush(stdout);
@@ -200,7 +204,7 @@ static int do_convert(Display *d, Window w, Atom clip)
     return do_convert_target(d, w, clip, XA_STRING);
 }
 
-int main(int argc, char **argv)
+int main(int argc, const char *__null_terminated _Static const *__counted_by(argc) argv)
 {
     if (argc < 2) {
         fprintf(stderr, "usage: clip_x own|own-then-convert <text>|convert\n");
@@ -213,9 +217,9 @@ int main(int argc, char **argv)
     Window win = XCreateSimpleWindow(d, root, 0, 0, 1, 1, 0, 0, 0);
     Atom clip = clipboard_atom(d);
     const char *__null_terminated mode =
-        MW_FORGE_PTR(const char *__null_terminated, *MW_AT(char *, argv, 1));
+        argv[1];
     const char *__null_terminated text = argc > 2 ?
-        MW_FORGE_PTR(const char *__null_terminated, *MW_AT(char *, argv, 2)) :
+        argv[2] :
         "x-text";
 
     if (strcmp(mode, "own") == 0) {
@@ -252,7 +256,7 @@ int main(int argc, char **argv)
             return 2;
         }
         serve_target_atom = XInternAtom(d,
-            MW_FORGE_PTR(const char *__null_terminated, *MW_AT(char *, argv, 2)), False);
+            argv[2], False);
         XSetSelectionOwner(d, clip, win, CurrentTime);
         XFlush(d);
         if (XGetSelectionOwner(d, clip) != win) {
@@ -262,7 +266,7 @@ int main(int argc, char **argv)
         printf("OWNING\n");
         fflush(stdout);
         pump_serving(d, win,
-            MW_FORGE_PTR(const char *__null_terminated, *MW_AT(char *, argv, 3)), 6000);
+            argv[3], 6000);
         return 0;
     }
 
@@ -270,7 +274,7 @@ int main(int argc, char **argv)
         /* Serve <bytes> of 'a'..'z' over ICCCM INCR, as clients do for a
          * selection larger than the maximum request. */
         long total = argc > 2 ?
-            mw_parse_long(MW_FORGE_PTR(const char *__null_terminated, *MW_AT(char *, argv, 2))) :
+            mw_parse_long(argv[2]) :
             300000;
         XSetSelectionOwner(d, clip, win, CurrentTime);
         XFlush(d);
@@ -285,8 +289,7 @@ int main(int argc, char **argv)
     if (strcmp(mode, "convert-target") == 0) {
         if (argc < 3) return 2;
         return do_convert_target(d, win, clip,
-            XInternAtom(d, MW_FORGE_PTR(const char *__null_terminated,
-                                        *MW_AT(char *, argv, 2)), False));
+            XInternAtom(d, argv[2], False));
     }
 
     if (strcmp(mode, "primary-own-mime") == 0) {
@@ -295,7 +298,7 @@ int main(int argc, char **argv)
             return 2;
         }
         serve_target_atom = XInternAtom(d,
-            MW_FORGE_PTR(const char *__null_terminated, *MW_AT(char *, argv, 2)), False);
+            argv[2], False);
         XSetSelectionOwner(d, XA_PRIMARY, win, CurrentTime);
         XFlush(d);
         if (XGetSelectionOwner(d, XA_PRIMARY) != win) {
@@ -305,14 +308,13 @@ int main(int argc, char **argv)
         printf("OWNING\n");
         fflush(stdout);
         pump_serving(d, win,
-            MW_FORGE_PTR(const char *__null_terminated, *MW_AT(char *, argv, 3)), 6000);
+            argv[3], 6000);
         return 0;
     }
 
     if (strcmp(mode, "primary-convert") == 0) {
         Atom t = argc > 2 ?
-            XInternAtom(d, MW_FORGE_PTR(const char *__null_terminated,
-                                        *MW_AT(char *, argv, 2)), False) :
+            XInternAtom(d, argv[2], False) :
             XA_STRING;
         return do_convert_target(d, win, XA_PRIMARY, t);
     }

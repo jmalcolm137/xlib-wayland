@@ -6,6 +6,7 @@
  * the core event mask.
  */
 #include "mw_safe.h"
+#include "mw_event.h"
 #include <X11/Xlib.h>
 #include <X11/extensions/XInput2.h>
 
@@ -51,19 +52,19 @@ int main(void)
             XNextEvent(d, &e);
             if (e.type != GenericEvent)
                 continue;
-            XGenericEventCookie *c = MW_FORGE_PTR(XGenericEventCookie *, &e);
+            XGenericEventCookie *c = mw_event_cookie(&e);
             if (c->extension != opcode)
                 continue;
             if (!XGetEventData(d, c))
                 continue;
             int et = c->evtype;
             if (et == XI_Enter) {
-                XIEnterEvent *xe = MW_FORGE_PTR(XIEnterEvent *, c->data);
+                XIEnterEvent *xe = mw_event_xi_enter(c->data);
                 enter = 1;
                 printf("XI2EV:enter mode=%d detail=%d x=%.0f y=%.0f\n",
                        xe->mode, xe->detail, xe->event_x, xe->event_y);
             } else {
-                XIDeviceEvent *de = MW_FORGE_PTR(XIDeviceEvent *, c->data);
+                XIDeviceEvent *de = mw_event_xi_device(c->data);
                 printf("XI2EV:evtype=%d device=%d detail=%d x=%.0f y=%.0f\n",
                        et, de->deviceid, de->detail, de->event_x, de->event_y);
                 if (et == XI_Motion) motion = 1;

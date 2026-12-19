@@ -28,6 +28,59 @@
 #include <unistd.h>
 
 #include "harness.h"
+/* XKB and Render public request/map structs carry raw arrays or wire-layout
+ * allocations; these typed views restore bounds for the regression tests. */
+static struct _XkbKeyType *__bidi_indexable
+xkb_key_type_at(struct _XkbKeyType *types, int n)
+{
+    (void)n;
+    __unsafe {
+        return __unsafe_forge_bidi_indexable(struct _XkbKeyType *, types,
+                                             (size_t)n);
+    }
+}
+static struct _XkbKeyNameRec *__bidi_indexable
+xkb_key_name_at(struct _XkbKeyNameRec *keys, int n)
+{
+    (void)n;
+    __unsafe {
+        return __unsafe_forge_bidi_indexable(struct _XkbKeyNameRec *, keys,
+                                             (size_t)n);
+    }
+}
+static xRenderCreateLinearGradientReq *__single
+render_linear_req(char *rq)
+{
+    __unsafe {
+        return __unsafe_forge_single(xRenderCreateLinearGradientReq *,
+            (void *)(uintptr_t)rq);
+    }
+}
+static xRenderCreateRadialGradientReq *__single
+render_radial_req(char *rq)
+{
+    __unsafe {
+        return __unsafe_forge_single(xRenderCreateRadialGradientReq *,
+            (void *)(uintptr_t)rq);
+    }
+}
+static xRenderChangePictureReq *__single
+render_change_req(char *rq)
+{
+    __unsafe {
+        return __unsafe_forge_single(xRenderChangePictureReq *,
+            (void *)(uintptr_t)rq);
+    }
+}
+static xRenderSetPictureFilterReq *__single
+render_filter_req(char *rq)
+{
+    __unsafe {
+        return __unsafe_forge_single(xRenderSetPictureFilterReq *,
+            (void *)(uintptr_t)rq);
+    }
+}
+
 
 char *_Nullable _XGetRequest(Display *d, unsigned char type, size_t len);
 
@@ -160,7 +213,7 @@ static void check_xrm_files(void)
     XrmValue v = { 0, NULL };
     CHECK(db && XrmGetResource(db, "sec.value", "Sec.Value", &type, &v) &&
           v.addr &&
-          strcmp(MW_FORGE_PTR(const char *__null_terminated, v.addr), "ok") == 0);
+          strcmp(mw_xlib_cstr(v.addr), "ok") == 0);
     if (db) XrmDestroyDatabase(db);
 
     /* A FIFO (here, or named by an #include) must not block the client. */
@@ -248,7 +301,7 @@ static void check_cookie_put_back(Display *d, Window w)
     while (XPending(d)) XNextEvent(d, &ev);
 
     memset(&ev, 0, sizeof ev);
-    XGenericEventCookie *ce = MW_FORGE_PTR(XGenericEventCookie *, &ev);
+    XGenericEventCookie *ce = mw_event_cookie(&ev);
     ce->type = GenericEvent;
     ce->display = d;
     ce->extension = 131;
@@ -260,11 +313,11 @@ static void check_cookie_put_back(Display *d, Window w)
 
     XEvent a, b;
     XNextEvent(d, &a);
-    XGenericEventCookie *ca = MW_FORGE_PTR(XGenericEventCookie *, &a);
+    XGenericEventCookie *ca = mw_event_cookie(&a);
     CHECK(a.type == GenericEvent && ca->data == data);
     XPutBackEvent(d, &a);
     XNextEvent(d, &b);
-    XGenericEventCookie *cb = MW_FORGE_PTR(XGenericEventCookie *, &b);
+    XGenericEventCookie *cb = mw_event_cookie(&b);
     CHECK(b.type == GenericEvent && cb->data == data);
     CHECK(XGetEventData(d, cb));
     CHECK(cb->data == data);
@@ -273,7 +326,7 @@ static void check_cookie_put_back(Display *d, Window w)
     {
         XEvent cm;
         memset(&cm, 0, sizeof cm);
-        XClientMessageEvent *cc = MW_FORGE_PTR(XClientMessageEvent *, &cm);
+        XClientMessageEvent *cc = mw_event_client(&cm);
         cc->type = ClientMessage;
         cc->window = w;
         cc->format = 32;
@@ -290,7 +343,7 @@ static void check_send_event(Display *d, Window w)
 
     XEvent ev;
     memset(&ev, 0, sizeof ev);
-    XGenericEventCookie *ce = MW_FORGE_PTR(XGenericEventCookie *, &ev);
+    XGenericEventCookie *ce = mw_event_cookie(&ev);
     ce->type = GenericEvent;
     ce->extension = 131;
     ce->evtype = 1;
@@ -301,7 +354,7 @@ static void check_send_event(Display *d, Window w)
     XSync(d, False);
     XEvent out;
     while (XCheckTypedEvent(d, GenericEvent, &out)) {
-        XGenericEventCookie *co = MW_FORGE_PTR(XGenericEventCookie *, &out);
+        XGenericEventCookie *co = mw_event_cookie(&out);
         CHECK(co->data == NULL);
     }
     XEvent drop;
@@ -311,11 +364,11 @@ static void check_send_event(Display *d, Window w)
     XAnyEvent *__single _Nullable small_raw =
         ((XAnyEvent *__single)(malloc(sizeof *small_raw)));
     if (!small_raw) return;
-    XAnyEvent *small = MW_FORGE_PTR(XAnyEvent *, small_raw);
+    XAnyEvent *small = small_raw;
     memset(small, 0, sizeof *small);
     small->type = 120;                                 /* unknown extension */
     small->window = w;
-    XSendEvent(d, w, False, 0, MW_FORGE_PTR(XEvent *, small));
+    XSendEvent(d, w, False, 0, mw_event_from_member(small));
     free(small);
     XSync(d, False);
     while (XPending(d)) XNextEvent(d, &drop);
@@ -392,8 +445,9 @@ static void check_xkb_alloc(Display *d)
     CHECK(XkbAllocClientMap(xkb, XkbKeyTypesMask, 8) == Success);
     CHECK(xkb->map && xkb->map->size_types >= 8);
     if (xkb->map && xkb->map->size_types >= 8) {
-        struct _XkbKeyType *kt =
-            MW_AT(struct _XkbKeyType, xkb->map->types, 7);
+        struct _XkbKeyType *__bidi_indexable types =
+            xkb_key_type_at(xkb->map->types, xkb->map->size_types);
+        struct _XkbKeyType *kt = &types[7];
         memset(kt, 0, sizeof *kt);   /* ASan */
     }
     CHECK(xkb->map->num_types == 2);      /* existing types kept */
@@ -405,9 +459,9 @@ static void check_xkb_alloc(Display *d)
     CHECK(XkbGetNames(d, XkbKeyNamesMask, xkb) == Success);
     CHECK(xkb->names && xkb->names->keys);
     if (xkb->names && xkb->names->keys) {
-        struct _XkbKeyNameRec *kr =
-            MW_AT(struct _XkbKeyNameRec, xkb->names->keys, 255);
-        *MW_AT(char, kr->name, 0) = 'A';
+        struct _XkbKeyNameRec *__bidi_indexable keys =
+            xkb_key_name_at(xkb->names->keys, 256);
+        keys[255].name[0] = 'A';
     }
 
     CHECK(XkbAllocCompatMap(xkb, XkbSymInterpMask, 3) == Success);
@@ -437,7 +491,7 @@ static void check_render_requests(Display *d, Window root)
     char *__single _Nullable rq = _XGetRequest(d, (unsigned char)op,
                                                sz_xRenderCreateLinearGradientReq);
     xRenderCreateLinearGradientReq *__single lg = rq ?
-        MW_FORGE_PTR(xRenderCreateLinearGradientReq *, rq) : NULL;
+        render_linear_req(rq) : NULL;
     CHECK(lg != NULL);
     if (lg) {
         lg->renderReqType = X_RenderCreateLinearGradient;
@@ -447,7 +501,7 @@ static void check_render_requests(Display *d, Window root)
     rq = _XGetRequest(d, (unsigned char)op,
                       sz_xRenderCreateRadialGradientReq);
     xRenderCreateRadialGradientReq *__single rg = rq ?
-        MW_FORGE_PTR(xRenderCreateRadialGradientReq *, rq) : NULL;
+        render_radial_req(rq) : NULL;
     if (rg) {
         rg->renderReqType = X_RenderCreateRadialGradient;
         rg->pid = (CARD32)mw_alloc_id(d);
@@ -456,7 +510,7 @@ static void check_render_requests(Display *d, Window root)
     /* Every value bit set, no values carried. */
     rq = _XGetRequest(d, (unsigned char)op, sz_xRenderChangePictureReq);
     xRenderChangePictureReq *__single cp = rq ?
-        MW_FORGE_PTR(xRenderChangePictureReq *, rq) : NULL;
+        render_change_req(rq) : NULL;
     if (cp) {
         cp->renderReqType = X_RenderChangePicture;
         cp->picture = (CARD32)pic;
@@ -465,7 +519,7 @@ static void check_render_requests(Display *d, Window root)
     /* A filter name longer than the request. */
     rq = _XGetRequest(d, (unsigned char)op, sz_xRenderSetPictureFilterReq);
     xRenderSetPictureFilterReq *__single sf = rq ?
-        MW_FORGE_PTR(xRenderSetPictureFilterReq *, rq) : NULL;
+        render_filter_req(rq) : NULL;
     if (sf) {
         sf->renderReqType = X_RenderSetPictureFilter;
         sf->picture = (CARD32)pic;

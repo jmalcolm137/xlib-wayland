@@ -2,6 +2,7 @@
  * a depth-1 core clip mask, a Render CPClipMask, a masked composite onto a
  * transformed destination picture, and XIGetSelectedEvents. */
 #include "mw_safe.h"
+#include "mw_event.h"
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <X11/extensions/Xrender.h>
@@ -114,11 +115,10 @@ static int dst_transform(void)
 
     XTransform t;
     memset(&t, 0, sizeof t);
-    XFixed *flat = MW_FORGE_PTR(XFixed *, &t.matrix[0][0]);
-    *MW_AT(XFixed, flat, 0) = 1 << 16;
-    *MW_AT(XFixed, flat, 4) = 1 << 16;
-    *MW_AT(XFixed, flat, 8) = 1 << 16;
-    *MW_AT(XFixed, flat, 2) = 10 << 16;
+    t.matrix[0][0] = 1 << 16;
+    t.matrix[1][1] = 1 << 16;
+    t.matrix[2][2] = 1 << 16;
+    t.matrix[0][2] = 10 << 16;
     XRenderSetPictureTransform(d, out, &t);
 
     XRenderComposite(d, PictOpOver, src, mask, out, 0, 0, 0, 0, 0, 0, 64, 64);
@@ -162,8 +162,8 @@ static int xft_render(void)
     static const char text[] = "Hello";
     int n = 0, x = 4;
     for (size_t i = 0; i + 1 < sizeof text; i++) {
-        unsigned char ch = (unsigned char)*MW_AT(const char, text, i);
-        XftGlyphSpec *sp = MW_AT(XftGlyphSpec, specs, n);
+        unsigned char ch = (unsigned char)text[i];
+        XftGlyphSpec *sp = &specs[n];
         sp->glyph = XftCharIndex(d, font, ch);
         sp->x = x;
         sp->y = 40;
@@ -185,6 +185,17 @@ static int xft_render(void)
 }
 
 
+/* XIGetSelectedEvents returns a counted raw XIEventMask array; expose it
+ * with the public XInput2 ABI bounds for this test walk. */
+static XIEventMask *__bidi_indexable
+xi_event_mask_array(XIEventMask *list, int n)
+{
+    (void)n;
+    __unsafe {
+        return __unsafe_forge_bidi_indexable(XIEventMask *, list, (size_t)n);
+    }
+}
+
 static int xi_selected(void)
 {
 
@@ -205,11 +216,14 @@ static int xi_selected(void)
     XIEventMask *__single _Nullable r = XIGetSelectedEvents(d, w, &n);
     if (!r) return 0;
     int motion = 0;
+    XIEventMask *__bidi_indexable masks = xi_event_mask_array(r, n);
     for (int i = 0; i < n; i++) {
-        XIEventMask *mask = MW_AT(XIEventMask, r, i);
+        XIEventMask *mask = &masks[i];
+        const unsigned char *__bidi_indexable mb =
+            mw_xlib_text_bytes(mask->mask, (unsigned long)mask->mask_len);
         for (int b = 0; b < mask->mask_len; b++)
             for (int k = 0; k < 8; k++)
-                if (*MW_AT(unsigned char, mask->mask, b) & (1 << k)) {
+                if (mb[b] & (1 << k)) {
                     int ev = b * 8 + k;
                     if (ev == XI_Motion) motion = 1;
                 }

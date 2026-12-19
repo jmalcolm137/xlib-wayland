@@ -32,7 +32,7 @@ static int create_anon_file(size_t size)
 	if (fd < 0) {
 		char name[64];
 		snprintf(name, sizeof name, "/mw-keymap-%d-%u", (int)getpid(), counter++);
-		fd = HC_WL_EXPR(int, shm_open(name, O_RDWR | O_CREAT | O_EXCL, 0600));
+		fd = ( shm_open(name, O_RDWR | O_CREAT | O_EXCL, 0600));
 		if (fd >= 0)
 			shm_unlink(name);
 	}
@@ -49,10 +49,9 @@ static int create_anon_file(size_t size)
 struct mw_device *_Nullable device_for_client(struct wl_list *list,
 					      struct wl_client *client)
 {
-	struct mw_device *__single dev;
-
-	MW_WL_LIST_FOR_EACH(dev, list, link) {
-		if (HC_WL_EXPR(struct wl_client *, wl_resource_get_client(dev->resource)) == client)
+	for (struct wl_list *it = list->next; it != list; it = it->next) {
+		struct mw_device *dev = hc_mw_device_from_link(it);
+		if (( wl_resource_get_client(dev->resource)) == client)
 			return dev;
 	}
 	return NULL;
@@ -61,11 +60,9 @@ struct mw_device *_Nullable device_for_client(struct wl_list *list,
 /* Walks the Wayland intrusive device list with the audited list macro. */
 struct mw_device *_Nullable first_device(struct wl_list *list)
 {
-	struct mw_device *__single dev;
-
-	MW_WL_LIST_FOR_EACH(dev, list, link)
-		return dev;
-	return NULL;
+	if (wl_list_empty(list))
+		return NULL;
+	return hc_mw_device_from_link(list->next);
  }
 
 /* Scans the intrusive output list with the audited list macro. */
@@ -88,12 +85,12 @@ static struct wl_resource *_Nullable output_for_client(struct mw_compositor *com
 static void arm_frame_timer(struct mw_compositor *comp)
 {
     if (comp->frame_timer)
-        HC_WL_VOID(wl_event_source_timer_update(comp->frame_timer, FRAME_INTERVAL_MS));
+        wl_event_source_timer_update(comp->frame_timer, FRAME_INTERVAL_MS);
  }
 
 static void frame_cb_destroyed(struct wl_resource *resource)
 {
-    struct mw_frame_cb *__single cb = HC_DATA(struct mw_frame_cb, resource);
+    struct mw_frame_cb *__single cb = hc_get_frame_cb( resource);
     if (!cb)
         return;
     wl_list_remove(&cb->link);
@@ -105,13 +102,16 @@ static void frame_cb_destroyed(struct wl_resource *resource)
 static int frame_timer_func(void *data)
 {
 
-	struct mw_compositor *__single comp = HC_FORGE_PTR(struct mw_compositor *, data);
-	struct mw_frame_cb *__single cb = ((struct mw_frame_cb *__single)(NULL)), *tmp = NULL;
+	struct mw_compositor *__single comp = hc_compositor_from_void( data);
 	uint32_t t = now_ms();
 
-	MW_WL_LIST_FOR_EACH_SAFE(cb, tmp, &comp->pending_frame_cbs, link) {
-		HC_WL_VOID(wl_callback_send_done(cb->resource, t));
-		HC_WL_VOID(wl_resource_destroy(cb->resource));
+	for (struct wl_list *it = comp->pending_frame_cbs.next;
+	     it != &comp->pending_frame_cbs; ) {
+		struct wl_list *next = it->next;
+		struct mw_frame_cb *cb = hc_frame_cb_from_link(it);
+		wl_callback_send_done(cb->resource, t);
+		wl_resource_destroy(cb->resource);
+		it = next;
 	}
 	return 0;
  }
@@ -122,14 +122,17 @@ static void fire_frame_callbacks(struct mw_surface *surface)
 {
 
 	struct mw_compositor *__single _Nullable comp = surface->comp;
-	struct mw_frame_cb *__single cb = ((struct mw_frame_cb *__single)(NULL)), *tmp = NULL;
 
 	if (!comp || wl_list_empty(&surface->frame_callbacks))
 		return;
 
-	MW_WL_LIST_FOR_EACH_SAFE(cb, tmp, &surface->frame_callbacks, link) {
+	for (struct wl_list *it = surface->frame_callbacks.next;
+	     it != &surface->frame_callbacks; ) {
+		struct wl_list *next = it->next;
+		struct mw_frame_cb *cb = hc_frame_cb_from_link(it);
 		wl_list_remove(&cb->link);
 		wl_list_insert(comp->pending_frame_cbs.prev, &cb->link);
+		it = next;
 	}
 	arm_frame_timer(comp);
  }
@@ -149,10 +152,12 @@ struct mw_surface *_Nullable fallback_toplevel(struct mw_compositor *comp,
 						struct mw_surface *_Nullable avoid)
 {
 
-	struct mw_surface *__single s, *best = NULL;
+	struct mw_surface *__single best = NULL;
 	uint64_t best_seq = 0;
 
-	MW_WL_LIST_FOR_EACH(s, &comp->surfaces, link) {
+	for (struct wl_list *it = comp->surfaces.next; it != &comp->surfaces;
+	     it = it->next) {
+		struct mw_surface *s = hc_surface_from_link(it);
 		if (!s->is_toplevel || !s->mapped || s == avoid)
 			continue;
 		if (!best || s->map_seq >= best_seq) {
@@ -174,18 +179,21 @@ static void drop_input_focus(struct mw_surface *surface)
 {
 
 	struct mw_compositor *__single _Nullable comp = surface->comp;
-	struct mw_device *__single dev;
 	if (!comp) return;
 
 	if (comp->input_surface == surface)
 		comp->input_surface = fallback_toplevel(comp, surface);
 	if (comp->last_toplevel == surface)
 		comp->last_toplevel = fallback_toplevel(comp, surface);
-	MW_WL_LIST_FOR_EACH(dev, &comp->pointers, link) {
+	for (struct wl_list *it = comp->pointers.next; it != &comp->pointers;
+	     it = it->next) {
+		struct mw_device *dev = hc_mw_device_from_link(it);
 		if (dev->entered_surface == surface)
 			pointer_leave(dev, surface);
 	}
-	MW_WL_LIST_FOR_EACH(dev, &comp->keyboards, link) {
+	for (struct wl_list *it = comp->keyboards.next; it != &comp->keyboards;
+	     it = it->next) {
+		struct mw_device *dev = hc_mw_device_from_link(it);
 		if (dev->entered_surface == surface) {
 			dev->entered_surface = NULL;
 			dev->entered = 0;
@@ -198,8 +206,7 @@ static void drop_input_focus(struct mw_surface *surface)
 static void surface_destroyed(struct wl_resource *resource)
 {
 
-	struct mw_surface *__single _Nullable surface = HC_DATA(struct mw_surface, resource);
-	struct mw_frame_cb *__single cb = ((struct mw_frame_cb *__single)(NULL)), *tmp = NULL;
+	struct mw_surface *__single _Nullable surface = hc_get_surface( resource);
 	struct mw_compositor *__single _Nullable comp;
 
 	if (!surface)
@@ -215,11 +222,16 @@ static void surface_destroyed(struct wl_resource *resource)
 	/* The viewport can outlive its surface (client teardown destroys
 	 * resources in any order); its destructor must not reach a freed one. */
 	if (surface->viewport) {
-		HC_WL_VOID(wl_resource_set_user_data(surface->viewport, NULL));
+		wl_resource_set_user_data(surface->viewport, NULL);
 		surface->viewport = NULL;
 	}
-	MW_WL_LIST_FOR_EACH_SAFE(cb, tmp, &surface->frame_callbacks, link)
-		HC_WL_VOID(wl_resource_destroy(cb->resource));
+	for (struct wl_list *it = surface->frame_callbacks.next;
+	     it != &surface->frame_callbacks; ) {
+		struct wl_list *next = it->next;
+		struct mw_frame_cb *cb = hc_frame_cb_from_link(it);
+		wl_resource_destroy(cb->resource);
+		it = next;
+	}
 
 	if (comp && comp->last_toplevel == surface)
 		comp->last_toplevel = NULL;
@@ -240,14 +252,14 @@ static void surface_destroy(struct wl_client *client,
                             struct wl_resource *resource)
 {
     (void)client;
-    HC_WL_VOID(wl_resource_destroy(resource));
+    wl_resource_destroy(resource);
  }
 
 static void surface_attach(struct wl_client *client,
                            struct wl_resource *resource,
                            struct wl_resource *buffer, int32_t x, int32_t y)
 {
-    struct mw_surface *__single surface = HC_DATA(struct mw_surface, resource);
+    struct mw_surface *__single surface = hc_get_surface( resource);
     (void)client;
     (void)x;
     (void)y;
@@ -267,7 +279,7 @@ static void surface_damage(struct wl_client *client,
 static void surface_frame(struct wl_client *client,
                           struct wl_resource *resource, uint32_t callback)
 {
-    struct mw_surface *__single surface = HC_DATA(struct mw_surface, resource);
+    struct mw_surface *__single surface = hc_get_surface( resource);
     struct mw_frame_cb *__single cb;
 
     if (!surface)
@@ -275,9 +287,9 @@ static void surface_frame(struct wl_client *client,
     cb = calloc(1, sizeof *cb);
     if (!cb)
         return;
-    cb->resource = HC_WL_EXPR(struct wl_resource *,
+    cb->resource = (
         wl_resource_create(client, &wl_callback_interface, 1, callback));
-    HC_WL_VOID(wl_resource_set_implementation(cb->resource, NULL, cb, frame_cb_destroyed));
+    wl_resource_set_implementation(cb->resource, NULL, hc_wl_void_frame_cb(cb), frame_cb_destroyed);
     wl_list_insert(&surface->frame_callbacks, &cb->link);
  }
 
@@ -305,12 +317,12 @@ static void send_enter_if_needed(struct mw_surface *surface)
     if (!comp)
         return;
     output = output_for_client(comp,
-                               HC_WL_EXPR(struct wl_client *,
+                               (
                                    wl_resource_get_client(surface->resource)));
     if (!output)
         return;
-    HC_WL_VOID(wl_surface_send_enter(surface->resource, output));
-    HC_WL_VOID(wl_output_send_done(output));
+    wl_surface_send_enter(surface->resource, output);
+    wl_output_send_done(output);
     surface->enter_sent = 1;
  }
 
@@ -326,16 +338,16 @@ static void send_xdg_configure(struct mw_surface *surface)
 
     if (xdg->toplevel) {
         wl_array_init(&states);
-        HC_WL_VOID(xdg_toplevel_send_configure(xdg->toplevel->resource, 0, 0, &states));
+        xdg_toplevel_send_configure(xdg->toplevel->resource, 0, 0, &states);
         wl_array_release(&states);
     } else if (xdg->popup) {
-        HC_WL_VOID(xdg_popup_send_configure(xdg->popup->resource,
+        xdg_popup_send_configure(xdg->popup->resource,
                                             xdg->popup->x, xdg->popup->y,
-                                            xdg->popup->w, xdg->popup->h));
+                                            xdg->popup->w, xdg->popup->h);
     }
 
-    serial = HC_WL_EXPR(uint32_t, wl_display_next_serial(comp->display));
-    HC_WL_VOID(xdg_surface_send_configure(xdg->resource, serial));
+    serial = ( wl_display_next_serial(comp->display));
+    xdg_surface_send_configure(xdg->resource, serial);
 
     send_enter_if_needed(surface);
     if (xdg->toplevel)
@@ -346,7 +358,7 @@ static void send_xdg_configure(struct mw_surface *surface)
 static void surface_commit(struct wl_client *client,
                            struct wl_resource *resource)
 {
-    struct mw_surface *__single surface = HC_DATA(struct mw_surface, resource);
+    struct mw_surface *__single surface = hc_get_surface( resource);
     struct mw_compositor *__single comp;
     struct mw_xdg_surface *__single xdg;
 
@@ -366,20 +378,20 @@ static void surface_commit(struct wl_client *client,
         surface->pending_attach = 0;
 
         if (!is_null && xdg && !xdg->acked) {
-            HC_WL_VOID(wl_resource_post_error(xdg->resource,
+            wl_resource_post_error(xdg->resource,
                        XDG_SURFACE_ERROR_UNCONFIGURED_BUFFER,
-                       "attached a buffer before configure event"));
+                       "attached a buffer before configure event");
             return;
         }
 
         if (!comp->opt_hold_buffers &&
             surface->buffer && surface->buffer != surface->pending_buffer)
-            HC_WL_VOID(wl_buffer_send_release(surface->buffer));
+            wl_buffer_send_release(surface->buffer);
 
         surface->buffer = surface->pending_buffer;
         surface->pending_buffer = NULL;
 
-        buf = surface->buffer ? HC_DATA(struct mw_buffer, surface->buffer) : NULL;
+        buf = surface->buffer ? hc_get_buffer( surface->buffer) : NULL;
         if (surface->buffer && buf) {
             surface->buf_w = buf->width;
             surface->buf_h = buf->height;
@@ -430,7 +442,7 @@ static void surface_set_buffer_scale(struct wl_client *client,
                                      struct wl_resource *resource,
                                      int32_t scale)
 {
-    struct mw_surface *__single surface = HC_DATA(struct mw_surface, resource);
+    struct mw_surface *__single surface = hc_get_surface( resource);
     (void)client;
     if (scale > 0 && surface)
         surface->buffer_scale = scale;
@@ -454,7 +466,7 @@ static void surface_get_release(struct wl_client *client,
                                 struct wl_resource *resource,
                                 uint32_t callback)
 {
-    struct mw_surface *__single surface = HC_DATA(struct mw_surface, resource);
+    struct mw_surface *__single surface = hc_get_surface( resource);
     struct mw_frame_cb *__single cb;
 
     if (!surface)
@@ -462,9 +474,9 @@ static void surface_get_release(struct wl_client *client,
     cb = calloc(1, sizeof *cb);
     if (!cb)
         return;
-    cb->resource = HC_WL_EXPR(struct wl_resource *,
+    cb->resource = (
         wl_resource_create(client, &wl_callback_interface, 1, callback));
-    HC_WL_VOID(wl_resource_set_implementation(cb->resource, NULL, cb, frame_cb_destroyed));
+    wl_resource_set_implementation(cb->resource, NULL, hc_wl_void_frame_cb(cb), frame_cb_destroyed);
     struct mw_compositor *__single comp = ((struct mw_compositor *__single)(surface->comp));
     if (!comp)
         return;
@@ -491,7 +503,7 @@ static void region_destroy(struct wl_client *client,
                            struct wl_resource *resource)
 {
     (void)client;
-    HC_WL_VOID(wl_resource_destroy(resource));
+    wl_resource_destroy(resource);
  }
 
 static void region_add(struct wl_client *client, struct wl_resource *resource,
@@ -517,7 +529,7 @@ static void compositor_create_surface(struct wl_client *client,
                                       struct wl_resource *resource,
                                       uint32_t id)
 {
-    struct mw_compositor *__single comp = HC_DATA(struct mw_compositor, resource);
+    struct mw_compositor *__single comp = hc_get_compositor( resource);
     struct mw_surface *__single surface = ((struct mw_surface *__single)(calloc(1, sizeof *surface)));
 
     if (!surface || !comp)
@@ -527,27 +539,27 @@ static void compositor_create_surface(struct wl_client *client,
     wl_list_init(&surface->frame_callbacks);
     wl_list_insert(&comp->surfaces, &surface->link);
 
-    surface->resource = HC_WL_EXPR(struct wl_resource *,
+    surface->resource = (
         wl_resource_create(client, &wl_surface_interface,
-                           HC_WL_EXPR(uint32_t, wl_resource_get_version(resource)), id));
-    HC_WL_VOID(wl_resource_set_implementation(surface->resource, &surface_implementation,
-                                               surface, surface_destroyed));
+                           ( wl_resource_get_version(resource)), id));
+    wl_resource_set_implementation(surface->resource, &surface_implementation,
+                                               hc_wl_void_surface(surface), surface_destroyed);
  }
 
 static void compositor_create_region(struct wl_client *client,
                                      struct wl_resource *resource, uint32_t id)
 {
-    struct wl_resource *__single region = HC_WL_EXPR(struct wl_resource *,
+    struct wl_resource *__single region = (
         wl_resource_create(client, &wl_region_interface,
-                           HC_WL_EXPR(uint32_t, wl_resource_get_version(resource)), id));
-    HC_WL_VOID(wl_resource_set_implementation(region, &region_implementation, NULL, NULL));
+                           ( wl_resource_get_version(resource)), id));
+    wl_resource_set_implementation(region, &region_implementation, NULL, NULL);
  }
 
 static void compositor_release(struct wl_client *client,
                                struct wl_resource *resource)
 {
     (void)client;
-    HC_WL_VOID(wl_resource_destroy(resource));
+    wl_resource_destroy(resource);
  }
 
 static const struct wl_compositor_interface compositor_implementation = {
@@ -559,9 +571,9 @@ static const struct wl_compositor_interface compositor_implementation = {
 static void bind_compositor(struct wl_client *client, void *data,
                             uint32_t version, uint32_t id)
 {
-    struct wl_resource *__single resource = HC_WL_EXPR(struct wl_resource *,
+    struct wl_resource *__single resource = (
         wl_resource_create(client, &wl_compositor_interface, MIN(version, 5), id));
-    HC_WL_VOID(wl_resource_set_implementation(resource, &compositor_implementation, data, NULL));
+    wl_resource_set_implementation(resource, &compositor_implementation, data, NULL);
  }
 
 /* ------------------------------------------------------------------ */
@@ -573,14 +585,15 @@ static void bind_compositor(struct wl_client *client, void *data,
 static void buffer_destroyed(struct wl_resource *resource)
 {
 
-	struct mw_buffer *__single _Nullable buf = HC_DATA(struct mw_buffer, resource);
-	struct mw_surface *__single surface;
+	struct mw_buffer *__single _Nullable buf = hc_get_buffer( resource);
 
 	if (!buf)
 		return;
 	/* Drop any surface references so we never touch a dead buffer. */
 	if (buf->comp) {
-		MW_WL_LIST_FOR_EACH(surface, &buf->comp->surfaces, link) {
+		for (struct wl_list *it = buf->comp->surfaces.next;
+		     it != &buf->comp->surfaces; it = it->next) {
+			struct mw_surface *surface = hc_surface_from_link(it);
 			if (surface->pending_buffer == resource) {
 				surface->pending_buffer = NULL;
 				surface->pending_attach = 0;
@@ -601,7 +614,7 @@ static void buffer_destroy(struct wl_client *client,
                            struct wl_resource *resource)
 {
     (void)client;
-    HC_WL_VOID(wl_resource_destroy(resource));
+    wl_resource_destroy(resource);
  }
 
 static const struct wl_buffer_interface buffer_implementation = {
@@ -613,7 +626,7 @@ static void shm_pool_create_buffer(struct wl_client *client,
                                    int32_t offset, int32_t width, int32_t height,
                                    int32_t stride, uint32_t format)
 {
-    struct mw_pool *__single pool = HC_DATA(struct mw_pool, resource);
+    struct mw_pool *__single pool = hc_get_pool( resource);
     struct mw_buffer *__single buf;
 
     if (!pool)
@@ -629,16 +642,16 @@ static void shm_pool_create_buffer(struct wl_client *client,
     buf->stride = stride;
     buf->format = format;
 
-    buf->resource = HC_WL_EXPR(struct wl_resource *,
+    buf->resource = (
         wl_resource_create(client, &wl_buffer_interface, 1, id));
-    HC_WL_VOID(wl_resource_set_implementation(buf->resource, &buffer_implementation,
-                                               buf, buffer_destroyed));
+    wl_resource_set_implementation(buf->resource, &buffer_implementation,
+                                               hc_wl_void_buffer(buf), buffer_destroyed);
  }
 
 static void shm_pool_resize(struct wl_client *client,
                             struct wl_resource *resource, int32_t size)
 {
-    struct mw_pool *__single pool = HC_DATA(struct mw_pool, resource);
+    struct mw_pool *__single pool = hc_get_pool( resource);
     (void)client;
     if (pool)
         pool->size = size;
@@ -646,7 +659,7 @@ static void shm_pool_resize(struct wl_client *client,
 
 static void shm_pool_destroyed(struct wl_resource *resource)
 {
-    struct mw_pool *__single pool = HC_DATA(struct mw_pool, resource);
+    struct mw_pool *__single pool = hc_get_pool( resource);
 
     if (!pool)
         return;
@@ -659,7 +672,7 @@ static void shm_pool_destroy(struct wl_client *client,
                              struct wl_resource *resource)
 {
     (void)client;
-    HC_WL_VOID(wl_resource_destroy(resource));
+    wl_resource_destroy(resource);
  }
 
 static const struct wl_shm_pool_interface shm_pool_implementation = {
@@ -672,7 +685,7 @@ static void shm_create_pool(struct wl_client *client,
                             struct wl_resource *resource, uint32_t id,
                             int32_t fd, int32_t size)
 {
-    struct mw_compositor *__single comp = HC_DATA(struct mw_compositor, resource);
+    struct mw_compositor *__single comp = hc_get_compositor( resource);
     struct mw_pool *__single pool = ((struct mw_pool *__single)(calloc(1, sizeof *pool)));
 
     if (!pool) {
@@ -682,16 +695,16 @@ static void shm_create_pool(struct wl_client *client,
     pool->fd = fd;
     pool->comp = comp;
     pool->size = size;
-    pool->resource = HC_WL_EXPR(struct wl_resource *,
+    pool->resource = (
         wl_resource_create(client, &wl_shm_pool_interface, 1, id));
-    HC_WL_VOID(wl_resource_set_implementation(pool->resource, &shm_pool_implementation,
-                                               pool, shm_pool_destroyed));
+    wl_resource_set_implementation(pool->resource, &shm_pool_implementation,
+                                               hc_wl_void_pool(pool), shm_pool_destroyed);
  }
 
 static void shm_release(struct wl_client *client, struct wl_resource *resource)
 {
     (void)client;
-    HC_WL_VOID(wl_resource_destroy(resource));
+    wl_resource_destroy(resource);
  }
 
 static const struct wl_shm_interface shm_implementation = {
@@ -702,11 +715,11 @@ static const struct wl_shm_interface shm_implementation = {
 static void bind_shm(struct wl_client *client, void *data,
                      uint32_t version, uint32_t id)
 {
-    struct wl_resource *__single resource = HC_WL_EXPR(struct wl_resource *,
+    struct wl_resource *__single resource = (
         wl_resource_create(client, &wl_shm_interface, MIN(version, 2), id));
-    HC_WL_VOID(wl_resource_set_implementation(resource, &shm_implementation, data, NULL));
-    HC_WL_VOID(wl_shm_send_format(resource, WL_SHM_FORMAT_ARGB8888));
-    HC_WL_VOID(wl_shm_send_format(resource, WL_SHM_FORMAT_XRGB8888));
+    wl_resource_set_implementation(resource, &shm_implementation, data, NULL);
+    wl_shm_send_format(resource, WL_SHM_FORMAT_ARGB8888);
+    wl_shm_send_format(resource, WL_SHM_FORMAT_XRGB8888);
  }
 
 /* ------------------------------------------------------------------ */
@@ -715,7 +728,7 @@ static void bind_shm(struct wl_client *client, void *data,
 
 static void device_destroyed(struct wl_resource *resource)
 {
-    struct mw_device *__single dev = HC_DATA(struct mw_device, resource);
+    struct mw_device *__single dev = hc_get_mw_device( resource);
 
     if (!dev)
         return;
@@ -733,12 +746,12 @@ static void send_keymap(struct mw_compositor *comp, struct wl_resource *keyboard
     fd = create_anon_file(comp->xkb_keymap_size);
     if (fd < 0)
         return;
-    written = HC_WL_EXPR(ssize_t,
+    written = (
         write(fd, comp->xkb_keymap_string, comp->xkb_keymap_size));
     if (written == (ssize_t)comp->xkb_keymap_size)
-        HC_WL_VOID(wl_keyboard_send_keymap(keyboard,
+        wl_keyboard_send_keymap(keyboard,
                     WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1,
-                    fd, (uint32_t)comp->xkb_keymap_size));
+                    fd, (uint32_t)comp->xkb_keymap_size);
     close(fd);
  }
 
@@ -749,59 +762,59 @@ static const struct wl_touch_interface touch_implementation;
 static void seat_get_pointer(struct wl_client *client,
                              struct wl_resource *resource, uint32_t id)
 {
-    struct mw_compositor *__single comp = HC_DATA(struct mw_compositor, resource);
+    struct mw_compositor *__single comp = hc_get_compositor( resource);
     struct mw_device *__single dev = ((struct mw_device *__single)(calloc(1, sizeof *dev)));
 
     if (!dev || !comp)
         return;
-    dev->resource = HC_WL_EXPR(struct wl_resource *,
+    dev->resource = (
         wl_resource_create(client, &wl_pointer_interface,
-                           HC_WL_EXPR(uint32_t, wl_resource_get_version(resource)), id));
-    HC_WL_VOID(wl_resource_set_implementation(dev->resource, &pointer_implementation,
-                                               dev, device_destroyed));
+                           ( wl_resource_get_version(resource)), id));
+    wl_resource_set_implementation(dev->resource, &pointer_implementation,
+                                               hc_wl_void_mw_device(dev), device_destroyed);
     wl_list_insert(&comp->pointers, &dev->link);
  }
 
 static void seat_get_keyboard(struct wl_client *client,
                               struct wl_resource *resource, uint32_t id)
 {
-    struct mw_compositor *__single comp = HC_DATA(struct mw_compositor, resource);
+    struct mw_compositor *__single comp = hc_get_compositor( resource);
     struct mw_device *__single dev = ((struct mw_device *__single)(calloc(1, sizeof *dev)));
 
     if (!dev || !comp)
         return;
-    dev->resource = HC_WL_EXPR(struct wl_resource *,
+    dev->resource = (
         wl_resource_create(client, &wl_keyboard_interface,
-                           HC_WL_EXPR(uint32_t, wl_resource_get_version(resource)), id));
-    HC_WL_VOID(wl_resource_set_implementation(dev->resource, &keyboard_implementation,
-                                               dev, device_destroyed));
+                           ( wl_resource_get_version(resource)), id));
+    wl_resource_set_implementation(dev->resource, &keyboard_implementation,
+                                               hc_wl_void_mw_device(dev), device_destroyed);
     wl_list_insert(&comp->keyboards, &dev->link);
 
     if (dev->resource)
         send_keymap(comp, dev->resource);
-    HC_WL_VOID(wl_keyboard_send_repeat_info(dev->resource, 25, 400));
+    wl_keyboard_send_repeat_info(dev->resource, 25, 400);
  }
 
 static void seat_get_touch(struct wl_client *client,
                            struct wl_resource *resource, uint32_t id)
 {
-    struct mw_compositor *__single comp = HC_DATA(struct mw_compositor, resource);
+    struct mw_compositor *__single comp = hc_get_compositor( resource);
     struct mw_device *__single dev = ((struct mw_device *__single)(calloc(1, sizeof *dev)));
 
     if (!dev || !comp)
         return;
-    dev->resource = HC_WL_EXPR(struct wl_resource *,
+    dev->resource = (
         wl_resource_create(client, &wl_touch_interface,
-                           HC_WL_EXPR(uint32_t, wl_resource_get_version(resource)), id));
-    HC_WL_VOID(wl_resource_set_implementation(dev->resource, &touch_implementation,
-                                               dev, device_destroyed));
+                           ( wl_resource_get_version(resource)), id));
+    wl_resource_set_implementation(dev->resource, &touch_implementation,
+                                               hc_wl_void_mw_device(dev), device_destroyed);
     wl_list_insert(&comp->touches, &dev->link);
  }
 
 static void seat_release(struct wl_client *client, struct wl_resource *resource)
 {
     (void)client;
-    HC_WL_VOID(wl_resource_destroy(resource));
+    wl_resource_destroy(resource);
  }
 
 static const struct wl_seat_interface seat_implementation = {
@@ -814,14 +827,14 @@ static const struct wl_seat_interface seat_implementation = {
 static void bind_seat(struct wl_client *client, void *data,
                       uint32_t version, uint32_t id)
 {
-    struct wl_resource *__single resource = HC_WL_EXPR(struct wl_resource *,
+    struct wl_resource *__single resource = (
         wl_resource_create(client, &wl_seat_interface, MIN(version, 7), id));
-    HC_WL_VOID(wl_resource_set_implementation(resource, &seat_implementation, data, NULL));
-    HC_WL_VOID(wl_seat_send_capabilities(resource,
+    wl_resource_set_implementation(resource, &seat_implementation, data, NULL);
+    wl_seat_send_capabilities(resource,
             WL_SEAT_CAPABILITY_POINTER | WL_SEAT_CAPABILITY_KEYBOARD |
-            WL_SEAT_CAPABILITY_TOUCH));
-    if (HC_WL_EXPR(uint32_t, wl_resource_get_version(resource)) >= 2)
-        HC_WL_VOID(wl_seat_send_name(resource, "seat0"));
+            WL_SEAT_CAPABILITY_TOUCH);
+    if (( wl_resource_get_version(resource)) >= 2)
+        wl_seat_send_name(resource, "seat0");
  }
 
 static void pointer_set_cursor(struct wl_client *client,
@@ -837,7 +850,7 @@ static void pointer_release(struct wl_client *client,
                             struct wl_resource *resource)
 {
     (void)client;
-    HC_WL_VOID(wl_resource_destroy(resource));
+    wl_resource_destroy(resource);
  }
 
 static const struct wl_pointer_interface pointer_implementation = {
@@ -849,7 +862,7 @@ static void keyboard_release(struct wl_client *client,
                              struct wl_resource *resource)
 {
     (void)client;
-    HC_WL_VOID(wl_resource_destroy(resource));
+    wl_resource_destroy(resource);
  }
 
 static const struct wl_keyboard_interface keyboard_implementation = {
@@ -860,7 +873,7 @@ static void touch_release(struct wl_client *client,
                           struct wl_resource *resource)
 {
     (void)client;
-    HC_WL_VOID(wl_resource_destroy(resource));
+    wl_resource_destroy(resource);
  }
 
 static const struct wl_touch_interface touch_implementation = {
@@ -876,7 +889,7 @@ static void output_release(struct wl_client *client,
                            struct wl_resource *resource)
 {
     (void)client;
-    HC_WL_VOID(wl_resource_destroy(resource));
+    wl_resource_destroy(resource);
  }
 
 static const struct wl_output_interface output_implementation = {
@@ -886,28 +899,28 @@ static const struct wl_output_interface output_implementation = {
 static void bind_output(struct wl_client *client, void *data,
                         uint32_t version, uint32_t id)
 {
-    struct mw_compositor *__single comp = HC_FORGE_PTR(struct mw_compositor *, data);
+    struct mw_compositor *__single comp = hc_compositor_from_void( data);
     uint32_t v = MIN(version, 3);
     struct mw_device *__single dev = ((struct mw_device *__single)(calloc(1, sizeof *dev)));
 
     if (!dev)
         return;
-    dev->resource = HC_WL_EXPR(struct wl_resource *,
+    dev->resource = (
         wl_resource_create(client, &wl_output_interface, v, id));
-    HC_WL_VOID(wl_resource_set_implementation(dev->resource, &output_implementation,
-                                               dev, device_destroyed));
+    wl_resource_set_implementation(dev->resource, &output_implementation,
+                                               hc_wl_void_mw_device(dev), device_destroyed);
     wl_list_insert(&comp->outputs, &dev->link);
 
-    HC_WL_VOID(wl_output_send_geometry(dev->resource, 0, 0, 0, 0,
+    wl_output_send_geometry(dev->resource, 0, 0, 0, 0,
                 WL_OUTPUT_SUBPIXEL_UNKNOWN, "MW", "Headless",
-                WL_OUTPUT_TRANSFORM_NORMAL));
+                WL_OUTPUT_TRANSFORM_NORMAL);
     if (v >= 2)
-        HC_WL_VOID(wl_output_send_name(dev->resource, "MW-1"));
-    HC_WL_VOID(wl_output_send_mode(dev->resource,
+        wl_output_send_name(dev->resource, "MW-1");
+    wl_output_send_mode(dev->resource,
                 WL_OUTPUT_MODE_CURRENT | WL_OUTPUT_MODE_PREFERRED,
-                comp->width, comp->height, 60000));
-    HC_WL_VOID(wl_output_send_scale(dev->resource, comp->scale > 0 ? comp->scale : 1));
-    HC_WL_VOID(wl_output_send_done(dev->resource));
+                comp->width, comp->height, 60000);
+    wl_output_send_scale(dev->resource, comp->scale > 0 ? comp->scale : 1);
+    wl_output_send_done(dev->resource);
  }
 
 /* ------------------------------------------------------------------ */
@@ -916,21 +929,21 @@ static void bind_output(struct wl_client *client, void *data,
 
 static void positioner_destroyed(struct wl_resource *resource)
 {
-    free(HC_DATA(struct mw_positioner, resource));
+    free(hc_get_positioner( resource));
  }
 
 static void positioner_destroy(struct wl_client *client,
                                struct wl_resource *resource)
 {
     (void)client;
-    HC_WL_VOID(wl_resource_destroy(resource));
+    wl_resource_destroy(resource);
  }
 
 static void positioner_set_size(struct wl_client *client,
                                 struct wl_resource *resource,
                                 int32_t width, int32_t height)
 {
-    struct mw_positioner *__single pos = HC_DATA(struct mw_positioner, resource);
+    struct mw_positioner *__single pos = hc_get_positioner( resource);
     (void)client;
     if (pos) {
         pos->width = width;
@@ -943,7 +956,7 @@ static void positioner_set_anchor_rect(struct wl_client *client,
                                        int32_t x, int32_t y, int32_t width,
                                        int32_t height)
 {
-    struct mw_positioner *__single pos = HC_DATA(struct mw_positioner, resource);
+    struct mw_positioner *__single pos = hc_get_positioner( resource);
     (void)client;
     if (pos) {
         pos->ax = x; pos->ay = y; pos->aw = width; pos->ah = height;
@@ -953,7 +966,7 @@ static void positioner_set_anchor_rect(struct wl_client *client,
 static void positioner_set_anchor(struct wl_client *client,
                                   struct wl_resource *resource, uint32_t anchor)
 {
-    struct mw_positioner *__single pos = HC_DATA(struct mw_positioner, resource);
+    struct mw_positioner *__single pos = hc_get_positioner( resource);
     (void)client;
     if (pos) pos->anchor = anchor;
  }
@@ -961,7 +974,7 @@ static void positioner_set_anchor(struct wl_client *client,
 static void positioner_set_gravity(struct wl_client *client,
                                    struct wl_resource *resource, uint32_t gravity)
 {
-    struct mw_positioner *__single pos = HC_DATA(struct mw_positioner, resource);
+    struct mw_positioner *__single pos = hc_get_positioner( resource);
     (void)client;
     if (pos) pos->gravity = gravity;
  }
@@ -977,7 +990,7 @@ static void positioner_set_offset(struct wl_client *client,
                                   struct wl_resource *resource,
                                   int32_t x, int32_t y)
 {
-    struct mw_positioner *__single pos = HC_DATA(struct mw_positioner, resource);
+    struct mw_positioner *__single pos = hc_get_positioner( resource);
     (void)client;
     if (pos) { pos->off_x = x; pos->off_y = y; }
  }
@@ -1020,7 +1033,7 @@ static void wm_base_destroy(struct wl_client *client,
                             struct wl_resource *resource)
 {
     (void)client;
-    HC_WL_VOID(wl_resource_destroy(resource));
+    wl_resource_destroy(resource);
  }
 
 static void wm_base_create_positioner(struct wl_client *client,
@@ -1031,11 +1044,11 @@ static void wm_base_create_positioner(struct wl_client *client,
 
     if (!pos)
         return;
-    res = HC_WL_EXPR(struct wl_resource *,
+    res = (
         wl_resource_create(client, &xdg_positioner_interface,
-                           HC_WL_EXPR(uint32_t, wl_resource_get_version(resource)), id));
-    HC_WL_VOID(wl_resource_set_implementation(res, &positioner_implementation, pos,
-                                               positioner_destroyed));
+                           ( wl_resource_get_version(resource)), id));
+    wl_resource_set_implementation(res, &positioner_implementation, hc_wl_void_positioner(pos),
+                                               positioner_destroyed);
  }
 
 /*
@@ -1054,19 +1067,19 @@ static void wm_base_get_xdg_surface(struct wl_client *client,
                                     struct wl_resource *resource, uint32_t id,
                                     struct wl_resource *surface_resource)
 {
-    struct mw_compositor *__single comp = HC_DATA(struct mw_compositor, resource);
-    struct mw_surface *__single surface = HC_DATA(struct mw_surface, surface_resource);
+    struct mw_compositor *__single comp = hc_get_compositor( resource);
+    struct mw_surface *__single surface = hc_get_surface( surface_resource);
     struct mw_xdg_surface *__single xdg = ((struct mw_xdg_surface *__single)(calloc(1, sizeof *xdg)));
 
     if (!xdg)
         return;
     xdg->comp = comp;
     xdg->surface = surface;
-    xdg->resource = HC_WL_EXPR(struct wl_resource *,
+    xdg->resource = (
         wl_resource_create(client, &xdg_surface_interface,
-                           HC_WL_EXPR(uint32_t, wl_resource_get_version(resource)), id));
-    HC_WL_VOID(wl_resource_set_implementation(xdg->resource, &xdg_surface_implementation,
-                                               xdg, xdg_surface_destroyed));
+                           ( wl_resource_get_version(resource)), id));
+    wl_resource_set_implementation(xdg->resource, &xdg_surface_implementation,
+                                               hc_wl_void_xdg_surface(xdg), xdg_surface_destroyed);
     if (surface)
         surface->xdg_surface = xdg;
  }
@@ -1121,13 +1134,13 @@ static const struct xdg_wm_base_interface wm_base_implementation = {
 static void deco_destroy(struct wl_client *client, struct wl_resource *resource)
 {
     (void)client;
-    HC_WL_VOID(wl_resource_destroy(resource));
+    wl_resource_destroy(resource);
  }
 
 static void deco_set_mode(struct wl_client *client, struct wl_resource *resource,
                           uint32_t mode)
 {
-    struct mw_xdg_toplevel *__single toplevel = HC_DATA(struct mw_xdg_toplevel, resource);
+    struct mw_xdg_toplevel *__single toplevel = hc_get_xdg_toplevel( resource);
     uint32_t answer;
     (void)client;
 
@@ -1135,7 +1148,7 @@ static void deco_set_mode(struct wl_client *client, struct wl_resource *resource
     (void)mode;
     if (toplevel)
         toplevel->deco = resource;
-    HC_WL_VOID(zxdg_toplevel_decoration_v1_send_configure(resource, answer));
+    zxdg_toplevel_decoration_v1_send_configure(resource, answer);
  }
 
 static const struct zxdg_toplevel_decoration_v1_interface deco_implementation = {
@@ -1147,25 +1160,24 @@ static void deco_manager_destroy(struct wl_client *client,
                                  struct wl_resource *resource)
 {
     (void)client;
-    HC_WL_VOID(wl_resource_destroy(resource));
+    wl_resource_destroy(resource);
  }
 
 static void deco_manager_get(struct wl_client *client,
                              struct wl_resource *resource, uint32_t id,
                              struct wl_resource *toplevel_resource)
 {
-    struct mw_xdg_toplevel *__single toplevel = HC_DATA(struct mw_xdg_toplevel, toplevel_resource);
-    struct wl_resource *__single deco = HC_WL_EXPR(struct wl_resource *,
+    struct mw_xdg_toplevel *__single toplevel = hc_get_xdg_toplevel( toplevel_resource);
+    struct wl_resource *__single deco = (
         wl_resource_create(client, &zxdg_toplevel_decoration_v1_interface, 1, id));
 
     (void)resource;
 
-    if (!deco)
+    if (!deco || !toplevel)
         return;
-    HC_WL_VOID(wl_resource_set_implementation(deco, &deco_implementation, toplevel,
-                                               NULL));
-    if (toplevel)
-        toplevel->deco = deco;
+    wl_resource_set_implementation(deco, &deco_implementation, hc_wl_void_xdg_toplevel(toplevel),
+                                               NULL);
+    toplevel->deco = deco;
  }
 
 static const struct zxdg_decoration_manager_v1_interface deco_manager_implementation = {
@@ -1176,24 +1188,24 @@ static const struct zxdg_decoration_manager_v1_interface deco_manager_implementa
 static void bind_deco_manager(struct wl_client *client, void *data,
                               uint32_t version, uint32_t id)
 {
-    struct wl_resource *__single resource = HC_WL_EXPR(struct wl_resource *,
+    struct wl_resource *__single resource = (
         wl_resource_create(client, &zxdg_decoration_manager_v1_interface, MIN(version, 1), id));
-    HC_WL_VOID(wl_resource_set_implementation(resource, &deco_manager_implementation,
-                                               data, NULL));
+    wl_resource_set_implementation(resource, &deco_manager_implementation,
+                                               data, NULL);
     (void)version;
  }
 
 static void bind_wm_base(struct wl_client *client, void *data,
                          uint32_t version, uint32_t id)
 {
-    struct wl_resource *__single resource = HC_WL_EXPR(struct wl_resource *,
+    struct wl_resource *__single resource = (
         wl_resource_create(client, &xdg_wm_base_interface, MIN(version, 6), id));
-    HC_WL_VOID(wl_resource_set_implementation(resource, &wm_base_implementation, data, NULL));
+    wl_resource_set_implementation(resource, &wm_base_implementation, data, NULL);
  }
 
 static void xdg_surface_destroyed(struct wl_resource *resource)
 {
-    struct mw_xdg_surface *__single xdg = HC_DATA(struct mw_xdg_surface, resource);
+    struct mw_xdg_surface *__single xdg = hc_get_xdg_surface( resource);
 
     if (!xdg)
         return;
@@ -1210,24 +1222,24 @@ static void xdg_surface_destroy(struct wl_client *client,
                                 struct wl_resource *resource)
 {
     (void)client;
-    HC_WL_VOID(wl_resource_destroy(resource));
+    wl_resource_destroy(resource);
  }
 
 static void xdg_surface_get_toplevel(struct wl_client *client,
                                      struct wl_resource *resource, uint32_t id)
 {
-    struct mw_xdg_surface *__single xdg = HC_DATA(struct mw_xdg_surface, resource);
+    struct mw_xdg_surface *__single xdg = hc_get_xdg_surface( resource);
     struct mw_xdg_toplevel *__single toplevel = ((struct mw_xdg_toplevel *__single)(calloc(1, sizeof *toplevel)));
 
     if (!xdg || !toplevel)
         return;
     toplevel->comp = xdg->comp;
     toplevel->xdg_surface = xdg;
-    toplevel->resource = HC_WL_EXPR(struct wl_resource *,
+    toplevel->resource = (
         wl_resource_create(client, &xdg_toplevel_interface,
-                           HC_WL_EXPR(uint32_t, wl_resource_get_version(resource)), id));
-    HC_WL_VOID(wl_resource_set_implementation(toplevel->resource, &toplevel_implementation,
-                                               toplevel, toplevel_destroyed));
+                           ( wl_resource_get_version(resource)), id));
+    wl_resource_set_implementation(toplevel->resource, &toplevel_implementation,
+                                               hc_wl_void_xdg_toplevel(toplevel), toplevel_destroyed);
     xdg->toplevel = toplevel;
     if (xdg->surface)
         xdg->surface->is_toplevel = 1;
@@ -1287,8 +1299,8 @@ static void xdg_surface_get_popup(struct wl_client *client,
                                   struct wl_resource *parent,
                                   struct wl_resource *positioner)
 {
-    struct mw_xdg_surface *__single xdg = HC_DATA(struct mw_xdg_surface, resource);
-    struct mw_positioner *__single pos = positioner ? HC_DATA(struct mw_positioner, positioner) : NULL;
+    struct mw_xdg_surface *__single xdg = hc_get_xdg_surface( resource);
+    struct mw_positioner *__single pos = positioner ? hc_get_positioner( positioner) : NULL;
     struct mw_popup *__single popup = ((struct mw_popup *__single)(calloc(1, sizeof *popup)));
     int32_t w, h;
 
@@ -1297,11 +1309,11 @@ static void xdg_surface_get_popup(struct wl_client *client,
     popup->comp = xdg->comp;
     popup->xdg_surface = xdg;
     if (xdg->surface) xdg->surface->is_popup = 1;
-    popup->resource = HC_WL_EXPR(struct wl_resource *,
+    popup->resource = (
         wl_resource_create(client, &xdg_popup_interface,
-                           HC_WL_EXPR(uint32_t, wl_resource_get_version(resource)), id));
-    HC_WL_VOID(wl_resource_set_implementation(popup->resource, &popup_implementation,
-                                               popup, popup_destroyed));
+                           ( wl_resource_get_version(resource)), id));
+    wl_resource_set_implementation(popup->resource, &popup_implementation,
+                                               hc_wl_void_popup(popup), popup_destroyed);
     xdg->popup = popup;
 
     w = pos && pos->width > 0 ? pos->width : 1;
@@ -1310,7 +1322,7 @@ static void xdg_surface_get_popup(struct wl_client *client,
     popup->h = h;
     if (pos)
         positioner_place(pos, w, h, &popup->x, &popup->y);
-    popup->parent = parent ? HC_DATA(const struct mw_xdg_surface, parent) : NULL;
+    popup->parent = parent ? hc_get_xdg_surface_const( parent) : NULL;
 
     if (xdg->surface)
         send_enter_if_needed(xdg->surface);
@@ -1321,7 +1333,7 @@ static void xdg_surface_set_window_geometry(struct wl_client *client,
                                             int32_t x, int32_t y,
                                             int32_t width, int32_t height)
 {
-    struct mw_xdg_surface *__single xdg = HC_DATA(struct mw_xdg_surface, resource);
+    struct mw_xdg_surface *__single xdg = hc_get_xdg_surface( resource);
     (void)client;
     if (!xdg || !xdg->surface)
         return;
@@ -1335,7 +1347,7 @@ static void xdg_surface_ack_configure(struct wl_client *client,
                                       struct wl_resource *resource,
                                       uint32_t serial)
 {
-    struct mw_xdg_surface *__single xdg = HC_DATA(struct mw_xdg_surface, resource);
+    struct mw_xdg_surface *__single xdg = hc_get_xdg_surface( resource);
     (void)client; (void)serial;
     if (xdg) {
         xdg->acked = 1;
@@ -1347,7 +1359,7 @@ static void xdg_surface_ack_configure(struct wl_client *client,
 
 static void toplevel_destroyed(struct wl_resource *resource)
 {
-    struct mw_xdg_toplevel *__single toplevel = HC_DATA(struct mw_xdg_toplevel, resource);
+    struct mw_xdg_toplevel *__single toplevel = hc_get_xdg_toplevel( resource);
 
     if (!toplevel)
         return;
@@ -1362,7 +1374,7 @@ static void toplevel_destroy(struct wl_client *client,
                              struct wl_resource *resource)
 {
     (void)client;
-    HC_WL_VOID(wl_resource_destroy(resource));
+    wl_resource_destroy(resource);
  }
 
 static void toplevel_set_parent(struct wl_client *client,
@@ -1376,7 +1388,7 @@ static void toplevel_set_title(struct wl_client *client,
                                struct wl_resource *resource,
                                const char *title)
 {
-    struct mw_xdg_toplevel *__single toplevel = HC_DATA(struct mw_xdg_toplevel, resource);
+    struct mw_xdg_toplevel *__single toplevel = hc_get_xdg_toplevel( resource);
     (void)client;
     if (!toplevel)
         return;
@@ -1388,7 +1400,7 @@ static void toplevel_set_app_id(struct wl_client *client,
                                 struct wl_resource *resource,
                                 const char *app_id)
 {
-    struct mw_xdg_toplevel *__single toplevel = HC_DATA(struct mw_xdg_toplevel, resource);
+    struct mw_xdg_toplevel *__single toplevel = hc_get_xdg_toplevel( resource);
     (void)client;
     if (!toplevel)
         return;
@@ -1483,7 +1495,7 @@ static const struct xdg_toplevel_interface toplevel_implementation = {
 
 static void popup_destroyed(struct wl_resource *resource)
 {
-    struct mw_popup *__single popup = HC_DATA(struct mw_popup, resource);
+    struct mw_popup *__single popup = hc_get_popup( resource);
 
     if (!popup)
         return;
@@ -1496,7 +1508,7 @@ static void popup_destroy(struct wl_client *client,
                           struct wl_resource *resource)
 {
     (void)client;
-    HC_WL_VOID(wl_resource_destroy(resource));
+    wl_resource_destroy(resource);
  }
 
 static void popup_grab(struct wl_client *client, struct wl_resource *resource,
@@ -1510,7 +1522,7 @@ static void popup_reposition(struct wl_client *client,
                              struct wl_resource *positioner, uint32_t token)
 {
     (void)client; (void)resource; (void)positioner;
-    HC_WL_VOID(xdg_popup_send_repositioned(resource, token));
+    xdg_popup_send_repositioned(resource, token);
  }
 
 static const struct xdg_popup_interface popup_implementation = {
@@ -1526,7 +1538,7 @@ static const struct xdg_popup_interface popup_implementation = {
 
 static int timeout_func(void *data)
 {
-    capture_and_exit(HC_FORGE_PTR(struct mw_compositor *, data));
+    capture_and_exit(hc_compositor_from_void( data));
     return 0;
  }
 
@@ -1537,7 +1549,7 @@ static int timeout_func(void *data)
 static int capture_timer_func(void *data)
 {
 
-	struct mw_compositor *__single comp = HC_FORGE_PTR(struct mw_compositor *, data);
+	struct mw_compositor *__single comp = hc_compositor_from_void( data);
 	char path[1024];
 
 	if (comp->captured || !comp->capture_prefix)
@@ -1552,7 +1564,7 @@ static int capture_timer_func(void *data)
 /* Reads stdin notification bytes through the legacy raw fd/buffer ABI. */
 static int stdin_func(int fd, uint32_t mask, void *data)
 {
-	struct mw_compositor *__single comp = HC_FORGE_PTR(struct mw_compositor *, data);
+	struct mw_compositor *__single comp = hc_compositor_from_void( data);
 	char buf[512];
 	ssize_t n;
 
@@ -1571,9 +1583,9 @@ static int stdin_func(int fd, uint32_t mask, void *data)
 
 static int signal_func(int signal_number, void *data)
 {
-    struct mw_compositor *__single comp = HC_FORGE_PTR(struct mw_compositor *, data);
+    struct mw_compositor *__single comp = hc_compositor_from_void( data);
     (void)signal_number;
-    HC_WL_VOID(wl_display_terminate(comp->display));
+    wl_display_terminate(comp->display);
     return 0;
  }
 
@@ -1639,8 +1651,7 @@ static const char *__null_terminated
 hc_arg(const char *__null_terminated _Static const *__counted_by(argc) argv,
        int argc, int i)
 {
-	const char *__null_terminated p =
-		*MW_AT(const char *__null_terminated, argv, (size_t)i);
+	const char *__null_terminated p = argv[i];
 	(void)argc;
 	return p;
 }
@@ -1727,7 +1738,7 @@ int main(int argc, const char *__null_terminated _Static const *__counted_by(arg
 		socket_name = getenv("WAYLAND_DISPLAY");
 	if (!socket_name || !*socket_name)
 		socket_name = DEFAULT_SOCKET;
-	comp.socket_name = mw_strdup(MW_FORGE_PTR(const char *, socket_name));
+	comp.socket_name = mw_strdup(socket_name);
 	if (!comp.socket_name)
 		return 1;
 
@@ -1763,53 +1774,54 @@ int main(int argc, const char *__null_terminated _Static const *__counted_by(arg
 						XKB_KEYMAP_FORMAT_TEXT_V1);
 		if (comp.xkb_keymap_string)
 			comp.xkb_keymap_size =
-				strlen(MW_FORGE_PTR(const char *__null_terminated,
-						    comp.xkb_keymap_string)) + 1;
+				strlen(mw_xlib_cstr(comp.xkb_keymap_string)) + 1;
 	}
 	if (!comp.xkb_keymap_string)
 		fprintf(stderr,
 			"headless-compositor: warning: no xkb keymap available\n");
 
-	HC_WL_VOID(wl_global_create(comp.display, &wl_compositor_interface, 5,
-				    &comp, bind_compositor));
-	HC_WL_VOID(wl_global_create(comp.display, &wl_shm_interface, 2,
-				    &comp, bind_shm));
-	HC_WL_VOID(wl_global_create(comp.display, &wl_seat_interface, 7,
-				    &comp, bind_seat));
-	HC_WL_VOID(wl_global_create(comp.display,
+	wl_global_create(comp.display, &wl_compositor_interface, 5,
+				    hc_wl_void_compositor(&comp), bind_compositor);
+	wl_global_create(comp.display, &wl_shm_interface, 2,
+				    hc_wl_void_compositor(&comp), bind_shm);
+	wl_global_create(comp.display, &wl_seat_interface, 7,
+				    hc_wl_void_compositor(&comp), bind_seat);
+	wl_global_create(comp.display,
 				    &wl_data_device_manager_interface, 3,
-				    &comp, bind_data_device_manager));
+				    hc_wl_void_compositor(&comp), bind_data_device_manager);
 	if (!no_primary)
-		HC_WL_VOID(wl_global_create(comp.display,
+		wl_global_create(comp.display,
 					    &zwp_primary_selection_device_manager_v1_interface,
-					    1, &comp, bind_primary_manager));
-	HC_WL_VOID(wl_global_create(comp.display, &wp_viewporter_interface, 1,
-				    &comp, bind_viewporter));
-	HC_WL_VOID(wl_global_create(comp.display, &wp_pointer_warp_v1_interface,
-				    1, &comp, bind_pointer_warp));
-	HC_WL_VOID(wl_global_create(comp.display, &xdg_activation_v1_interface,
-				    1, &comp, bind_activation));
-	HC_WL_VOID(wl_global_create(comp.display,
+					    1, hc_wl_void_compositor(&comp), bind_primary_manager);
+	wl_global_create(comp.display, &wp_viewporter_interface, 1,
+				    hc_wl_void_compositor(&comp), bind_viewporter);
+	wl_global_create(comp.display, &wp_pointer_warp_v1_interface,
+				    1, hc_wl_void_compositor(&comp), bind_pointer_warp);
+	wl_global_create(comp.display, &xdg_activation_v1_interface,
+				    1, hc_wl_void_compositor(&comp), bind_activation);
+	wl_global_create(comp.display,
 				    &ext_input_observation_manager_v1_interface,
-				    1, &comp, bind_input_observation));
+				    1, hc_wl_void_compositor(&comp), bind_input_observation);
 	/* Text-input v3 (the shim's XIM bridge).  --no-text-input mimics a
 	 * compositor without it, so the local XIM fallback stays testable. */
 	if (!no_text_input)
-		HC_WL_VOID(wl_global_create(comp.display,
+		wl_global_create(comp.display,
 					    &zwp_text_input_manager_v3_interface,
-					    1, &comp, bind_text_input_manager));
-	HC_WL_VOID(wl_global_create(comp.display, &wl_output_interface, 3,
-				    &comp, bind_output));
+					    1, hc_wl_void_compositor(&comp), bind_text_input_manager);
+	wl_global_create(comp.display, &wl_output_interface, 3,
+				    hc_wl_void_compositor(&comp), bind_output);
 	/* --no-decoration mimics a compositor without xdg-decoration (GNOME/Mutter,
 	 * for instance), so the client-side fallback path stays testable. */
 	if (!no_decoration)
-		HC_WL_VOID(wl_global_create(comp.display,
+		wl_global_create(comp.display,
 					    &zxdg_decoration_manager_v1_interface,
-					    1, &comp, bind_deco_manager));
-	HC_WL_VOID(wl_global_create(comp.display, &xdg_wm_base_interface, 6,
-				    &comp, bind_wm_base));
+					    1, hc_wl_void_compositor(&comp), bind_deco_manager);
+	wl_global_create(comp.display, &xdg_wm_base_interface, 6,
+				    hc_wl_void_compositor(&comp), bind_wm_base);
 
-	if (HC_WL_EXPR(int, wl_display_add_socket(comp.display,
+	if (!comp.display || !socket_name)
+		return 1;
+	if (( wl_display_add_socket(comp.display,
 						 socket_name)) < 0) {
 		fprintf(stderr,
 			"headless-compositor: cannot create socket '%s': errno %d "
@@ -1820,52 +1832,52 @@ int main(int argc, const char *__null_terminated _Static const *__counted_by(arg
 
 	if (input_path && parse_script(&comp, input_path) != 0) {
 		free(comp.actions);
-		HC_WL_VOID(wl_display_destroy(comp.display));   /* also unlinks the socket */
+		wl_display_destroy(comp.display);   /* also unlinks the socket */
 		return HC_EXIT_SCRIPT;
 	}
 
-	comp.timeout_timer = HC_WL_EXPR(struct wl_event_source *,
-		wl_event_loop_add_timer(comp.loop, timeout_func, &comp));
+	comp.timeout_timer = (
+		wl_event_loop_add_timer(comp.loop, timeout_func, hc_wl_void_compositor(&comp)));
 	if (comp.timeout_timer)
-		HC_WL_VOID(wl_event_source_timer_update(comp.timeout_timer,
-							comp.timeout * 1000));
-	comp.frame_timer = HC_WL_EXPR(struct wl_event_source *,
-		wl_event_loop_add_timer(comp.loop, frame_timer_func, &comp));
-	comp.script_timer = HC_WL_EXPR(struct wl_event_source *,
-		wl_event_loop_add_timer(comp.loop, script_timer_func, &comp));
+		wl_event_source_timer_update(comp.timeout_timer,
+							comp.timeout * 1000);
+	comp.frame_timer = (
+		wl_event_loop_add_timer(comp.loop, frame_timer_func, hc_wl_void_compositor(&comp)));
+	comp.script_timer = (
+		wl_event_loop_add_timer(comp.loop, script_timer_func, hc_wl_void_compositor(&comp)));
 	if (comp.capture_every_ms > 0 && comp.capture_prefix) {
-		comp.capture_timer = HC_WL_EXPR(struct wl_event_source *,
+		comp.capture_timer = (
 			wl_event_loop_add_timer(comp.loop, capture_timer_func,
-						&comp));
+						hc_wl_void_compositor(&comp)));
 		if (comp.capture_timer)
-			HC_WL_VOID(wl_event_source_timer_update(comp.capture_timer,
-								comp.capture_every_ms));
+			wl_event_source_timer_update(comp.capture_timer,
+								comp.capture_every_ms);
 	}
 	if (comp.action_count > 0) {
 		comp.script_gate_start_ms = now_ms();
-		comp.script_gate = HC_WL_EXPR(struct wl_event_source *,
-			wl_event_loop_add_timer(comp.loop, script_gate_func,
-						&comp));
+		comp.script_gate = (
+			wl_event_loop_add_timer(comp.loop, script_gate_cb,
+						hc_wl_void_compositor(&comp)));
 		if (comp.script_gate)
-			HC_WL_VOID(wl_event_source_timer_update(comp.script_gate,
-								SCRIPT_START_MS));
+			wl_event_source_timer_update(comp.script_gate,
+								SCRIPT_START_MS);
 	}
 
 	/* A line on stdin triggers an early screenshot. */
-	comp.stdin_source = HC_WL_EXPR(struct wl_event_source *,
+	comp.stdin_source = (
 		wl_event_loop_add_fd(comp.loop, STDIN_FILENO,
-				     WL_EVENT_READABLE, stdin_func, &comp));
+				     WL_EVENT_READABLE, stdin_func, hc_wl_void_compositor(&comp)));
 
 	/* Exit cleanly (and unlink the socket) on the usual CI signals. */
-	HC_WL_VOID(wl_event_loop_add_signal(comp.loop, SIGINT, signal_func,
-					    &comp));
-	HC_WL_VOID(wl_event_loop_add_signal(comp.loop, SIGTERM, signal_func,
-					    &comp));
+	wl_event_loop_add_signal(comp.loop, SIGINT, signal_func,
+					    hc_wl_void_compositor(&comp));
+	wl_event_loop_add_signal(comp.loop, SIGTERM, signal_func,
+					    hc_wl_void_compositor(&comp));
 
 	printf("READY %s\n", socket_name);
 	fflush(stdout);
 
-	HC_WL_VOID(wl_display_run(comp.display));
+	wl_display_run(comp.display);
 
 	free(comp.actions);
 	free(comp.xkb_keymap_string);
@@ -1873,8 +1885,8 @@ int main(int argc, const char *__null_terminated _Static const *__counted_by(arg
 		xkb_keymap_unref(comp.xkb_keymap);
 	if (comp.xkb_context)
 		xkb_context_unref(comp.xkb_context);
-	HC_WL_VOID(wl_display_destroy_clients(comp.display));
-	HC_WL_VOID(wl_display_destroy(comp.display));
+	wl_display_destroy_clients(comp.display);
+	wl_display_destroy(comp.display);
 	free(comp.socket_name);
 	return comp.exit_status;
 }

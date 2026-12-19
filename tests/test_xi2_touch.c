@@ -6,12 +6,34 @@
  * with the device id and coordinates from Wayland.
  */
 #include "mw_safe.h"
+#include "mw_event.h"
 #include <X11/Xlib.h>
 #include <X11/extensions/XInput2.h>
 
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
+
+/* XInput2 returns counted raw arrays (devices and class pointers) without
+ * Safe C bounds annotations; restore bounded views for the test's checks. */
+static const XIDeviceInfo *__bidi_indexable
+xi_device_array(const XIDeviceInfo *devs, int n)
+{
+    (void)n;
+    __unsafe {
+        return __unsafe_forge_bidi_indexable(const XIDeviceInfo *, devs,
+                                             (size_t)n);
+    }
+}
+static XIAnyClassInfo *__single *__bidi_indexable
+xi_class_array(XIAnyClassInfo **classes, int n)
+{
+    (void)n;
+    __unsafe {
+        return __unsafe_forge_bidi_indexable(XIAnyClassInfo *__single *,
+                                             classes, (size_t)n);
+    }
+}
 
 int main(void)
 {
@@ -29,17 +51,20 @@ int main(void)
     /* The touch device comes from the Wayland seat's touch capability. */
     int ndev = 0;
     XIDeviceInfo *__single _Nullable devs_raw = XIQueryDevice(d, XIAllDevices, &ndev);
-    XIDeviceInfo *devs = devs_raw ? MW_FORGE_PTR(XIDeviceInfo *, devs_raw) : NULL;
     int touchdev = 0;
-    if (devs)
+    if (devs_raw && ndev > 0) {
+        const XIDeviceInfo *__bidi_indexable devs = xi_device_array(devs_raw, ndev);
         for (int i = 0; i < ndev; i++) {
-            XIDeviceInfo *di = MW_AT(XIDeviceInfo, devs, (size_t)i);
+            const XIDeviceInfo *di = &devs[i];
+            XIAnyClassInfo **classes =
+                xi_class_array(di->classes, di->num_classes);
             for (int c = 0; c < di->num_classes; c++) {
-                XIAnyClassInfo *ci = *MW_AT(XIAnyClassInfo *, di->classes, (size_t)c);
-                if (ci->type == XITouchClass)
+                XIAnyClassInfo *ci = classes[c];
+                if (ci && ci->type == XITouchClass)
                     touchdev = di->deviceid;
             }
         }
+    }
     printf("XI2:devices=%d touchdevice=%d\n", ndev, touchdev);
 
     Window w = XCreateSimpleWindow(d, XDefaultRootWindow(d), 0, 0, 64, 64, 0, 0, 0);
@@ -66,12 +91,12 @@ int main(void)
             XNextEvent(d, &e);
             if (e.type != GenericEvent)
                 continue;
-            XGenericEventCookie *c = MW_FORGE_PTR(XGenericEventCookie *, &e);
+            XGenericEventCookie *c = mw_event_cookie(&e);
             if (c->extension != opcode)
                 continue;
             if (!XGetEventData(d, c))
                 continue;
-            XIDeviceEvent *de = MW_FORGE_PTR(XIDeviceEvent *, c->data);
+            XIDeviceEvent *de = mw_event_xi_device(c->data);
             if (de->evtype == XI_TouchBegin) begin = 1;
             else if (de->evtype == XI_TouchUpdate) update = 1;
             else if (de->evtype == XI_TouchEnd) end = 1;

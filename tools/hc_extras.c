@@ -10,12 +10,12 @@
 /* ------------------------------------------------------------------ */
 
 static void viewport_destroy(struct wl_client *client, struct wl_resource *resource)
-{  (void)client; HC_WL_VOID(wl_resource_destroy(resource));  }
+{  (void)client; wl_resource_destroy(resource);  }
 
 static void viewport_set_source(struct wl_client *client, struct wl_resource *resource,
 				wl_fixed_t x, wl_fixed_t y, wl_fixed_t w, wl_fixed_t h)
 { 
-	struct mw_surface *__single surface = HC_DATA(struct mw_surface, resource);
+	struct mw_surface *__single surface = hc_get_surface( resource);
 	(void)client;
 	if (!surface)
 		return;
@@ -34,7 +34,7 @@ static void viewport_set_destination(struct wl_client *client,
 				     struct wl_resource *resource,
 				     int32_t w, int32_t h)
 { 
-	struct mw_surface *__single surface = HC_DATA(struct mw_surface, resource);
+	struct mw_surface *__single surface = hc_get_surface( resource);
 	(void)client;
 	if (!surface)
 		return;
@@ -50,7 +50,7 @@ static const struct wp_viewport_interface viewport_implementation = {
 
 static void viewport_destroyed(struct wl_resource *resource)
 { 
-	struct mw_surface *__single surface = HC_DATA(struct mw_surface, resource);
+	struct mw_surface *__single surface = hc_get_surface( resource);
 	if (surface && surface->viewport == resource) {
 		surface->viewport = NULL;
 		surface->has_vp_source = 0;
@@ -62,22 +62,22 @@ static void viewporter_get_viewport(struct wl_client *client,
 				    struct wl_resource *resource,
 				    uint32_t id, struct wl_resource *surface_resource)
 { 
-	struct mw_surface *__single surface = HC_DATA(struct mw_surface, surface_resource);
+	struct mw_surface *__single surface = hc_get_surface( surface_resource);
 	struct wl_resource *__single vp;
 
 	if (!surface)
 		return;
-	vp = HC_WL_EXPR(struct wl_resource *, wl_resource_create(client, &wp_viewport_interface,
-				HC_WL_EXPR(uint32_t, wl_resource_get_version(resource)), id));
+	vp = ( wl_resource_create(client, &wp_viewport_interface,
+				( wl_resource_get_version(resource)), id));
 	surface->viewport = vp;
 	surface->has_vp_source = 0;
 	surface->vp_dw = surface->vp_dh = 0;
-	HC_WL_VOID(wl_resource_set_implementation(vp, &viewport_implementation, surface,
-				       viewport_destroyed));
+	wl_resource_set_implementation(vp, &viewport_implementation, hc_wl_void_surface(surface),
+				       viewport_destroyed);
  }
 
 static void viewporter_destroy(struct wl_client *client, struct wl_resource *resource)
-{  (void)client; HC_WL_VOID(wl_resource_destroy(resource));  }
+{  (void)client; wl_resource_destroy(resource);  }
 
 static const struct wp_viewporter_interface viewporter_implementation = {
 	.destroy = viewporter_destroy,
@@ -98,7 +98,7 @@ static void activation_token_destroy(struct wl_client *client,
 				     struct wl_resource *resource)
 { 
 	(void)client;
-	HC_WL_VOID(wl_resource_destroy(resource));
+	wl_resource_destroy(resource);
  }
 
 static void activation_token_set_serial(struct wl_client *client,
@@ -128,15 +128,15 @@ activation_token_implementation = {
 static void activation_get_token(struct wl_client *client,
 				 struct wl_resource *resource, uint32_t id)
 { 
-	struct wl_resource *__single token = ((struct wl_resource *__single)(HC_WL_EXPR(struct wl_resource *, wl_resource_create(client,
+	struct wl_resource *__single token = ((struct wl_resource *__single)(( wl_resource_create(client,
 			&xdg_activation_token_v1_interface, 1, id))));
 	(void)resource;
 	if (!token) {
 		wl_client_post_no_memory(client);
 		return;
 	}
-	HC_WL_VOID(wl_resource_set_implementation(token, &activation_token_implementation,
-				       NULL, NULL));
+	wl_resource_set_implementation(token, &activation_token_implementation,
+				       NULL, NULL);
  }
 
 static void activation_activate(struct wl_client *client,
@@ -144,7 +144,7 @@ static void activation_activate(struct wl_client *client,
 				const char *token,
 				struct wl_resource *surface_resource)
 { 
-	struct mw_surface *__single surface = HC_DATA(struct mw_surface, surface_resource);
+	struct mw_surface *__single surface = hc_get_surface( surface_resource);
 	(void)client; (void)resource;
 	if (hc_trace)
 		fprintf(stderr, "HC: activation token '%s' surface %p\n",
@@ -160,15 +160,15 @@ static const struct xdg_activation_v1_interface activation_implementation = {
 void bind_activation(struct wl_client *client, void *data,
 			    uint32_t version, uint32_t id)
 { 
-	struct wl_resource *__single resource = ((struct wl_resource *__single)(HC_WL_EXPR(struct wl_resource *, wl_resource_create(client,
+	struct wl_resource *__single resource = ((struct wl_resource *__single)(( wl_resource_create(client,
 			&xdg_activation_v1_interface, MIN(version, 1), id))));
 	(void)data;
 	if (!resource) {
 		wl_client_post_no_memory(client);
 		return;
 	}
-	HC_WL_VOID(wl_resource_set_implementation(resource, &activation_implementation,
-				       NULL, NULL));
+	wl_resource_set_implementation(resource, &activation_implementation,
+				       NULL, NULL);
  }
 
 /* ------------------------------------------------------------------ */
@@ -206,16 +206,19 @@ static void send_input_position(struct hc_input_observer *observer)
 void notify_input_observers(struct mw_compositor *comp)
 {
 
-	struct hc_input_observer *__single observer;
-	MW_WL_LIST_FOR_EACH(observer, &comp->input_observers, link)
+	for (struct wl_list *it = comp->input_observers.next;
+	     it != &comp->input_observers; it = it->next) {
+		struct hc_input_observer *observer =
+			hc_input_observer_from_link(it);
 		send_input_position(observer);
+	}
  }
 
 static void input_observer_destroy(struct wl_client *client,
 				   struct wl_resource *resource)
 { 
 	(void)client;
-	HC_WL_VOID(wl_resource_destroy(resource));
+	wl_resource_destroy(resource);
  }
 
 static const struct ext_input_position_observer_v1_interface
@@ -225,7 +228,7 @@ input_position_observer_implementation = {
 
 static void input_observer_destroyed(struct wl_resource *resource)
 { 
-	struct hc_input_observer *__single observer = HC_DATA(struct hc_input_observer, resource);
+	struct hc_input_observer *__single observer = hc_get_input_observer( resource);
 	if (!observer)
 		return;
 	wl_list_remove(&observer->link);
@@ -237,30 +240,30 @@ static void input_observer_create(struct wl_client *client,
 				  struct wl_resource *pointer_resource,
 				  struct wl_resource *surface_resource)
 { 
-	struct mw_compositor *__single comp = HC_DATA(struct mw_compositor, resource);
-	struct mw_surface *__single surface = HC_DATA(struct mw_surface, surface_resource);
+	struct mw_compositor *__single comp = hc_get_compositor( resource);
+	struct mw_surface *__single surface = hc_get_surface( surface_resource);
 	struct hc_input_observer *__single observer;
 	struct wl_resource *__single observer_resource;
 
 	if (!comp || !surface)
 		return;
-	if (HC_WL_EXPR(struct wl_client *, wl_resource_get_client(surface_resource)) != client ||
-	    HC_WL_EXPR(struct wl_client *, wl_resource_get_client(pointer_resource)) != client) {
-		HC_WL_VOID(wl_resource_post_error(resource, WL_DISPLAY_ERROR_INVALID_METHOD,
-				       "cross-client input observation"));
+	if (( wl_resource_get_client(surface_resource)) != client ||
+	    ( wl_resource_get_client(pointer_resource)) != client) {
+		wl_resource_post_error(resource, WL_DISPLAY_ERROR_INVALID_METHOD,
+				       "cross-client input observation");
 		return;
 	}
 
-	observer_resource = HC_WL_EXPR(struct wl_resource *, wl_resource_create(client,
+	observer_resource = ( wl_resource_create(client,
 			&ext_input_position_observer_v1_interface,
-			HC_WL_EXPR(uint32_t, wl_resource_get_version(resource)), id));
+			( wl_resource_get_version(resource)), id));
 	if (!observer_resource) {
 		wl_client_post_no_memory(client);
 		return;
 	}
 	observer = calloc(1, sizeof *observer);
 	if (!observer) {
-		HC_WL_VOID(wl_resource_destroy(observer_resource));
+		wl_resource_destroy(observer_resource);
 		wl_client_post_no_memory(client);
 		return;
 	}
@@ -268,9 +271,9 @@ static void input_observer_create(struct wl_client *client,
 	observer->comp = comp;
 	observer->surface = surface;
 	wl_list_insert(&comp->input_observers, &observer->link);
-	HC_WL_VOID(wl_resource_set_implementation(observer_resource,
+	wl_resource_set_implementation(observer_resource,
 			&input_position_observer_implementation,
-			observer, input_observer_destroyed));
+			hc_wl_void_input_observer(observer), input_observer_destroyed);
 
 	/* Positions go out on the next cursor movement, as in a real compositor. */
 	if (hc_trace)
@@ -287,25 +290,25 @@ input_observation_manager_implementation = {
 void bind_input_observation(struct wl_client *client, void *data,
 				   uint32_t version, uint32_t id)
 { 
-	struct wl_resource *__single resource = ((struct wl_resource *__single)(HC_WL_EXPR(struct wl_resource *, wl_resource_create(client,
+	struct wl_resource *__single resource = ((struct wl_resource *__single)(( wl_resource_create(client,
 			&ext_input_observation_manager_v1_interface,
 			MIN(version, 1), id))));
 	if (!resource) {
 		wl_client_post_no_memory(client);
 		return;
 	}
-	HC_WL_VOID(wl_resource_set_implementation(resource,
-			&input_observation_manager_implementation, data, NULL));
+	wl_resource_set_implementation(resource,
+			&input_observation_manager_implementation, data, NULL);
  }
 
 void bind_viewporter(struct wl_client *client, void *data,
 			    uint32_t version, uint32_t id)
 { 
-	struct wl_resource *__single resource = ((struct wl_resource *__single)(HC_WL_EXPR(struct wl_resource *, wl_resource_create(client,
+	struct wl_resource *__single resource = ((struct wl_resource *__single)(( wl_resource_create(client,
 			&wp_viewporter_interface, MIN(version, 1), id))));
 	(void)data;
-	HC_WL_VOID(wl_resource_set_implementation(resource, &viewporter_implementation, NULL,
-				       NULL));
+	wl_resource_set_implementation(resource, &viewporter_implementation, NULL,
+				       NULL);
  }
 
 /* ------------------------------------------------------------------ */
@@ -321,7 +324,7 @@ static void pointer_warp_destroy(struct wl_client *client,
 				 struct wl_resource *resource)
 { 
 	(void)client;
-	HC_WL_VOID(wl_resource_destroy(resource));
+	wl_resource_destroy(resource);
  }
 
 static void pointer_warp_warp(struct wl_client *client,
@@ -330,15 +333,15 @@ static void pointer_warp_warp(struct wl_client *client,
 			      struct wl_resource *pointer_resource,
 			      wl_fixed_t x, wl_fixed_t y, uint32_t serial)
 { 
-	struct mw_compositor *__single comp = HC_DATA(struct mw_compositor, resource);
-	struct mw_surface *__single surface = HC_DATA(struct mw_surface, surface_resource);
-	struct mw_device *__single dev = HC_DATA(struct mw_device, pointer_resource);
+	struct mw_compositor *__single comp = hc_get_compositor( resource);
+	struct mw_surface *__single surface = hc_get_surface( surface_resource);
+	struct mw_device *__single dev = hc_get_mw_device( pointer_resource);
 	int px, py;
 
 	if (!comp || !surface || !dev || !surface->mapped)
 		return;
-	if (HC_WL_EXPR(struct wl_client *, wl_resource_get_client(surface_resource)) != client ||
-	    HC_WL_EXPR(struct wl_client *, wl_resource_get_client(pointer_resource)) != client)
+	if (( wl_resource_get_client(surface_resource)) != client ||
+	    ( wl_resource_get_client(pointer_resource)) != client)
 		return;
 	if (!dev->entered || dev->entered_surface != surface ||
 	    serial == 0 || serial != dev->enter_serial)
@@ -368,12 +371,12 @@ void bind_pointer_warp(struct wl_client *client, void *data,
 			      uint32_t version, uint32_t id)
 {
 	struct mw_compositor *__single comp =
-		((struct mw_compositor *__single)(HC_FORGE_PTR(struct mw_compositor *, data)));
-	struct wl_resource *__single resource = ((struct wl_resource *__single)(HC_WL_EXPR(struct wl_resource *, wl_resource_create(client,
+		((struct mw_compositor *__single)(hc_compositor_from_void( data)));
+	struct wl_resource *__single resource = ((struct wl_resource *__single)(( wl_resource_create(client,
 			&wp_pointer_warp_v1_interface, MIN(version, 1), id))));
 
-	HC_WL_VOID(wl_resource_set_implementation(resource, &pointer_warp_implementation,
-				       comp, NULL));
+	wl_resource_set_implementation(resource, &pointer_warp_implementation,
+				       hc_wl_void_compositor(comp), NULL);
  }
 
 /* ------------------------------------------------------------------ */
@@ -386,31 +389,24 @@ void bind_pointer_warp(struct wl_client *client, void *data,
 /* overridable with --ime-preedit / --ime-commit.                        */
 /* ------------------------------------------------------------------ */
 
-struct hc_text_input {
-	struct wl_resource     *_Unchecked _Nullable resource;
-	struct mw_compositor   *_Unchecked _Nullable comp;
-	int                     enabled;
-	int                     entered;
-	int                     sent;
-	struct wl_event_source *_Unchecked _Nullable commit_timer;
-};
 
 /* A surface of the text-input's own client to deliver enter to. */
 /* Wayland list iteration here uses unchecked container-of pointer arithmetic. */
 static struct mw_surface *_Nullable ti_target_surface(struct hc_text_input *ti)
 {
 
-	struct wl_client *__single client = ((struct wl_client *__single)(HC_WL_EXPR(struct wl_client *, wl_resource_get_client(ti->resource))));
+	struct wl_client *__single client = ((struct wl_client *__single)(( wl_resource_get_client(ti->resource))));
 	struct mw_compositor *__single _Nullable comp = ti->comp;
-	struct mw_surface *__single s;
 	if (!comp) return NULL;
 
 	if (comp->input_surface &&
-	    HC_WL_EXPR(struct wl_client *, wl_resource_get_client(comp->input_surface->resource)) == client)
+	    ( wl_resource_get_client(comp->input_surface->resource)) == client)
 		return comp->input_surface;
-	MW_WL_LIST_FOR_EACH(s, &comp->surfaces, link) {
+	for (struct wl_list *it = comp->surfaces.next; it != &comp->surfaces;
+	     it = it->next) {
+		struct mw_surface *s = hc_surface_from_link(it);
 		if (s->is_toplevel &&
-		    HC_WL_EXPR(struct wl_client *, wl_resource_get_client(s->resource)) == client)
+		    ( wl_resource_get_client(s->resource)) == client)
 			return s;
 	}
 	return NULL;
@@ -419,7 +415,7 @@ static struct mw_surface *_Nullable ti_target_surface(struct hc_text_input *ti)
 static int ti_commit_timer_cb(void *data)
 {
 	struct hc_text_input *__single ti =
-		((struct hc_text_input *__single)(HC_FORGE_PTR(struct hc_text_input *, data)));
+		((struct hc_text_input *__single)(hc_text_input_from_void( data)));
 	if (!ti) return 0;
 	struct mw_compositor *__single comp =
 		((struct mw_compositor *__single)(ti->comp));
@@ -449,8 +445,8 @@ static void ti_send_preedit(struct hc_text_input *ti)
 	zwp_text_input_v3_send_preedit_string(ti->resource, pre, -1, -1);
 	zwp_text_input_v3_send_done(ti->resource,
 		wl_display_next_serial(comp->display));
-	ti->commit_timer = HC_WL_EXPR(struct wl_event_source *_Nullable, wl_event_loop_add_timer(comp->loop,
-			ti_commit_timer_cb, ti));
+	ti->commit_timer = ( wl_event_loop_add_timer(comp->loop,
+			ti_commit_timer_cb, hc_wl_void_text_input(ti)));
 	if (ti->commit_timer)
 		wl_event_source_timer_update(ti->commit_timer, 60);
  }
@@ -458,13 +454,13 @@ static void ti_send_preedit(struct hc_text_input *ti)
 static void text_input_destroy(struct wl_client *client, struct wl_resource *r)
 { 
 	(void)client;
-	HC_WL_VOID(wl_resource_destroy(r));
+	wl_resource_destroy(r);
  }
 
 static void text_input_enable(struct wl_client *client, struct wl_resource *r)
 { 
 	(void)client;
-	struct hc_text_input *__single ti = HC_DATA(struct hc_text_input, r);
+	struct hc_text_input *__single ti = hc_get_text_input( r);
 	if (!ti) return;
 	ti->enabled = 1;
  }
@@ -472,7 +468,7 @@ static void text_input_enable(struct wl_client *client, struct wl_resource *r)
 static void text_input_disable(struct wl_client *client, struct wl_resource *r)
 { 
 	(void)client;
-	struct hc_text_input *__single ti = HC_DATA(struct hc_text_input, r);
+	struct hc_text_input *__single ti = hc_get_text_input( r);
 	if (!ti) return;
 	ti->enabled = 0;
 	ti->entered = 0;
@@ -498,7 +494,7 @@ static void text_input_set_cursor_rectangle(struct wl_client *client,
 static void text_input_commit(struct wl_client *client, struct wl_resource *r)
 { 
 	(void)client;
-	struct hc_text_input *__single ti = HC_DATA(struct hc_text_input, r);
+	struct hc_text_input *__single ti = hc_get_text_input( r);
 	if (!ti || !ti->enabled) return;
 	if (!ti->entered) {
 		struct mw_surface *__single s = ((struct mw_surface *__single)(ti_target_surface(ti)));
@@ -526,7 +522,7 @@ static const struct zwp_text_input_v3_interface text_input_implementation = {
 
 static void text_input_destroyed(struct wl_resource *r)
 { 
-	struct hc_text_input *__single ti = HC_DATA(struct hc_text_input, r);
+	struct hc_text_input *__single ti = hc_get_text_input( r);
 	if (!ti) return;
 	if (ti->commit_timer) {
 		wl_event_source_remove(ti->commit_timer);
@@ -541,18 +537,18 @@ static void text_input_manager_get_text_input(struct wl_client *client,
 	(void)seat;
 	struct hc_text_input *__single ti = ((struct hc_text_input *__single)(calloc(1, sizeof *ti)));
 	if (!ti) return;
-	ti->comp = HC_DATA(struct mw_compositor, manager);
-	ti->resource = HC_WL_EXPR(struct wl_resource *, wl_resource_create(client, &zwp_text_input_v3_interface, 1, id));
+	ti->comp = hc_get_compositor( manager);
+	ti->resource = ( wl_resource_create(client, &zwp_text_input_v3_interface, 1, id));
 	if (!ti->resource) { free(ti); return; }
-	HC_WL_VOID(wl_resource_set_implementation(ti->resource, &text_input_implementation,
-				       ti, text_input_destroyed));
+	wl_resource_set_implementation(ti->resource, &text_input_implementation,
+				       hc_wl_void_text_input(ti), text_input_destroyed);
  }
 
 static void text_input_manager_destroy(struct wl_client *client,
 				       struct wl_resource *resource)
 { 
 	(void)client;
-	HC_WL_VOID(wl_resource_destroy(resource));
+	wl_resource_destroy(resource);
  }
 
 static const struct zwp_text_input_manager_v3_interface
@@ -564,9 +560,9 @@ text_input_manager_implementation = {
 void bind_text_input_manager(struct wl_client *client, void *data,
 				    uint32_t version, uint32_t id)
 { 
-	struct wl_resource *__single resource = ((struct wl_resource *__single)(HC_WL_EXPR(struct wl_resource *, wl_resource_create(client,
+	struct wl_resource *__single resource = ((struct wl_resource *__single)(( wl_resource_create(client,
 			&zwp_text_input_manager_v3_interface, MIN(version, 1), id))));
-	HC_WL_VOID(wl_resource_set_implementation(resource, &text_input_manager_implementation,
-				       data, NULL));
+	wl_resource_set_implementation(resource, &text_input_manager_implementation,
+				       data, NULL);
  }
 

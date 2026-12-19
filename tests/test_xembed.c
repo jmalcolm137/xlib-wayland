@@ -8,6 +8,7 @@
  * socket), and XSendEvent must deliver the _XEMBED message.
  */
 #include "mw_safe.h"
+#include "mw_event.h"
 #include <X11/Xlib.h>
 #include <X11/Xatom.h>
 
@@ -23,10 +24,10 @@ static void pump(Display *d, int *reparent, int *message,
         XEvent e;
         XNextEvent(d, &e);
         if (e.type == ReparentNotify) {
-            XReparentEvent *re = MW_FORGE_PTR(XReparentEvent *, &e);
+            XReparentEvent *re = mw_event_reparent(&e);
             if (re->window == plug && re->parent == sock) *reparent = 1;
         } else if (e.type == ClientMessage) {
-            XClientMessageEvent *cm = MW_FORGE_PTR(XClientMessageEvent *, &e);
+            XClientMessageEvent *cm = mw_event_client(&e);
             if (cm->message_type == xembed && cm->window == plug)
                 *message = 1;
         }
@@ -82,12 +83,12 @@ int main(void)
     cm.window = plug;
     cm.message_type = xembed;
     cm.format = 32;
-    long *cmdata = MW_FORGE_PTR(long *, &cm.data);
-    *MW_AT(long, cmdata, 0) = 0;            /* XEMBED_EMBEDDED_NOTIFY */
-    *MW_AT(long, cmdata, 1) = 0;
-    *MW_AT(long, cmdata, 2) = (long)sock;
-    *MW_AT(long, cmdata, 3) = 0;
-    XSendEvent(d, plug, False, NoEventMask, MW_FORGE_PTR(XEvent *, &cm));
+    long *cmdata = mw_event_client_data_l(&cm);
+    cmdata[0] = 0;            /* XEMBED_EMBEDDED_NOTIFY */
+    cmdata[1] = 0;
+    cmdata[2] = (long)sock;
+    cmdata[3] = 0;
+    XSendEvent(d, plug, False, NoEventMask, mw_event_from_member(&cm));
     XFlush(d);
     for (int i = 0; i < 100 && !message; i++) {
         pump(d, &reparent, &message, plug, sock, xembed);

@@ -510,9 +510,9 @@ if get_option('tools')
   wl_server_dep = dependency('wayland-server', include_type: 'system')
   headless_compositor = executable('headless-compositor',
     ['tools/headless-compositor.c', 'tools/hc_capture.c', 'tools/hc_extras.c',
-     'tools/hc_data_device.c', 'tools/hc_script.c'], server_protos,
+     'tools/hc_data_device.c', 'tools/hc_script.c', 'tools/hc_refs.c'], server_protos,
     include_directories: inc,
-    c_args: ['-D_GNU_SOURCE', '-include', meson.current_source_dir() / 'tools/compat/wayland-util.h'],
+    c_args: ['-D_GNU_SOURCE', '-include', meson.current_source_dir() / 'tools/compat/wayland-server-core.h', '-include', meson.current_source_dir() / 'tools/compat/wayland-util.h'],
     dependencies: [wl_server_dep, xkb_dep, dependency('libpng', include_type: 'system')],
     install: false)
 

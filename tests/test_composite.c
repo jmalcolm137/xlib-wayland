@@ -3,6 +3,7 @@
  * is composited, alpha-preserving drawing, and the XComposite/XDamage facades.
  */
 #include "mw_safe.h"
+#include "mw_event.h"
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <X11/extensions/Xcomposite.h>
@@ -25,10 +26,9 @@ int main(void)
     memset(&tmpl, 0, sizeof tmpl);
     tmpl.depth = 32;
     int n = 0;
-    XVisualInfo *__single _Nullable list_raw =
+    XVisualInfo *__single _Nullable list =
         XGetVisualInfo(d, VisualDepthMask, &tmpl, &n);
-    XVisualInfo *list = list_raw ? MW_FORGE_PTR(XVisualInfo *, list_raw) : NULL;
-    XVisualInfo *vi = (list && n >= 1) ? MW_AT(XVisualInfo, list, 0) : NULL;
+    XVisualInfo *vi = (list && n >= 1) ? list : NULL;
     int rgba_ok = vi &&
                   vi->red_mask == 0xff0000 &&
                   vi->green_mask == 0x00ff00 &&
@@ -76,17 +76,19 @@ int main(void)
     XImage *img = XCreateImage(d, vi->visual, 32, ZPixmap, 0,
                                calloc(32 * 32, 4), 32, 32, 32, 0);
     if (img) {
-        unsigned int *mpix = MW_FORGE_PTR(unsigned int *, img->data);
+        uint32_t *__bidi_indexable mpix =
+            mw_xlib_u32_mut(img->data, 32 * 32);
         for (int i = 0; i < 32 * 32; i++)
-            *MW_AT(unsigned int, mpix, (size_t)i) = 0x80ff0000u;   /* half-alpha red */
+            mpix[i] = 0x80ff0000u;   /* half-alpha red */
     }
     GC gc = XCreateGC(d, w, 0, NULL);
     XPutImage(d, w, gc, img, 0, 0, 0, 0, 32, 32);
     XFlush(d);
 
     XImage *__single back = ((XImage *__single)(XGetImage(d, w, 0, 0, 32, 32, AllPlanes, ZPixmap)));
-    unsigned int *bpix = back ? MW_FORGE_PTR(unsigned int *, back->data) : NULL;
-    int alpha = bpix ? (int)(*MW_AT(unsigned int, bpix, 0) >> 24) : 0xff;
+    const uint32_t *__bidi_indexable bpix =
+        back ? mw_xlib_u32_view(back->data, 32 * 32) : NULL;
+    int alpha = bpix ? (int)(bpix[0] >> 24) : 0xff;
 
     int got = 0;
     for (int i = 0; i < 100 && !got; i++) {

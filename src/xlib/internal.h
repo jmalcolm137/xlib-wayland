@@ -89,9 +89,8 @@ void     mw_hex_encode(const unsigned char *__counted_by(n) in, size_t n,
 size_t   mw_hex_decode(const char *__null_terminated hex _Noescape,
                        unsigned char *__counted_by(max_bytes) out,
                        size_t max_bytes);
-bool     mw_grow(void *_Unchecked *ptr, size_t *cap, size_t need, size_t elem_size);
-#define  MW_GROW(ptr, cap, need) \
-    mw_grow(MW_FORGE_PTR(void *_Unchecked *, &(ptr)), &(cap), (need), sizeof(*(ptr)))
+bool     mw_grow(void *_Unchecked _Nullable *ptr, size_t *cap, size_t need,
+                 size_t elem_size);
 void     mw_send_selection_notify(Display *d, Window requestor, Atom selection,
                                   Atom target, Atom property, Time time);
 

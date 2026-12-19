@@ -7,6 +7,7 @@
  * right and then screenshots.
  */
 #include "mw_safe.h"
+#include "mw_event.h"
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <stdio.h>
@@ -42,7 +43,7 @@ int main(void)
             XNextEvent(d, &e);
             if (e.type != ButtonPress)
                 continue;
-            XButtonEvent *be = MW_FORGE_PTR(XButtonEvent *, &e);
+            XButtonEvent *be = mw_event_button(&e);
             switch (be->button) {
             case 4: up++;    break;
             case 5: down++;  break;

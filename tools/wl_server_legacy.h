@@ -1,6 +1,4 @@
 /* wayland-server's static-inline list helpers do single-pointer arithmetic
- * that Safe C rejects; treat the header as a trusted legacy boundary. */
-#ifdef __SAFE_C__
-#pragma clang safe_c legacy
-#endif
+ * that Safe C rejects; its declarations are included from the compatible
+ * core header before this point, while project code stays checked. */
 #include <wayland-server.h>

@@ -72,7 +72,7 @@ static int buffer_to_rgba(struct mw_buffer *buf, uint8_t *_Nullable *out, int *o
 	maplen = (size_t)st.st_size;
 
 	base = mw_shm_map(0, NULL, maplen, buf->fd);
-	if (base == MAP_FAILED)
+	if (!base || base == MAP_FAILED)
 		return -1;
 
 	rgba = malloc((size_t)w * (size_t)h * 4u);
@@ -81,8 +81,9 @@ static int buffer_to_rgba(struct mw_buffer *buf, uint8_t *_Nullable *out, int *o
 		return -1;
 	}
 
-	const uint8_t *__single src = MW_FORGE_PTR(const uint8_t *, base);
-	uint8_t *__single dst = MW_FORGE_PTR(uint8_t *, rgba);
+	const uint8_t *__bidi_indexable src = mw_xlib_text_bytes(base, maplen);
+	uint8_t *__bidi_indexable dst =
+		mw_xlib_bytes_mut(rgba, (size_t)w * (size_t)h * 4u);
 	is_argb = (buf->format == WL_SHM_FORMAT_ARGB8888);
 	for (y = 0; y < h; y++) {
 		size_t rowoff = (size_t)buf->offset +
@@ -93,15 +94,15 @@ static int buffer_to_rgba(struct mw_buffer *buf, uint8_t *_Nullable *out, int *o
 			size_t p = rowoff + (size_t)x * 4u;
 			uint8_t r, g, b, a;
 #if MW_LITTLE_ENDIAN
-			b = *MW_AT(const uint8_t, src, p);
-			g = *MW_AT(const uint8_t, src, p + 1);
-			r = *MW_AT(const uint8_t, src, p + 2);
-			a = *MW_AT(const uint8_t, src, p + 3);
+			b = src[p];
+			g = src[p + 1];
+			r = src[p + 2];
+			a = src[p + 3];
 #else
-			a = *MW_AT(const uint8_t, src, p);
-			r = *MW_AT(const uint8_t, src, p + 1);
-			g = *MW_AT(const uint8_t, src, p + 2);
-			b = *MW_AT(const uint8_t, src, p + 3);
+			a = src[p];
+			r = src[p + 1];
+			g = src[p + 2];
+			b = src[p + 3];
 #endif
 			if (is_argb) {
 				r = unpremultiply(r, a);
@@ -111,10 +112,10 @@ static int buffer_to_rgba(struct mw_buffer *buf, uint8_t *_Nullable *out, int *o
 				a = 255;
 			}
 			size_t d = dstoff + (size_t)x * 4u;
-			*MW_AT(uint8_t, dst, d) = r;
-			*MW_AT(uint8_t, dst, d + 1) = g;
-			*MW_AT(uint8_t, dst, d + 2) = b;
-			*MW_AT(uint8_t, dst, d + 3) = a;
+			dst[d] = r;
+			dst[d + 1] = g;
+			dst[d + 2] = b;
+			dst[d + 3] = a;
 		}
 	}
 
@@ -132,7 +133,7 @@ static int buffer_to_rgba(struct mw_buffer *buf, uint8_t *_Nullable *out, int *o
 static struct mw_surface *_Nullable pick_screenshot_surface(struct mw_compositor *comp)
 {
 
-	struct mw_surface *__single s, *best = NULL;
+	struct mw_surface *__single best = NULL;
 	int64_t best_area = -1;
 	uint64_t best_seq = 0;
 	int pass;
@@ -140,7 +141,9 @@ static struct mw_surface *_Nullable pick_screenshot_surface(struct mw_compositor
 	int smallest = comp->opt_capture_smallest;
 
 	for (pass = 0; pass < 2; pass++) {
-		MW_WL_LIST_FOR_EACH(s, &comp->surfaces, link) {
+		for (struct wl_list *it = comp->surfaces.next;
+		     it != &comp->surfaces; it = it->next) {
+			struct mw_surface *s = hc_surface_from_link(it);
 			int64_t area;
 
 			if (!s->buffer)
@@ -171,13 +174,12 @@ static struct mw_surface *_Nullable pick_screenshot_surface(struct mw_compositor
 static int surface_to_rgba(struct mw_surface *s, uint8_t *_Nullable *out, int *ow,
 			   int *oh)
 {
-	struct mw_buffer *__single _Nullable buf = s && s->buffer ?
-		MW_FORGE_PTR(struct mw_buffer *,
-			     wl_resource_get_user_data(s->buffer)) : NULL;
+	struct mw_buffer *__single _Nullable buf =
+		s && s->buffer ? hc_get_buffer(s->buffer) : NULL;
 	uint8_t *__single _Nullable rgba = NULL;
 	int w = 0, h = 0;
 
-	if (!buf || buffer_to_rgba(buf, &rgba, &w, &h) != 0)
+	if (!buf || buffer_to_rgba(buf, &rgba, &w, &h) != 0 || !rgba)
 		return -1;
 	/* A viewport crops the (possibly larger) buffer down to the window:
 	 * present only the source rectangle.  The source rect is in
@@ -195,13 +197,16 @@ static int surface_to_rgba(struct mw_surface *s, uint8_t *_Nullable *out, int *o
 		uint8_t *__single _Nullable crop =
 			malloc((size_t)cw * (size_t)ch * 4u);
 		if (crop) {
+			uint8_t *__bidi_indexable cv =
+				mw_xlib_bytes_mut(crop, (size_t)cw * (size_t)ch * 4u);
+			const uint8_t *__bidi_indexable rv =
+				mw_xlib_text_bytes(rgba, (size_t)w * (size_t)h * 4u);
 			for (y = 0; y < ch; y++) {
 				size_t doff = (size_t)y * (size_t)cw * 4u;
 				size_t soff = ((size_t)(y + vsy) * (size_t)w +
 					       (size_t)vsx) * 4u;
 				for (size_t k = 0; k < (size_t)cw * 4u; k++)
-					*MW_AT(uint8_t, crop, doff + k) =
-						*MW_AT(const uint8_t, rgba, soff + k);
+					cv[doff + k] = rv[soff + k];
 			}
 			free(rgba);
 			rgba = crop;
@@ -219,12 +224,14 @@ static struct mw_surface *_Nullable surface_of_xdg(struct mw_compositor *comp,
 					 const struct mw_xdg_surface *xdg)
 {
 
-	struct mw_surface *__single s;
 	if (!xdg)
 		return NULL;
-	MW_WL_LIST_FOR_EACH(s, &comp->surfaces, link)
+	for (struct wl_list *it = comp->surfaces.next; it != &comp->surfaces;
+	     it = it->next) {
+		struct mw_surface *s = hc_surface_from_link(it);
 		if (s->xdg_surface == xdg)
 			return s;
+	}
 	return NULL;
  }
 
@@ -274,10 +281,13 @@ static void composite_popups(struct mw_compositor *comp,
 {
 	int64_t bfs = base->buffer_scale > 0 ? base->buffer_scale : 1;
 	int depth;
+	uint8_t *__bidi_indexable dst =
+		mw_xlib_bytes_mut(rgba, (size_t)w * (size_t)h * 4u);
 
 	for (depth = 1; depth <= 8; depth++) {
-		struct mw_surface *__single p;
-		MW_WL_LIST_FOR_EACH(p, &comp->surfaces, link) {
+		for (struct wl_list *it = comp->surfaces.next;
+		     it != &comp->surfaces; it = it->next) {
+			struct mw_surface *p = hc_surface_from_link(it);
 			uint8_t *__single _Nullable src = NULL;
 			int px = 0, py = 0, pw, ph, x, y;
 
@@ -289,22 +299,24 @@ static void composite_popups(struct mw_compositor *comp,
 				continue;
 			px = (int)(px * bfs);
 			py = (int)(py * bfs);
+			const uint8_t *__bidi_indexable sv =
+				mw_xlib_text_bytes(src, (size_t)pw * (size_t)ph * 4u);
 			for (y = 0; y < ph; y++) {
 				if (py + y < 0 || py + y >= h)
 					continue;
 				for (x = 0; x < pw; x++) {
 					size_t so = ((size_t)y * (size_t)pw +
 						     (size_t)x) * 4u;
-					unsigned a = *MW_AT(const uint8_t, src, so + 3), c;
+					unsigned a = sv[so + 3], c;
 					if (px + x < 0 || px + x >= w || a == 0)
 						continue;
 					size_t d = ((size_t)(py + y) * (size_t)w +
 						    (size_t)(px + x)) * 4u;
 					for (c = 0; c < 3; c++)
-						*MW_AT(uint8_t, rgba, d + c) =
-							(uint8_t)((*MW_AT(const uint8_t, src, so + c) * a +
-								  *MW_AT(uint8_t, rgba, d + c) * (255u - a)) / 255u);
-					*MW_AT(uint8_t, rgba, d + 3) = 255;
+						dst[d + c] =
+							(uint8_t)((sv[so + c] * a +
+								  dst[d + c] * (255u - a)) / 255u);
+					dst[d + 3] = 255;
 				}
 			}
 			free(src);
@@ -351,11 +363,13 @@ void save_screenshot_path(struct mw_compositor *comp, const char *path _Noescape
 		n = (size_t)w * (size_t)h;
 		rgba = malloc(n * 4u);
 		if (rgba) {
+			uint8_t *__bidi_indexable fv =
+				mw_xlib_bytes_mut(rgba, n * 4u);
 			for (i = 0; i < n; i++) {
-				*HC_AT(uint8_t, rgba, i * 4u + 0) = 0;
-				*HC_AT(uint8_t, rgba, i * 4u + 1) = 0;
-				*HC_AT(uint8_t, rgba, i * 4u + 2) = 0;
-				*HC_AT(uint8_t, rgba, i * 4u + 3) = 255;
+				fv[i * 4u + 0] = 0;
+				fv[i * 4u + 1] = 0;
+				fv[i * 4u + 2] = 0;
+				fv[i * 4u + 3] = 255;
 			}
 			write_png(path, rgba, w, h);
 		}
@@ -376,6 +390,6 @@ void capture_and_exit(struct mw_compositor *comp)
 		return;
 	comp->captured = 1;
 	save_screenshot(comp);
-	HC_WL_VOID(wl_display_terminate(comp->display));
+	wl_display_terminate(comp->display);
  }
 

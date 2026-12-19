@@ -1,6 +1,6 @@
    4 src/raster/raster_cairo.c
    1 src/wayland/surface.c
-  11 src/wayland/wl.c
+  11 src/wayland/wl_bind_helpers.h
    1 src/xcursor/xcursor.c
    2 src/xext/xext.c
    1 src/xfixes/xfixes.c
@@ -9,9 +9,9 @@
    1 src/xlib/font.c
   18 src/xlib/internal.h
    2 src/xlib/keymap.c
-  25 src/xlib/mw_event.h
+  30 src/xlib/mw_event.h
    1 src/xlib/mw_poll.h
-  12 src/xlib/mw_safe.h
+  22 src/xlib/mw_safe.h
    4 src/xlib/render.c
   14 src/xlib/resource.c
   20 src/xlib/xim.c
@@ -20,3 +20,12 @@
    1 src/xlib/xresources.c
    2 src/xlib/xtcompat.c
    2 src/xrandr/xrandr.c
+   2 tests/test_conformance_core.c
+   2 tests/test_core.c
+   6 tests/test_internal.c
+   1 tests/test_render_extra.c
+   6 tests/test_security.c
+   2 tests/test_xcursor_xft.c
+   1 tests/test_xext_compat.c
+   2 tests/test_xi2_touch.c
+   2 tests/test_xim.c

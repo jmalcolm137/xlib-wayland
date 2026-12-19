@@ -5,6 +5,7 @@
  * present.  tests/test_xext_compat.c covers the rest of libXext.
  */
 #include "mw_safe.h"
+#include "mw_event.h"
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <X11/extensions/XShm.h>
@@ -52,10 +53,11 @@ int main(void)
             info.shmid = shmget(IPC_PRIVATE,
                                 (size_t)img->bytes_per_line * img->height,
                                 IPC_CREAT | 0600);
-            char *bad_addr = MW_FORGE_PTR(char *, (uintptr_t)-1);
-            info.shmaddr = info.shmid >= 0 ?
-                MW_FORGE_PTR(char *, shmat(info.shmid, NULL, 0)) : bad_addr;
-            if (info.shmaddr != bad_addr) {
+            info.shmaddr = info.shmid >= 0
+                ? mw_xlib_chars_mut(shmat(info.shmid, NULL, 0),
+                    (size_t)img->bytes_per_line * (size_t)img->height)
+                : NULL;
+            if (info.shmaddr && (uintptr_t)info.shmaddr != (uintptr_t)-1) {
                 info.readOnly = False;
                 img->data = info.shmaddr;
                 memset(img->data, 0x7f, (size_t)img->bytes_per_line * img->height);
@@ -66,7 +68,7 @@ int main(void)
                 XFlush(d);
                 XEvent ce;
                 put_ok = XCheckTypedEvent(d, XShmGetEventBase(d) + ShmCompletion, &ce) &&
-                         MW_FORGE_PTR(XShmCompletionEvent *, &ce)->drawable == w;
+                         mw_event_shm_completion(&ce)->drawable == w;
                 XShmDetach(d, &info);
                 shmdt(info.shmaddr);
                 shmctl(info.shmid, IPC_RMID, NULL);

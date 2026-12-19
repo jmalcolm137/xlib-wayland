@@ -37,36 +37,63 @@ static Bool any_event(Display *d, XEvent *e, XPointer a)
  }
 static const XAnyEvent *ev_any(const XEvent *e)
 {
-    return MW_FORGE_PTR(const XAnyEvent *, e);
+    return mw_event_any_const(e);
 }
 static XClientMessageEvent *ev_client(XEvent *e)
 {
-    return MW_FORGE_PTR(XClientMessageEvent *, e);
+    return mw_event_client(e);
 }
 static XExposeEvent *ev_expose(XEvent *e)
 {
-    return MW_FORGE_PTR(XExposeEvent *, e);
+    return mw_event_expose(e);
 }
 static XConfigureEvent *ev_configure(XEvent *e)
 {
-    return MW_FORGE_PTR(XConfigureEvent *, e);
+    return mw_event_configure(e);
 }
 static XCrossingEvent *ev_crossing(XEvent *e)
 {
-    return MW_FORGE_PTR(XCrossingEvent *, e);
+    return mw_event_crossing(e);
 }
-static bool contains_raw(const char *__single _Nullable s,
+/* Legacy XPointer callback closures and type-erased object-table test slots. */
+static XPointer xptr_word(uintptr_t v)
+{
+    __unsafe { return __unsafe_forge_single(XPointer, (void *)v); }
+}
+static const int *_Nullable int_from_void(const void *__single _Nullable p)
+{
+    if (!p) return NULL;
+    __unsafe { return (const int *)p; }
+}
+static struct zwp_text_input_v3 *__single ti_stub(void)
+{
+    __unsafe {
+        return __unsafe_forge_single(struct zwp_text_input_v3 *, (void *)0);
+    }
+}
+static KeyCode *__bidi_indexable modifier_keys(XModifierKeymap *mm)
+{
+    size_t n = (size_t)mm->max_keypermod * 8;
+    (void)n;
+    __unsafe {
+        return __unsafe_forge_bidi_indexable(KeyCode *, mm->modifiermap, n);
+    }
+}
+
+static bool contains_raw(const char *__null_terminated _Nullable s,
                          const char *__null_terminated _Nullable needle)
 {
     if (!s || !needle) return false;
+    const char *__bidi_indexable sv = __null_terminated_to_indexable(s);
+    const char *__bidi_indexable nv = __null_terminated_to_indexable(needle);
     size_t nlen = 0;
-    while (*MW_AT(const char, needle, nlen) != 0) nlen++;
+    while (nv[nlen] != 0) nlen++;
     for (size_t i = 0;; i++) {
-        char c = *MW_AT(const char, s, i);
+        char c = sv[i];
         if (c == 0) return false;
         bool match = true;
         for (size_t j = 0; j < nlen; j++)
-            if (*MW_AT(const char, s, i + j) != *MW_AT(const char, needle, j)) {
+            if (sv[i + j] != nv[j]) {
                 match = false;
                 break;
             }
@@ -89,7 +116,7 @@ static void put_client_message(Display *d, Window w, long tag)
     ev.window = w;
     ev.format = 32;
     ev.data.l[0] = tag;
-    mw_put_event(d, MW_FORGE_PTR(XEvent *, &ev));
+    mw_put_event(d, mw_event_from_member(&ev));
 }
 
 static void put_expose(Display *d, Window w, int x, int y, int wd, int ht,
@@ -103,14 +130,14 @@ static void put_expose(Display *d, Window w, int x, int y, int wd, int ht,
     ev.width = wd; ev.height = ht;
     ev.count = count;
     ev.send_event = send;
-    mw_put_event(d, MW_FORGE_PTR(XEvent *, &ev));
+    mw_put_event(d, mw_event_from_member(&ev));
 }
 
 static Bool is_tag(Display *d, XEvent *e, XPointer a)
 {
     (void)d;
     return ev_any(e)->type == ClientMessage &&
-           MW_FORGE_PTR(const XClientMessageEvent *, e)->data.l[0] == (long)a;
+           mw_event_client_const(e)->data.l[0] == (long)a;
 }
 
 /* QLength() reads dp->qlen directly; every way of taking an event out of the
@@ -122,7 +149,7 @@ static void check_queue_length(Display *d, Window w)
     for (long i = 0; i < 6; i++) put_client_message(d, w, i);
     CHECK(dp->qlen == 6);
     XEvent ev;
-    CHECK(XCheckIfEvent(d, &ev, is_tag, MW_FORGE_PTR(XPointer, 3)) &&
+    CHECK(XCheckIfEvent(d, &ev, is_tag, xptr_word(3)) &&
           ev_client(&ev)->data.l[0] == 3);
     CHECK(dp->qlen == 5 && dp->qcount == 5);
     CHECK(XCheckTypedEvent(d, ClientMessage, &ev) &&
@@ -130,7 +157,7 @@ static void check_queue_length(Display *d, Window w)
     CHECK(dp->qlen == 4);
     CHECK(XCheckTypedWindowEvent(d, w, ClientMessage, &ev));
     CHECK(dp->qlen == 3);
-    CHECK(XIfEvent(d, &ev, is_tag, MW_FORGE_PTR(XPointer, 5)) &&
+    CHECK(XIfEvent(d, &ev, is_tag, xptr_word(5)) &&
           ev_client(&ev)->data.l[0] == 5);
     CHECK(dp->qlen == 2);
     /* The remaining order is preserved: 2, 4. */
@@ -371,8 +398,7 @@ static int keymap_fd(const char *layout)
     char *__single _Nullable raw =
         xkb_keymap_get_as_string(km, XKB_KEYMAP_FORMAT_TEXT_V1);
     if (!raw) { xkb_keymap_unref(km); xkb_context_unref(ctx); return -1; }
-    const char *__null_terminated str =
-        MW_FORGE_PTR(const char *__null_terminated, raw);
+    const char *__null_terminated str = mw_xlib_cstr(raw);
     int fd = memfd_create("mw-keymap", MFD_CLOEXEC);
     size_t len = strlen(str) + 1;
     const char *__bidi_indexable wbuf = __null_terminated_to_indexable(str);
@@ -413,9 +439,9 @@ static void check_keymap(Display *d, Window w)
     if (mm) {
         KeyCode ctrl = XKeysymToKeycode(d, XK_Control_L);
         bool found = false;
+        KeyCode *__bidi_indexable mk = modifier_keys(mm);
         for (int i = 0; i < mm->max_keypermod; i++)
-            if (*MW_AT(KeyCode, mm->modifiermap,
-                       ControlMapIndex * mm->max_keypermod + i) == ctrl)
+            if (mk[ControlMapIndex * mm->max_keypermod + i] == ctrl)
                 found = true;
         CHECK(found);
         XFreeModifiermap(mm);
@@ -531,6 +557,11 @@ static void check_propagation(Display *d, Window root)
  }
 
 typedef struct { int type; Window w; int detail; Window sub; } Cross;
+static Cross *__bidi_indexable cross_array(Cross *out, int n)
+{
+    (void)n;
+    __unsafe { return __unsafe_forge_bidi_indexable(Cross *, out, (size_t)n); }
+}
 
 static int collect_crossings(Display *d, Cross *out, int max)
 {
@@ -540,7 +571,8 @@ static int collect_crossings(Display *d, Cross *out, int max)
         int type = ev_any(&ev)->type;
         if (type != EnterNotify && type != LeaveNotify) continue;
         XCrossingEvent *ce = ev_crossing(&ev);
-        Cross *dst = MW_AT(Cross, out, n);
+        Cross *__bidi_indexable cv = cross_array(out, max);
+        Cross *dst = &cv[n];
         dst->type = type;
         dst->w = ce->window;
         dst->detail = ce->detail;
@@ -603,17 +635,17 @@ static void check_crossings(Display *d, Window root)
      * used to receive them all). */
     unsigned char req[20];
     memset(req, 0, sizeof req);
-    *MW_AT(unsigned char, req, 0) = 131;
-    *MW_AT(unsigned char, req, 1) = 46;
+    req[0] = 131;
+    req[1] = 46;
     uint32_t w32 = (uint32_t)top;
     for (size_t i = 0; i < 4; i++)
-        *MW_AT(unsigned char, req, 4 + i) = (unsigned char)(w32 >> (8 * i));
+        req[4 + i] = (unsigned char)(w32 >> (8 * i));
     unsigned short one = 1;
     for (size_t i = 0; i < 2; i++) {
-        *MW_AT(unsigned char, req, 8 + i) = (unsigned char)(one >> (8 * i));
-        *MW_AT(unsigned char, req, 14 + i) = (unsigned char)(one >> (8 * i));
+        req[8 + i] = (unsigned char)(one >> (8 * i));
+        req[14 + i] = (unsigned char)(one >> (8 * i));
     }
-    *MW_AT(unsigned char, req, 16) = 1u << 7;                        /* XI_Enter */
+    req[16] = 1u << 7;                        /* XI_Enter */
     mw_xi2_request(d, req, sizeof req);
     mw_pointer_move_to(d, NULL);
     drain(d);
@@ -622,7 +654,7 @@ static void check_crossings(Display *d, Window root)
     XEvent ev;
     while (XCheckTypedEvent(d, GenericEvent, &ev)) {
         xi_enters++;
-        XGenericEventCookie *cookie = MW_FORGE_PTR(XGenericEventCookie *, &ev);
+        XGenericEventCookie *cookie = mw_event_cookie(&ev);
         if (xi_enters == 1 && XGetEventData(d, cookie))
             XFreeEventData(d, cookie);   /* the others are freed for us */
     }
@@ -669,38 +701,38 @@ static void check_xim(Display *d, Window w)
     char buf[64];
     KeySym ks;
     Status st;
-    l->commit_string(MW_FORGE_PTR(XPointer, d), MW_FORGE_PTR(struct zwp_text_input_v3 *, 0), "h\xc3\xa9");                  /* "hé" */
+    l->commit_string(mw_wl_cb_data_display(d), ti_stub(), "h\xc3\xa9");                  /* "hé" */
     CHECK(MWD(d)->qlen == 0);                                   /* not before done */
-    l->done(MW_FORGE_PTR(XPointer, d), MW_FORGE_PTR(struct zwp_text_input_v3 *, 0), 1);
+    l->done(mw_wl_cb_data_display(d), ti_stub(), 1);
     CHECK(XCheckTypedWindowEvent(d, w, KeyPress, &ev) &&
-          MW_FORGE_PTR(const XKeyEvent *, &ev)->keycode == 0);
-    int n = Xutf8LookupString(ic, MW_FORGE_PTR(XKeyEvent *, &ev),
+          mw_event_key_const(&ev)->keycode == 0);
+    int n = Xutf8LookupString(ic, mw_event_key(&ev),
                               buf, sizeof buf, &ks, &st);
     CHECK(n == 3 && buf[0] == 'h' && (unsigned char)buf[1] == 0xc3 &&
           (unsigned char)buf[2] == 0xa9);
     drain(d);
     /* Replace the é (2 bytes, one character) with e. */
-    l->commit_string(MW_FORGE_PTR(XPointer, d), MW_FORGE_PTR(struct zwp_text_input_v3 *, 0), "e");
-    l->delete_surrounding_text(MW_FORGE_PTR(XPointer, d), MW_FORGE_PTR(struct zwp_text_input_v3 *, 0), 2, 0);
-    l->done(MW_FORGE_PTR(XPointer, d), MW_FORGE_PTR(struct zwp_text_input_v3 *, 0), 2);
+    l->commit_string(mw_wl_cb_data_display(d), ti_stub(), "e");
+    l->delete_surrounding_text(mw_wl_cb_data_display(d), ti_stub(), 2, 0);
+    l->done(mw_wl_cb_data_display(d), ti_stub(), 2);
     int backs = 0, commits = 0, order_ok = 1;
     while (XCheckMaskEvent(d, KeyPressMask, &ev)) {
-        KeyCode kc = MW_FORGE_PTR(const XKeyEvent *, &ev)->keycode;
+        KeyCode kc = mw_event_key_const(&ev)->keycode;
         if (kc == bs) { backs++; if (commits) order_ok = 0; }
         else if (kc == 0) {
             commits++;
-            n = Xutf8LookupString(ic, MW_FORGE_PTR(XKeyEvent *, &ev),
+            n = Xutf8LookupString(ic, mw_event_key(&ev),
                                   buf, sizeof buf, &ks, &st);
             CHECK(n == 1 && buf[0] == 'e');
         }
     }
     CHECK(backs == 1 && commits == 1 && order_ok);
     /* Beyond what was committed here, a byte counts as a character. */
-    l->delete_surrounding_text(MW_FORGE_PTR(XPointer, d), MW_FORGE_PTR(struct zwp_text_input_v3 *, 0), 4, 0);       /* "he" + 2 unknown */
-    l->done(MW_FORGE_PTR(XPointer, d), MW_FORGE_PTR(struct zwp_text_input_v3 *, 0), 3);
+    l->delete_surrounding_text(mw_wl_cb_data_display(d), ti_stub(), 4, 0);       /* "he" + 2 unknown */
+    l->done(mw_wl_cb_data_display(d), ti_stub(), 3);
     backs = 0;
     while (XCheckMaskEvent(d, KeyPressMask, &ev))
-        if (MW_FORGE_PTR(const XKeyEvent *, &ev)->keycode == bs) backs++;
+        if (mw_event_key_const(&ev)->keycode == bs) backs++;
     CHECK(backs == 4);
     drain(d);
     XSelectInput(d, w, wa.your_event_mask);
@@ -863,8 +895,9 @@ static void check_async_serve(Display *d)
     size_t total = 1 << 20;
     unsigned char *__single data = malloc(total);
     if (!data) { close(p[0]); close(p[1]); return; }
+    unsigned char *__bidi_indexable dv = mw_xlib_bytes_mut(data, total);
     for (size_t i = 0; i < total; i++)
-        *MW_AT(unsigned char, data, i) = (unsigned char)(i * 7);
+        dv[i] = (unsigned char)(i * 7);
     MwClipServe *__single sv = ((MwClipServe *__single)(&dp->clip_serve));
     CHECK(!sv->active);
     sv->active = true;
@@ -952,15 +985,18 @@ static void check_shared_store(Display *d, Window w)
                        &at, &af, &ni, &ba, &data);
     bool hello = data && ni >= 5;
     static const char hello_want[] = "hello";
-    for (int i = 0; hello && i < 5; i++)
-        if (*MW_AT(const unsigned char, data, i) != (unsigned char)hello_want[i])
-            hello = false;
+    if (hello && data) {
+        const unsigned char *__bidi_indexable hv = mw_xlib_text_bytes(data, ni);
+        for (int i = 0; i < 5; i++)
+            if (hv[i] != (unsigned char)hello_want[i])
+                hello = false;
+    }
     CHECK(at == XA_STRING && ni == 5 && hello);
     XFree(data); data = NULL;
     /* offset/length and type apply as to a local property */
     XGetWindowProperty(d, root, ok, 1, 1, False, AnyPropertyType,
                        &at, &af, &ni, &ba, &data);
-    CHECK(ni == 1 && ba == 0 && data && *MW_AT(const unsigned char, data, 0) == 'o');
+    CHECK(ni == 1 && ba == 0 && data && mw_xlib_text_bytes(data, 1)[0] == 'o');
     XFree(data); data = NULL;
     XGetWindowProperty(d, root, ok, 0, 100, False, XA_ATOM,
                        &at, &af, &ni, &ba, &data);
@@ -1073,9 +1109,11 @@ char buf[16];
      * G1L1 G1L2 G2L1 G2L2 G1L3 ... */
     int per = 0;
     KeySym *__single _Nullable map = XGetKeyboardMapping(d, q, 1, &per);
-    CHECK(map && per >= 6 && *MW_AT(const KeySym, map, 0) == XK_q &&
-          *MW_AT(const KeySym, map, 1) == XK_Q &&
-          *MW_AT(const KeySym, map, 4) == XK_at);
+    const long *__bidi_indexable mv =
+        map ? mw_xlib_long_view(map, (size_t)per) : NULL;
+    CHECK(map && per >= 6 && mv &&
+          (KeySym)mv[0] == XK_q && (KeySym)mv[1] == XK_Q &&
+          (KeySym)mv[4] == XK_at);
     XFree(map);
     /* The deprecated entry point is still part of the ABI clients use. */
 #pragma GCC diagnostic push
@@ -1126,13 +1164,13 @@ static void check_case_and_modifiers(void)
     MwSavedEnv env;
     mw_env_set(&env, "XMODIFIERS", "@im=test");
     char *__single _Nullable m = XSetLocaleModifiers("");
-    CHECK(m && contains_raw(m, "im=test"));
+    CHECK(m && contains_raw(m ? mw_xlib_cstr(m) : NULL, "im=test"));
     m = XSetLocaleModifiers(NULL);
-    CHECK(m && contains_raw(m, "im=test"));
+    CHECK(m && contains_raw(m ? mw_xlib_cstr(m) : NULL, "im=test"));
     m = XSetLocaleModifiers("@im=other");
-    CHECK(m && contains_raw(m, "im=other"));
+    CHECK(m && contains_raw(m ? mw_xlib_cstr(m) : NULL, "im=other"));
     m = XSetLocaleModifiers(NULL);
-    CHECK(m && contains_raw(m, "im=other"));
+    CHECK(m && contains_raw(m ? mw_xlib_cstr(m) : NULL, "im=other"));
     mw_env_restore(&env);
 }
 
@@ -1212,7 +1250,7 @@ XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
         memset(small, 0, sizeof *small);
         small->type = ClientMessage; small->format = 32; small->window = top;
         small->data.l[0] = 42;
-        CHECK(XSendEvent(d, top, False, NoEventMask, MW_FORGE_PTR(XEvent *, small)));
+        CHECK(XSendEvent(d, top, False, NoEventMask, mw_event_from_member(small)));
         CHECK(XCheckTypedEvent(d, ClientMessage, &got) && ev_client(&got)->data.l[0] == 42);
         free(small);
     }
@@ -1264,21 +1302,20 @@ static void check_round6(Display *d)
     XID ids[N];
     int dummy[N];
     for (int i = 0; i < N; i++) {
-        *MW_AT(XID, ids, i) = mw_alloc_id(d);
-        *MW_AT(int, dummy, i) = i;
-        mw_register(d, *MW_AT(XID, ids, i), MW_OBJ_COLORMAP,
-                    MW_FORGE_PTR(const int *, MW_AT(int, dummy, i)));
+        ids[i] = mw_alloc_id(d);
+        dummy[i] = i;
+        mw_register(d, ids[i], MW_OBJ_COLORMAP, &dummy[i]);
     }
     for (int i = 0; i < N; i += 2)
-        mw_unregister(d, *MW_AT(XID, ids, i));
+        mw_unregister(d, ids[i]);
     for (int i = 0; i < N; i++) {
         const int *__single _Nullable p =
-            MW_FORGE_PTR(const int *, mw_lookup(d, *MW_AT(XID, ids, i), MW_OBJ_COLORMAP));
+            int_from_void(mw_lookup(d, ids[i], MW_OBJ_COLORMAP));
         if ((i & 1) == 0) CHECK(p == NULL);
-        else              CHECK(p == MW_FORGE_PTR(const int *, MW_AT(int, dummy, i)));
+        else              CHECK(p == &dummy[i]);
     }
     for (int i = 1; i < N; i += 2)
-        mw_unregister(d, *MW_AT(XID, ids, i));
+        mw_unregister(d, ids[i]);
 
     /* _XDeqAsyncHandler must unlink the node (prevents stack UAF). */
     extern int _XDeqAsyncHandler(Display *, void *);
@@ -1312,21 +1349,25 @@ static void check_round6(Display *d)
  * time and hoping they have all run. */
 static void read_log_until(const char *__null_terminated path _Noescape,
                            char *__counted_by(n) buf, size_t n,
-                           const char *const *want)
+                           const char *const *__counted_by(nwant) want,
+                           size_t nwant)
 {
     for (int tries = 0; tries < 200; tries++) {
-        *MW_AT(char, buf, 0) = 0;
+        buf[0] = 0;
         FILE *__single _Nullable f = fopen(path, "r");
         if (f) {
             size_t got = fread(buf, 1, n - 1, f);
-            *MW_AT(char, buf, got) = 0;
+            buf[got] = 0;
             fclose(f);
         }
         bool all = true;
-        for (size_t i = 0;; i++) {
-            const char *__null_terminated _Nullable w = *MW_AT(const char *, want, i);
+        for (size_t i = 0; i < nwant; i++) {
+            const char *const w = want[i];
             if (!w) break;
-            if (!contains_raw(buf, w)) { all = false; break; }
+            if (!contains_raw(mw_xlib_cstr(buf), w)) {
+                all = false;
+                break;
+            }
         }
         if (all) return;
         usleep(10 * 1000);
@@ -1367,12 +1408,13 @@ char dir[] = "/tmp/mw-mwm-XXXXXX";
     char buf[2048];
     static const char *const want1[] = { "cde-decor-notitle", "cde-decor-nomenu",
                                          "cde-func-min", "cde-func-max", NULL };
-    read_log_until(logf, buf, sizeof buf, want1);
-    CHECK(!contains_raw(buf, "cde-decor-noborder"));
-    CHECK(contains_raw(buf, "cde-decor-notitle"));
-    CHECK(contains_raw(buf, "cde-decor-nomenu"));
-    CHECK(contains_raw(buf, "cde-func-min"));
-    CHECK(contains_raw(buf, "cde-func-max"));
+    read_log_until(logf, buf, sizeof buf, want1,
+                   sizeof want1 / sizeof want1[0]);
+    CHECK(!contains_raw(mw_xlib_cstr(buf), "cde-decor-noborder"));
+    CHECK(contains_raw(mw_xlib_cstr(buf), "cde-decor-notitle"));
+    CHECK(contains_raw(mw_xlib_cstr(buf), "cde-decor-nomenu"));
+    CHECK(contains_raw(mw_xlib_cstr(buf), "cde-func-min"));
+    CHECK(contains_raw(mw_xlib_cstr(buf), "cde-func-max"));
 
     /* Case 2: MWM_DECOR_ALL | MWM_DECOR_BORDER -> hide only border, restore rest. */
     unlink(logf);
@@ -1381,10 +1423,11 @@ char dir[] = "/tmp/mw-mwm-XXXXXX";
                     (unsigned char *)hints2, 5);
     static const char *const want2[] = { "decor -a default", "cde-decor-noborder",
                                          NULL };
-    read_log_until(logf, buf, sizeof buf, want2);
-    CHECK(contains_raw(buf, "decor -a default"));
-    CHECK(contains_raw(buf, "cde-decor-noborder"));
-    CHECK(!contains_raw(buf, "cde-decor-notitle"));
+    read_log_until(logf, buf, sizeof buf, want2,
+                   sizeof want2 / sizeof want2[0]);
+    CHECK(contains_raw(mw_xlib_cstr(buf), "decor -a default"));
+    CHECK(contains_raw(mw_xlib_cstr(buf), "cde-decor-noborder"));
+    CHECK(!contains_raw(mw_xlib_cstr(buf), "cde-decor-notitle"));
 
     /* Case 3: decorations == 0 -> undecorated. */
     long hints3[5] = { 2, 0, 0, 0, 0 };
@@ -1410,8 +1453,8 @@ static Bool expose_for(Display *d, XEvent *e, XPointer a)
 {
     (void)d;
     return ev_any(e)->type == Expose &&
-           MW_FORGE_PTR(const XExposeEvent *, e)->window ==
-               *MW_FORGE_PTR(const Window *, a);
+           mw_event_expose_const(e)->window ==
+               (Window)mw_xlib_long_view(a, 1)[0];
 }
 
 /* As on X: a window mapped inside an unmapped parent is not viewable and gets
@@ -1428,10 +1471,10 @@ static void check_expose_on_viewable(Display *d, Window root)
     XEvent ev;
     XMapWindow(d, child);
     XSync(d, False);
-    CHECK(!XCheckIfEvent(d, &ev, expose_for, MW_FORGE_PTR(XPointer, &child)));
+    CHECK(!XCheckIfEvent(d, &ev, expose_for, xptr_word((uintptr_t)&child)));
     XMapWindow(d, parent);
     XSync(d, False);
-    CHECK(XCheckIfEvent(d, &ev, expose_for, MW_FORGE_PTR(XPointer, &child)));
+    CHECK(XCheckIfEvent(d, &ev, expose_for, xptr_word((uintptr_t)&child)));
     XDestroyWindow(d, top);
     drain(d);
 }
@@ -1469,14 +1512,14 @@ static void check_key_grab_inside_focus(Display *d, Window root)
     mw_key_send(d, kc, True);
     mw_key_send(d, kc, False);
     CHECK(XCheckIfEvent(d, &ev, key_event, NULL) &&
-          MW_FORGE_PTR(const XKeyEvent *, &ev)->window == mainw);
+          mw_event_key_const(&ev)->window == mainw);
     drain(d);
 
     dp->ptr_focus = NULL;                        /* pointer elsewhere */
     mw_key_send(d, kc, True);
     mw_key_send(d, kc, False);
     CHECK(!XCheckIfEvent(d, &ev, key_event, NULL) ||
-          MW_FORGE_PTR(const XKeyEvent *, &ev)->window != mainw);
+          mw_event_key_const(&ev)->window != mainw);
     drain(d);
 
     dp->kbd_focus = save_kbd;
@@ -1519,19 +1562,22 @@ static void check_phase4_consolidation(Display *d, Window root)
     /* Shared array growth helper. */
     int *__single arr = ((int *__single)(NULL));
     size_t cap = 0;
-    CHECK(MW_GROW(arr, cap, 5) && cap >= 5 && arr != NULL);
-    CHECK(MW_GROW(arr, cap, 40) && cap >= 40);
-    free(arr);
+    void *__single _Nullable slot = arr;
+    CHECK(mw_grow(&slot, &cap, 5, sizeof *arr) &&
+          cap >= 5 && slot != NULL);
+    CHECK(mw_grow(&slot, &cap, 40, sizeof *arr) && cap >= 40);
+    free(slot);
 
     /* Shared property fetch helper. */
     Atom pa = XInternAtom(d, "_MW_PROP_GET_TEST", False);
     XChangeProperty(d, root, pa, XA_STRING, 8, PropModeReplace,
                     (const unsigned char *)"ok", 2);
     unsigned long ni = 0;
-    unsigned char *__single pv = ((unsigned char *__single)(mw_prop_get(d, root, pa, XA_STRING, 8, &ni)));
+    unsigned char *__single _Nullable pv =
+        mw_prop_get(d, root, pa, XA_STRING, 8, &ni);
     CHECK(pv != NULL && ni == 2 &&
-          *MW_AT(const unsigned char, pv, 0) == 'o' &&
-          *MW_AT(const unsigned char, pv, 1) == 'k');
+          mw_xlib_text_bytes(pv, ni)[0] == 'o' &&
+          mw_xlib_text_bytes(pv, ni)[1] == 'k');
     XFree(pv);
     CHECK(mw_prop_get(d, root, pa, XA_STRING, 32, &ni) == NULL);
     XDeleteProperty(d, root, pa);
@@ -1597,10 +1643,14 @@ typedef struct {
     int      id;
     int      ok;
 } ThreadTestArg;
+static ThreadTestArg *thread_arg(void *arg)
+{
+    __unsafe { return (ThreadTestArg *)arg; }
+}
 
 static void *_Nullable thread_stress_fn(void *arg)
 {
-    ThreadTestArg *__single a = MW_FORGE_PTR(ThreadTestArg *, arg);
+    ThreadTestArg *__single a = thread_arg(arg);
     Display *__single _Nullable d = a->d;
     if (!d) { a->ok = 0; return NULL; }
     Colormap cmap = XDefaultColormap(d, XDefaultScreen(d));
@@ -1617,21 +1667,27 @@ static void *_Nullable thread_stress_fn(void *arg)
         snprintf(qname, sizeof qname, "mw_mt_quark_%d_%d", a->id, i % 16);
         char *__single _Nullable qcopy = malloc(64);
         if (!qcopy) { ok = 0; continue; }
+        char *__bidi_indexable qv = mw_xlib_chars_mut(qcopy, 64);
         size_t qlen = 0;
         while (qname[qlen]) {
-            *MW_AT(char, qcopy, qlen) = qname[qlen];
+            qv[qlen] = qname[qlen];
             qlen++;
         }
-        *MW_AT(char, qcopy, qlen) = 0;
-        char *__null_terminated qterm = MW_FORGE_PTR(char *__null_terminated, qcopy);
+        qv[qlen] = 0;
+        char *__null_terminated qterm = mw_xlib_cstr(qcopy);
         XrmQuark q = XrmStringToQuark(qterm);
-        const char *qstr = XrmQuarkToString(q);
-        bool same = q != NULLQUARK;
-        for (size_t j = 0; same; j++) {
-            char ca = *MW_AT(const char, qstr, j);
-            char cb = qname[j];
-            if (ca != cb) same = false;
-            if (ca == 0) break;
+        char *__single _Nullable qstr_raw = XrmQuarkToString(q);
+        bool same = q != NULLQUARK && qstr_raw != NULL;
+        if (same && qstr_raw) {
+            const char *__null_terminated qs = mw_xlib_cstr(qstr_raw);
+            const char *__bidi_indexable qsv =
+                __null_terminated_to_indexable(qs);
+            for (size_t j = 0; same; j++) {
+                char ca = qsv[j];
+                char cb = qname[j];
+                if (ca != cb) same = false;
+                if (ca == 0) break;
+            }
         }
         free(qcopy);
         if (!same) ok = 0;
@@ -1640,22 +1696,29 @@ static void *_Nullable thread_stress_fn(void *arg)
     return NULL;
 }
 
-static uint32_t test_u32_at(const unsigned char *__single data, unsigned long off)
+static uint32_t test_u32_at(const unsigned char *__single _Nullable data,
+                            unsigned long len, unsigned long off)
 {
+    if (!data || off > len || len - off < 4) return 0;
+    const unsigned char *__bidi_indexable dv = mw_xlib_text_bytes(data, len);
     unsigned char tmp[4];
     for (size_t i = 0; i < 4; i++)
-        tmp[i] = *MW_AT(const unsigned char, data, off + i);
+        tmp[i] = dv[off + i];
     uint32_t v;
     memcpy(&v, tmp, sizeof v);
     return v;
 }
 
-static long test_long_at(const unsigned char *__single data, unsigned long i)
+static long test_long_at(const unsigned char *__single _Nullable data,
+                         unsigned long nitems, unsigned long i)
 {
+    if (!data || i >= nitems || nitems > SIZE_MAX / sizeof(long)) return 0;
+    size_t bytes = (size_t)nitems * sizeof(long);
+    size_t off = (size_t)i * sizeof(long);
+    const unsigned char *__bidi_indexable dv = mw_xlib_text_bytes(data, bytes);
     unsigned char tmp[sizeof(long)];
     for (size_t j = 0; j < sizeof(long); j++)
-        tmp[j] = *MW_AT(const unsigned char, data,
-                        i * (unsigned long)sizeof(long) + j);
+        tmp[j] = dv[off + j];
     long v;
     memcpy(&v, tmp, sizeof v);
     return v;
@@ -1685,7 +1748,7 @@ static void check_hardening_coverage(Display *d, Window root)
         CHECK(data != NULL && fmt == 32 && n >= 2);
         Window wm_win = None;
         if (data && n >= 2)
-            wm_win = (Window)test_long_at(data, 1);
+            wm_win = (Window)test_long_at(data, n, 1);
         XFree(data);
         CHECK(wm_win != None);
 
@@ -1704,7 +1767,7 @@ static void check_hardening_coverage(Display *d, Window root)
             CHECK(XGetWindowProperty(d, wm_win, ws_cur, 0, 4, False, XA_ATOM,
                                      &type, &fmt, &n, &after, &data) == Success);
             CHECK(data != NULL && fmt == 32 && n == 1 &&
-                  (Atom)test_long_at(data, 0) == beta);
+                  (Atom)test_long_at(data, n, 0) == beta);
             XFree(data);
         }
 
@@ -1717,7 +1780,7 @@ static void check_hardening_coverage(Display *d, Window root)
                                  &type, &fmt, &n, &after, &data) == Success);
         bool has_name = false, has_state = false;
         for (unsigned long i = 0; data && i < n; i++) {
-            Atom a = (Atom)test_long_at(data, i);
+            Atom a = (Atom)test_long_at(data, n, i);
             if (a == net_name) has_name = true;
             if (a == net_state) has_state = true;
         }
@@ -1756,8 +1819,8 @@ static void check_hardening_coverage(Display *d, Window root)
             CHECK(data != NULL && fmt == 8 && n > 20);
             uint32_t xs_serial = 0, xs_count = 0;
             if (data && n >= 12) {
-                xs_serial = test_u32_at(data, 4);
-                xs_count = test_u32_at(data, 8);
+                xs_serial = test_u32_at(data, n, 4);
+                xs_count = test_u32_at(data, n, 8);
             }
             CHECK(xs_serial >= 1 && xs_count == 2);
             bool has_theme = false, has_dpi = false;
@@ -1765,14 +1828,15 @@ static void check_hardening_coverage(Display *d, Window root)
             const char theme_needle[] = "TestTheme";
             for (unsigned long i = 0; data && i + 9 <= n; i++) {
                 bool match = true;
+                const unsigned char *__bidi_indexable xv =
+                    mw_xlib_text_bytes(data, n);
                 for (size_t j = 0; j < 9; j++)
-                    if (*MW_AT(const unsigned char, data, i + j) !=
-                        (unsigned char)theme_needle[j])
+                    if (xv[i + j] != (unsigned char)theme_needle[j])
                         match = false;
                 if (match) has_theme = true;
             }
             for (unsigned long i = 12; data && i + 4 <= n; i++) {
-                uint32_t v = test_u32_at(data, i);
+                uint32_t v = test_u32_at(data, n, i);
                 if (v == want_dpi) { has_dpi = true; break; }
             }
             CHECK(has_theme && has_dpi);
@@ -1792,12 +1856,13 @@ static void check_hardening_coverage(Display *d, Window root)
         Atom st = None; int sf = 0; unsigned long sn = 0;
         unsigned char *__single _Nullable sd = NULL;
         CHECK(mw_smprop_lookup(d, a, &st, &sf, &sn, &sd));
-        bool sd_ok = sd != NULL &&
-            *MW_AT(const unsigned char, sd, 0) == 'h' &&
-            *MW_AT(const unsigned char, sd, 1) == 'e' &&
-            *MW_AT(const unsigned char, sd, 2) == 'l' &&
-            *MW_AT(const unsigned char, sd, 3) == 'l' &&
-            *MW_AT(const unsigned char, sd, 4) == 'o';
+        bool sd_ok = false;
+        if (sd) {
+            const unsigned char *__bidi_indexable sdv =
+                mw_xlib_text_bytes(sd, sn);
+            sd_ok = sn == 5 && sdv[0] == 'h' && sdv[1] == 'e' &&
+                    sdv[2] == 'l' && sdv[3] == 'l' && sdv[4] == 'o';
+        }
         CHECK(st == XA_STRING && sf == 8 && sn == 5 && sd_ok);
         free(sd);
         mw_env_restore(&env_sm);
@@ -1816,11 +1881,10 @@ static void check_hardening_coverage(Display *d, Window root)
         MwSavedEnv env_xr;
         mw_env_set(&env_xr, "XENVIRONMENT", xr_path);
         mw_load_resources(d);
-        const char *__single _Nullable raw_rms = XResourceManagerString(d);
+        char *__single _Nullable raw_rms = XResourceManagerString(d);
         CHECK(raw_rms != NULL);
         if (raw_rms) {
-            const char *__null_terminated rms =
-                MW_FORGE_PTR(const char *__null_terminated, raw_rms);
+            const char *__null_terminated rms = mw_xlib_cstr(raw_rms);
             CHECK(strstr(rms, "value42") != NULL);
         }
         mw_env_restore(&env_xr);
@@ -1879,17 +1943,16 @@ static void check_hardening_coverage(Display *d, Window root)
         pthread_t th[4];
         ThreadTestArg args[4];
         for (int i = 0; i < 4; i++) {
-            ThreadTestArg *__single a = MW_AT(ThreadTestArg, args, i);
+            ThreadTestArg *a = &args[i];
             a->d = d;
             a->id = i;
             a->ok = 0;
-            CHECK(pthread_create(MW_AT(pthread_t, th, i), NULL,
-                                 thread_stress_fn,
-                                 MW_FORGE_PTR(XPointer, a)) == 0);
+            CHECK(pthread_create(&th[i], NULL, thread_stress_fn,
+                                 mw_wl_cb_data(a)) == 0);
         }
         for (int i = 0; i < 4; i++) {
-            pthread_join(*MW_AT(pthread_t, th, i), NULL);
-            CHECK((*MW_AT(ThreadTestArg, args, i)).ok == 1);
+            pthread_join(th[i], NULL);
+            CHECK(args[i].ok == 1);
         }
     }
 }
@@ -1966,7 +2029,7 @@ XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
             XEvent ev;
             XNextEvent(d, &ev);
             if (ev_any(&ev)->type == ClientMessage &&
-                MW_FORGE_PTR(const XClientMessageEvent *, &ev)->message_type == dnd_msg)
+                mw_event_client_const(&ev)->message_type == dnd_msg)
                 got_msgs++;
         }
         CHECK(got_msgs >= 2);

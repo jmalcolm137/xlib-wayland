@@ -38,9 +38,11 @@ static int query_order(Display *d, Window par, Window *out, int cap)
     if (!XQueryTree(d, par, &root, &parent, &kids, &nkids)) return -1;
     int n = (int)nkids < cap ? (int)nkids : cap;
     if (kids) {
+        const long *__bidi_indexable kv =
+            mw_xlib_long_view(kids, nkids);
+        long *__bidi_indexable ov = mw_xlib_long_mut(out, (size_t)cap);
         for (int i = 0; i < n; i++)
-            *MW_AT(Window, out, (size_t)i) =
-                *MW_AT(Window, kids, (size_t)i);
+            ov[i] = kv[i];
         XFree(kids);
     }
     return (int)nkids;
@@ -212,9 +214,9 @@ static void test_properties_and_atoms(Display *d)
 
     /* XInternAtoms + XGetAtomNames */
     char *__null_terminated names_in[3] = {
-        MW_FORGE_PTR(char *__null_terminated, "MW_CONF_A"),
-        MW_FORGE_PTR(char *__null_terminated, "MW_CONF_B"),
-        MW_FORGE_PTR(char *__null_terminated, "MW_CONF_C")
+        mw_abi_cstr("MW_CONF_A"),
+        mw_abi_cstr("MW_CONF_B"),
+        mw_abi_cstr("MW_CONF_C")
     };
     Atom atoms[3] = { 0, 0, 0 };
     CHECK(XInternAtoms(d, names_in, 3, False, atoms) != 0);
@@ -229,7 +231,7 @@ static void test_properties_and_atoms(Display *d)
     CHECK(n0 && strcmp(n0, "MW_CONF_A") == 0);
     CHECK(n1 && strcmp(n1, "MW_CONF_B") == 0);
     CHECK(n2 && strcmp(n2, "MW_CONF_C") == 0);
-    for (int i = 0; i < 3; i++) XFree(*MW_AT(char *, names_out, (size_t)i));
+    for (int i = 0; i < 3; i++) XFree(mw_abi_str(names_out[i]));
 
     /* XListProperties + XRotateWindowProperties */
     long v1 = 10, v2 = 20, v3 = 30;
@@ -247,7 +249,7 @@ static void test_properties_and_atoms(Display *d)
     Atom actual_type; int actual_fmt; unsigned long nitems, after; unsigned char *__single prop = ((unsigned char *__single)(NULL));
     CHECK(XGetWindowProperty(d, w, atoms[0], 0, 1, False, XA_CARDINAL,
                              &actual_type, &actual_fmt, &nitems, &after, &prop) == Success);
-    CHECK(prop && nitems == 1 && *MW_FORGE_PTR(const long *, prop) == 30);
+    CHECK(prop && nitems == 1 && mw_xlib_long_view(prop, 1)[0] == 30);
     XFree(prop);
 
     /* Rotate -1: restores original */
@@ -255,7 +257,7 @@ static void test_properties_and_atoms(Display *d)
     prop = NULL;
     CHECK(XGetWindowProperty(d, w, atoms[0], 0, 1, False, XA_CARDINAL,
                              &actual_type, &actual_fmt, &nitems, &after, &prop) == Success);
-    CHECK(prop && nitems == 1 && *MW_FORGE_PTR(const long *, prop) == 10);
+    CHECK(prop && nitems == 1 && mw_xlib_long_view(prop, 1)[0] == 10);
     XFree(prop);
 
     /* Missing property in XRotateWindowProperties triggers BadMatch */
@@ -270,8 +272,8 @@ static void test_properties_and_atoms(Display *d)
 
     /* XSetStandardProperties + XGetIconName */
     char *__null_terminated argv[2] = {
-        MW_FORGE_PTR(char *__null_terminated, "prog"),
-        MW_FORGE_PTR(char *__null_terminated, "--flag")
+        mw_abi_cstr("prog"),
+        mw_abi_cstr("--flag")
     };
     XSizeHints sh;
     memset(&sh, 0, sizeof sh);
@@ -281,8 +283,7 @@ static void test_properties_and_atoms(Display *d)
     CHECK(XSetStandardProperties(d, w, "StdTitle", "StdIcon", None, argv, 2, &sh) != 0);
     char *__single _Nullable icon_name = NULL;
     CHECK(XGetIconName(d, w, &icon_name) != 0 && icon_name &&
-          strcmp(MW_FORGE_PTR(const char *__null_terminated, icon_name),
-                 "StdIcon") == 0);
+          strcmp(mw_xlib_cstr(icon_name), "StdIcon") == 0);
     XFree(icon_name);
 
     /* XSetWMSizeHints / XGetWMSizeHints on arbitrary atom */
@@ -298,10 +299,10 @@ static void test_properties_and_atoms(Display *d)
     /* XSetWMProperties */
     XTextProperty win_tp, icon_tp;
     char *__null_terminated _Nullable wn[1] = {
-        MW_FORGE_PTR(char *__null_terminated, "WMPropWin")
+        mw_abi_cstr("WMPropWin")
     };
     char *__null_terminated _Nullable in[1] = {
-        MW_FORGE_PTR(char *__null_terminated, "WMPropIcon")
+        mw_abi_cstr("WMPropIcon")
     };
     CHECK(XStringListToTextProperty(wn, 1, &win_tp) != 0);
     CHECK(XStringListToTextProperty(in, 1, &icon_tp) != 0);
@@ -312,8 +313,8 @@ static void test_properties_and_atoms(Display *d)
     wmh->initial_state = NormalState;
     XClassHint *__single ch = ((XClassHint *__single)(XAllocClassHint()));
     if (!ch) return;
-    ch->res_name = MW_FORGE_PTR(char *, "myres");
-    ch->res_class = MW_FORGE_PTR(char *, "MyClass");
+    ch->res_name = mw_abi_str("myres");
+    ch->res_class = mw_abi_str("MyClass");
     XSetWMProperties(d, w, &win_tp, &icon_tp, argv, 2, &sh, wmh, ch);
     XFree(win_tp.value);
     XFree(icon_tp.value);
@@ -322,8 +323,7 @@ static void test_properties_and_atoms(Display *d)
 
     char *__single _Nullable got_icon = NULL;
     CHECK(XGetIconName(d, w, &got_icon) != 0 && got_icon &&
-          strcmp(MW_FORGE_PTR(const char *__null_terminated, got_icon),
-                 "WMPropIcon") == 0);
+          strcmp(mw_xlib_cstr(got_icon), "WMPropIcon") == 0);
     XFree(got_icon);
 
     /* XSetWMColormapWindows / XGetWMColormapWindows */
@@ -333,8 +333,8 @@ static void test_properties_and_atoms(Display *d)
     int ncw = 0;
     CHECK(XGetWMColormapWindows(d, w, &cw_out, &ncw) != 0);
     CHECK(ncw == 2 && cw_out &&
-          *MW_AT(Window, cw_out, 0) == w &&
-          *MW_AT(Window, cw_out, 1) == root);
+          (Window)mw_xlib_long_view(cw_out, 2)[0] == w &&
+          (Window)mw_xlib_long_view(cw_out, 2)[1] == root);
     XFree(cw_out);
 
     XDestroyWindow(d, w);
@@ -354,7 +354,7 @@ static void test_fonts_16bit_and_info(Display *d)
     CHECK(names != NULL && count > 0 && info != NULL);
     if (!names || !info) return;
     CHECK(info[0].ascent > 0 && info[0].max_bounds.width > 0);
-    CHECK(XFreeFontInfo(MW_FORGE_PTR(char **__null_terminated, names), info, count) != 0);
+    CHECK(XFreeFontInfo(mw_xlib_strlist(names), info, count) != 0);
 
     /* XLoadFont + XUnloadFont */
     Font fid = XLoadFont(d, "fixed");
@@ -401,7 +401,7 @@ static void test_fonts_16bit_and_info(Display *d)
 
     XTextItem16 items16[2] = {
         { text16, 2, 0, None },
-        { MW_AT(XChar2b, text16, 2), 2, 4, None },
+        { &text16[2], 2, 4, None },
     };
     XDrawText16(d, pm, gc, 60, 16, items16, 2);
     /* NULL gc / NULL chars must not crash */

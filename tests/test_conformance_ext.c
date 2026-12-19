@@ -155,7 +155,7 @@ static void check_xrender(Display *d, Window w)
     XRectangle rfill[2] = { { 0, 0, 64, 64 }, { 2, 2, 10, 10 } };
     XRenderFillRectangle(d, PictOpSrc, dst, &black, 0, 0, 64, 64);
     XRenderFillRectangles(d, PictOpSrc, dst, &green,
-                          MW_AT(XRectangle, rfill, 1), 1);
+                          &rfill[1], 1);
 
     /* Linear, Radial, and Conical gradients */
     XFixed stops[2] = { XDoubleToFixed(0.0), XDoubleToFixed(1.0) };
@@ -181,7 +181,7 @@ static void check_xrender(Display *d, Window w)
     XRenderComposite(d, PictOpOver, p_con, None, dst, 0, 0, 0, 0, 48, 16, 16, 16);
 
     /* Trapezoids & Triangles with solid fill */
-    Picture solid = XRenderCreateSolidFill(d, MW_AT(XRenderColor, cols, 0));
+    Picture solid = XRenderCreateSolidFill(d, &cols[0]);
     CHECK(solid != None);
     XTrapezoid trap = {
         XDoubleToFixed(36), XDoubleToFixed(52),
@@ -293,7 +293,7 @@ static void check_xcomposite_and_xfixes(Display *d, Window w)
     CHECK(rects && bounds.x == 5 && bounds.y == 7);
     XFree(rects);
 
-    XFixesInvertRegion(d, out, MW_AT(XRectangle, r1, 0), out);
+    XFixesInvertRegion(d, out, &r1[0], out);
     XFixesRegionExtents(d, out, a);
     XFixesExpandRegion(d, out, a, 2, 2, 2, 2);
     XFixesSetRegion(d, out, r1, 1);

@@ -1,6 +1,7 @@
 /* test_ext.c — the extension facades (libXext, libXfixes, libXdamage) through
  * their public APIs. */
 #include "mw_safe.h"
+#include "mw_event.h"
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <X11/Xatom.h>
@@ -82,7 +83,7 @@ static int count_damage(Display *d, Damage dm, XRectangle *last)
     int n = 0;
     XEvent ev;
     while (XCheckTypedEvent(d, damage_base + XDamageNotify, &ev)) {
-        XDamageNotifyEvent *de = MW_FORGE_PTR(XDamageNotifyEvent *, &ev);
+        XDamageNotifyEvent *de = mw_event_damage(&ev);
         if (de->damage != dm) continue;
         n++;
         if (last) *last = de->area;
@@ -166,8 +167,7 @@ static void check_damage(Display *d, Window root)
     XSetSelectionOwner(d, sel, w, CurrentTime);
     XSync(d, False);
     XEvent fe;
-    XFixesSelectionNotifyEvent *fxev =
-        MW_FORGE_PTR(XFixesSelectionNotifyEvent *, &fe);
+    XFixesSelectionNotifyEvent *fxev = mw_event_fixes_selection(&fe);
     CHECK(XCheckTypedEvent(d, fx_base + XFixesSelectionNotify, &fe) &&
           fxev->subtype == XFixesSetSelectionOwnerNotify);
     /* The owner's destruction is its own subtype, sent only to those who

@@ -13,6 +13,7 @@
  * the compositor captures a frame, and the runner checks the pixels.
  */
 #include "mw_safe.h"
+#include "mw_event.h"
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 
@@ -42,16 +43,31 @@ static void preedit_done(XIM im, XPointer cd, XPointer call)
     fflush(stdout);
  }
 
+/* The XIM callback delivers its public struct through the legacy XPointer
+ * call-data slot; recover it and the untagged XIMText string union here. */
+static XIMPreeditDrawCallbackStruct *preedit_struct(XPointer call)
+{
+    __unsafe { return (XIMPreeditDrawCallbackStruct *)call; }
+}
+static const char *__null_terminated _Nullable
+preedit_multibyte(const XIMText *text)
+{
+    if (!text) return NULL;
+    __unsafe {
+        return __unsafe_forge_null_terminated(const char *,
+            text->string.multi_byte);
+    }
+}
+
 static void preedit_draw(XIM im, XPointer cd, XPointer call)
 {
 
     (void)im; (void)cd;
-    XIMPreeditDrawCallbackStruct *d =
-        MW_FORGE_PTR(XIMPreeditDrawCallbackStruct *, call);
-    char **mbp = d->text ? MW_FORGE_PTR(char **, &d->text->string) : NULL;
-    if (mbp && *mbp)
-        printf("XIM:PREEDIT-DRAW %s\n",
-               MW_FORGE_PTR(const char *__null_terminated, *mbp));
+    XIMPreeditDrawCallbackStruct *d = preedit_struct(call);
+    const char *__null_terminated _Nullable s =
+        d->text ? preedit_multibyte(d->text) : NULL;
+    if (s)
+        printf("XIM:PREEDIT-DRAW %s\n", s);
     else
         printf("XIM:PREEDIT-DRAW -\n");
     fflush(stdout);
@@ -117,10 +133,10 @@ static int run_callbacks(Display *d)
     XIM im = XOpenIM(d, NULL, NULL, NULL);
     if (!im) { printf("XIM:NO-IM\n"); return 1; }
 
-    XIMCallback cb_start = { (XPointer)NULL, MW_FORGE_PTR(XIMProc, preedit_start) };
-    XIMCallback cb_done  = { (XPointer)NULL, MW_FORGE_PTR(XIMProc, preedit_done) };
-    XIMCallback cb_draw  = { (XPointer)NULL, MW_FORGE_PTR(XIMProc, preedit_draw) };
-    XIMCallback cb_caret = { (XPointer)NULL, MW_FORGE_PTR(XIMProc, preedit_caret) };
+    XIMCallback cb_start = { (XPointer)NULL, preedit_start };
+    XIMCallback cb_done  = { (XPointer)NULL, preedit_done };
+    XIMCallback cb_draw  = { (XPointer)NULL, preedit_draw };
+    XIMCallback cb_caret = { (XPointer)NULL, preedit_caret };
     XVaNestedList __single pa = XVaCreateNestedList(0,
         XNPreeditStartCallback, &cb_start,
         XNPreeditDrawCallback,  &cb_draw,
@@ -150,12 +166,11 @@ static int run_callbacks(Display *d)
             char buf[256];
             KeySym ks;
             Status st;
-            XKeyEvent *ke = MW_FORGE_PTR(XKeyEvent *, &ev);
+            XKeyEvent *ke = mw_event_key(&ev);
             int n = XmbLookupString(ic, ke, buf, sizeof buf, &ks, &st);
             if (n > 0 && (st == XLookupChars || st == XLookupBoth)) {
-                *MW_AT(char, buf, (size_t)n) = 0;
-                printf("XIM:COMMIT %s\n",
-                       MW_FORGE_PTR(const char *__null_terminated, buf));
+                buf[n] = 0;
+                printf("XIM:COMMIT %s\n", mw_xlib_cstr(buf));
                 fflush(stdout);
                 commits++;
             }

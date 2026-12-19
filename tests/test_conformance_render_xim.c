@@ -216,17 +216,17 @@ static void test_xim_and_xic(Display *d)
     char **__single _Nullable missing = NULL; int nmissing = 0;
     char *__single _Nullable def = NULL;
     XFontSet fs = XCreateFontSet(d, "fixed", &missing, &nmissing, &def);
-    if (missing) XFreeStringList(MW_FORGE_PTR(char **__null_terminated, missing));
+    if (missing) XFreeStringList(mw_xlib_strlist(missing));
     CHECK(fs != NULL);
     if (!fs) return;
 
     /* Nested preedit & status attributes via XVaCreateNestedList */
     XPoint spot = { 15, 25 };
     XRectangle area = { 5, 10, 80, 30 };
-    XIMCallback pe_start = { MW_FORGE_PTR(XPointer, (uintptr_t)0x1), dummy_preedit_cb };
-    XIMCallback pe_done  = { MW_FORGE_PTR(XPointer, (uintptr_t)0x2), dummy_preedit_cb };
-    XIMCallback pe_draw  = { MW_FORGE_PTR(XPointer, (uintptr_t)0x3), dummy_preedit_cb };
-    XIMCallback pe_caret = { MW_FORGE_PTR(XPointer, (uintptr_t)0x4), dummy_preedit_cb };
+    XIMCallback pe_start = { mw_abi_str("preedit-1"), dummy_preedit_cb };
+    XIMCallback pe_done  = { mw_abi_str("preedit-2"), dummy_preedit_cb };
+    XIMCallback pe_draw  = { mw_abi_str("preedit-3"), dummy_preedit_cb };
+    XIMCallback pe_caret = { mw_abi_str("preedit-4"), dummy_preedit_cb };
     XVaNestedList __single preedit_in = XVaCreateNestedList(0,
         XNSpotLocation, &spot,
         XNArea, &area,
@@ -299,8 +299,7 @@ static void test_xim_and_xic(Display *d)
     char *__single _Nullable unk = XGetICValues(ic, "nonExistentICAttr", &dummy_val, NULL);
     CHECK(unk != NULL);
     if (unk)
-        CHECK(strcmp(MW_FORGE_PTR(const char *__null_terminated, unk),
-                     "nonExistentICAttr") == 0);
+        CHECK(strcmp(mw_xlib_cstr(unk), "nonExistentICAttr") == 0);
 
     /* Focus, Reset (mb, wc, utf8), and LookupString (mb, wc, utf8) */
     XSetICFocus(ic);
@@ -387,7 +386,7 @@ static void test_xlib_internals_and_errors(Display *d)
     char *__single _Nullable dn = XDisplayName(":99");
     CHECK(dn != NULL);
     if (dn)
-        CHECK(strcmp(MW_FORGE_PTR(const char *__null_terminated, dn), ":99") == 0);
+        CHECK(strcmp(mw_xlib_cstr(dn), ":99") == 0);
 
     /* XGetErrorText & XGetErrorDatabaseText */
     char ebuf[128] = { 0 };

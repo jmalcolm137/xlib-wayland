@@ -5,6 +5,7 @@
  * with "clipboard locked".
  */
 #include "mw_safe.h"
+#include "mw_event.h"
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <X11/Xatom.h>
@@ -36,9 +37,10 @@ int main(void)
     CHECK(XGetWindowProperty(d, root, prop, 0, 100, False, AnyPropertyType,
                              &at, &af, &ni, &ba, &data) == Success);
     CHECK(af == 32 && ni == 2);
-    long *lvals = data ? MW_FORGE_PTR(long *, data) : NULL;
-    CHECK(lvals && *MW_AT(long, lvals, 0) == 0x11223344L);
-    CHECK(lvals && *MW_AT(long, lvals, 1) == 0x4011c5L);
+    const long *__bidi_indexable lvals =
+        data ? mw_xlib_long_view(data, ni) : NULL;
+    CHECK(lvals && lvals[0] == 0x11223344L);
+    CHECK(lvals && lvals[1] == 0x4011c5L);
     if (data) XFree(data);
 
     /* 2. The Motif lock record shape: {Window, long}.  Packing raw bytes
@@ -55,10 +57,10 @@ int main(void)
                              &at, &af, &ni, &ba, &data) == Success);
     CHECK(data && ni == 2);
     if (data) {
-        long *rvals = MW_FORGE_PTR(long *, data);
+        const long *__bidi_indexable rvals = mw_xlib_long_view(data, ni);
         LockRec out;
-        out.windowId = (Window)*MW_AT(long, rvals, 0);
-        out.lockLevel = *MW_AT(long, rvals, 1);
+        out.windowId = (Window)rvals[0];
+        out.lockLevel = rvals[1];
         CHECK(out.windowId == 0x4011c5);
         CHECK(out.lockLevel == 1);
         XFree(data);
@@ -78,7 +80,7 @@ int main(void)
     memset(&ev, 0, sizeof ev);
     CHECK(XWindowEvent(d, root, PropertyChangeMask, &ev) == 1);
     CHECK(ev.type == PropertyNotify);
-    XPropertyEvent *pe = MW_FORGE_PTR(XPropertyEvent *, &ev);
+    XPropertyEvent *pe = mw_event_property(&ev);
     CHECK(pe->window == root);
 
     /* 4. A SelectionClear must carry a rising, non-zero serial.  libXt only
@@ -97,13 +99,13 @@ int main(void)
         XSetSelectionOwner(d, clipsel, w1, CurrentTime);
         XSetSelectionOwner(d, clipsel, w2, CurrentTime);   /* clears w1 */
         CHECK(XCheckTypedWindowEvent(d, w1, SelectionClear, &ev) == 1);
-        XSelectionClearEvent *sce = MW_FORGE_PTR(XSelectionClearEvent *, &ev);
+        XSelectionClearEvent *sce = mw_event_selection_clear(&ev);
         CHECK(sce->serial > 0);
         unsigned long s1 = sce->serial;
 
         XSetSelectionOwner(d, clipsel, w1, CurrentTime);   /* clears w2 */
         CHECK(XCheckTypedWindowEvent(d, w2, SelectionClear, &ev) == 1);
-        sce = MW_FORGE_PTR(XSelectionClearEvent *, &ev);
+        sce = mw_event_selection_clear(&ev);
         CHECK(sce->serial > s1);
 
         XSetSelectionOwner(d, clipsel, None, CurrentTime);
@@ -134,7 +136,7 @@ int main(void)
         XSync(d, False);
         int covered = 0;
         while (XCheckTypedWindowEvent(d, c, Expose, &ev)) {
-            XExposeEvent *xe = MW_FORGE_PTR(XExposeEvent *, &ev);
+            XExposeEvent *xe = mw_event_expose(&ev);
             covered += (int)xe->width * (int)xe->height;
         }
         CHECK(covered == 90 * 70);

@@ -20,6 +20,7 @@
  * clipped side.
  */
 #include "mw_safe.h"
+#include "mw_event.h"
 #include <X11/Xlib.h>
 #include <X11/Xft/Xft.h>
 #include <X11/extensions/Xrender.h>
@@ -46,7 +47,7 @@ int main(void)
         XEvent e;
         if (XNextEvent(d, &e) != 0) { printf("XFT:NEXTEVENT-RET\n"); return 2; }
         if (e.type == Expose) {
-            XExposeEvent *xe = MW_FORGE_PTR(XExposeEvent *, &e);
+            XExposeEvent *xe = mw_event_expose(&e);
             if (xe->count == 0) break;
         }
     }

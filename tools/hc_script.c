@@ -62,8 +62,9 @@ static bool hc_next_token(const char *__null_terminated line _Noescape,
 	}
 	size_t len = p - start;
 	if (len >= cap) len = cap - 1;
-	for (size_t i = 0; i < len; i++) *MW_AT(char, out, i) = l[start + i];
-	*MW_AT(char, out, len) = 0;
+	char *__bidi_indexable outv = mw_xlib_chars_mut(out, cap);
+	for (size_t i = 0; i < len; i++) outv[i] = l[start + i];
+	outv[len] = 0;
 	*cursor = (p < n) ? p + 1 : p;
 	return true;
 }
@@ -73,8 +74,7 @@ static bool hc_next_token(const char *__null_terminated line _Noescape,
  * dropped a step would make its test fail later for a reason nobody can see. */
 int parse_script(struct mw_compositor *comp, const char *path)
 {
-	const char *__null_terminated p =
-		MW_FORGE_PTR(const char *__null_terminated, path);
+	const char *__null_terminated p = mw_xlib_const_cstr(path);
 	FILE *__single fp = fopen(p, "r");
 	char line[256];
 	int cap = 16;
@@ -108,8 +108,8 @@ int parse_script(struct mw_compositor *comp, const char *path)
 		lineno++;
 		size_t line_len = strlen(line);
 		for (size_t i = 0; i < line_len; i++) {
-			if (*MW_AT(char, line, i) == '#') {
-				*MW_AT(char, line, i) = 0;
+			if (line[i] == '#') {
+				line[i] = 0;
 				break;
 			}
 		}
@@ -204,8 +204,8 @@ int parse_script(struct mw_compositor *comp, const char *path)
 			size_t mlen = strlen(arg1);
 			if (mlen >= sizeof a.mark) mlen = sizeof a.mark - 1;
 			for (size_t i = 0; i < mlen; i++)
-				*MW_AT(char, a.mark, i) = *MW_AT(const char, arg1, i);
-			*MW_AT(char, a.mark, mlen) = 0;
+				a.mark[i] = arg1[i];
+			a.mark[mlen] = 0;
 		} else if (!strcmp(cmd, "wait")) {
 			if (!hc_next_token(line, &cursor, " \t\r\n", arg1, sizeof arg1))
 				BAD_LINE("expected mapped|unmapped|configure|commit|popup|nopopup");
@@ -234,16 +234,18 @@ int parse_script(struct mw_compositor *comp, const char *path)
 		}
 
 		if (comp->action_count == cap) {
-			void *__single grown_raw;
 			cap *= 2;
-			grown_raw = realloc(comp->actions,
-					    (size_t)cap * sizeof *comp->actions);
-			if (!grown_raw)
+			struct mw_action *__bidi_indexable grown =
+				malloc((size_t)cap * sizeof *grown);
+			if (!grown)
 				BAD_LINE("out of memory");
-			comp->actions = MW_FORGE_PTR(struct mw_action *, grown_raw);
+			for (int gi = 0; gi < comp->action_count; gi++)
+				grown[gi] = comp->actions[gi];
+			free(comp->actions);
+			comp->actions = grown;
 		}
-		*MW_AT(struct mw_action, comp->actions,
-		       (size_t)comp->action_count++) = a;
+		if (!comp->actions) BAD_LINE("out of memory");
+		comp->actions[comp->action_count++] = a;
 	}
 #undef BAD_LINE
 	fclose(fp);
@@ -257,7 +259,7 @@ static struct mw_device *_Nullable pointer_for_surface(struct mw_compositor *com
 
 	if (surface && surface->resource)
 		dev = device_for_client(&comp->pointers,
-			HC_WL_EXPR(struct wl_client *,
+			(
 				   wl_resource_get_client(surface->resource)));
 	return dev ? dev : first_device(&comp->pointers);
  }
@@ -269,7 +271,7 @@ static struct mw_device *_Nullable touch_for_surface(struct mw_compositor *comp,
 
 	if (surface && surface->resource)
 		dev = device_for_client(&comp->touches,
-			HC_WL_EXPR(struct wl_client *,
+			(
 				   wl_resource_get_client(surface->resource)));
 	return dev ? dev : first_device(&comp->touches);
  }
@@ -281,7 +283,7 @@ static struct mw_device *_Nullable keyboard_for_surface(struct mw_compositor *co
 
 	if (surface && surface->resource)
 		dev = device_for_client(&comp->keyboards,
-			HC_WL_EXPR(struct wl_client *,
+			(
 				   wl_resource_get_client(surface->resource)));
 	return dev ? dev : first_device(&comp->keyboards);
  }
@@ -466,7 +468,7 @@ void execute_action(struct mw_compositor *comp, struct mw_action *a)
 		if (!dev || !surface)
 			return;
 		pointer_focus(dev, surface, comp->ptr_x, comp->ptr_y);
-		ver = HC_WL_EXPR(int, wl_resource_get_version(dev->resource));
+		ver = ( wl_resource_get_version(dev->resource));
 		/* A wheel detent as a compositor delivers it: the continuous axis
 		 * value, the discrete step count (axis_value120 on v8, the older
 		 * axis_discrete below that), then the frame that batches them. */
@@ -519,16 +521,15 @@ void execute_action(struct mw_compositor *comp, struct mw_action *a)
 		 * completes it.  Only a toplevel can be resized this way. */
 		struct mw_xdg_surface *__single xdg = ((struct mw_xdg_surface *__single)(surface ? surface->xdg_surface : NULL));
 		if (xdg && xdg->toplevel) {
+			uint32_t resizing = XDG_TOPLEVEL_STATE_RESIZING;
 			struct wl_array states;
 			wl_array_init(&states);
 			if (a->resizing) {
-				uint32_t *__single s = MW_FORGE_PTR(uint32_t *, wl_array_add(&states, sizeof(uint32_t)));
-				if (s)
-					*s = XDG_TOPLEVEL_STATE_RESIZING;
+				states.data = &resizing;
+				states.size = sizeof resizing;
 			}
 			xdg_toplevel_send_configure(xdg->toplevel->resource,
 						    a->x, a->y, &states);
-			wl_array_release(&states);
 			xdg_surface_send_configure(xdg->resource,
 				wl_display_next_serial(comp->display));
 			xdg->configured = 1;
@@ -551,10 +552,12 @@ void execute_action(struct mw_compositor *comp, struct mw_action *a)
 static int popup_mapped(struct mw_compositor *comp)
 {
 
-	struct mw_surface *__single s;
-	MW_WL_LIST_FOR_EACH(s, &comp->surfaces, link)
+	for (struct wl_list *it = comp->surfaces.next; it != &comp->surfaces;
+	     it = it->next) {
+		struct mw_surface *s = hc_surface_from_link(it);
 		if (s->is_popup && s->mapped)
 			return 1;
+	}
 	return 0;
  }
 
@@ -591,8 +594,7 @@ static void snapshot_counters(struct mw_compositor *comp)
  * compositor. */
 int script_timer_func(void *data)
 {
-	struct mw_compositor *__single comp =
-		MW_FORGE_PTR(struct mw_compositor *, data);
+	struct mw_compositor *__single comp = hc_compositor_from_void(data);
 	struct mw_action *a;
 
 	if (comp->captured)
@@ -600,8 +602,8 @@ int script_timer_func(void *data)
 	if (comp->action_index >= comp->action_count)
 		return 0;
 
-	a = MW_AT(struct mw_action, comp->actions,
-		  (size_t)comp->action_index);
+	if (!comp->actions) return 0;
+	a = &comp->actions[comp->action_index];
 	if (a->kind == ACT_WAIT) {
 		if (!comp->wait_start_ms)
 			comp->wait_start_ms = now_ms();
@@ -624,8 +626,7 @@ int script_timer_func(void *data)
 		comp->wait_start_ms = 0;
 		comp->action_index++;
 	} else {
-		execute_action(comp, MW_AT(struct mw_action, comp->actions,
-					   (size_t)comp->action_index++));
+		execute_action(comp, &comp->actions[comp->action_index++]);
 	}
 	/* A following wait counts only what the client does from here on. */
 	snapshot_counters(comp);
@@ -633,8 +634,7 @@ int script_timer_func(void *data)
 	if (comp->captured)
 		return 0;
 	if (comp->action_index < comp->action_count) {
-		int delay = MW_AT(struct mw_action, comp->actions,
-				  (size_t)comp->action_index)->delay_ms;
+		int delay = comp->actions[comp->action_index].delay_ms;
 		if (delay <= 0)
 			delay = SCRIPT_STEP_MS;
 		wl_event_source_timer_update(comp->script_timer, delay);
@@ -648,7 +648,7 @@ static void start_script(struct mw_compositor *comp)
 
 	int delay;
 
-	if (comp->script_started || comp->action_count == 0)
+	if (comp->script_started || comp->action_count == 0 || !comp->actions)
 		return;
 	comp->script_started = 1;
 	/* A wait in the first step counts from startup: the script itself may
@@ -657,7 +657,7 @@ static void start_script(struct mw_compositor *comp)
 	comp->snap_configured = comp->snap_commits = 0;
 	if (hc_trace)
 		fprintf(stderr, "HC: script start\n");
-	delay = HC_AT(struct mw_action, comp->actions, 0)->delay_ms;
+	delay = comp->actions[0].delay_ms;
 	if (delay <= 0)
 		delay = SCRIPT_STEP_MS;
 	wl_event_source_timer_update(comp->script_timer, delay);
@@ -678,9 +678,13 @@ static int script_has_target(struct mw_compositor *comp)
 	       fallback_toplevel(comp, NULL) != NULL;
  }
 
-int script_gate_func(void *data)
+int script_gate_cb(void *data)
 {
-	struct mw_compositor *__single comp = HC_FORGE_PTR(struct mw_compositor *, data);
+	return script_gate_func(hc_compositor_from_void(data));
+}
+
+int script_gate_func(struct mw_compositor *comp)
+{
 
 	/* Wait for a window to exist before delivering input, but not forever:
 	 * a client that maps late still gets its script, and one that never
@@ -699,6 +703,6 @@ int script_gate_func(void *data)
 void script_gate_kick(struct mw_compositor *comp)
 {
 	if (!comp->script_started && comp->script_gate)
-		HC_WL_VOID(script_gate_func(comp));
+		script_gate_func(comp);
  }
 

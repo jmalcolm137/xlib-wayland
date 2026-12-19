@@ -30,7 +30,7 @@ int main(void)
     int rw = XDisplayWidth(d, XDefaultScreen(d));
     int rh = XDisplayHeight(d, XDefaultScreen(d));
 
-    XineramaScreenInfo *s0 = s ? MW_AT(XineramaScreenInfo, s, 0) : NULL;
+    XineramaScreenInfo *s0 = s;
     int ok = ext && ver && active && n >= 1 && s0 &&
              s0->width == rw && s0->height == rh &&
              s0->x_org == 0 && s0->y_org == 0;
@@ -38,7 +38,7 @@ int main(void)
     /* The older PanoramiX calls describe the same screen. */
     Window root = XDefaultRootWindow(d);
     XPanoramiXInfo *__single _Nullable pi_raw = XPanoramiXAllocInfo();
-    XPanoramiXInfo *pi = pi_raw ? MW_FORGE_PTR(XPanoramiXInfo *, pi_raw) : NULL;
+    XPanoramiXInfo *pi = pi_raw;
     ok = ok && pi && XPanoramiXQueryExtension(d, &eb, &er) &&
          XPanoramiXGetState(d, root, pi) && pi->State &&
          XPanoramiXGetScreenCount(d, root, pi) && pi->ScreenCount == n &&

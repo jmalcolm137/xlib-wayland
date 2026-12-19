@@ -2,6 +2,7 @@
  * Xmb/Xwc/Xutf8 FontSets, core Drawing/GC pixel semantics, Selections, and
  * Event queue ordering. */
 #include "mw_safe.h"
+#include "mw_event.h"
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <X11/Xatom.h>
@@ -118,7 +119,7 @@ static void check_xmb_fontset(Display *d, Drawable dr, GC gc)
                                  &missing, &nmissing, &defstr);
     CHECK(fs != NULL);
     if (missing)
-        XFreeStringList(MW_FORGE_PTR(char **__null_terminated, missing));
+        XFreeStringList(mw_xlib_strlist(missing));
     if (!fs) return;
 
     XFontStruct **__single _Nullable fonts = NULL;
@@ -177,16 +178,14 @@ static void check_xmb_fontset(Display *d, Drawable dr, GC gc)
     CHECK(XwcTextPropertyToTextList(d, &tp, &got_w, &ngot) == Success);
     CHECK(ngot == 2 && got_w != NULL);
     if (got_w && ngot == 2) {
-        const wchar_t *__null_terminated g0 =
-            MW_FORGE_PTR(const wchar_t *__null_terminated,
-                         *MW_AT(wchar_t *, got_w, 0));
-        const wchar_t *__null_terminated g1 =
-            MW_FORGE_PTR(const wchar_t *__null_terminated,
-                         *MW_AT(wchar_t *, got_w, 1));
+        wchar_t **__bidi_indexable wv =
+            mw_xlib_wcs_list_view(got_w, (size_t)ngot);
+        const wchar_t *__null_terminated g0 = mw_xlib_wcs_cstr(wv[0]);
+        const wchar_t *__null_terminated g1 = mw_xlib_wcs_cstr(wv[1]);
         CHECK(wcscmp(g0, L"Wide1") == 0 && wcscmp(g1, L"Wide2") == 0);
     }
     if (got_w)
-        XwcFreeStringList(MW_FORGE_PTR(wchar_t **__null_terminated, got_w));
+        XwcFreeStringList(mw_xlib_wcslist(got_w));
     XFree(tp.value);
 
     XFreeFontSet(d, fs);
@@ -289,14 +288,15 @@ static void check_drawing_and_gc(Display *d, Window w)
 static Bool match_client_msg(Display *d, XEvent *e, XPointer arg)
 {
     (void)d;
-    Atom want = *MW_FORGE_PTR(const Atom *, arg);
-    const XClientMessageEvent *ce = MW_FORGE_PTR(const XClientMessageEvent *, e);
+    const long *__bidi_indexable av = mw_xlib_long_view(arg, 1);
+    Atom want = (Atom)av[0];
+    const XClientMessageEvent *ce = mw_event_client_const(e);
     return ce->type == ClientMessage && ce->message_type == want;
 }
 
 static Atom client_msg_type(const XEvent *e)
 {
-    const XClientMessageEvent *ce = MW_FORGE_PTR(const XClientMessageEvent *, e);
+    const XClientMessageEvent *ce = mw_event_client_const(e);
     return ce->message_type;
 }
 
@@ -313,7 +313,7 @@ static void check_selections_and_events(Display *d, Window w)
     XEvent ev;
     CHECK(XCheckTypedWindowEvent(d, w, SelectionRequest, &ev));
     const XSelectionRequestEvent *sr =
-        MW_FORGE_PTR(const XSelectionRequestEvent *, &ev);
+        mw_event_selection_request_const(&ev);
     CHECK(sr->selection == sel && sr->target == tgt && sr->property == prp);
 
     /* Unsetting selection owner -> None */
@@ -326,8 +326,8 @@ static void check_selections_and_events(Display *d, Window w)
     XEvent e1, e2;
     memset(&e1, 0, sizeof e1);
     memset(&e2, 0, sizeof e2);
-    XClientMessageEvent *c1 = MW_FORGE_PTR(XClientMessageEvent *, &e1);
-    XClientMessageEvent *c2 = MW_FORGE_PTR(XClientMessageEvent *, &e2);
+    XClientMessageEvent *c1 = mw_event_client(&e1);
+    XClientMessageEvent *c2 = mw_event_client(&e2);
     c1->type = ClientMessage; c1->window = w; c1->message_type = a1; c1->format = 32;
     c2->type = ClientMessage; c2->window = w; c2->message_type = a2; c2->format = 32;
 

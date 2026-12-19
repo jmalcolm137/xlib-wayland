@@ -4,6 +4,7 @@
  * ClientMessages the shim relays from a session manager in another process.
  */
 #include "mw_safe.h"
+#include "mw_event.h"
 #include <X11/Xlib.h>
 
 #include <stdio.h>
@@ -34,10 +35,10 @@ int main(void)
             XEvent e;
             XNextEvent(d, &e);
             if (e.type != ClientMessage) continue;
-            XClientMessageEvent *ce = MW_FORGE_PTR(XClientMessageEvent *, &e);
+            XClientMessageEvent *ce = mw_event_client(&e);
             if (ce->message_type != wmproto) continue;
-            long *cdata = MW_FORGE_PTR(long *, &ce->data);
-            long first = *MW_AT(long, cdata, 0);
+            long *cdata = mw_event_client_data_l(ce);
+            long first = cdata[0];
             if (first == (long)save) {
                 save_got = 1;
                 printf("SESSION:SAVE\n");

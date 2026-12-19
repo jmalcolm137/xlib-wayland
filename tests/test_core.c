@@ -1,5 +1,6 @@
 /* test_core.c — unit tests for the parts that don't need a compositor. */
 #include "mw_safe.h"
+#include "mw_event.h"
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <X11/Xatom.h>
@@ -14,6 +15,24 @@
 
 #include <X11/XKBlib.h>
 #include "harness.h"
+/* XKB/font/modifier arrays are exposed as raw public Xlib pointers without
+ * bounds annotations; restore typed views after the checked size/count. */
+static XCharStruct *__bidi_indexable
+xchar_array(XCharStruct *p, size_t n)
+{
+    (void)n;
+    __unsafe { return __unsafe_forge_bidi_indexable(XCharStruct *, p, n); }
+}
+static KeyCode *__bidi_indexable
+modifier_keys(XModifierKeymap *mm)
+{
+    size_t n = (size_t)mm->max_keypermod * 8;
+    (void)n;
+    __unsafe {
+        return __unsafe_forge_bidi_indexable(KeyCode *, mm->modifiermap, n);
+    }
+}
+
 
 extern unsigned int KeySymToUcs4(KeySym keysym);
 extern int (XDestroyImage)(XImage *);
@@ -34,9 +53,10 @@ static void write_file(const char *path, const char *text)
 static int bytes_eq(const unsigned char *data, const char *__null_terminated lit,
                     size_t n)
 {
+    const unsigned char *__bidi_indexable dv = mw_xlib_text_bytes(data, n);
+    const char *__bidi_indexable lv = __null_terminated_to_indexable(lit);
     for (size_t i = 0; i < n; i++)
-        if (*MW_AT(const unsigned char, data, i) !=
-            (unsigned char)*MW_AT(const char, lit, i))
+        if (dv[i] != (unsigned char)lv[i])
             return 0;
     return 1;
 }
@@ -56,10 +76,10 @@ static void check_xrm(void)
     XrmValue v;
     CHECK(XrmQGetSearchResource(big, XrmStringToQuark("background"),
                                 XrmStringToQuark("Background"), &type, &v) &&
-          v.addr && strcmp(MW_FORGE_PTR(const char *__null_terminated, v.addr), "blue") == 0);
+          v.addr && strcmp(mw_xlib_cstr(v.addr), "blue") == 0);
     CHECK(XrmQGetSearchResource(big, XrmStringToQuark("foreground"),
                                 XrmStringToQuark("Foreground"), &type, &v) &&
-          v.addr && strcmp(MW_FORGE_PTR(const char *__null_terminated, v.addr), "green") == 0);
+          v.addr && strcmp(mw_xlib_cstr(v.addr), "green") == 0);
     CHECK(!XrmQGetSearchResource(big, XrmStringToQuark("font"),
                                  XrmStringToQuark("Font"), &type, &v));
     /* Many queries must not accumulate anything (LeakSanitizer checks). */
@@ -68,9 +88,9 @@ static void check_xrm(void)
     XrmDestroyDatabase(db);
 
     /* #include "file", relative to the including file's directory. */
-    const char *raw_tmp = getenv("TMPDIR");
-    const char *__null_terminated tmp = (raw_tmp && *raw_tmp) ?
-        MW_FORGE_PTR(const char *__null_terminated, raw_tmp) : "/tmp";
+    const char *__null_terminated _Nullable raw_tmp = getenv("TMPDIR");
+    const char *__null_terminated tmp = "/tmp";
+    if (raw_tmp && *raw_tmp) tmp = raw_tmp;
     char dir[256];
     snprintf(dir, sizeof dir, "%s/mw-xrm-XXXXXX", tmp);
     if (mkdtemp(dir)) {
@@ -79,16 +99,16 @@ static void check_xrm(void)
         snprintf(b, sizeof b, "%s/base", dir);
         write_file(b, "XTerm*scrollBar: true\n");
         write_file(a, "#include \"base\"\nXTerm*saveLines: 500\n");
-        char *__null_terminated _Nullable apath =
-            strdup(MW_FORGE_PTR(const char *__null_terminated, a));
+        char *__null_terminated aterm = mw_xlib_cstr(a);
+        char *__null_terminated _Nullable apath = mw_strdup(aterm);
         db = apath ? XrmGetFileDatabase(apath) : NULL;
         free(apath);
         char *__single _Nullable t = NULL;
         CHECK(db && XrmGetResource(db, "xterm.vt100.scrollBar",
                                    "XTerm.VT100.ScrollBar", &t, &v) &&
-              strcmp(MW_FORGE_PTR(const char *__null_terminated, v.addr), "true") == 0);
+              strcmp(mw_xlib_cstr(v.addr), "true") == 0);
         CHECK(db && XrmGetResource(db, "xterm.saveLines", "XTerm.SaveLines",
-                                   &t, &v) && strcmp(MW_FORGE_PTR(const char *__null_terminated, v.addr), "500") == 0);
+                                   &t, &v) && strcmp(mw_xlib_cstr(v.addr), "500") == 0);
         if (db) XrmDestroyDatabase(db);
         unlink(a); unlink(b); rmdir(dir);
     }
@@ -101,10 +121,10 @@ static void check_xrm(void)
     CHECK(XStringToKeysym("U0007") == NoSymbol);       /* control: none */
     CHECK(XStringToKeysym("U0041") == XK_A);
     char *__single _Nullable ksraw = XKeysymToString(0x10020ac);
-    const char *__null_terminated _Nullable ks = ksraw ?
-        MW_FORGE_PTR(const char *__null_terminated, ksraw) : NULL;
+    const char *__null_terminated _Nullable ks = NULL;
+    if (ksraw) ks = mw_xlib_cstr(ksraw);
     CHECK(ks && strcmp(ks, "U20AC") == 0);
-    CHECK(ks && XKeysymToString(0x10020ac) == ksraw); /* the same, stable */
+    CHECK(ksraw && XKeysymToString(0x10020ac) == ksraw); /* the same, stable */
 }
 
 /* ------------------------------------------------ display-dependent checks */
@@ -134,9 +154,9 @@ static void check_properties(Display *d, Window win)
 
     /* WM_COMMAND holds the strings, not the argv pointer array. */
     char *__null_terminated _Nullable argv[3];
-    argv[0] = MW_FORGE_PTR(char *__null_terminated, "prog");
-    argv[1] = MW_FORGE_PTR(char *__null_terminated, "-x");
-    argv[2] = MW_FORGE_PTR(char *__null_terminated, "a b");
+    argv[0] = mw_abi_cstr("prog");
+    argv[1] = mw_abi_cstr("-x");
+    argv[2] = mw_abi_cstr("a b");
     XSetCommand(d, win, argv, 3);
     XGetWindowProperty(d, win, XA_WM_COMMAND, 0, 100, False, XA_STRING,
                        &at, &af, &ni, &ba, &data);
@@ -145,39 +165,41 @@ static void check_properties(Display *d, Window win)
     char **__single _Nullable rargv = NULL; int rargc = 0;
     CHECK(XGetCommand(d, win, &rargv, &rargc) && rargc == 3);
     if (rargc == 3 && rargv) {
-        char *a0 = *MW_AT(char *, rargv, 0);
-        char *a2 = *MW_AT(char *, rargv, 2);
+        char *__single *__bidi_indexable rv =
+            mw_xlib_strlist_view(rargv, (size_t)rargc);
+        char *a0 = rv[0];
+        char *a2 = rv[2];
         CHECK(a0 && a2 &&
-              strcmp(MW_FORGE_PTR(const char *__null_terminated, a0), "prog") == 0 &&
-              strcmp(MW_FORGE_PTR(const char *__null_terminated, a2), "a b") == 0);
+              strcmp(mw_xlib_cstr(a0), "prog") == 0 &&
+              strcmp(mw_xlib_cstr(a2), "a b") == 0);
     }
-    if (rargv) XFreeStringList(MW_FORGE_PTR(char **__null_terminated, rargv));
+    if (rargv) XFreeStringList(mw_xlib_strlist(rargv));
 
     /* A long WM_CLASS name used to overflow a 1 KiB stack buffer. */
     char longname[3000];
     for (size_t i = 0; i < sizeof longname - 1; i++)
-        *MW_AT(char, longname, i) = 'n';
-    *MW_AT(char, longname, sizeof longname - 1) = 0;
+        longname[i] = 'n';
+    longname[sizeof longname - 1] = 0;
     XClassHint ch, rch;
     memset(&ch, 0, sizeof ch);
     memset(&rch, 0, sizeof rch);
     ch.res_name = longname;
-    ch.res_class = MW_FORGE_PTR(char *, "Cls");
+    ch.res_class = mw_abi_str("Cls");
     XSetClassHint(d, win, &ch);
     CHECK(XGetClassHint(d, win, &rch));
     CHECK(rch.res_name &&
-          strlen(MW_FORGE_PTR(const char *__null_terminated, rch.res_name)) == sizeof longname - 1);
+          strlen(mw_xlib_cstr(rch.res_name)) == sizeof longname - 1);
     CHECK(rch.res_class &&
-          strcmp(MW_FORGE_PTR(const char *__null_terminated, rch.res_class), "Cls") == 0);
+          strcmp(mw_xlib_cstr(rch.res_class), "Cls") == 0);
     XFree(rch.res_name); XFree(rch.res_class);
     /* Only one string, without its NUL: the class is empty. */
     XChangeProperty(d, win, XA_WM_CLASS, XA_STRING, 8, PropModeReplace,
                     (const unsigned char *)"only", 4);
     CHECK(XGetClassHint(d, win, &rch));
     CHECK(rch.res_name &&
-          strcmp(MW_FORGE_PTR(const char *__null_terminated, rch.res_name), "only") == 0);
+          strcmp(mw_xlib_cstr(rch.res_name), "only") == 0);
     CHECK(rch.res_class &&
-          strcmp(MW_FORGE_PTR(const char *__null_terminated, rch.res_class), "") == 0);
+          strcmp(mw_xlib_cstr(rch.res_class), "") == 0);
     XFree(rch.res_name); XFree(rch.res_class);
 
     /* long_length 0 probes the size: no data, the size in bytes_after. */
@@ -222,7 +244,7 @@ static void check_properties(Display *d, Window win)
                        &at, &af, &ni, &ba, &data);
     CHECK(ni == 4 && ba == 0 && data && bytes_eq(data, "efgh", 4));
     XFree(data); data = NULL;
-    XPropertyEvent *pe = MW_FORGE_PTR(XPropertyEvent *, &ev);
+    XPropertyEvent *pe = mw_event_property(&ev);
     CHECK(XCheckTypedWindowEvent(d, win, PropertyNotify, &ev) &&
           pe->state == PropertyDelete);
     XGetWindowProperty(d, win, p, 0, 100, False, AnyPropertyType,
@@ -237,9 +259,13 @@ static void check_text_apis(Display *d, Window win)
     /* XListFonts' result is NULL-terminated for XFreeFontNames. */
     int n = 0;
     char **__single _Nullable names = XListFonts(d, "*", 100, &n);
-    CHECK(names && n > 0 && *MW_AT(char *, names, (size_t)n) == NULL);
+    if (names && n > 0) {
+        char *__single *__bidi_indexable nv =
+            mw_xlib_strlist_view(names, (size_t)n + 1);
+        CHECK(nv[n] == NULL);
+    } else CHECK(0);
     if (names)
-        XFreeFontNames(MW_FORGE_PTR(char **__null_terminated, names));
+        XFreeFontNames(mw_xlib_strlist(names));
 
     /* The overall ink/logical returns are single rectangles; a too-small
      * per-character buffer fails with 0 (writing them per character used to
@@ -817,8 +843,10 @@ static void check_font_metrics(Display *d)
         ((XFontStruct *__single _Nullable)(XLoadQueryFont(d, "fixed")));
     CHECK(fs && fs->per_char);
     if (!fs || !fs->per_char) return;
-    XCharStruct *W = MW_AT(XCharStruct, fs->per_char, 'W');
-    XCharStruct *I = MW_AT(XCharStruct, fs->per_char, 'i');
+    XCharStruct *__bidi_indexable chars =
+        xchar_array(fs->per_char, 256);
+    XCharStruct *W = &chars['W'];
+    XCharStruct *I = &chars['i'];
     /* rbearing is the ink's right edge from the origin (lbearing + ink
      * width), not the right side bearing. */
     CHECK(W->rbearing > W->lbearing);
@@ -827,7 +855,7 @@ static void check_font_metrics(Display *d)
     /* The font's bounds cover every character, not just 'x'. */
     int minw = 1 << 30, maxw = 0, maxr = -1000;
     for (int c = 32; c < 127; c++) {
-        XCharStruct *pc = MW_AT(XCharStruct, fs->per_char, c);
+        XCharStruct *pc = &chars[c];
         if (pc->width < minw) minw = pc->width;
         if (pc->width > maxw) maxw = pc->width;
         if (pc->rbearing > maxr) maxr = pc->rbearing;
@@ -873,9 +901,9 @@ static void check_font_sets(Display *d)
     CHECK(XFontsOfFontSet(a, &fl1, &nl1) == 1);
     CHECK(XFontsOfFontSet(a, &fl2, &nl2) == 1);
     CHECK(fl1 && fl2 && nl1 && nl2 && fl1 == fl2 && nl1 == nl2 &&
-          *MW_AT(XFontStruct *, fl1, 0) && *MW_AT(char *, nl1, 0));
-    char *base = XBaseFontNameListOfFontSet(a);
-    CHECK(base && strcmp(MW_FORGE_PTR(const char *__null_terminated, base), "fixed") == 0);
+          fl1[0] && nl1[0]);
+    char *__single _Nullable base = XBaseFontNameListOfFontSet(a);
+    CHECK(base && strcmp(mw_xlib_cstr(base), "fixed") == 0);
     XFontSetExtents *__single _Nullable ea = XExtentsOfFontSet(a);
     XFontSetExtents *__single _Nullable eb = XExtentsOfFontSet(b);
     CHECK(ea && eb && ea != eb);
@@ -971,7 +999,7 @@ int main(void)
     CHECK(XStringToKeysym("Return") == XK_Return);
     CHECK(XStringToKeysym("a") == XK_a);
     char *__single _Nullable esc = XKeysymToString(XK_Escape);
-    CHECK(esc && strcmp(MW_FORGE_PTR(const char *__null_terminated, esc), "Escape") == 0);
+    CHECK(esc && strcmp(mw_xlib_cstr(esc), "Escape") == 0);
     KeySym lo, up;
     XConvertCase(XK_A, &lo, &up);
     CHECK(lo == XK_a && up == XK_A);
@@ -1002,7 +1030,7 @@ int main(void)
     if (XrmGetResource(db, "app.window.width", "App.Window.Width",
                        &type, &value)) {
         CHECK(value.addr != NULL);
-        CHECK(strcmp(MW_FORGE_PTR(const char *__null_terminated, value.addr), "640") == 0);
+        CHECK(strcmp(mw_xlib_cstr(value.addr), "640") == 0);
     } else {
         CHECK(0 && "XrmGetResource should find app.window.width");
     }
@@ -1097,24 +1125,23 @@ int main(void)
         char *__single _Nullable bg = XGetDefault(d, "/usr/bin/xterm", "background");
         char *__single _Nullable fg = XGetDefault(d, "xterm", "foreground");
         char *__single _Nullable fn = XGetDefault(d, "anything", "font");
-        CHECK(bg && strcmp(MW_FORGE_PTR(const char *__null_terminated, bg), "red") == 0);
-        CHECK(fg && strcmp(MW_FORGE_PTR(const char *__null_terminated, fg), "green") == 0);
+        CHECK(bg && strcmp(mw_xlib_cstr(bg), "red") == 0);
+        CHECK(fg && strcmp(mw_xlib_cstr(fg), "green") == 0);
         CHECK(bg && fg && bg != fg &&
-              strcmp(MW_FORGE_PTR(const char *__null_terminated, bg), "red") == 0);
-        CHECK(fn && strcmp(MW_FORGE_PTR(const char *__null_terminated, fn), "fixed") == 0);
+              strcmp(mw_xlib_cstr(bg), "red") == 0);
+        CHECK(fn && strcmp(mw_xlib_cstr(fn), "fixed") == 0);
         CHECK(XGetDefault(d, "xterm", "nosuch") == NULL);
         char *__single _Nullable tr = XGetDefault(d, "xterm", "translations");
-        CHECK(tr && strstr(MW_FORGE_PTR(const char *__null_terminated, tr),
-                           "<Key>a: b()") != NULL);
+        CHECK(tr && strstr(mw_xlib_cstr(tr), "<Key>a: b()") != NULL);
         char *__single _Nullable after = XGetDefault(d, "xterm", "after");
-        CHECK(after && strcmp(MW_FORGE_PTR(const char *__null_terminated, after), "yes") == 0);
+        CHECK(after && strcmp(mw_xlib_cstr(after), "yes") == 0);
     }
     if (efd >= 0) unlink(envfile);
     if (d) {
         Atom a = XInternAtom(d, "TEST_ATOM", False);
         CHECK(a != None);
         char *__single _Nullable an = XGetAtomName(d, a);
-        CHECK(an && strcmp(MW_FORGE_PTR(const char *__null_terminated, an), "TEST_ATOM") == 0);
+        CHECK(an && strcmp(mw_xlib_cstr(an), "TEST_ATOM") == 0);
         if (an) XFree(an);
         CHECK(XInternAtom(d, "TEST_ATOM", True) == a);
         CHECK(XInternAtom(d, "NO_SUCH_ATOM_XYZ", True) == None);
@@ -1166,30 +1193,47 @@ int main(void)
         CHECK(XwcTextPropertyToTextList(d, &tp, &back, &nback) == Success);
         int wok = (nback == 2 && back != NULL);
         if (wok) {
-            wchar_t *s0 = *MW_AT(wchar_t *, back, 0);
-            wchar_t *s1 = *MW_AT(wchar_t *, back, 1);
+            wchar_t *__single *__bidi_indexable bv =
+                mw_xlib_wcs_list_view(back, (size_t)nback);
+            wchar_t *s0 = bv[0];
+            wchar_t *s1 = bv[1];
             wok = s0 && s1;
-            for (int i = 0; wok && i < 5; i++)
-                if (*MW_AT(const wchar_t, s0, i) != *MW_AT(const wchar_t, w1, i))
+            if (wok) {
+                const wchar_t *__bidi_indexable s0v = mw_xlib_wcs_view(s0);
+                const wchar_t *__bidi_indexable s1v = mw_xlib_wcs_view(s1);
+                const wchar_t *__bidi_indexable w1v = mw_xlib_wcs_view(w1);
+                const wchar_t *__bidi_indexable w2v = mw_xlib_wcs_view(w2);
+                if (!s0v || !s1v || !w1v || !w2v) {
                     wok = 0;
-            for (int i = 0; wok && i < 2; i++)
-                if (*MW_AT(const wchar_t, s1, i) != *MW_AT(const wchar_t, w2, i))
-                    wok = 0;
+                } else {
+                    for (int i = 0; wok && i < 5; i++)
+                        if (s0v[i] != w1v[i]) wok = 0;
+                    for (int i = 0; wok && i < 2; i++)
+                        if (s1v[i] != w2v[i]) wok = 0;
+                }
+            }
         }
         CHECK(wok);
-        if (back) XwcFreeStringList(MW_FORGE_PTR(wchar_t **__null_terminated, back));
+        if (back) XwcFreeStringList(mw_xlib_wcslist(back));
         XFree(tp.value);
         unsigned char fooname[3] = { 'f', 'o', 'o' };
         XTextProperty name = { fooname, XA_STRING, 8, 3 };
         char **__single _Nullable sl = NULL; int nsl = 0;
-        CHECK(XTextPropertyToStringList(&name, &sl, &nsl) && nsl == 1 && sl &&
-              strcmp(MW_FORGE_PTR(const char *__null_terminated,
-                                  *MW_AT(char *, sl, 0)), "foo") == 0);
-        if (sl) XFreeStringList(MW_FORGE_PTR(char **__null_terminated, sl));
-        CHECK(XwcTextPropertyToTextList(d, &name, &back, &nback) == Success &&
-              nback == 1 && back &&
-              *MW_AT(const wchar_t, *MW_AT(wchar_t *, back, 0), 0) == L'f');
-        if (back) XwcFreeStringList(MW_FORGE_PTR(wchar_t **__null_terminated, back));
+        if (XTextPropertyToStringList(&name, &sl, &nsl) &&
+            nsl == 1 && sl) {
+            char *__single *__bidi_indexable sv =
+                mw_xlib_strlist_view(sl, (size_t)nsl);
+            CHECK(sv[0] && strcmp(mw_xlib_cstr(sv[0]), "foo") == 0);
+        } else CHECK(0);
+        if (sl) XFreeStringList(mw_xlib_strlist(sl));
+        if (XwcTextPropertyToTextList(d, &name, &back, &nback) == Success &&
+            nback == 1 && back) {
+            wchar_t *__single *__bidi_indexable bv =
+                mw_xlib_wcs_list_view(back, (size_t)nback);
+            const wchar_t *__bidi_indexable bw = mw_xlib_wcs_view(bv[0]);
+            CHECK(bw && bw[0] == L'f');
+        } else CHECK(0);
+        if (back) XwcFreeStringList(mw_xlib_wcslist(back));
 
         /* Visual/screen sanity. */
         CHECK(XDefaultDepth(d, 0) == 24);
@@ -1258,7 +1302,7 @@ int main(void)
             char *__single _Nullable rt = NULL; XrmValue rv;
             CHECK(XrmGetResource(rdb, "a.b.c.d", "A", &rt, &rv) &&
                   rv.addr &&
-                  strcmp(MW_FORGE_PTR(const char *__null_terminated, rv.addr), "ok") == 0);
+                  strcmp(mw_xlib_cstr(rv.addr), "ok") == 0);
             XrmDestroyDatabase(rdb);
 
             int gx = 0, gy = 0; unsigned int gw = 0, gh = 0;
@@ -1326,20 +1370,22 @@ int main(void)
             XModifierKeymap *__single _Nullable mmp = XNewModifiermap(1);
             CHECK(mmp && mmp->max_keypermod == 1);
             if (!mmp) return 1;
-            XModifierKeymap *mm = MW_FORGE_PTR(XModifierKeymap *, mmp);
+            XModifierKeymap *mm = mmp;
             mmp = XInsertModifiermapEntry(mm, 50, ShiftMapIndex);
             if (!mmp) return 1;
-            mm = MW_FORGE_PTR(XModifierKeymap *, mmp);
+            mm = mmp;
             mmp = XInsertModifiermapEntry(mm, 62, ShiftMapIndex);
             if (!mmp) return 1;
-            mm = MW_FORGE_PTR(XModifierKeymap *, mmp);
+            mm = mmp;
             CHECK(mm->max_keypermod == 2);
-            CHECK(*MW_AT(KeyCode, mm->modifiermap, ShiftMapIndex * 2 + 0) == 50);
-            CHECK(*MW_AT(KeyCode, mm->modifiermap, ShiftMapIndex * 2 + 1) == 62);
+            KeyCode *__bidi_indexable mk = modifier_keys(mm);
+            CHECK(mk[ShiftMapIndex * 2 + 0] == 50);
+            CHECK(mk[ShiftMapIndex * 2 + 1] == 62);
             mmp = XDeleteModifiermapEntry(mm, 50, ShiftMapIndex);
             if (!mmp) return 1;
-            mm = MW_FORGE_PTR(XModifierKeymap *, mmp);
-            CHECK(*MW_AT(KeyCode, mm->modifiermap, ShiftMapIndex * 2 + 0) == 0);
+            mm = mmp;
+            mk = modifier_keys(mm);
+            CHECK(mk[ShiftMapIndex * 2 + 0] == 0);
             XFreeModifiermap(mm);
 
             /* XRotateWindowProperties. */

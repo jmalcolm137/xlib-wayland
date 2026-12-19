@@ -14,14 +14,27 @@
 
 #include "harness.h"
 
-#define XRM_CHAR(s) MW_FORGE_PTR(char *, s)
-#define XRM_STR(s) MW_FORGE_PTR(char *__null_terminated, s)
+/* XrmOptionDescRec.value carries the legacy integer/pointer union word. */
+static XPointer xrm_word_pointer(uintptr_t v)
+{
+    __unsafe {
+        return __unsafe_forge_single(XPointer, (void *)v);
+    }
+}
+/* XTextProperty.value is an untagged public byte buffer viewed as a C string
+ * by these checks; restore its terminated string view at this ABI point. */
+static const char *__null_terminated tp_cstr(const unsigned char *p)
+{
+    __unsafe { return __unsafe_forge_null_terminated(const char *, p); }
+}
 
 static int bytes_eq(const char *__null_terminated s,
                     const char *__null_terminated lit, size_t n)
 {
+    const char *__bidi_indexable sv = __null_terminated_to_indexable(s);
+    const char *__bidi_indexable lv = __null_terminated_to_indexable(lit);
     for (size_t i = 0; i < n; i++)
-        if (*MW_AT(const char, s, i) != *MW_AT(const char, lit, i))
+        if (sv[i] != lv[i])
             return 0;
     return 1;
 }
@@ -29,9 +42,10 @@ static int bytes_eq(const char *__null_terminated s,
 static int ubytes_eq(const unsigned char *data,
                      const char *__null_terminated lit, size_t n)
 {
+    const unsigned char *__bidi_indexable dv = mw_xlib_text_bytes(data, n);
+    const char *__bidi_indexable lv = __null_terminated_to_indexable(lit);
     for (size_t i = 0; i < n; i++)
-        if (*MW_AT(const unsigned char, data, i) !=
-            (unsigned char)*MW_AT(const char, lit, i))
+        if (dv[i] != (unsigned char)lv[i])
             return 0;
     return 1;
 }
@@ -180,7 +194,7 @@ static void check_contexts(Display *d, Window w)
 static int xrm_val_is(const XrmValue *v, const char *__null_terminated lit)
 {
     if (!v->addr) return 0;
-    return strcmp(MW_FORGE_PTR(const char *__null_terminated, v->addr), lit) == 0;
+    return strcmp(mw_xlib_cstr(v->addr), lit) == 0;
 }
 
 static int enum_count;
@@ -205,8 +219,7 @@ static void check_xrm(void)
     char *__single _Nullable qstr = XrmQuarkToString(q1);
     CHECK(qstr != NULL);
     if (qstr)
-        CHECK(strcmp(MW_FORGE_PTR(const char *__null_terminated, qstr),
-                     "mw_perm_quark") == 0);
+        CHECK(strcmp(mw_xlib_cstr(qstr), "mw_perm_quark") == 0);
     XrmQuark u1 = XrmUniqueQuark();
     XrmQuark u2 = XrmUniqueQuark();
     CHECK(u1 != NULLQUARK && u2 != NULLQUARK && u1 != u2);
@@ -234,7 +247,7 @@ static void check_xrm(void)
 
     XrmPutStringResource(&db, "App.main.foreground", "black");
     XrmPutLineResource(&db, "App.main.font: fixed");
-    XrmValue putv = { 5, MW_FORGE_PTR(XPointer, "bold") };
+    XrmValue putv = { 5, mw_abi_str("bold") };
     XrmPutResource(&db, "App.main.weight", "String", &putv);
 
     char *__single _Nullable rtype = NULL;
@@ -277,7 +290,7 @@ static void check_xrm(void)
     if (fd >= 0) {
         close(fd);
         char *__null_terminated path_s = strdup(path);
-        XrmPutFileDatabase(db, MW_FORGE_PTR(const char *, path_s));
+        XrmPutFileDatabase(db, mw_abi_str(path_s));
         XrmDatabase loaded = XrmGetFileDatabase(path_s);
         CHECK(loaded != NULL);
         if (loaded)
@@ -299,26 +312,26 @@ static void check_xrm(void)
 
     /* XrmParseCommand covering all option kinds */
     XrmOptionDescRec opts[] = {
-        { XRM_CHAR("-bg"),  XRM_CHAR("*background"), XrmoptionSepArg,    NULL },
-        { XRM_CHAR("-fg"),  XRM_CHAR("*foreground"), XrmoptionStickyArg, NULL },
-        { XRM_CHAR("-rv"),  XRM_CHAR("*reverse"),    XrmoptionNoArg,     XRM_CHAR("true") },
-        { XRM_CHAR("-xrm"), NULL,                    XrmoptionResArg,    NULL },
-        { XRM_CHAR("-skip1"), NULL,                  XrmoptionSkipArg,   NULL },
-        { XRM_CHAR("-skipn"), NULL,                  XrmoptionSkipNArgs, MW_FORGE_PTR(XPointer, (uintptr_t)2) },
-        { XRM_CHAR("-isarg"), XRM_CHAR("*flag"),     XrmoptionIsArg,     NULL },
-        { XRM_CHAR("--"),   NULL,                    XrmoptionSkipLine,  NULL },
+        { mw_abi_str("-bg"),  mw_abi_str("*background"), XrmoptionSepArg,    NULL },
+        { mw_abi_str("-fg"),  mw_abi_str("*foreground"), XrmoptionStickyArg, NULL },
+        { mw_abi_str("-rv"),  mw_abi_str("*reverse"),    XrmoptionNoArg,     mw_abi_str("true") },
+        { mw_abi_str("-xrm"), NULL,                    XrmoptionResArg,    NULL },
+        { mw_abi_str("-skip1"), NULL,                  XrmoptionSkipArg,   NULL },
+        { mw_abi_str("-skipn"), NULL,                  XrmoptionSkipNArgs, xrm_word_pointer(2) },
+        { mw_abi_str("-isarg"), mw_abi_str("*flag"),     XrmoptionIsArg,     NULL },
+        { mw_abi_str("--"),   NULL,                    XrmoptionSkipLine,  NULL },
     };
     char *__null_terminated argv[17] = {
-        XRM_STR("prog"), XRM_STR("-bg"), XRM_STR("navy"), XRM_STR("-fgyellow"),
-        XRM_STR("-rv"), XRM_STR("-xrm"), XRM_STR("prog.title: hi"),
-        XRM_STR("-skip1"), XRM_STR("ignored"), XRM_STR("-skipn"), XRM_STR("a"),
-        XRM_STR("b"), XRM_STR("-isarg"), XRM_STR("positional"),
-        XRM_STR("--"), XRM_STR("-bg"), XRM_STR("afterdash")
+        mw_abi_cstr("prog"), mw_abi_cstr("-bg"), mw_abi_cstr("navy"), mw_abi_cstr("-fgyellow"),
+        mw_abi_cstr("-rv"), mw_abi_cstr("-xrm"), mw_abi_cstr("prog.title: hi"),
+        mw_abi_cstr("-skip1"), mw_abi_cstr("ignored"), mw_abi_cstr("-skipn"), mw_abi_cstr("a"),
+        mw_abi_cstr("b"), mw_abi_cstr("-isarg"), mw_abi_cstr("positional"),
+        mw_abi_cstr("--"), mw_abi_cstr("-bg"), mw_abi_cstr("afterdash")
     };
     int argc = (int)(sizeof argv / sizeof argv[0]);
     XrmDatabase cmd = NULL;
     XrmParseCommand(&cmd, opts, (int)(sizeof opts / sizeof(XrmOptionDescRec)),
-                    XRM_STR("prog"), &argc, argv);
+                    mw_abi_cstr("prog"), &argc, argv);
     CHECK(cmd != NULL);
     if (!cmd) return;
     CHECK(XrmGetResource(cmd, "prog.background", "Prog.Background", &rtype, &val) &&
@@ -371,17 +384,17 @@ static void check_compat_and_accessors(Display *d)
     CHECK(XStoreBuffer(d, "buf1", 4, 1) != 0);
     int n = 0;
     char *__single _Nullable got = XFetchBuffer(d, &n, 0);
-    CHECK(got && n == 4 && bytes_eq(MW_FORGE_PTR(const char *__null_terminated, got), "buf0", 4));
+    CHECK(got && n == 4 && bytes_eq(mw_xlib_cstr(got), "buf0", 4));
     XFree(got);
 
     CHECK(XRotateBuffers(d, 1) != 0);
     got = XFetchBuffer(d, &n, 1);
-    CHECK(got && n == 4 && bytes_eq(MW_FORGE_PTR(const char *__null_terminated, got), "buf0", 4));
+    CHECK(got && n == 4 && bytes_eq(mw_xlib_cstr(got), "buf0", 4));
     XFree(got);
 
     CHECK(XStoreBytes(d, "hello", 5) != 0);
     got = XFetchBytes(d, &n);
-    CHECK(got && n == 5 && bytes_eq(MW_FORGE_PTR(const char *__null_terminated, got), "hello", 5));
+    CHECK(got && n == 5 && bytes_eq(mw_xlib_cstr(got), "hello", 5));
     XFree(got);
 
     /* Screen saver & keyboard/pointer controls */
@@ -517,44 +530,42 @@ static void check_icccm_and_props(Display *d, Window w)
 
     XClassHint *__single ch = ((XClassHint *__single)(XAllocClassHint()));
     if (!ch) return;
-    ch->res_name = MW_FORGE_PTR(char *, "myprog");
-    ch->res_class = MW_FORGE_PTR(char *, "MyProg");
+    ch->res_name = mw_abi_str("myprog");
+    ch->res_class = mw_abi_str("MyProg");
     XSetClassHint(d, w, ch);
     XClassHint got_ch;
     memset(&got_ch, 0, sizeof got_ch);
     CHECK(XGetClassHint(d, w, &got_ch) != 0);
     CHECK(got_ch.res_name && got_ch.res_class &&
-          strcmp(MW_FORGE_PTR(const char *__null_terminated, got_ch.res_name),
-                 "myprog") == 0 &&
-          strcmp(MW_FORGE_PTR(const char *__null_terminated, got_ch.res_class),
-                 "MyProg") == 0);
+          strcmp(mw_xlib_cstr(got_ch.res_name), "myprog") == 0 &&
+          strcmp(mw_xlib_cstr(got_ch.res_class), "MyProg") == 0);
     XFree(got_ch.res_name);
     XFree(got_ch.res_class);
     free(ch);
 
     char *__null_terminated _Nullable cmd[3];
-    cmd[0] = MW_FORGE_PTR(char *__null_terminated, "myprog");
-    cmd[1] = MW_FORGE_PTR(char *__null_terminated, "--flag");
-    cmd[2] = MW_FORGE_PTR(char *__null_terminated, "arg1");
+    cmd[0] = mw_abi_cstr("myprog");
+    cmd[1] = mw_abi_cstr("--flag");
+    cmd[2] = mw_abi_cstr("arg1");
     XSetCommand(d, w, cmd, 3);
     char **__single _Nullable got_argv = NULL; int got_argc = 0;
     CHECK(XGetCommand(d, w, &got_argv, &got_argc) != 0);
     CHECK(got_argc == 3 && got_argv);
-    if (got_argv) {
-        char *a0 = *MW_AT(char *, got_argv, 0);
-        char *a2 = *MW_AT(char *, got_argv, 2);
+    if (got_argv && got_argc == 3) {
+        char *__single *__bidi_indexable gv =
+            mw_xlib_strlist_view(got_argv, (size_t)got_argc);
+        char *a0 = gv[0];
+        char *a2 = gv[2];
         CHECK(a0 && a2 &&
-              strcmp(MW_FORGE_PTR(const char *__null_terminated, a0),
-                     "myprog") == 0 &&
-              strcmp(MW_FORGE_PTR(const char *__null_terminated, a2),
-                     "arg1") == 0);
-        XFreeStringList(MW_FORGE_PTR(char **__null_terminated, got_argv));
-    }
+              strcmp(mw_xlib_cstr(a0), "myprog") == 0 &&
+              strcmp(mw_xlib_cstr(a2), "arg1") == 0);
+        XFreeStringList(mw_xlib_strlist(got_argv));
+    } else CHECK(0);
 
     XTextProperty tp;
     memset(&tp, 0, sizeof tp);
     char *__null_terminated _Nullable names[1];
-    names[0] = MW_FORGE_PTR(char *__null_terminated, "Window Title");
+    names[0] = mw_abi_cstr("Window Title");
     CHECK(XStringListToTextProperty(names, 1, &tp) != 0);
     XSetWMName(d, w, &tp);
     XSetWMIconName(d, w, &tp);
@@ -562,17 +573,17 @@ static void check_icccm_and_props(Display *d, Window w)
     XTextProperty got_tp;
     memset(&got_tp, 0, sizeof got_tp);
     CHECK(XGetWMName(d, w, &got_tp) && got_tp.value &&
-          strcmp(MW_FORGE_PTR(const char *__null_terminated, got_tp.value),
+          strcmp(tp_cstr(got_tp.value),
                  "Window Title") == 0);
     XFree(got_tp.value);
     memset(&got_tp, 0, sizeof got_tp);
     CHECK(XGetWMIconName(d, w, &got_tp) && got_tp.value &&
-          strcmp(MW_FORGE_PTR(const char *__null_terminated, got_tp.value),
+          strcmp(tp_cstr(got_tp.value),
                  "Window Title") == 0);
     XFree(got_tp.value);
     memset(&got_tp, 0, sizeof got_tp);
     CHECK(XGetWMClientMachine(d, w, &got_tp) && got_tp.value &&
-          strcmp(MW_FORGE_PTR(const char *__null_terminated, got_tp.value),
+          strcmp(tp_cstr(got_tp.value),
                  "Window Title") == 0);
     XFree(got_tp.value);
     XFree(tp.value);
@@ -590,8 +601,8 @@ static void check_icccm_and_props(Display *d, Window w)
     CHECK(XSetWMProtocols(d, w, protos, 2) != 0);
     Atom *__single _Nullable got_p = NULL; int np = 0;
     CHECK(XGetWMProtocols(d, w, &got_p, &np) && got_p && np == 2 &&
-          *MW_AT(Atom, got_p, 0) == protos[0] &&
-          *MW_AT(Atom, got_p, 1) == protos[1]);
+          (Atom)mw_xlib_long_view(got_p, (size_t)np)[0] == protos[0] &&
+          (Atom)mw_xlib_long_view(got_p, (size_t)np)[1] == protos[1]);
     XFree(got_p);
 }
 

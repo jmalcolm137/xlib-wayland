@@ -77,6 +77,61 @@ static inline char *__null_terminated mw_xlib_cstr(char *p)
 {
     __unsafe { return __unsafe_forge_null_terminated(char *, p); }
 }
+static inline const char *__null_terminated mw_xlib_const_cstr(const char *p)
+{
+    __unsafe { return __unsafe_forge_null_terminated(const char *, p); }
+}
+/* Xorg public APIs release allocated structs through XFree(void*); erase the
+ * concrete pointer type at that documented ownership/free boundary. */
+static inline void *mw_xlib_freeable(const void *p)
+{
+    __unsafe { return __unsafe_forge_single(void *, p); }
+}
+/* Xlib also exposes mutable char* parameters/fields for string literals and
+ * borrowed constant strings; restore that NUL-terminated mutable contract. */
+static inline char *__null_terminated mw_abi_cstr(const char *__null_terminated s)
+{
+    __unsafe { return __unsafe_forge_null_terminated(char *, (void *)(uintptr_t)s); }
+}
+static inline char **__null_terminated mw_xlib_strlist(char **p)
+{
+    __unsafe { return __unsafe_forge_single(char **__null_terminated, p); }
+}
+static inline wchar_t **__null_terminated mw_xlib_wcslist(wchar_t **p)
+{
+    __unsafe { return __unsafe_forge_single(wchar_t **__null_terminated, p); }
+}
+static inline const wchar_t *__null_terminated mw_xlib_wcs_cstr(wchar_t *p)
+{
+    __unsafe {
+        return __unsafe_forge_single(const wchar_t *__null_terminated, p);
+    }
+}
+static inline char *__null_terminated _Nullable *__bidi_indexable
+mw_xlib_cstr_list_view(char *__null_terminated _Nullable *p, size_t n)
+{
+    (void)n;
+    __unsafe {
+        return __unsafe_forge_bidi_indexable(
+            char *__null_terminated _Nullable *, p, n);
+    }
+}
+static inline char *__single *__bidi_indexable
+mw_xlib_strlist_view(char **p, size_t n)
+{
+    (void)n;
+    __unsafe {
+        return __unsafe_forge_bidi_indexable(char *__single *, p, n);
+    }
+}
+static inline wchar_t *__single *__bidi_indexable
+mw_xlib_wcs_list_view(wchar_t **p, size_t n)
+{
+    (void)n;
+    __unsafe {
+        return __unsafe_forge_bidi_indexable(wchar_t *__single *, p, n);
+    }
+}
 static inline char *_Nullable mw_cstr(const char *s)
 {
     return mw_abi_str(MW_FORGE_PTR(const char *__null_terminated, s));
@@ -105,6 +160,13 @@ mw_xlib_u32_mut(void *_Unchecked p, size_t n)
 {
     (void)n;
     __unsafe { return __unsafe_forge_bidi_indexable(uint32_t *, p, n); }
+}
+/* XRandR gamma ramps are caller-visible uint16_t arrays paired with size. */
+static inline const uint16_t *__bidi_indexable
+mw_xlib_u16_view(const void *_Unchecked p, size_t n)
+{
+    (void)n;
+    __unsafe { return __unsafe_forge_bidi_indexable(const uint16_t *, p, n); }
 }
 /* Public Xlib wide-character strings arrive as untagged wchar_t* without a
  * Safe C terminator annotation; measure with libc wcslen and expose the

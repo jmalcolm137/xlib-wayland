@@ -16,6 +16,7 @@
  * "MENU:TIMEOUT" and exits 1 if nothing is selected before the deadline.
  */
 #include "mw_safe.h"
+#include "mw_event.h"
 #include "mw_parse.h"
 #include <X11/Xlib.h>
 #include <stdio.h>
@@ -44,7 +45,7 @@ static Display *_Nullable dpy;
 static GC _Nullable gc;
 static Window main_w, bar_w, popup_w;
 static Window item[NITEMS];
-static const char *names[NITEMS] = { "Alpha", "Beta", "Quit" };
+static const char *__null_terminated names[NITEMS] = { "Alpha", "Beta", "Quit" };
 static int posted;                 /* popup created */
 static int verbose;                /* log every event */
 static int cycles;                 /* selections to make before exiting */
@@ -199,7 +200,7 @@ static void unpost_menu(void)
 int main(int argc, const char *__null_terminated _Static const *__counted_by(argc) argv)
 {
     const char *__null_terminated arg1 =
-        argc > 1 ? *MW_AT(const char *__null_terminated, argv, 1) : "5";
+        argc > 1 ? argv[1] : "5";
     double seconds = atof(arg1);
     verbose = getenv("POPUP_VERBOSE") != NULL;
     /* Number of times the menu must be posted, selected from and dismissed.
@@ -208,7 +209,7 @@ int main(int argc, const char *__null_terminated _Static const *__counted_by(arg
      * before the next buffer is attached.  KWin killed NEdit with "attached
      * buffer before configure event" on that path. */
     const char *__null_terminated arg2 =
-        argc > 2 ? *MW_AT(const char *__null_terminated, argv, 2) : "1";
+        argc > 2 ? argv[2] : "1";
     cycles = mw_parse_int(arg2);
     if (cycles < 1) cycles = 1;
     int armed = -1, selected = -1;
@@ -244,13 +245,13 @@ int main(int argc, const char *__null_terminated _Static const *__counted_by(arg
                 Window w = 0;
                 int evx = 0, evy = 0;
                 if (e.type == EnterNotify || e.type == LeaveNotify) {
-                    XCrossingEvent *ce = MW_FORGE_PTR(XCrossingEvent *, &e);
+                    XCrossingEvent *ce = mw_event_crossing(&e);
                     w = ce->window; evx = ce->x; evy = ce->y;
                 } else if (e.type >= ButtonPress && e.type <= MotionNotify) {
-                    XButtonEvent *be = MW_FORGE_PTR(XButtonEvent *, &e);
+                    XButtonEvent *be = mw_event_button(&e);
                     w = be->window; evx = be->x; evy = be->y;
                 } else {
-                    XAnyEvent *ae = MW_FORGE_PTR(XAnyEvent *, &e);
+                    XAnyEvent *ae = mw_event_any(&e);
                     w = ae->window;
                 }
                 fprintf(stderr, "ev %-15s win=0x%lx %d,%d\n", type_name(e.type), w,
@@ -259,7 +260,7 @@ int main(int argc, const char *__null_terminated _Static const *__counted_by(arg
 
             switch (e.type) {
             case Expose: {
-                XExposeEvent *xe = MW_FORGE_PTR(XExposeEvent *, &e);
+                XExposeEvent *xe = mw_event_expose(&e);
                 if (posted && xe->window == popup_w) draw_popup();
                 if (posted && item_index(xe->window) >= 0)
                     draw_item(item_index(xe->window),
@@ -272,7 +273,7 @@ int main(int argc, const char *__null_terminated _Static const *__counted_by(arg
                  * outside), which arrives as xdg_popup.popup_done.  The shim
                  * then unmaps the X window; mirror Motif by noting that the
                  * menu is no longer posted. */
-                if (MW_FORGE_PTR(XUnmapEvent *, &e)->window == popup_w) {
+                if (mw_event_unmap(&e)->window == popup_w) {
                     posted = 0;
                     printf("MENU:DISMISSED\n");
                     fflush(stdout);
@@ -280,7 +281,7 @@ int main(int argc, const char *__null_terminated _Static const *__counted_by(arg
                 break;
 
             case EnterNotify: {
-                XCrossingEvent *ce = MW_FORGE_PTR(XCrossingEvent *, &e);
+                XCrossingEvent *ce = mw_event_crossing(&e);
                 if (posted && item_index(ce->window) >= 0) {
                     armed = item_index(ce->window);
                     draw_item(armed, 1);
@@ -291,7 +292,7 @@ int main(int argc, const char *__null_terminated _Static const *__counted_by(arg
             }
 
             case LeaveNotify: {
-                XCrossingEvent *ce = MW_FORGE_PTR(XCrossingEvent *, &e);
+                XCrossingEvent *ce = mw_event_crossing(&e);
                 if (posted && item_index(ce->window) == armed) {
                     draw_item(armed, 0);
                     armed = -1;
@@ -300,7 +301,7 @@ int main(int argc, const char *__null_terminated _Static const *__counted_by(arg
             }
 
             case ButtonPress: {
-                XButtonEvent *be = MW_FORGE_PTR(XButtonEvent *, &e);
+                XButtonEvent *be = mw_event_button(&e);
                 if (be->button != Button1) break;
                 if (be->window == bar_w && !posted) {
                     post_menu();
@@ -323,12 +324,10 @@ int main(int argc, const char *__null_terminated _Static const *__counted_by(arg
             }
 
             case ButtonRelease: {
-                XButtonEvent *be = MW_FORGE_PTR(XButtonEvent *, &e);
+                XButtonEvent *be = mw_event_button(&e);
                 if (posted && item_index(be->window) >= 0 &&
                     item_index(be->window) == selected) {
-                    const char *__null_terminated nm =
-                        *MW_AT(const char *__null_terminated, names,
-                               (size_t)selected);
+                    const char *__null_terminated nm = names[selected];
                     printf("MENU:%s\n", nm);
                     fflush(stdout);
                     selections++;

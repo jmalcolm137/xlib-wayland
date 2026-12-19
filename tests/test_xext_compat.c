@@ -28,9 +28,10 @@ static char handler_ext[64], handler_reason[64];
 static void copy_bounded(size_t cap, char *__counted_by(cap) dst,
                          _Xconst char *__null_terminated src)
 {
+    const char *__bidi_indexable sv = __null_terminated_to_indexable(src);
     size_t i = 0;
     for (; i + 1 < cap; i++) {
-        char c = *MW_AT(const char, src, i);
+        char c = sv[i];
         dst[i] = c;
         if (c == 0) return;
     }
@@ -48,6 +49,15 @@ static int ext_handler(Display *d, _Xconst char *__null_terminated ext,
 }
 
 
+static XRectangle *__bidi_indexable
+rect_array(XRectangle *r, int n)
+{
+    (void)n;
+    __unsafe {
+        return __unsafe_forge_bidi_indexable(XRectangle *, r, (size_t)n);
+    }
+}
+
 static void check_shape(Display *d, Window w)
 {
 
@@ -58,10 +68,13 @@ static void check_shape(Display *d, Window w)
     XRectangle r[2] = { { 0, 0, 10, 10 }, { 20, 0, 10, 10 } };
     XShapeCombineRectangles(d, w, ShapeBounding, 0, 0, r, 2, ShapeSet, Unsorted);
     int n = 0, ord = 0;
-    XRectangle *__single got = ((XRectangle *__single)(XShapeGetRectangles(d, w, ShapeBounding, &n, &ord)));
-    CHECK(got && n == 2 && MW_AT(XRectangle, got, 1)->x == 20 &&
-          MW_AT(XRectangle, got, 1)->width == 10);
-    XFree(got);
+    XRectangle *__single _Nullable got =
+        XShapeGetRectangles(d, w, ShapeBounding, &n, &ord);
+    if (got && n == 2) {
+        XRectangle *__bidi_indexable gv = rect_array(got, n);
+        CHECK(gv[1].x == 20 && gv[1].width == 10);
+    } else CHECK(0);
+    if (got) XFree(got);
 
     XShapeOffsetShape(d, w, ShapeBounding, 5, 0);
     Bool bs = False, cs = True;
@@ -76,9 +89,11 @@ static void check_shape(Display *d, Window w)
     XShapeCombineRegion(d, w, ShapeBounding, 1, 1, reg, ShapeSet);
     XDestroyRegion(reg);
     got = XShapeGetRectangles(d, w, ShapeBounding, &n, &ord);
-    CHECK(got && n == 1 && MW_AT(XRectangle, got, 0)->x == 1 &&
-          MW_AT(XRectangle, got, 0)->width == 4);
-    XFree(got);
+    if (got && n == 1) {
+        XRectangle *__bidi_indexable gv = rect_array(got, n);
+        CHECK(gv[0].x == 1 && gv[0].width == 4);
+    } else CHECK(0);
+    if (got) XFree(got);
 
     /* Shaping with a real 1-bit bitmap applies its set pixels with offset. */
     static const char bits[4] = {
@@ -93,12 +108,14 @@ static void check_shape(Display *d, Window w)
     CHECK(XShapeQueryExtents(d, w, &bs, &xb, &yb, &wb, &hb, &cs, &xc, &yc, &wc, &hc));
     CHECK(bs && xb == 10 && yb == 20 && wb == 6 && hb == 4);
     got = XShapeGetRectangles(d, w, ShapeBounding, &n, &ord);
-    CHECK(got && n == 2 &&
-          MW_AT(XRectangle, got, 0)->x == 10 && MW_AT(XRectangle, got, 0)->y == 20 &&
-          MW_AT(XRectangle, got, 0)->width == 4 && MW_AT(XRectangle, got, 0)->height == 2 &&
-          MW_AT(XRectangle, got, 1)->x == 14 && MW_AT(XRectangle, got, 1)->y == 22 &&
-          MW_AT(XRectangle, got, 1)->width == 2 && MW_AT(XRectangle, got, 1)->height == 2);
-    XFree(got);
+    if (got && n == 2) {
+        XRectangle *__bidi_indexable gv = rect_array(got, n);
+        CHECK(gv[0].x == 10 && gv[0].y == 20 &&
+              gv[0].width == 4 && gv[0].height == 2 &&
+              gv[1].x == 14 && gv[1].y == 22 &&
+              gv[1].width == 2 && gv[1].height == 2);
+    } else CHECK(0);
+    if (got) XFree(got);
     XFreePixmap(d, mask);
 
     /* Unsetting the bounding shape (a None mask) restores the full window. */

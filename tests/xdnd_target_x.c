@@ -6,6 +6,7 @@
  * what a GTK2 text widget does when a file is dropped on it.
  */
 #include "mw_safe.h"
+#include "mw_event.h"
 #include <X11/Xlib.h>
 #include <X11/Xatom.h>
 
@@ -42,18 +43,18 @@ int main(void)
         XEvent e;
         XNextEvent(d, &e);
         if (e.type == Expose) {
-            XExposeEvent *ex = MW_FORGE_PTR(XExposeEvent *, &e);
+            XExposeEvent *ex = mw_event_expose(&e);
             if (ex->count == 0) XClearWindow(d, w);
             continue;
         }
         if (e.type == ClientMessage) {
-            XClientMessageEvent *ce = MW_FORGE_PTR(XClientMessageEvent *, &e);
+            XClientMessageEvent *ce = mw_event_client(&e);
             Atom mt = ce->message_type;
-            long *cel = MW_FORGE_PTR(long *, &ce->data);
+            long *cel = mw_event_client_data_l(ce);
             if (mt == A(d, "XdndEnter")) {
-                source = (Window)(*MW_AT(long, cel, 0));
+                source = (Window)cel[0];
             } else if (mt == A(d, "XdndPosition")) {
-                source = (Window)(*MW_AT(long, cel, 0));
+                source = (Window)cel[0];
                 XClientMessageEvent st;
                 memset(&st, 0, sizeof st);
                 st.type = ClientMessage;
@@ -61,20 +62,20 @@ int main(void)
                 st.window = source;
                 st.message_type = A(d, "XdndStatus");
                 st.format = 32;
-                long *sl = MW_FORGE_PTR(long *, &st.data);
-                *MW_AT(long, sl, 0) = w;
-                *MW_AT(long, sl, 1) = 1;                 /* accept */
-                *MW_AT(long, sl, 4) = A(d, "XdndActionCopy");
-                XSendEvent(d, source, False, 0, MW_FORGE_PTR(XEvent *, &st));
+                long *sl = mw_event_client_data_l(&st);
+                sl[0] = w;
+                sl[1] = 1;                 /* accept */
+                sl[4] = A(d, "XdndActionCopy");
+                XSendEvent(d, source, False, 0, mw_event_from_member(&st));
                 XFlush(d);
             } else if (mt == A(d, "XdndDrop")) {
-                source = (Window)(*MW_AT(long, cel, 0));
+                source = (Window)cel[0];
                 XConvertSelection(d, A(d, "XdndSelection"), A(d, "text/uri-list"),
                                   A(d, "XDND_DATA"), w, CurrentTime);
                 XFlush(d);
             }
         } else if (e.type == SelectionNotify) {
-            XSelectionEvent *se = MW_FORGE_PTR(XSelectionEvent *, &e);
+            XSelectionEvent *se = mw_event_selection(&e);
             if (se->property != None) {
                 Atom type; int fmt; unsigned long n, ba;
                 unsigned char *__single _Nullable data = NULL;
@@ -82,9 +83,12 @@ int main(void)
                                    True, AnyPropertyType, &type, &fmt, &n, &ba,
                                    &data);
                 printf("XDND:GOT ");
-                if (data)
+                if (data) {
+                    const unsigned char *__bidi_indexable dv =
+                        mw_xlib_text_bytes(data, n);
                     for (unsigned long i = 0; i < n; i++)
-                        putchar(*MW_AT(unsigned char, data, i));
+                        putchar(dv[i]);
+                }
                 putchar('\n');
                 if (data) XFree(data);
             } else {
@@ -98,11 +102,11 @@ int main(void)
                 fi.window = source;
                 fi.message_type = A(d, "XdndFinished");
                 fi.format = 32;
-                long *fl = MW_FORGE_PTR(long *, &fi.data);
-                *MW_AT(long, fl, 0) = w;
-                *MW_AT(long, fl, 1) = 1;             /* success */
-                *MW_AT(long, fl, 2) = A(d, "XdndActionCopy");
-                XSendEvent(d, source, False, 0, MW_FORGE_PTR(XEvent *, &fi));
+                long *fl = mw_event_client_data_l(&fi);
+                fl[0] = w;
+                fl[1] = 1;             /* success */
+                fl[2] = A(d, "XdndActionCopy");
+                XSendEvent(d, source, False, 0, mw_event_from_member(&fi));
                 XFlush(d);
             }
             return 0;

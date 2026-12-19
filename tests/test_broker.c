@@ -4,6 +4,7 @@
  * reply over ~8 KiB used to stall until the broker's 5 s deadline and then
  * be refused, and the owner's partial sends truncated it. */
 #include "mw_safe.h"
+#include "mw_event.h"
 #include <X11/Xlib.h>
 #include <X11/Xatom.h>
 
@@ -49,8 +50,8 @@ static int owner(int ready_fd)
     close(ready_fd);
     unsigned char *__single _Nullable data_raw = malloc(NBYTES);
     if (!data_raw) return 2;
-    unsigned char *data = MW_FORGE_PTR(unsigned char *, data_raw);
-    for (size_t i = 0; i < NBYTES; i++) *MW_AT(unsigned char, data, i) = pattern(i);
+    unsigned char *__bidi_indexable data = mw_xlib_bytes_mut(data_raw, NBYTES);
+    for (size_t i = 0; i < NBYTES; i++) data[i] = pattern(i);
     long end = now_ms() + 15000;
     pid_t parent = getppid();
     while (now_ms() < end && getppid() == parent) {   /* stop if orphaned */
@@ -58,9 +59,9 @@ static int owner(int ready_fd)
         XEvent ev;
         XNextEvent(d, &ev);
         if (ev.type != SelectionRequest) continue;
-        XSelectionRequestEvent *rq = MW_FORGE_PTR(XSelectionRequestEvent *, &ev);
+        XSelectionRequestEvent *rq = mw_event_selection_request(&ev);
         XChangeProperty(d, rq->requestor, rq->property, XA_STRING, 8,
-                        PropModeReplace, data, NBYTES);
+                        PropModeReplace, data_raw, NBYTES);
         XSelectionEvent se = { 0 };
         se.type = SelectionNotify;
         se.requestor = rq->requestor;
@@ -68,8 +69,7 @@ static int owner(int ready_fd)
         se.target = rq->target;
         se.property = rq->property;
         se.time = rq->time;
-        XSendEvent(d, rq->requestor, False, 0,
-                   MW_FORGE_PTR(XEvent *, &se));
+        XSendEvent(d, rq->requestor, False, 0, mw_event_from_member(&se));
         XSync(d, False);
     }
     free(data);
@@ -90,14 +90,17 @@ static int owner(int ready_fd)
 static void hex(const char *__null_terminated s, char *out)
 {
     static const char hx[] = "0123456789abcdef";
+    const char *__bidi_indexable sv = __null_terminated_to_indexable(s);
+    size_t out_n = strlen(s) * 2 + 1;
+    char *__bidi_indexable ov = mw_xlib_chars_mut(out, out_n);
     size_t i = 0, j = 0;
-    while (*MW_AT(const char, s, i) != 0) {
-        unsigned char c = (unsigned char)*MW_AT(const char, s, i);
-        *MW_AT(char, out, j++) = *MW_AT(const char, hx, (size_t)(c >> 4));
-        *MW_AT(char, out, j++) = *MW_AT(const char, hx, (size_t)(c & 0xf));
+    while (sv[i] != 0) {
+        unsigned char c = (unsigned char)sv[i];
+        ov[j++] = hx[(size_t)(c >> 4)];
+        ov[j++] = hx[(size_t)(c & 0xf)];
         i++;
     }
-    *MW_AT(char, out, j) = 0;
+    ov[j] = 0;
 }
 
 
@@ -128,7 +131,7 @@ static int slow_peer(pid_t owner_pid, int result_fd)
         ssize_t n = read(fd, buf, sizeof buf);
         if (n <= 0) break;
         total += n;
-        last = *MW_AT(char, buf, (size_t)(n - 1));
+        last = buf[(size_t)(n - 1)];
     }
     long msg[2] = { total, last };
     if (write(result_fd, msg, sizeof msg) != (ssize_t)sizeof msg) return 2;
@@ -146,8 +149,8 @@ static int stalled_reader(Display *d)
     XSync(d, False);
     unsigned char *__single _Nullable data_raw = malloc(NBIG);
     if (!data_raw) return 1;
-    unsigned char *data = MW_FORGE_PTR(unsigned char *, data_raw);
-    for (size_t i = 0; i < NBIG; i++) *MW_AT(unsigned char, data, i) = pattern(i);
+    unsigned char *__bidi_indexable data = mw_xlib_bytes_mut(data_raw, NBIG);
+    for (size_t i = 0; i < NBIG; i++) data[i] = pattern(i);
     int rp[2];
     if (pipe(rp) != 0) return 1;
     pid_t me = getpid();
@@ -165,15 +168,14 @@ static int stalled_reader(Display *d)
             XEvent ev;
             XNextEvent(d, &ev);
             if (ev.type != SelectionRequest) continue;
-            XSelectionRequestEvent *rq = MW_FORGE_PTR(XSelectionRequestEvent *, &ev);
+            XSelectionRequestEvent *rq = mw_event_selection_request(&ev);
             XChangeProperty(d, rq->requestor, rq->property, XA_STRING, 8,
-                            PropModeReplace, data, NBIG);
+                            PropModeReplace, data_raw, NBIG);
             XSelectionEvent se = { 0 };
             se.type = SelectionNotify;
             se.requestor = rq->requestor; se.selection = rq->selection;
             se.target = rq->target; se.property = rq->property; se.time = rq->time;
-            XSendEvent(d, rq->requestor, False, 0,
-                       MW_FORGE_PTR(XEvent *, &se));
+            XSendEvent(d, rq->requestor, False, 0, mw_event_from_member(&se));
             served++;
         }
         XFlush(d);
@@ -239,7 +241,7 @@ int main(void)
     }
     long elapsed = now_ms() - t0;
     if (!got) { fprintf(stderr, "FAIL: no SelectionNotify\n"); failures++; }
-    else if (MW_FORGE_PTR(XSelectionEvent *, &ev)->property == None) {
+    else if (mw_event_selection(&ev)->property == None) {
         fprintf(stderr, "FAIL: conversion refused after %ld ms\n", elapsed);
         failures++;
     } else {
@@ -247,8 +249,12 @@ int main(void)
         XGetWindowProperty(d, w, prop, 0, NBYTES, True, AnyPropertyType,
                            &type, &fmt, &n, &after, &data);
         int ok = data && n == NBYTES && fmt == 8;
-        for (size_t i = 0; ok && i < NBYTES; i++)
-            ok = *MW_AT(unsigned char, data, i) == pattern(i);
+        if (ok) {
+            const unsigned char *__bidi_indexable dv =
+                mw_xlib_text_bytes(data, NBYTES);
+            for (size_t i = 0; i < NBYTES; i++)
+                if (dv[i] != pattern(i)) { ok = 0; break; }
+        }
         if (!ok) { fprintf(stderr, "FAIL: got %lu bytes (want %d)\n", n, NBYTES); failures++; }
         /* The old failure mode was a 5 s stall and a refusal; anything well
          * under that (even on a loaded or sanitized run) is the fixed path. */

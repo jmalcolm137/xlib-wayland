@@ -144,20 +144,293 @@ struct mw_compositor;
 struct mw_surface;
 struct mw_xdg_surface;
 struct mw_xdg_toplevel;
+struct mw_buffer;
+struct mw_pool;
+struct mw_frame_cb;
+struct mw_device;
+struct mw_positioner;
+struct mw_popup;
+struct hc_input_observer;
+struct hc_data_source;
+struct hc_data_offer;
+struct hc_data_device;
+struct hc_text_input;
 
-/* libwayland-server is a trusted legacy C boundary; these wrappers reuse the
- * shared audited escape primitives in mw_safe.h to keep its resource and
- * event-loop calls isolated from checked compositor code. */
 #include "mw_safe.h"
-#define HC_WL_EXPR(type, expr) MW_UNSAFE_EXPR(type, expr)
-#define HC_WL_VOID(stmt) MW_UNSAFE_VOID(stmt)
-#define HC_DATA(type, resource) \
-    HC_WL_EXPR(type *_Nullable, (type *)wl_resource_get_user_data(resource))
-#define HC_FORGE_PTR(type, v) \
-    HC_WL_EXPR(type, __unsafe_forge_single(type, (void *)(uintptr_t)(v)))
-#define HC_AT(type, base, i) \
-    HC_FORGE_PTR(type *, &((type *__unsafe_indexable)(base))[(i)])
 
+/* libwayland-server passes type-erased void* user data and callback values.
+ * hc_refs.c records each raw pointer value alongside its concrete project
+ * type; lookups compare raw addresses and return the stored typed pointer,
+ * so no pointer cast is needed at these ABI boundaries. */
+void hc_bind_surface(struct mw_surface *p);
+void hc_bind_compositor(struct mw_compositor *p);
+void hc_bind_buffer(struct mw_buffer *p);
+void hc_bind_pool(struct mw_pool *p);
+void hc_bind_frame_cb(struct mw_frame_cb *p);
+void hc_bind_mw_device(struct mw_device *p);
+void hc_bind_positioner(struct mw_positioner *p);
+void hc_bind_xdg_surface(struct mw_xdg_surface *p);
+void hc_bind_xdg_toplevel(struct mw_xdg_toplevel *p);
+void hc_bind_popup(struct mw_popup *p);
+void hc_bind_input_observer(struct hc_input_observer *p);
+void hc_bind_data_source(struct hc_data_source *p);
+void hc_bind_data_offer(struct hc_data_offer *p);
+void hc_bind_data_device(struct hc_data_device *p);
+void hc_bind_text_input(struct hc_text_input *p);
+
+struct mw_surface *_Nullable hc_lookup_surface(const void *key);
+struct mw_compositor *_Nullable hc_lookup_compositor(const void *key);
+struct mw_buffer *_Nullable hc_lookup_buffer(const void *key);
+struct mw_pool *_Nullable hc_lookup_pool(const void *key);
+struct mw_frame_cb *_Nullable hc_lookup_frame_cb(const void *key);
+struct mw_device *_Nullable hc_lookup_mw_device(const void *key);
+struct mw_positioner *_Nullable hc_lookup_positioner(const void *key);
+struct mw_xdg_surface *_Nullable hc_lookup_xdg_surface(const void *key);
+struct mw_xdg_toplevel *_Nullable hc_lookup_xdg_toplevel(const void *key);
+struct mw_popup *_Nullable hc_lookup_popup(const void *key);
+struct hc_input_observer *_Nullable hc_lookup_input_observer(const void *key);
+struct hc_data_source *_Nullable hc_lookup_data_source(const void *key);
+struct hc_data_offer *_Nullable hc_lookup_data_offer(const void *key);
+struct hc_data_device *_Nullable hc_lookup_data_device(const void *key);
+struct hc_text_input *_Nullable hc_lookup_text_input(const void *key);
+
+struct mw_surface *_Nullable hc_lookup_surface_link(const void *key);
+struct mw_device *_Nullable hc_lookup_mw_device_link(const void *key);
+struct mw_frame_cb *_Nullable hc_lookup_frame_cb_link(const void *key);
+struct hc_input_observer *_Nullable hc_lookup_input_observer_link(const void *key);
+struct hc_data_offer *_Nullable hc_lookup_data_offer_link(const void *key);
+struct hc_data_device *_Nullable hc_lookup_data_device_link(const void *key);
+
+static inline void *__single _Nullable hc_user_data(struct wl_resource *r)
+{
+    void *__single _Nullable p = wl_resource_get_user_data(r);
+    return p;
+}
+static inline struct mw_surface *_Nullable hc_get_surface(struct wl_resource *r)
+{
+    void *__single _Nullable p = hc_user_data(r);
+    return p ? hc_lookup_surface(p) : NULL;
+}
+static inline struct mw_surface *_Nullable hc_get_surface_const(struct wl_resource *r)
+{
+    return hc_get_surface(r);
+}
+static inline struct mw_compositor *_Nullable hc_get_compositor(struct wl_resource *r)
+{
+    void *__single _Nullable p = hc_user_data(r);
+    return p ? hc_lookup_compositor(p) : NULL;
+}
+static inline struct mw_buffer *_Nullable hc_get_buffer(struct wl_resource *r)
+{
+    void *__single _Nullable p = hc_user_data(r);
+    return p ? hc_lookup_buffer(p) : NULL;
+}
+static inline struct mw_pool *_Nullable hc_get_pool(struct wl_resource *r)
+{
+    void *__single _Nullable p = hc_user_data(r);
+    return p ? hc_lookup_pool(p) : NULL;
+}
+static inline struct mw_frame_cb *_Nullable hc_get_frame_cb(struct wl_resource *r)
+{
+    void *__single _Nullable p = hc_user_data(r);
+    return p ? hc_lookup_frame_cb(p) : NULL;
+}
+static inline struct mw_device *_Nullable hc_get_mw_device(struct wl_resource *r)
+{
+    void *__single _Nullable p = hc_user_data(r);
+    return p ? hc_lookup_mw_device(p) : NULL;
+}
+static inline struct mw_positioner *_Nullable hc_get_positioner(struct wl_resource *r)
+{
+    void *__single _Nullable p = hc_user_data(r);
+    return p ? hc_lookup_positioner(p) : NULL;
+}
+static inline struct mw_xdg_surface *_Nullable hc_get_xdg_surface(struct wl_resource *r)
+{
+    void *__single _Nullable p = hc_user_data(r);
+    return p ? hc_lookup_xdg_surface(p) : NULL;
+}
+static inline const struct mw_xdg_surface *_Nullable
+hc_get_xdg_surface_const(struct wl_resource *r)
+{
+    return hc_get_xdg_surface(r);
+}
+static inline struct mw_xdg_toplevel *_Nullable hc_get_xdg_toplevel(struct wl_resource *r)
+{
+    void *__single _Nullable p = hc_user_data(r);
+    return p ? hc_lookup_xdg_toplevel(p) : NULL;
+}
+static inline struct mw_popup *_Nullable hc_get_popup(struct wl_resource *r)
+{
+    void *__single _Nullable p = hc_user_data(r);
+    return p ? hc_lookup_popup(p) : NULL;
+}
+static inline struct hc_input_observer *_Nullable
+hc_get_input_observer(struct wl_resource *r)
+{
+    void *__single _Nullable p = hc_user_data(r);
+    return p ? hc_lookup_input_observer(p) : NULL;
+}
+static inline struct hc_data_source *_Nullable hc_get_data_source(struct wl_resource *r)
+{
+    void *__single _Nullable p = hc_user_data(r);
+    return p ? hc_lookup_data_source(p) : NULL;
+}
+static inline struct hc_data_offer *_Nullable hc_get_data_offer(struct wl_resource *r)
+{
+    void *__single _Nullable p = hc_user_data(r);
+    return p ? hc_lookup_data_offer(p) : NULL;
+}
+static inline struct hc_data_device *_Nullable hc_get_data_device(struct wl_resource *r)
+{
+    void *__single _Nullable p = hc_user_data(r);
+    return p ? hc_lookup_data_device(p) : NULL;
+}
+static inline struct hc_text_input *_Nullable hc_get_text_input(struct wl_resource *r)
+{
+    void *__single _Nullable p = hc_user_data(r);
+    return p ? hc_lookup_text_input(p) : NULL;
+}
+
+/* Register an object pointer with its concrete type, then erase the pointer
+ * type for libwayland-server's void* data slots. */
+static inline void *__single hc_wl_void_surface(struct mw_surface *p)
+{
+    hc_bind_surface(p);
+    return (void *)p;
+}
+static inline void *__single hc_wl_void_compositor(struct mw_compositor *p)
+{
+    hc_bind_compositor(p);
+    return (void *)p;
+}
+static inline void *__single hc_wl_void_buffer(struct mw_buffer *p)
+{
+    hc_bind_buffer(p);
+    return (void *)p;
+}
+static inline void *__single hc_wl_void_pool(struct mw_pool *p)
+{
+    hc_bind_pool(p);
+    return (void *)p;
+}
+static inline void *__single hc_wl_void_frame_cb(struct mw_frame_cb *p)
+{
+    hc_bind_frame_cb(p);
+    return (void *)p;
+}
+static inline void *__single hc_wl_void_mw_device(struct mw_device *p)
+{
+    hc_bind_mw_device(p);
+    return (void *)p;
+}
+static inline void *__single hc_wl_void_positioner(struct mw_positioner *p)
+{
+    hc_bind_positioner(p);
+    return (void *)p;
+}
+static inline void *__single hc_wl_void_xdg_surface(struct mw_xdg_surface *p)
+{
+    hc_bind_xdg_surface(p);
+    return (void *)p;
+}
+static inline void *__single hc_wl_void_xdg_toplevel(struct mw_xdg_toplevel *p)
+{
+    hc_bind_xdg_toplevel(p);
+    return (void *)p;
+}
+static inline void *__single hc_wl_void_popup(struct mw_popup *p)
+{
+    hc_bind_popup(p);
+    return (void *)p;
+}
+static inline void *__single hc_wl_void_input_observer(struct hc_input_observer *p)
+{
+    hc_bind_input_observer(p);
+    return (void *)p;
+}
+static inline void *__single hc_wl_void_data_source(struct hc_data_source *p)
+{
+    hc_bind_data_source(p);
+    return (void *)p;
+}
+static inline void *__single hc_wl_void_data_offer(struct hc_data_offer *p)
+{
+    hc_bind_data_offer(p);
+    return (void *)p;
+}
+static inline void *__single hc_wl_void_data_device(struct hc_data_device *p)
+{
+    hc_bind_data_device(p);
+    return (void *)p;
+}
+static inline void *__single hc_wl_void_text_input(struct hc_text_input *p)
+{
+    hc_bind_text_input(p);
+    return (void *)p;
+}
+
+
+/* Wayland event-loop callback data pointers are passed back as void*. */
+static inline struct mw_compositor *__single
+hc_compositor_from_void(void *data)
+{
+    struct mw_compositor *p = hc_lookup_compositor(data);
+    if (!p) abort();
+    return p;
+}
+static inline struct hc_text_input *__single
+hc_text_input_from_void(void *data)
+{
+    struct hc_text_input *p = hc_lookup_text_input(data);
+    if (!p) abort();
+    return p;
+}
+
+/* Recover an enclosing object from its intrusive wl_list node through the
+ * address-to-object registry instead of container-of pointer arithmetic. */
+static inline struct mw_surface *__single
+hc_surface_from_link(struct wl_list *l)
+{
+    struct mw_surface *p = hc_lookup_surface_link(l);
+    if (!p) abort();
+    return p;
+}
+static inline struct mw_device *__single
+hc_mw_device_from_link(struct wl_list *l)
+{
+    struct mw_device *p = hc_lookup_mw_device_link(l);
+    if (!p) abort();
+    return p;
+}
+static inline struct mw_frame_cb *__single
+hc_frame_cb_from_link(struct wl_list *l)
+{
+    struct mw_frame_cb *p = hc_lookup_frame_cb_link(l);
+    if (!p) abort();
+    return p;
+}
+static inline struct hc_input_observer *__single
+hc_input_observer_from_link(struct wl_list *l)
+{
+    struct hc_input_observer *p = hc_lookup_input_observer_link(l);
+    if (!p) abort();
+    return p;
+}
+static inline struct hc_data_offer *__single
+hc_data_offer_from_link(struct wl_list *l)
+{
+    struct hc_data_offer *p = hc_lookup_data_offer_link(l);
+    if (!p) abort();
+    return p;
+}
+static inline struct hc_data_device *__single
+hc_data_device_from_link(struct wl_list *l)
+{
+    struct hc_data_device *p = hc_lookup_data_device_link(l);
+    if (!p) abort();
+    return p;
+}
 
 /* ------------------------------------------------------------------ */
 /* Data model                                                          */
@@ -386,7 +659,7 @@ struct mw_compositor {
 
 	struct wl_event_source *_Unchecked _Nullable stdin_source;
 
-	struct mw_action *_Unchecked _Nullable actions;
+	struct mw_action *__bidi_indexable _Nullable actions;
 	int action_count;
 	int action_index;
 	struct wl_event_source *_Unchecked _Nullable script_timer;   /* drives the actions */
@@ -409,6 +682,51 @@ struct mw_compositor {
 	const char *_Unchecked _Nullable ime_commit;      /* text-input: the canned commit ("" = none) */
 };
 
+
+/* Wayland data-device and text-input objects owned by the test compositor. */
+struct hc_mime {
+	char *__null_terminated mime;
+	struct hc_mime *_Nullable next;
+};
+
+struct hc_data_source {
+	struct wl_resource    *_Unchecked _Nullable resource;
+	struct hc_mime        *_Nullable mimes;      /* MIME strings owned by us */
+	struct mw_compositor  *_Unchecked _Nullable comp;
+	struct wl_list         offers;     /* hc_data_offer referencing us */
+	int                    primary;    /* a zwp_primary_selection_source_v1 */
+	uint32_t               dnd_actions; /* from set_actions (0: copy, v<3) */
+};
+
+struct hc_data_device {
+	struct wl_resource   *_Unchecked _Nullable resource;
+	struct wl_list        link;
+	struct mw_compositor *_Unchecked _Nullable comp;
+	int                   primary;
+};
+
+struct hc_data_offer {
+	struct hc_data_source *_Unchecked _Nullable source;     /* NULL once the source is gone */
+	struct wl_list         link;
+	int                    primary;
+	/* Drag-and-drop negotiation, enforced as wlroots does: a drop is only
+	 * sent when the target accepted a type, and finish needs an accepted
+	 * type and a chosen action. */
+	int                    accepted;
+	uint32_t               action;
+	int                    dropped;    /* dropped, waiting for finish */
+	struct mw_compositor  *_Unchecked _Nullable comp;       /* set for drag offers */
+	struct wl_resource    *_Unchecked _Nullable resource;
+};
+
+struct hc_text_input {
+	struct wl_resource     *_Unchecked _Nullable resource;
+	struct mw_compositor   *_Unchecked _Nullable comp;
+	int                     enabled;
+	int                     entered;
+	int                     sent;
+	struct wl_event_source *_Unchecked _Nullable commit_timer;
+};
 
 extern int hc_trace;
 
@@ -444,7 +762,8 @@ void drag_drop(struct mw_compositor *comp);
 int parse_script(struct mw_compositor *comp, const char *path);
 void execute_action(struct mw_compositor *comp, struct mw_action *a);
 int script_timer_func(void *data);
-int script_gate_func(void *data);
+int script_gate_func(struct mw_compositor *comp);
+int script_gate_cb(void *data);
 void script_gate_kick(struct mw_compositor *comp);
 
 #endif /* HC_H */

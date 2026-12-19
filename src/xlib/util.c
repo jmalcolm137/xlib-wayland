@@ -103,7 +103,7 @@ size_t mw_hex_decode(const char *__null_terminated hex _Noescape,
 /* Type-erased growth is a deliberate C utility boundary: every caller passes a
  * typed array and keeps the size arithmetic.  Safe C's typed ownership model
  * cannot express a generic realloc of a void ** slot without an escape. */
-bool mw_grow(void *_Unchecked *ptr, size_t *cap, size_t need, size_t elem_size)
+bool mw_grow(void *_Unchecked _Nullable *ptr, size_t *cap, size_t need, size_t elem_size)
 {
     if (need <= *cap) return true;
     if (elem_size == 0) return false;

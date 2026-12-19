@@ -7,6 +7,7 @@
  * Links only wayland-client: it is the "other app" (mousepad/Konsole/...).
  */
 #include "mw_safe.h"
+#include "wl_bind_helpers.h"
 #include "mw_poll.h"
 #include <wayland-client.h>
 #include "primary-selection-unstable-v1-client-protocol.h"
@@ -34,22 +35,13 @@ static void reg_global(void *data, struct wl_registry *reg, uint32_t name,
 
     (void)data;
     if (strcmp(iface, wl_seat_interface.name) == 0 && !seat)
-        seat = MW_FORGE_PTR(struct wl_seat *,
-            wl_registry_bind(reg, name, &wl_seat_interface,
-                             version < 7 ? version : 7));
+        seat = wl_bind_seat(reg, name, version < 7 ? version : 7);
     else if (strcmp(iface, wl_data_device_manager_interface.name) == 0 && !mgr)
-        mgr = MW_FORGE_PTR(struct wl_data_device_manager *,
-            wl_registry_bind(reg, name, &wl_data_device_manager_interface,
-                             version < 3 ? version : 3));
+        mgr = wl_bind_dnd_mgr(reg, name, version < 3 ? version : 3);
     else if (strcmp(iface, zwp_primary_selection_device_manager_v1_interface.name) == 0 && !pmgr)
-        pmgr = MW_FORGE_PTR(
-            struct zwp_primary_selection_device_manager_v1 *,
-            wl_registry_bind(reg, name,
-                &zwp_primary_selection_device_manager_v1_interface, 1));
+        pmgr = wl_bind_primary_mgr(reg, name, 1);
     else if (strcmp(iface, wl_compositor_interface.name) == 0 && !compositor)
-        compositor = MW_FORGE_PTR(struct wl_compositor *,
-            wl_registry_bind(reg, name, &wl_compositor_interface,
-                             version < 4 ? version : 4));
+        compositor = wl_bind_compositor(reg, name, version < 4 ? version : 4);
 }
 
 static void reg_global_remove(void *data, struct wl_registry *reg, uint32_t name)
@@ -173,7 +165,7 @@ static const struct zwp_primary_selection_device_v1_listener pdev_listener = {
 
 /* ------------------------------------------------------------- offer mode */
 
-static const char *_Nullable offer_text;
+static const char *__null_terminated _Nullable offer_text;
 
 static void src_target(void *d, struct wl_data_source *s, const char *m)
 {
@@ -183,12 +175,12 @@ static void src_target(void *d, struct wl_data_source *s, const char *m)
 static void serve_offer(int32_t fd)
 {
     if (!offer_text) { close(fd); return; }
-    const char *__null_terminated text =
-        MW_FORGE_PTR(const char *__null_terminated, offer_text);
+    const char *__null_terminated text = offer_text;
     size_t len = strlen(text);
+    const char *__bidi_indexable tv = __null_terminated_to_indexable(text);
     size_t off = 0;
     while (off < len) {
-        ssize_t w = write(fd, MW_AT(const char, text, off), len - off);
+        ssize_t w = write(fd, &tv[off], len - off);
         if (w <= 0) break;
         off += (size_t)w;
     }
@@ -272,8 +264,7 @@ int main(int argc, const char *__null_terminated _Static const *__counted_by(arg
 {
 
     if (argc < 2) { fprintf(stderr, "usage: clip_wl receive|offer <text>\n"); return 2; }
-    const char *__null_terminated arg =
-        *MW_AT(const char *__null_terminated, argv, 1);
+    const char *__null_terminated arg = argv[1];
 
     struct wl_display *__single disp = ((struct wl_display *__single)(wl_display_connect(NULL)));
     if (!disp) { fprintf(stderr, "clip_wl: cannot connect\n"); return 77;  /* skipped: no display */ }
@@ -311,7 +302,7 @@ int main(int argc, const char *__null_terminated _Static const *__counted_by(arg
                 ssize_t n = read(fds[0], buf, sizeof buf);
                 if (n <= 0) break;
                 for (ssize_t k = 0; k < n; k++)
-                    if (*MW_AT(const char, buf, (size_t)k) != (char)('a' + (len + k) % 26)) ok = 0;
+                    if (buf[k] != (char)('a' + (len + k) % 26)) ok = 0;
                 len += n;
             }
         }
@@ -321,7 +312,7 @@ int main(int argc, const char *__null_terminated _Static const *__counted_by(arg
     }
 
     if (strcmp(arg, "receive") == 0 || strcmp(arg, "receive-mime") == 0) {
-        if (strcmp(arg, "receive-mime") == 0 && argc >= 3) want_mime = *MW_AT(const char *__null_terminated, argv, 2);
+        if (strcmp(arg, "receive-mime") == 0 && argc >= 3) want_mime = argv[2];
         /* Wait for the compositor to hand us the clipboard offer. */
         for (int i = 0; i < 200 && !selected; i++)
             dispatch_timeout(disp, 50);
@@ -337,21 +328,21 @@ int main(int argc, const char *__null_terminated _Static const *__counted_by(arg
         size_t len = 0;
         for (int i = 0; i < 200; i++) {
             if (clip_poll(fds[0], 50) > 0) {
-                ssize_t n = read(fds[0], MW_AT(char, buf, len), sizeof buf - 1 - len);
+                ssize_t n = read(fds[0], buf + len, sizeof buf - 1 - len);
                 if (n <= 0) break;
                 len += (size_t)n;
                 if (len >= sizeof buf - 1) break;
             }
         }
         close(fds[0]);
-        *MW_AT(char, buf, len) = 0;
+        buf[len] = 0;
         printf("GOT:%s\n", buf);
         return 0;
     }
 
     if (strcmp(arg, "offer") == 0) {
         if (argc < 3) return 2;
-        offer_text = *MW_AT(const char *__null_terminated, argv, 2);
+        offer_text = argv[2];
         struct wl_data_source *__single src = ((struct wl_data_source *__single)(wl_data_device_manager_create_data_source(mgr)));
         wl_data_source_add_listener(src, &src_listener, NULL);
         wl_data_source_offer(src, "text/plain;charset=utf-8");
@@ -372,10 +363,10 @@ int main(int argc, const char *__null_terminated _Static const *__counted_by(arg
 
     if (strcmp(arg, "offer-mime") == 0) {
         if (argc < 4) return 2;
-        offer_text = *MW_AT(const char *__null_terminated, argv, 3);
+        offer_text = argv[3];
         struct wl_data_source *__single src = ((struct wl_data_source *__single)(wl_data_device_manager_create_data_source(mgr)));
         wl_data_source_add_listener(src, &src_listener, NULL);
-        wl_data_source_offer(src, *MW_AT(const char *__null_terminated, argv, 2));
+        wl_data_source_offer(src, argv[2]);
         wl_data_device_set_selection(dev, src, 0);
         wl_display_flush(disp);
         printf("OFFERED\n");
@@ -387,7 +378,7 @@ int main(int argc, const char *__null_terminated _Static const *__counted_by(arg
 
     if (strcmp(arg, "primary-receive") == 0 ||
         strcmp(arg, "primary-receive-mime") == 0) {
-        if (strcmp(arg, "primary-receive-mime") == 0 && argc >= 3) want_mime = *MW_AT(const char *__null_terminated, argv, 2);
+        if (strcmp(arg, "primary-receive-mime") == 0 && argc >= 3) want_mime = argv[2];
         if (!pmgr) { printf("GOT:<no-primary>\n"); return 1; }
         for (int i = 0; i < 200 && !prim_selected; i++)
             dispatch_timeout(disp, 50);
@@ -401,14 +392,14 @@ int main(int argc, const char *__null_terminated _Static const *__counted_by(arg
         size_t len = 0;
         for (int i = 0; i < 200; i++) {
             if (clip_poll(fds[0], 50) > 0) {
-                ssize_t n = read(fds[0], MW_AT(char, buf, len), sizeof buf - 1 - len);
+                ssize_t n = read(fds[0], buf + len, sizeof buf - 1 - len);
                 if (n <= 0) break;
                 len += (size_t)n;
                 if (len >= sizeof buf - 1) break;
             }
         }
         close(fds[0]);
-        *MW_AT(char, buf, len) = 0;
+        buf[len] = 0;
         printf("GOT:%s\n", buf);
         return 0;
     }
@@ -416,11 +407,11 @@ int main(int argc, const char *__null_terminated _Static const *__counted_by(arg
     if (strcmp(arg, "primary-offer-mime") == 0) {
         if (argc < 4) return 2;
         if (!pmgr) { fprintf(stderr, "clip_wl: no primary manager\n"); return 2; }
-        offer_text = *MW_AT(const char *__null_terminated, argv, 3);
+        offer_text = argv[3];
         struct zwp_primary_selection_source_v1 *__single src =
             ((struct zwp_primary_selection_source_v1 *__single)(zwp_primary_selection_device_manager_v1_create_source(pmgr)));
         zwp_primary_selection_source_v1_add_listener(src, &psrc_listener, NULL);
-        zwp_primary_selection_source_v1_offer(src, *MW_AT(const char *__null_terminated, argv, 2));
+        zwp_primary_selection_source_v1_offer(src, argv[2]);
         zwp_primary_selection_device_v1_set_selection(pdev, src, 0);
         wl_display_flush(disp);
         printf("OFFERED\n");
@@ -433,11 +424,11 @@ int main(int argc, const char *__null_terminated _Static const *__counted_by(arg
     if (strcmp(arg, "drag") == 0) {
         if (argc < 4) return 2;
         if (!compositor) { fprintf(stderr, "clip_wl: no compositor\n"); return 2; }
-        offer_text = *MW_AT(const char *__null_terminated, argv, 3);
+        offer_text = argv[3];
         struct wl_surface *__single os = ((struct wl_surface *__single)(wl_compositor_create_surface(compositor)));
         struct wl_data_source *__single src = ((struct wl_data_source *__single)(wl_data_device_manager_create_data_source(mgr)));
         wl_data_source_add_listener(src, &src_listener, NULL);
-        wl_data_source_offer(src, *MW_AT(const char *__null_terminated, argv, 2));
+        wl_data_source_offer(src, argv[2]);
         wl_data_source_set_actions(src, WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY);
         wl_data_device_start_drag(dev, src, os, NULL, 0);
         wl_display_flush(disp);

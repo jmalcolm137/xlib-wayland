@@ -3,6 +3,7 @@
  * compositor (run by `meson test` through tests/with-compositor.sh). */
 #define _GNU_SOURCE
 #include "mw_safe.h"
+#include "mw_event.h"
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <X11/Xatom.h>
@@ -109,8 +110,9 @@ static void check_text_properties(Display *d)
 {
     char latin0[] = "caf\xc3\xa9", latin1[] = "two";        /* UTF-8 input */
     char *__null_terminated latin[2];
-    latin[0] = MW_FORGE_PTR(char *__null_terminated, latin0);
-    latin[1] = MW_FORGE_PTR(char *__null_terminated, latin1);
+    latin[0] = mw_xlib_cstr(latin0);
+    latin[1] = mw_xlib_cstr(latin1);
+    const char *__null_terminated latin0t = latin[0];
     static const char wide_src[] = "\xe4\xbd\xa0\xe5\xa5\xbd";  /* 你好 */
     XTextProperty tp;
     char **__single _Nullable out = NULL;
@@ -118,36 +120,45 @@ static void check_text_properties(Display *d)
 
     CHECK(Xutf8TextListToTextProperty(d, latin, 2, XStdICCTextStyle, &tp) == Success);
     CHECK(tp.encoding == XA_STRING && tp.format == 8);
-    CHECK(tp.nitems == 8 && *MW_AT(unsigned char, tp.value, 3) == 0xe9);      /* Latin-1, not UTF-8 */
+    CHECK(tp.nitems == 8 &&
+          mw_xlib_text_bytes(tp.value, tp.nitems)[3] == 0xe9);      /* Latin-1, not UTF-8 */
     CHECK(Xutf8TextPropertyToTextList(d, &tp, &out, &n) == Success);
-    CHECK(n == 2 && out &&
-          strcmp(MW_FORGE_PTR(const char *__null_terminated,
-                              *MW_AT(char *, out, 0)), latin0) == 0 &&
-          strcmp(MW_FORGE_PTR(const char *__null_terminated,
-                              *MW_AT(char *, out, 1)), "two") == 0);
-    if (out) XFreeStringList(MW_FORGE_PTR(char **__null_terminated, out));
+    {
+        char *__single *__bidi_indexable ov =
+            (out && n > 0) ? mw_xlib_strlist_view(out, (size_t)n) : NULL;
+        CHECK(n == 2 && out && ov && ov[0] && ov[1] &&
+              strcmp(mw_xlib_cstr(ov[0]), latin0t) == 0 &&
+              strcmp(mw_xlib_cstr(ov[1]), "two") == 0);
+    }
+    if (out) XFreeStringList(mw_xlib_strlist(out));
     out = NULL;
     XFree(tp.value);
 
     char *__null_terminated cjk[1];
-    cjk[0] = MW_FORGE_PTR(char *__null_terminated, wide_src);
+    cjk[0] = mw_abi_cstr(wide_src);
     CHECK(Xutf8TextListToTextProperty(d, cjk, 1, XUTF8StringStyle, &tp) == Success);
     CHECK(tp.encoding == XInternAtom(d, "UTF8_STRING", False));
     CHECK(Xutf8TextPropertyToTextList(d, &tp, &out, &n) == Success);
-    CHECK(n == 1 && out &&
-          strcmp(MW_FORGE_PTR(const char *__null_terminated,
-                              *MW_AT(char *, out, 0)), wide_src) == 0);
-    if (out) XFreeStringList(MW_FORGE_PTR(char **__null_terminated, out));
+    {
+        char *__single *__bidi_indexable ov =
+            (out && n > 0) ? mw_xlib_strlist_view(out, (size_t)n) : NULL;
+        CHECK(n == 1 && out && ov && ov[0] &&
+              strcmp(mw_xlib_cstr(ov[0]), wide_src) == 0);
+    }
+    if (out) XFreeStringList(mw_xlib_strlist(out));
     out = NULL;
     XFree(tp.value);
 
     CHECK(XmbTextListToTextProperty(d, cjk, 1, XStdICCTextStyle, &tp) >= Success);
     CHECK(tp.encoding != XA_STRING);                 /* not representable */
     CHECK(XmbTextPropertyToTextList(d, &tp, &out, &n) >= Success);
-    CHECK(n == 1 && out &&
-          strcmp(MW_FORGE_PTR(const char *__null_terminated,
-                              *MW_AT(char *, out, 0)), wide_src) == 0);
-    if (out) XFreeStringList(MW_FORGE_PTR(char **__null_terminated, out));
+    {
+        char *__single *__bidi_indexable ov =
+            (out && n > 0) ? mw_xlib_strlist_view(out, (size_t)n) : NULL;
+        CHECK(n == 1 && out && ov && ov[0] &&
+              strcmp(mw_xlib_cstr(ov[0]), wide_src) == 0);
+    }
+    if (out) XFreeStringList(mw_xlib_strlist(out));
     out = NULL;
     XFree(tp.value);
 
@@ -158,30 +169,43 @@ static void check_text_properties(Display *d)
     CHECK(XwcTextPropertyToTextList(d, &tp, &wout, &n) >= Success);
     int wok = (n == 1 && wout != NULL);
     if (wok) {
-        wchar_t *ws = *MW_AT(wchar_t *, wout, 0);
+        wchar_t *__single *__bidi_indexable wv =
+            mw_xlib_wcs_list_view(wout, (size_t)n);
+        wchar_t *ws = wv[0];
         wok = ws != NULL;
-        for (int i = 0; wok && i < 8; i++) {
-            wchar_t a = *MW_AT(wchar_t, ws, (size_t)i);
-            wchar_t b = *MW_AT(wchar_t, w1, (size_t)i);
-            if (a != b) wok = 0;
-            else if (a == 0) break;
+        if (ws) {
+            const wchar_t *__bidi_indexable wsv = mw_xlib_wcs_view(ws);
+            const wchar_t *__bidi_indexable w1v = mw_xlib_wcs_view(w1);
+            if (!wsv || !w1v) {
+                wok = 0;
+            } else {
+                for (int i = 0; wok && i < 8; i++) {
+                    wchar_t a = wsv[i];
+                    wchar_t b = w1v[i];
+                    if (a != b) wok = 0;
+                    else if (a == 0) break;
+                }
+            }
         }
     }
     CHECK(wok);
-    if (wout) XwcFreeStringList(MW_FORGE_PTR(wchar_t **__null_terminated, wout));
+    if (wout) XwcFreeStringList(mw_xlib_wcslist(wout));
     XFree(tp.value);
 
     /* The Xlib-classic pair. */
     char plain0[] = "alpha", plain1[] = "beta";
     char *__null_terminated plain[2];
-    plain[0] = MW_FORGE_PTR(char *__null_terminated, plain0);
-    plain[1] = MW_FORGE_PTR(char *__null_terminated, plain1);
+    plain[0] = mw_xlib_cstr(plain0);
+    plain[1] = mw_xlib_cstr(plain1);
     CHECK(XStringListToTextProperty(plain, 2, &tp));
     CHECK(XTextPropertyToStringList(&tp, &out, &n));
-    CHECK(n == 2 && out &&
-          strcmp(MW_FORGE_PTR(const char *__null_terminated,
-                              *MW_AT(char *, out, 1)), "beta") == 0);
-    if (out) XFreeStringList(MW_FORGE_PTR(char **__null_terminated, out));
+    {
+        char *__single *__bidi_indexable ov =
+            (out && n > 0) ? mw_xlib_strlist_view(out, (size_t)n) : NULL;
+        CHECK(n == 2 && out && ov && ov[1] &&
+              strcmp(mw_xlib_cstr(ov[1]), "beta") == 0);
+    }
+    if (out) XFreeStringList(mw_xlib_strlist(out));
     XFree(tp.value);
 }
 
@@ -215,8 +239,7 @@ static void check_ic_values(Display *d, Window w)
     /* An unknown attribute is named back, as Xlib does. */
     char *__single _Nullable bad = XSetICValues(ic, "noSuchAttribute", 1, NULL);
     CHECK(bad != NULL &&
-          strcmp(MW_FORGE_PTR(const char *__null_terminated, bad),
-                 "noSuchAttribute") == 0);
+          strcmp(mw_xlib_cstr(bad), "noSuchAttribute") == 0);
 
     XSetICFocus(ic);
     XUnsetICFocus(ic);
@@ -250,10 +273,10 @@ static void check_filters(Display *d, Window w)
     keyev.type = KeyPress;
     keyev.display = d;
     keyev.window = w;
-    XEvent *ev = MW_FORGE_PTR(XEvent *, &keyev);
+    XEvent *ev = mw_event_from_member(&keyev);
     CHECK(!XFilterEvent(ev, None));
 
-    XPointer marker = MW_FORGE_PTR(XPointer, 1);
+    XPointer marker = mw_abi_str("filter-marker");
     _XRegisterFilterByType(d, w, KeyPress, KeyRelease, count_filter, marker);
     CHECK(XFilterEvent(ev, None) && filtered == 1);
     keyev.type = ButtonPress;
@@ -270,7 +293,7 @@ static void check_filters(Display *d, Window w)
     exev.type = Expose;
     exev.display = d;
     exev.window = w;
-    ev = MW_FORGE_PTR(XEvent *, &exev);
+    ev = mw_event_from_member(&exev);
     CHECK(!XFilterEvent(ev, None) && filtered == 3);
     _XUnregisterFilter(d, w, count_filter, NULL);
 }

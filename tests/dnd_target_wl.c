@@ -7,6 +7,7 @@
  * XConvertSelection back to the X source.
  */
 #include "mw_safe.h"
+#include "wl_bind_helpers.h"
 #include "mw_poll.h"
 #include <wayland-client.h>
 #include <xdg-shell-client-protocol.h>
@@ -82,20 +83,15 @@ static void reg_global(void *data, struct wl_registry *reg, uint32_t name,
 
     (void)data;
     if (!strcmp(iface, wl_compositor_interface.name))
-        compositor = MW_FORGE_PTR(struct wl_compositor *,
-            wl_registry_bind(reg, name, &wl_compositor_interface, ver < 4 ? ver : 4));
+        compositor = wl_bind_compositor(reg, name, ver < 4 ? ver : 4);
     else if (!strcmp(iface, wl_shm_interface.name))
-        shm = MW_FORGE_PTR(struct wl_shm *,
-            wl_registry_bind(reg, name, &wl_shm_interface, 1));
+        shm = wl_bind_shm(reg, name, 1);
     else if (!strcmp(iface, wl_seat_interface.name))
-        seat = MW_FORGE_PTR(struct wl_seat *,
-            wl_registry_bind(reg, name, &wl_seat_interface, ver < 7 ? ver : 7));
+        seat = wl_bind_seat(reg, name, ver < 7 ? ver : 7);
     else if (!strcmp(iface, wl_data_device_manager_interface.name))
-        dd_mgr = MW_FORGE_PTR(struct wl_data_device_manager *,
-            wl_registry_bind(reg, name, &wl_data_device_manager_interface, ver < 3 ? ver : 3));
+        dd_mgr = wl_bind_dnd_mgr(reg, name, ver < 3 ? ver : 3);
     else if (!strcmp(iface, xdg_wm_base_interface.name))
-        wm_base = MW_FORGE_PTR(struct xdg_wm_base *,
-            wl_registry_bind(reg, name, &xdg_wm_base_interface, ver < 6 ? ver : 6));
+        wm_base = wl_bind_wm_base(reg, name, ver < 6 ? ver : 6);
 }
 static void reg_global_remove(void *d, struct wl_registry *r, uint32_t n)
 {
@@ -226,15 +222,17 @@ int main(void)
     xdg_toplevel_set_title(tl, "drag target");
 
     int fd = make_shm_file(W * H * 4);
-    void *__single data = mw_shm_map(0, NULL, (size_t)W * H * 4, fd);
+    void *__single _Nullable data = mw_shm_map(0, NULL, (size_t)W * H * 4, fd);
+    if (!data) return 1;
     struct wl_shm_pool *__single pool = ((struct wl_shm_pool *__single)(wl_shm_create_pool(shm, fd, W * H * 4)));
     g_buf = wl_shm_pool_create_buffer(pool, 0, W, H, W * 4,
                                       WL_SHM_FORMAT_XRGB8888);
     wl_shm_pool_destroy(pool);
     close(fd);
-    unsigned char *__single fill = MW_FORGE_PTR(unsigned char *, data);
+    unsigned char *__bidi_indexable fill =
+        mw_xlib_bytes_mut(data, (size_t)W * H * 4);
     for (size_t i = 0; i < (size_t)W * H * 4; i++)
-        *MW_AT(unsigned char, fill, i) = 0x40;
+        fill[i] = 0x40;
     xdg_surface_set_window_geometry(xs, 0, 0, W, H);
 
     g_surf = surf;
@@ -265,7 +263,7 @@ int main(void)
                 char buf2[4096];
                 ssize_t n = read(drop_read_fd, buf2, sizeof buf2 - 1);
                 if (n > 0) {
-                    *MW_AT(char, buf2, (size_t)n) = 0;
+                    buf2[(size_t)n] = 0;
                     printf("WLDRAG:GOT %s\n", buf2);
                     fflush(stdout);
                     return 0;
