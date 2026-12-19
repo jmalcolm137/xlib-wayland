@@ -8,6 +8,7 @@
   12 src/xlib/internal.h
    2 src/xlib/keymap.c
   25 src/xlib/mw_event.h
-  10 src/xlib/mw_safe.h
+  11 src/xlib/mw_safe.h
+   1 src/xlib/xlibint.c
    1 src/xlib/xresources.c
    2 src/xlib/xtcompat.c

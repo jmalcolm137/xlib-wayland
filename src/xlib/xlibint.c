@@ -52,77 +52,88 @@ void _XFlushGCCache(Display *d, GC gc) { (void)d; (void)gc; }
  * the buffer grow/advance arithmetic in these audited helpers; request size
  * validation and dispatch stay checked in the callers.
  */
-static char *_Nullable outbuf_grow(Display *d, XDisplayImpl *dp, size_t need)
+static char *__bidi_indexable _Nullable outbuf_grow(Display *d,
+                                                    XDisplayImpl *dp,
+                                                    size_t need)
 {
-    char *__single _Nullable buffer = MW_FORGE_PTR(char *, dp->buffer);
-    char *__single _Nullable bufptr = MW_FORGE_PTR(char *, dp->bufptr);
-    char *__single _Nullable bufmax = MW_FORGE_PTR(char *, dp->bufmax);
+    char *_Unchecked _Nullable buffer = dp->buffer;
+    char *_Unchecked _Nullable bufptr = dp->bufptr;
+    char *_Unchecked _Nullable bufmax = dp->bufmax;
     if (!buffer) return NULL;
+    size_t used = (bufptr && (uintptr_t)bufptr >= (uintptr_t)buffer)
+        ? (size_t)((uintptr_t)bufptr - (uintptr_t)buffer) : 0;
+    size_t cap = (bufmax && (uintptr_t)bufmax >= (uintptr_t)buffer)
+        ? (size_t)((uintptr_t)bufmax - (uintptr_t)buffer) : 0;
     size_t avail = (bufptr && bufmax &&
                     (uintptr_t)bufmax > (uintptr_t)bufptr)
         ? (size_t)((uintptr_t)bufmax - (uintptr_t)bufptr) : 0;
-    if (avail < need) {
-        mw_render_drain(d);
-        buffer = MW_FORGE_PTR(char *, dp->buffer);
-        bufptr = MW_FORGE_PTR(char *, dp->bufptr);
-        bufmax = MW_FORGE_PTR(char *, dp->bufmax);
-        if (!buffer || !bufptr) return NULL;
-        size_t used = (uintptr_t)bufptr >= (uintptr_t)buffer
-            ? (size_t)((uintptr_t)bufptr - (uintptr_t)buffer) : 0;
-        size_t last_off = 0;
-        if (dp->last_req)
-            last_off = (uintptr_t)dp->last_req >= (uintptr_t)buffer
-                ? (size_t)((uintptr_t)dp->last_req - (uintptr_t)buffer) : 0;
-        ptrdiff_t xi2_off = -1;
-        if (dp->xi2_req && bufmax &&
-            (uintptr_t)dp->xi2_req >= (uintptr_t)buffer &&
-            (uintptr_t)dp->xi2_req <= (uintptr_t)bufmax)
-            xi2_off = (ptrdiff_t)((uintptr_t)dp->xi2_req - (uintptr_t)buffer);
-        if (need > MW_OUTBUF_MAX || used > MW_OUTBUF_MAX) return NULL;
-        size_t ncap = used + need + (1u << 16);
-        char *__single _Nullable nb = realloc(buffer, ncap);
-        if (!nb) return NULL;
-        dp->last_req = MW_FORGE_PTR(char *, (uintptr_t)nb + last_off);
-        dp->buffer = nb;
-        dp->bufptr = MW_FORGE_PTR(char *, (uintptr_t)nb + used);
-        dp->bufmax = MW_FORGE_PTR(char *, (uintptr_t)nb + ncap);
-        if (xi2_off >= 0) {
-            unsigned char *__single _Nullable nreq =
-                MW_FORGE_PTR(unsigned char *,
-                             (uintptr_t)nb + (size_t)xi2_off);
-            _Set(dp->xi2_req, dp->xi2_req_len, nreq, dp->xi2_req_len);
-        }
-        bufptr = MW_FORGE_PTR(char *, (uintptr_t)nb + used);
+    if (avail >= need && used <= cap) {
+        char *__bidi_indexable view = mw_xlib_chars_mut(buffer, cap);
+        return view + used;
     }
-    return bufptr;
+    mw_render_drain(d);
+    buffer = dp->buffer;
+    bufptr = dp->bufptr;
+    bufmax = dp->bufmax;
+    if (!buffer || !bufptr) return NULL;
+    used = (uintptr_t)bufptr >= (uintptr_t)buffer
+        ? (size_t)((uintptr_t)bufptr - (uintptr_t)buffer) : 0;
+    size_t last_off = 0;
+    if (dp->last_req && (uintptr_t)dp->last_req >= (uintptr_t)buffer)
+        last_off = (size_t)((uintptr_t)dp->last_req - (uintptr_t)buffer);
+    ptrdiff_t xi2_off = -1;
+    if (dp->xi2_req && bufmax &&
+        (uintptr_t)dp->xi2_req >= (uintptr_t)buffer &&
+        (uintptr_t)dp->xi2_req <= (uintptr_t)bufmax)
+        xi2_off = (ptrdiff_t)((uintptr_t)dp->xi2_req - (uintptr_t)buffer);
+    if (need > MW_OUTBUF_MAX || used > MW_OUTBUF_MAX) return NULL;
+    size_t ncap = used + need + (1u << 16);
+    char *__bidi_indexable nb = malloc(ncap);
+    if (!nb) return NULL;
+    if (used) {
+        char *__bidi_indexable old = mw_xlib_chars_mut(buffer, used);
+        memcpy(nb, old, used);
+    }
+    free(buffer);
+    dp->buffer = nb;
+    dp->bufptr = nb + used;
+    dp->bufmax = nb + ncap;
+    dp->last_req = nb + last_off;
+    if (xi2_off >= 0) {
+        unsigned char *__bidi_indexable ub = mw_xlib_bytes_mut(nb, ncap);
+        _Set(dp->xi2_req, dp->xi2_req_len, ub + (size_t)xi2_off,
+             dp->xi2_req_len);
+    }
+    return nb + used;
 }
 
 static int outbuf_append(Display *d, XDisplayImpl *dp,
                          const char *data, size_t size)
 {
-    char *__single _Nullable p =
-        MW_FORGE_PTR(char *, outbuf_grow(d, dp, size));
+    char *__bidi_indexable p = outbuf_grow(d, dp, size);
     if (!p) return 0;
-    for (size_t i = 0; i < size; i++)
-        *MW_AT(char, p, i) = *MW_AT(const char, data, i);
-    dp->bufptr = MW_FORGE_PTR(char *, (uintptr_t)p + size);
+    if (data && size > 0) {
+        const unsigned char *__bidi_indexable dv =
+            mw_xlib_text_bytes((const void *)data, size);
+        for (size_t i = 0; i < size; i++) p[i] = (char)dv[i];
+    }
+    dp->bufptr = p + size;
     return 1;
 }
 
-static char *_Nullable outbuf_begin_request(Display *d, XDisplayImpl *dp,
-                                            unsigned char type, size_t len)
+static char *__bidi_indexable _Nullable
+outbuf_begin_request(Display *d, XDisplayImpl *dp,
+                     unsigned char type, size_t len)
 {
-    char *__single _Nullable req =
-        MW_FORGE_PTR(char *, outbuf_grow(d, dp, len));
+    char *__bidi_indexable req = outbuf_grow(d, dp, len);
     if (!req) return NULL;
-    dp->bufptr = MW_FORGE_PTR(char *, (uintptr_t)req + len);
+    dp->bufptr = req + len;
     dp->last_req = req;
-    for (size_t i = 0; i < len; i++)
-        *MW_AT(char, req, i) = 0;
-    *MW_AT(char, req, 0) = (char)type;
+    for (size_t i = 0; i < len; i++) req[i] = 0;
+    req[0] = (char)type;
     unsigned int w = (unsigned int)(len >> 2);
-    *MW_AT(char, req, 2) = (char)(w & 0xff);
-    *MW_AT(char, req, 3) = (char)((w >> 8) & 0xff);
+    req[2] = (char)(w & 0xff);
+    req[3] = (char)((w >> 8) & 0xff);
     return req;
 }
 
@@ -154,7 +165,9 @@ char *_Nullable _XGetRequest(Display *d, unsigned char type, size_t len)
     len = (len + 3) & ~(size_t)3;
     if (!dp->buffer) return NULL;
 
-    char *__single req = outbuf_begin_request(d, dp, type, len);
+    char *__bidi_indexable req_buf = outbuf_begin_request(d, dp, type, len);
+    if (!req_buf) return NULL;
+    char *__single req = dp->last_req;
     if (!req) return NULL;
 
     dp->request++;
@@ -164,8 +177,9 @@ char *_Nullable _XGetRequest(Display *d, unsigned char type, size_t len)
     /* The caller fills this buffer with the request and _XReply then answers
      * it; remember it so an extension request can be synthesised (xi2.c). */
     mw_xi2_forget_request(d);
-    dp->xi2_req = (unsigned char *)req;
-    dp->xi2_req_len = (int)len;
+    unsigned char *__bidi_indexable ub =
+        mw_xlib_bytes_mut(req, len);
+    _Set(dp->xi2_req, dp->xi2_req_len, ub, (int)len);
     if (MW_TRACE_RENDER())
         fprintf(stderr, "MW: _XGetRequest type=%d len=%zu\n", type, len);
     return req;
@@ -203,13 +217,16 @@ int _XRead32(Display *d, long *data, long len)
         size_t n = (size_t)len / 4;
         if (mw_ext_read(d, (char *)data, n * 4) < 0)
             memset(data, 0, n * 4);
+        unsigned char *__bidi_indexable bv =
+            mw_xlib_bytes_mut(data, n * sizeof(long));
+        long *__bidi_indexable lv = mw_xlib_long_mut(data, n);
         for (size_t i = n; i-- > 0; ) {
             unsigned char tmp[4];
             for (size_t j = 0; j < sizeof tmp; j++)
-                tmp[j] = *MW_AT(const unsigned char, data, i * 4 + j);
+                tmp[j] = bv[i * 4 + j];
             uint32_t v;
             memcpy(&v, tmp, sizeof v);
-            *MW_AT(long, data, i) = (long)(int32_t)v;
+            lv[i] = (long)(int32_t)v;
         }
     }
     return (int)len;
@@ -298,24 +315,29 @@ typedef struct _MwAsyncLink {
 } MwAsyncLink;
 
 /* The public Display ABI stores async_handlers as an opaque void * list and
- * handlers are passed untyped, so unlinking one requires this pointer-type
- * cast boundary. */
+ * handlers are passed untyped, so recovering the list node type is the one
+ * documented libX11 ABI cast in this entry point. */
+static MwAsyncLink *async_link(const void *p)
+{
+    __unsafe { return (MwAsyncLink *)p; }
+}
 int _XDeqAsyncHandler(Display *d, void *handler)
 {
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (!dp || !handler) return 0;
-    MwAsyncLink *__single _Nullable cur =
-        MW_FORGE_PTR(MwAsyncLink *, dp->async_handlers);
+    MwAsyncLink *__single _Nullable cur = dp->async_handlers
+        ? async_link(dp->async_handlers) : NULL;
     MwAsyncLink *__single _Nullable prev = NULL;
-    MwAsyncLink *__single target = MW_FORGE_PTR(MwAsyncLink *, handler);
+    MwAsyncLink *__single target = async_link(handler);
     while (cur) {
         if (cur == target) {
             if (prev) prev->next = cur->next;
-            else dp->async_handlers = MW_FORGE_PTR(XPointer, cur->next);
+            else dp->async_handlers = cur->next
+                ? mw_wl_cb_data(cur->next) : NULL;
             return 1;
         }
         prev = cur;
-        cur = MW_FORGE_PTR(MwAsyncLink *, cur->next);
+        cur = cur->next ? async_link(cur->next) : NULL;
     }
     return 0;
 }
@@ -341,24 +363,27 @@ char *_Nullable _XGetAsyncReply(Display *d, char *replbuf, void *rep, char *buf,
 {
     (void)d; (void)discard;
     if (!replbuf) return NULL;
+    size_t extra_bytes = extra > 0 ? (size_t)extra * 4 : 0;
+    if (extra > 0 && extra_bytes / 4 != (size_t)extra) return replbuf;
+    size_t total = 32 + extra_bytes;
+    char *__bidi_indexable out = mw_xlib_chars_mut(replbuf, total);
     if (rep) {
-        for (size_t i = 0; i < 32; i++)
-            *MW_AT(char, replbuf, i) = *MW_AT(const char, rep, i);
+        const unsigned char *__bidi_indexable rv =
+            mw_xlib_text_bytes(rep, 32);
+        for (size_t i = 0; i < 32; i++) out[i] = (char)rv[i];
     } else {
-        for (size_t i = 0; i < 32; i++)
-            *MW_AT(char, replbuf, i) = 0;
+        for (size_t i = 0; i < 32; i++) out[i] = 0;
     }
     if (extra > 0) {
-        /* Only `len` bytes of buf are real (callers here pass NULL/0); never
-         * read past them, and zero what the wire would have supplied. */
-        size_t want = (size_t)extra * 4;
+        size_t want = extra_bytes;
         size_t have = (buf && len > 0) ? (size_t)len : 0;
         if (have > want) have = want;
+        const unsigned char *__bidi_indexable bv =
+            (buf && len > 0) ? mw_xlib_text_bytes(buf, (size_t)len) : NULL;
         for (size_t i = 0; i < have; i++)
-            *MW_AT(char, replbuf, 32 + i) =
-                *MW_AT(const char, buf, i);
+            out[32 + i] = bv ? (char)bv[i] : 0;
         for (size_t i = have; i < want; i++)
-            *MW_AT(char, replbuf, 32 + i) = 0;
+            out[32 + i] = 0;
     }
     return replbuf;
 }
@@ -396,18 +421,19 @@ int _XData32(Display *d, void *src, long len)
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     long nvals = len / 4;
     if (!src || nvals <= 0) return 0;
+    if ((size_t)nvals > SIZE_MAX / 4) return 0;
     size_t bytes = (size_t)nvals * 4;
-    char *__single _Nullable p = MW_FORGE_PTR(char *, outbuf_grow(d, dp, bytes));
+    char *__bidi_indexable p = outbuf_grow(d, dp, bytes);
     if (!p) return 0;
-    long *__single s = MW_FORGE_PTR(long *, src);
+    const long *__bidi_indexable s = mw_xlib_long_view(src, (size_t)nvals);
     for (long i = 0; i < nvals; i++) {
-        uint32_t v = (uint32_t)*MW_AT(const long, s, (size_t)i);
+        uint32_t v = (uint32_t)s[i];
         unsigned char tmp[4];
         memcpy(tmp, &v, sizeof tmp);
         for (size_t j = 0; j < sizeof tmp; j++)
-            *MW_AT(char, p, (size_t)i * 4 + j) = (char)tmp[j];
+            p[(size_t)i * 4 + j] = (char)tmp[j];
     }
-    dp->bufptr = MW_FORGE_PTR(char *, (uintptr_t)p + bytes);
+    dp->bufptr = p + bytes;
     return 0;
 }
 

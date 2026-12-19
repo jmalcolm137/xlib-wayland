@@ -137,6 +137,12 @@ mw_xlib_bytes_mut(void *_Unchecked p, size_t n)
     (void)n;
     __unsafe { return __unsafe_forge_bidi_indexable(unsigned char *, p, n); }
 }
+static inline char *__bidi_indexable
+mw_xlib_chars_mut(void *_Unchecked p, size_t n)
+{
+    (void)n;
+    __unsafe { return __unsafe_forge_bidi_indexable(char *, p, n); }
+}
 
 static inline char *__null_terminated _Nullable
 mw_strdup(const char *__null_terminated _Nullable s _Noescape)

@@ -12,7 +12,6 @@
  141 src/xlib/resource.c
   86 src/xlib/xim.c
    4 src/xlib/xkb.c
-  38 src/xlib/xlibint.c
    5 src/xrandr/xrandr.c
   21 tests/clip_wl.c
   31 tests/clip_x.c
