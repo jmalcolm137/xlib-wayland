@@ -742,7 +742,7 @@ static void text_input_ensure(Display *d)
     dp->text_input = zwp_text_input_manager_v3_get_text_input(dp->text_input_mgr,
                                                               dp->wl_seat);
     if (dp->text_input) {
-        MW_ADD_LISTENER(zwp_text_input_v3_add_listener, dp->text_input, &ti_listener, d);
+        zwp_text_input_v3_add_listener(dp->text_input, &ti_listener, mw_wl_cb_data_display(d));
         if (MW_TRACE()) fprintf(stderr, "MW: XIM text_input created\n");
     }
  }

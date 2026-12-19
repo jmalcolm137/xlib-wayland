@@ -80,9 +80,13 @@ static void clip_prop_copy(unsigned char *__bidi_indexable dst,
                            unsigned long n)
 {
     if (format == 32) {
-        const long *s = MW_FORGE_PTR(const long *, src);
+        if (n > SIZE_MAX / sizeof(long)) return;
+        const unsigned char *__bidi_indexable src_bytes =
+            mw_xlib_text_bytes(src, (size_t)n * sizeof(long));
         for (unsigned long i = 0; i < n && (size_t)i * 4 + 4 <= dst_len; i++) {
-            uint32_t v = (uint32_t)*MW_AT(const long, s, (size_t)i);
+            long raw = 0;
+            memcpy(&raw, &src_bytes[(size_t)i * sizeof(long)], sizeof raw);
+            uint32_t v = (uint32_t)raw;
             dst[(size_t)i * 4] = (unsigned char)v;
             dst[(size_t)i * 4 + 1] = (unsigned char)(v >> 8);
             dst[(size_t)i * 4 + 2] = (unsigned char)(v >> 16);
@@ -91,8 +95,11 @@ static void clip_prop_copy(unsigned char *__bidi_indexable dst,
     } else {
         size_t unit = format == 16 ? 2 : 1;
         if (n > dst_len / unit) n = (unsigned long)(dst_len / unit);
+        if (n > SIZE_MAX / unit) return;
+        const unsigned char *__bidi_indexable src_bytes =
+            mw_xlib_text_bytes(src, (size_t)n * unit);
         for (size_t i = 0; i < (size_t)n * unit; i++)
-            dst[i] = *MW_AT(const unsigned char, src, i);
+            dst[i] = src_bytes[i];
     }
 }
 
@@ -733,7 +740,7 @@ struct wl_data_source *_Nullable mw_clipboard_make_source(Display *d,
     if (!dp->dnd_mgr) return NULL;
     struct wl_data_source *__single src = wl_data_device_manager_create_data_source(dp->dnd_mgr);
     if (!src) return NULL;
-    MW_ADD_LISTENER(wl_data_source_add_listener, src, &source_listener, d);
+    wl_data_source_add_listener(src, &source_listener, mw_wl_cb_data_display(d));
     MwWlSource *__single s = ((MwWlSource *__single)(calloc(1, sizeof *s)));
     if (!s) { wl_data_source_destroy(src); return NULL; }
     s->data_source = src;
@@ -1053,16 +1060,13 @@ void mw_clipboard_init(Display *d)
     if (dp->dnd_mgr && dp->wl_seat && !dp->data_device) {
         dp->data_device = wl_data_device_manager_get_data_device(dp->dnd_mgr, dp->wl_seat);
         if (dp->data_device)
-            MW_ADD_LISTENER(wl_data_device_add_listener, dp->data_device,
-                              &device_listener, d);
+            wl_data_device_add_listener(dp->data_device, &device_listener, mw_wl_cb_data_display(d));
     }
     if (dp->primary_mgr && dp->wl_seat && !dp->primary_device) {
         dp->primary_device = zwp_primary_selection_device_manager_v1_get_device(
                                  dp->primary_mgr, dp->wl_seat);
         if (dp->primary_device)
-            MW_ADD_LISTENER(zwp_primary_selection_device_v1_add_listener,
-                              dp->primary_device,
-                              &primary_device_listener, d);
+            zwp_primary_selection_device_v1_add_listener(dp->primary_device, &primary_device_listener, mw_wl_cb_data_display(d));
     }
     mw_dnd_init(d);
  }
@@ -1567,13 +1571,11 @@ void mw_clipboard_owner_changed(Display *d, Atom selection, Window owner)
     if (is_prim) {
         s->primary_source = zwp_primary_selection_device_manager_v1_create_source(dp->primary_mgr);
         if (!s->primary_source) { free(s); return; }
-        MW_ADD_LISTENER(zwp_primary_selection_source_v1_add_listener,
-                          s->primary_source, &prim_source_listener, d);
+        zwp_primary_selection_source_v1_add_listener(s->primary_source, &prim_source_listener, mw_wl_cb_data_display(d));
     } else {
         s->data_source = wl_data_device_manager_create_data_source(dp->dnd_mgr);
         if (!s->data_source) { free(s); return; }
-        MW_ADD_LISTENER(wl_data_source_add_listener, s->data_source,
-                          &source_listener, d);
+        wl_data_source_add_listener(s->data_source, &source_listener, mw_wl_cb_data_display(d));
     }
     for (int i = 0; mime_priority[i]; i++) source_offer(s, mime_priority[i]);
     /* Non-text types too: source_send() converts the matching X target, and an

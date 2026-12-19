@@ -1547,6 +1547,14 @@ static inline void *mw_wl_cb_data(const void *p)
 {
     __unsafe { return __unsafe_forge_single(void *, p); }
 }
+/* Xlib's Display owns atomics and a lock, so Safe C rejects passing it through
+ * a generic const void * token.  The Wayland protocol listener registration
+ * ABI still stores it as an opaque void * callback token; keep that single
+ * pointer conversion here, paired with the mw_wl_cb_display recovery above. */
+static inline void *mw_wl_cb_data_display(Display *d)
+{
+    __unsafe { return __unsafe_forge_single(void *, d); }
+}
 
 int mw_region_rect_count(Region r);
 bool mw_region_rect_at(Region r, int index, XRectangle *out);

@@ -877,7 +877,7 @@ void mw_dnd_maybe_start(Display *d)
     struct wl_data_source *__single src =
         wl_data_device_manager_create_data_source(dp->dnd_mgr);
     if (!src) return;
-    MW_ADD_LISTENER(wl_data_source_add_listener, src, &dnd_source_listener, d);
+    wl_data_source_add_listener(src, &dnd_source_listener, mw_wl_cb_data_display(d));
 
     /* The private MIME names the initiator's selection and targets; the text
      * MIMEs let a plain Wayland application accept a text drag too. */

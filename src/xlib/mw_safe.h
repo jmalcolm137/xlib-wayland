@@ -190,7 +190,7 @@ static inline int mw_posix_spawn_motif(pid_t *pid,
  * generated function-pointer signatures; keep the registration cast boundary
  * here so call sites remain checked. */
 #define MW_ADD_LISTENER(fn, proxy, listener, data) \
-    MW_UNSAFE_VOID((void)fn((proxy), (listener), (void *)(uintptr_t)(data)))
+    ((void)fn((proxy), (listener), mw_wl_cb_data(data)))
 
 
 

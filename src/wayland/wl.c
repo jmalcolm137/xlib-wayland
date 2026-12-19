@@ -186,21 +186,18 @@ int mw_wl_connect(XDisplayImpl *dp, const char *_Nullable name)
     dp->fd = dp->wl_fd;
 
     dp->wl_registry = wl_display_get_registry(disp);
-    MW_ADD_LISTENER(wl_registry_add_listener, dp->wl_registry,
-                    &registry_listener, dp);
+    wl_registry_add_listener(dp->wl_registry, &registry_listener, mw_wl_cb_data_display(dp));
     wl_display_roundtrip(disp);
 
     if (dp->wl_output)
-        MW_ADD_LISTENER(wl_output_add_listener, dp->wl_output,
-                        &output_listener, dp);
+        wl_output_add_listener(dp->wl_output, &output_listener, mw_wl_cb_data_display(dp));
     wl_display_roundtrip(disp);
 
     if (!dp->wl_compositor || !dp->wl_shm || !dp->wm_base) {
         mw_wl_disconnect(dp);
         return -1;
     }
-    MW_ADD_LISTENER(xdg_wm_base_add_listener, dp->wm_base,
-                    &wm_base_listener, dp);
+    xdg_wm_base_add_listener(dp->wm_base, &wm_base_listener, mw_wl_cb_data_display(dp));
     mw_wakeup_start(dp);
     return 0;
  }

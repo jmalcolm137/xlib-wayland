@@ -860,7 +860,7 @@ static void seat_caps(void *data, struct wl_seat *seat, uint32_t caps)
     if ((caps & WL_SEAT_CAPABILITY_KEYBOARD) && !dp->wl_keyboard) {
         dp->wl_keyboard = wl_seat_get_keyboard(seat);
         if (dp->wl_keyboard)
-            MW_ADD_LISTENER(wl_keyboard_add_listener, dp->wl_keyboard, &mw_keyboard_listener, d);
+            wl_keyboard_add_listener(dp->wl_keyboard, &mw_keyboard_listener, mw_wl_cb_data_display(d));
     } else if (!(caps & WL_SEAT_CAPABILITY_KEYBOARD) && dp->wl_keyboard) {
         wl_keyboard_destroy(dp->wl_keyboard);
         dp->wl_keyboard = NULL;
@@ -868,7 +868,7 @@ static void seat_caps(void *data, struct wl_seat *seat, uint32_t caps)
     if ((caps & WL_SEAT_CAPABILITY_POINTER) && !dp->wl_pointer) {
         dp->wl_pointer = wl_seat_get_pointer(seat);
         if (dp->wl_pointer) {
-            MW_ADD_LISTENER(wl_pointer_add_listener, dp->wl_pointer, &pointer_listener, d);
+            wl_pointer_add_listener(dp->wl_pointer, &pointer_listener, mw_wl_cb_data_display(d));
             if (dp->global_ptr_observe)
                 mw_input_ensure_observers(d);
         }
@@ -880,7 +880,7 @@ static void seat_caps(void *data, struct wl_seat *seat, uint32_t caps)
     if ((caps & WL_SEAT_CAPABILITY_TOUCH) && !dp->wl_touch) {
         dp->wl_touch = wl_seat_get_touch(seat);
         if (dp->wl_touch)
-            MW_ADD_LISTENER(wl_touch_add_listener, dp->wl_touch, &touch_listener, d);
+            wl_touch_add_listener(dp->wl_touch, &touch_listener, mw_wl_cb_data_display(d));
     } else if (!(caps & WL_SEAT_CAPABILITY_TOUCH) && dp->wl_touch) {
         wl_touch_destroy(dp->wl_touch);
         dp->wl_touch = NULL;
@@ -898,7 +898,7 @@ static const struct wl_seat_listener seat_listener = {
 void mw_input_init(Display *d, struct wl_seat *seat)
 {
     MWD(d)->seat_caps = 0;
-    MW_ADD_LISTENER(wl_seat_add_listener, seat, &seat_listener, d);
+    wl_seat_add_listener(seat, &seat_listener, mw_wl_cb_data_display(d));
  }
 
 void mw_input_fini(Display *d)
@@ -1160,8 +1160,7 @@ void mw_input_observe_toplevel(Display *d, MwToplevel *tl)
     tl->ptr_observer = ext_input_observation_manager_v1_create_pointer_observer(
         dp->input_observation_mgr, dp->wl_pointer, tl->surface);
     if (!tl->ptr_observer) return;
-    MW_ADD_LISTENER(ext_input_position_observer_v1_add_listener,
-                       tl->ptr_observer, &obs_listener, d);
+    ext_input_position_observer_v1_add_listener(tl->ptr_observer, &obs_listener, mw_wl_cb_data_display(d));
  }
 
 void mw_input_unobserve_toplevel(Display *d, MwToplevel *tl)
