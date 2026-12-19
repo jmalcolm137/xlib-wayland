@@ -11,6 +11,11 @@ void cairo_glyph_path(cairo_t *cr,
 cairo_surface_t *cairo_image_surface_create_for_data(
     unsigned char *__sized_by_or_null((size_t)stride * height) data,
     cairo_format_t format, int width, int height, int stride);
+struct _cairo_rectangle_list {
+    cairo_status_t status;
+    cairo_rectangle_t *__counted_by(num_rectangles) rectangles;
+    int num_rectangles;
+};
 cairo_rectangle_list_t *_Nullable
 cairo_copy_clip_rectangle_list(cairo_t *cr);
 void cairo_rectangle_list_destroy(cairo_rectangle_list_t *_Nullable list);

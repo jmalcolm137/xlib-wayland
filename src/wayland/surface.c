@@ -1156,7 +1156,7 @@ static void toplevel_render_one(MwToplevel *tl)
         if (buf->frame) mw_surface_destroy(buf->frame);
         if (!buf->data) return;
         buf->frame = mw_surface_create_for_data_scaled(
-            buf->data, w, h, buf->stride, sc);
+            buf->pixels, buf->size, w, h, buf->stride, sc);
         buf->frame_w = w;
         buf->frame_h = h;
         buf->frame_scale = sc;
@@ -1388,15 +1388,18 @@ static void tl_configure(void *data, struct xdg_toplevel *t, int32_t w, int32_t 
      * the window's _NET_WM_STATE property, which is what GDK and the
      * application read. */
     bool maximized = false, fullscreen = false;
-    const uint32_t *__bidi_indexable sdata =
-        states && states->data && states->size
-            ? mw_xlib_u32_view(states->data, states->size / sizeof(uint32_t))
-            : NULL;
-    for (size_t si = 0; sdata && si + sizeof(uint32_t) <= states->size;
-         si += sizeof(uint32_t)) {
-        uint32_t s = sdata[si / sizeof(uint32_t)];
-        if (s == XDG_TOPLEVEL_STATE_MAXIMIZED)  maximized = true;
-        else if (s == XDG_TOPLEVEL_STATE_FULLSCREEN) fullscreen = true;
+    if (states && states->data && states->size) {
+        unsigned char statebuf[64];
+        size_t take = states->size;
+        if (take > sizeof statebuf) take = sizeof statebuf;
+        memcpy(statebuf, states->data, take);
+        for (size_t si = 0; si + sizeof(uint32_t) <= take;
+             si += sizeof(uint32_t)) {
+            uint32_t s = 0;
+            memcpy(&s, statebuf + si, sizeof s);
+            if (s == XDG_TOPLEVEL_STATE_MAXIMIZED)  maximized = true;
+            else if (s == XDG_TOPLEVEL_STATE_FULLSCREEN) fullscreen = true;
+        }
     }
     if (w > 0) tl->req_w = w > 32767 ? 32767 : w;
     if (h > 0) tl->req_h = h > 32767 ? 32767 : h;

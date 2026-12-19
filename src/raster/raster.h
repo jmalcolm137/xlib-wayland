@@ -35,8 +35,9 @@ MwSurface *_Nullable mw_surface_create(int w, int h);
  * (w*scale) x (h*scale) physical pixels and `stride` is the physical row pitch
  * in bytes. */
 MwSurface *_Nullable mw_surface_create_scaled(int w, int h, int scale);
-MwSurface *_Nullable mw_surface_create_for_data_scaled(void *data, int w, int h,
-                                             int stride, int scale);
+MwSurface *_Nullable mw_surface_create_for_data_scaled(
+    unsigned char *__sized_by_or_null(bytes) _Nullable data, size_t bytes,
+    int w, int h, int stride, int scale);
 
 void mw_surface_destroy(MwSurface *s);
 
@@ -134,7 +135,7 @@ void mw_canvas_copy_plane(MwCanvas *c, MwSurface *src, int sx, int sy,
 
 /* Store a clipping result (XGetImage) — copy surface pixels out. */
 void mw_surface_get(MwSurface *s, int x, int y, int w, int h,
-                    uint32_t *out, int out_stride_px);
+                    uint32_t *__bidi_indexable out, int out_stride_px);
 
 /* -------------------------------------------------------------------- fonts */
 

@@ -96,8 +96,9 @@ static cairo_surface_t *_Nullable surface_cs(MwSurface *s)
  * mapping, so every caller keeps working in application coordinates. */
 /* Allocates a Cairo image surface over raw pixel memory/scale; backend raw
  * pointer and surface-creation boundary. */
-static MwSurface *_Nullable surface_new(void *_Nullable data, int w, int h, int stride, int scale,
-                              bool owned)
+static MwSurface *_Nullable surface_new(
+    unsigned char *__sized_by_or_null(bytes) _Nullable data, size_t bytes,
+    int w, int h, int stride, int scale, bool owned)
 {
     if (w < 1) w = 1;
     if (h < 1) h = 1;
@@ -117,16 +118,21 @@ static MwSurface *_Nullable surface_new(void *_Nullable data, int w, int h, int 
         s->cs = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, pw, ph);
     } else {
         if (stride <= 0) stride = pw * 4;
-        unsigned char *__bidi_indexable _Nullable bytes = NULL;
         if (data) {
             if (ph <= 0 || stride <= 0 || (size_t)stride > SIZE_MAX / (size_t)ph) {
                 free(s);
                 return NULL;
             }
-            bytes = mw_xlib_bytes_mut(data, (size_t)stride * (size_t)ph);
+            size_t need = (size_t)stride * (size_t)ph;
+            if (bytes < need) { free(s); return NULL; }
+            _Slice(unsigned char, dv, data, 0, need);
+            (void)dv_n;
+            s->cs = cairo_image_surface_create_for_data(dv, CAIRO_FORMAT_ARGB32,
+                                                        pw, ph, stride);
+        } else {
+            s->cs = cairo_image_surface_create_for_data(NULL, CAIRO_FORMAT_ARGB32,
+                                                        pw, ph, stride);
         }
-        s->cs = cairo_image_surface_create_for_data(bytes, CAIRO_FORMAT_ARGB32,
-                                                    pw, ph, stride);
         s->data = data;
     }
     if (!s->cs) { free(s); return NULL; }
@@ -144,18 +150,19 @@ static MwSurface *_Nullable surface_new(void *_Nullable data, int w, int h, int 
 }
 MwSurface *_Nullable mw_surface_create(int w, int h)
 {
-    return surface_new(NULL, w, h, 0, 1, true);
+    return surface_new(NULL, 0, w, h, 0, 1, true);
  }
 
 MwSurface *_Nullable mw_surface_create_scaled(int w, int h, int scale)
 {
-    return surface_new(NULL, w, h, 0, scale, true);
+    return surface_new(NULL, 0, w, h, 0, scale, true);
  }
 
-MwSurface *_Nullable mw_surface_create_for_data_scaled(void *data, int w, int h,
-                                                       int stride, int scale)
+MwSurface *_Nullable mw_surface_create_for_data_scaled(
+    unsigned char *__sized_by_or_null(bytes) _Nullable data, size_t bytes,
+    int w, int h, int stride, int scale)
 {
-    return surface_new(data, w, h, stride, scale, false);
+    return surface_new(data, bytes, w, h, stride, scale, false);
  }
 
 void mw_surface_destroy(MwSurface *s)
@@ -310,17 +317,9 @@ static void copy_clip(MwCanvas *c, cairo_t *to)
         cairo_copy_clip_rectangle_list(c->cr);
     if (rl && rl->status == CAIRO_STATUS_SUCCESS) {
         int nr = rl->num_rectangles;
-        if (nr > 0 && (size_t)nr <= SIZE_MAX / sizeof(cairo_rectangle_t)) {
-            const unsigned char *__bidi_indexable raw =
-                mw_xlib_text_bytes(rl->rectangles,
-                                   (size_t)nr * sizeof(cairo_rectangle_t));
+        if (nr > 0 && rl->rectangles) {
             for (int i = 0; i < nr; i++) {
-                _Slice(const unsigned char, rp, raw,
-                       (size_t)i * sizeof(cairo_rectangle_t),
-                       sizeof(cairo_rectangle_t));
-                (void)rp_n;
-                cairo_rectangle_t r;
-                memcpy(&r, rp, sizeof r);
+                cairo_rectangle_t r = rl->rectangles[i];
                 cairo_rectangle(to, r.x, r.y, r.width, r.height);
             }
         }
@@ -1220,7 +1219,7 @@ void mw_canvas_copy_plane(MwCanvas *c, MwSurface *src, int sx, int sy,
 
 /* Copies raw surface pixels into the caller output array. */
 void mw_surface_get(MwSurface *s, int x, int y, int w, int h,
-                    uint32_t *out, int out_stride_px)
+                    uint32_t *__bidi_indexable out, int out_stride_px)
 {
     if (!s || !out || w <= 0 || h <= 0 || out_stride_px <= 0) return;
     cairo_surface_flush(s->cs);
@@ -1231,8 +1230,7 @@ void mw_surface_get(MwSurface *s, int x, int y, int w, int h,
     size_t out_rows = (size_t)h;
     size_t out_stride = (size_t)out_stride_px;
     if (out_rows > SIZE_MAX / out_stride) return;
-    uint32_t *__bidi_indexable outv =
-        mw_xlib_u32_mut(out, out_rows * out_stride);
+
     /* x,y,w,h are logical (the caller works in drawable coordinates).  On a
      * device-scaled surface each logical pixel covers a sc x sc physical block;
      * return its top-left physical pixel. */
@@ -1242,7 +1240,7 @@ void mw_surface_get(MwSurface *s, int x, int y, int w, int h,
             uint32_t px = 0;
             if (sp && sx >= 0 && sy >= 0 && sx < pw && sy < ph)
                 px = sp[(size_t)sy * sstride + (size_t)sx];
-            outv[(size_t)j * out_stride + (size_t)i] = px;
+            out[(size_t)j * out_stride + (size_t)i] = px;
         }
     }
  }
