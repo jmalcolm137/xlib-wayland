@@ -21,18 +21,19 @@ static size_t hash_id(XID id, size_t cap)
     return (size_t)((id * 2654435761u) & (cap - 1));
  }
 
-/* Typed view of the display's raw unchecked registry table entries. */
-static MwEntry *__single _Nullable table_slot(MwEntry *_Nullable tbl, size_t i)
+/* Checked view of the display's registry table entries. */
+static MwEntry *__single _Nullable table_slot(MwEntry *__bidi_indexable _Nullable tbl,
+                                              size_t i)
 {
     if (!tbl) return NULL;
-    return MW_AT(MwEntry, tbl, i);
+    return &tbl[i];
 }
 
 static void table_grow(Display *d)
 {
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     size_t ncap = dp->table_cap ? dp->table_cap * 2 : 256;
-    MwEntry *__single nt = ((MwEntry *__single)(calloc(ncap, sizeof *nt)));
+    MwEntry *__bidi_indexable nt = calloc(ncap, sizeof *nt);
     if (!nt) return;
     for (size_t i = 0; i < dp->table_cap; i++) {
         MwEntry *__single e = table_slot(dp->table, i);
@@ -236,7 +237,7 @@ Display *_Nullable XOpenDisplay(_Xconst char *__null_terminated _Nullable displa
             if (strcmp(ename, resolved) == 0) {
                 e->refcnt++;
                 pthread_mutex_unlock(&display_list_lock);
-                return MW_FORGE_PTR(Display *, e);
+                return (Display *)e;
             }
         }
     }
@@ -244,7 +245,7 @@ Display *_Nullable XOpenDisplay(_Xconst char *__null_terminated _Nullable displa
 
     XDisplayImpl *__single dp = calloc(1, sizeof *dp);
     if (!dp) return NULL;
-    Display *__single d = MW_FORGE_PTR(Display *, dp);
+    Display *__single d = dp;
 
     /* -1, not 0: the wake thread must not poll stdin before the session socket
      * is set up. */
@@ -264,7 +265,7 @@ Display *_Nullable XOpenDisplay(_Xconst char *__null_terminated _Nullable displa
      * directly into it through the Xlibint.h macros, so it must be real
      * memory. */
     {
-        char *__single ob = calloc(1, 1u << 20);
+        char *__bidi_indexable ob = calloc(1, 1u << 20);
         if (!ob) {
             free(dp->vendor);
             free(dp);
@@ -273,7 +274,7 @@ Display *_Nullable XOpenDisplay(_Xconst char *__null_terminated _Nullable displa
         dp->last_req = ob;
         dp->buffer = ob;
         dp->bufptr = ob;
-        dp->bufmax = MW_FORGE_PTR(char *, (uintptr_t)ob + (1u << 20));
+        dp->bufmax = ob + (1u << 20);
     }
     {
         pthread_mutexattr_t ma;
@@ -319,7 +320,7 @@ Display *_Nullable XOpenDisplay(_Xconst char *__null_terminated _Nullable displa
         free(dp);
         return NULL;
     }
-    Screen *scr = MW_FORGE_PTR(Screen *, dp->screens);
+    Screen *scr = &dp->screens[0];
     dp->screen = scr;
 
     int sw = dp->output_w > 0 ? dp->output_w : MW_DEFAULT_W;
@@ -389,7 +390,7 @@ Display *_Nullable XOpenDisplay(_Xconst char *__null_terminated _Nullable displa
         mw_wl_disconnect(dp);
         if (dp->atom_names) {
             for (int i = 0; i < dp->natoms; i++)
-                free(*MW_AT(char *, dp->atom_names, (size_t)i));
+                free(dp->atom_names[i]);
             free(dp->atom_names);
         }
         if (dp->display_lock_inited) pthread_mutex_destroy(&dp->display_lock);
@@ -498,15 +499,18 @@ int XCloseDisplay(Display *d)
     mw_render_fini(d);
 
     /* Tear down remaining windows (top-levels first, then children). */
-    for (size_t i = 0; i < dp->table_cap; i++) {
-        MwEntry *entry = MW_AT(MwEntry, dp->table, i);
-        if (entry->id && entry->kind == MW_OBJ_WINDOW) {
-            MwWindow *__single w = MW_FORGE_PTR(MwWindow *, entry->obj);
-            if (w && w->tl) { mw_toplevel_destroy(w->tl); w->tl = NULL; }
+    MwEntry *__bidi_indexable table = dp->table;
+    if (table)
+        for (size_t i = 0; i < dp->table_cap; i++) {
+            MwEntry *entry = &table[i];
+            if (entry->id && entry->kind == MW_OBJ_WINDOW) {
+                MwWindow *__single w = MW_FORGE_PTR(MwWindow *, entry->obj);
+                if (w && w->tl) { mw_toplevel_destroy(w->tl); w->tl = NULL; }
+            }
         }
-    }
+    if (table)
     for (size_t i = 0; i < dp->table_cap; i++) {
-        MwEntry *entry = MW_AT(MwEntry, dp->table, i);
+        MwEntry *entry = &table[i];
         if (!entry->id) continue;
         switch (entry->kind) {
         case MW_OBJ_WINDOW: {
@@ -554,12 +558,13 @@ int XCloseDisplay(Display *d)
     }
     /* Every object is freed: empty the table so a lookup by the fini hooks
      * below finds nothing instead of a dangling pointer. */
-    for (size_t i = 0; i < dp->table_cap; i++) {
-        MwEntry *entry = MW_AT(MwEntry, dp->table, i);
-        entry->id = 0;
-        entry->kind = MW_OBJ_FREE;
-        entry->obj = NULL;
-    }
+    if (table)
+        for (size_t i = 0; i < dp->table_cap; i++) {
+            MwEntry *entry = &table[i];
+            entry->id = 0;
+            entry->kind = MW_OBJ_FREE;
+            entry->obj = NULL;
+        }
     dp->table_used = 0;
 
     /* Stop the broker before stopping the wake thread: broker_thread writes
@@ -586,20 +591,20 @@ int XCloseDisplay(Display *d)
 
     if (dp->atom_names) {
         for (int i = 0; i < dp->natoms; i++)
-            free(*MW_AT(char *, dp->atom_names, (size_t)i));
+            free(dp->atom_names[i]);
         free(dp->atom_names);
     }
     if (dp->defaults_db) XrmDestroyDatabase(dp->defaults_db);
     free(dp->cookie_unclaimed);
     /* Cookie data still queued was never handed out. */
-    for (int i = 0; i < dp->qcount; i++) {
-        XEvent *e = MW_AT(XEvent, dp->queue,
-                          (size_t)((dp->qhead + i) % dp->qcap));
-        if (e->type == GenericEvent) {
-            XGenericEventCookie *c = mw_event_cookie(e);
-            free(c->data);
+    if (dp->queue && dp->qcap > 0)
+        for (int i = 0; i < dp->qcount; i++) {
+            XEvent *e = &dp->queue[(size_t)((dp->qhead + i) % dp->qcap)];
+            if (e->type == GenericEvent) {
+                XGenericEventCookie *c = mw_event_cookie(e);
+                free(c->data);
+            }
         }
-    }
     free(dp->errq);
     free(dp->render_reply_data);
     free(dp->xi2_data);

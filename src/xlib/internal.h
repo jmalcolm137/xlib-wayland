@@ -683,7 +683,7 @@ typedef struct _XDisplay {
     int                         render_draining;   /* re-entrancy guard */
 
     /* registry */
-    MwEntry                    *_Unchecked _Nullable table;
+    MwEntry                    *__bidi_indexable _Nullable table;
     size_t                      table_cap;    /* power of two */
     size_t                      table_used;
     XID                         next_id;

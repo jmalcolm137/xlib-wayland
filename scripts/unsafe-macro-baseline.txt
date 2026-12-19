@@ -9,7 +9,7 @@
   19 src/xlib/cde.c
    1 src/xlib/context.c
    1 src/xlib/cursor.c
-  24 src/xlib/display.c
+  13 src/xlib/display.c
   31 src/xlib/dnd.c
    1 src/xlib/fdio.c
    6 src/xlib/font.c
