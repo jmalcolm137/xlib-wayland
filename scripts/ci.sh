@@ -109,7 +109,7 @@ tsan)
 lint)
     say "check rgb_table.h generator drift"
     diff -u src/xlib/rgb_table.h <(python3 scripts/gen-rgb-table.py data/rgb.txt)
-    say "Safe C escape-hatch ratchet"
+    say "Safe C escape-hatch and macro-use ratchet"
     scripts/check-unsafe.sh
     if command -v shellcheck >/dev/null 2>&1; then
         say "shellcheck"
