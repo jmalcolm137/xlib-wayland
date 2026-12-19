@@ -36,15 +36,24 @@ struct MwSurface {
 
 /* Raw static-buffer accessor used by checked raster paths after explicit
  * index/bounds checks. */
-#define AT_PTR(type, base, i) MW_AT(type, base, i)
-#define FORGE_PTR(type, p) MW_FORGE_PTR(type *, p)
-static uint32_t *image_px(cairo_surface_t *cs)
+static uint32_t *__bidi_indexable _Nullable image_px(cairo_surface_t *cs)
 {
-    return FORGE_PTR(uint32_t, cairo_image_surface_get_data(cs));
+    unsigned char *data = cairo_image_surface_get_data(cs);
+    int stride = cairo_image_surface_get_stride(cs);
+    int h = cairo_image_surface_get_height(cs);
+    if (!data || stride <= 0 || (stride % 4) != 0 || h <= 0) return NULL;
+    size_t row_px = (size_t)stride / 4;
+    if ((size_t)h > SIZE_MAX / row_px) return NULL;
+    return mw_xlib_u32_mut(data, row_px * (size_t)h);
 }
-static unsigned char *image_bytes(cairo_surface_t *cs)
+static unsigned char *__bidi_indexable _Nullable image_bytes(cairo_surface_t *cs)
 {
-    return cairo_image_surface_get_data(cs);
+    unsigned char *data = cairo_image_surface_get_data(cs);
+    int stride = cairo_image_surface_get_stride(cs);
+    int h = cairo_image_surface_get_height(cs);
+    if (!data || stride <= 0 || h <= 0) return NULL;
+    if ((size_t)stride > SIZE_MAX / (size_t)h) return NULL;
+    return mw_xlib_bytes_mut(data, (size_t)stride * (size_t)h);
 }
 /* Legacy cairo glyph-array and FreeType metric calls have unsized C ABI
  * pointers; keep those calls at documented audited boundaries. */
@@ -68,11 +77,19 @@ static int ft_load_glyph(FT_Face face, FT_UInt gi, int flags)
 }
 static MwFont *font_mut(const MwFont *f)
 {
-    return FORGE_PTR(MwFont, f);
+    /* Raster font metrics take const handles but memoize advances in the
+     * font's mutable cache; recover the writable handle for that cache. */
+    __unsafe { return __unsafe_forge_single(MwFont *, (void *)f); }
 }
-static uint32_t *_Nullable surface_px(MwSurface *s)
+static uint32_t *__bidi_indexable _Nullable surface_px(MwSurface *s)
 {
-    return s && s->data ? FORGE_PTR(uint32_t, s->data) : NULL;
+    if (!s || !s->data || s->stride <= 0 || (s->stride % 4) != 0 ||
+        s->h <= 0 || s->scale <= 0)
+        return NULL;
+    size_t row_px = (size_t)s->stride / 4;
+    size_t rows = (size_t)s->h * (size_t)s->scale;
+    if (rows > SIZE_MAX / row_px) return NULL;
+    return mw_xlib_u32_mut(s->data, row_px * rows);
 }
 static cairo_surface_t *_Nullable surface_cs(MwSurface *s)
 {
@@ -106,8 +123,14 @@ static MwSurface *_Nullable surface_new(void *_Nullable data, int w, int h, int 
         s->cs = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, pw, ph);
     } else {
         if (stride <= 0) stride = pw * 4;
-        unsigned char *__single _Nullable bytes =
-            data ? MW_FORGE_PTR(unsigned char *, data) : NULL;
+        unsigned char *__bidi_indexable _Nullable bytes = NULL;
+        if (data) {
+            if (ph <= 0 || stride <= 0 || (size_t)stride > SIZE_MAX / (size_t)ph) {
+                free(s);
+                return NULL;
+            }
+            bytes = mw_xlib_bytes_mut(data, (size_t)stride * (size_t)ph);
+        }
         s->cs = cairo_image_surface_create_for_data(bytes, CAIRO_FORMAT_ARGB32,
                                                     pw, ph, stride);
         s->data = data;
@@ -174,11 +197,11 @@ void mw_surface_clear(MwSurface *s, uint32_t argb)
         uint32_t b = (( argb        & 0xffu) * a + 127u) / 255u;
         px = (a << 24) | (r << 16) | (g << 8) | b;
     }
-    uint32_t *_Nullable dst = surface_px(s);
+    uint32_t *__bidi_indexable _Nullable dst = surface_px(s);
     if (!dst) return;
     for (int y = 0; y < ph; y++)
         for (int x = 0; x < pw; x++)
-            *AT_PTR(uint32_t, dst, (size_t)y * (size_t)stride_px + (size_t)x) = px;
+            dst[(size_t)y * (size_t)stride_px + (size_t)x] = px;
     cairo_surface_mark_dirty(s->cs);
  }
 
@@ -206,7 +229,7 @@ void *_Nullable mw_surface_native(MwSurface *s)
 
 struct MwCanvas {
     cairo_t   *_Unchecked _Nullable cr;
-    MwSurface *_Unchecked _Nullable surface;
+    MwSurface *__single _Nullable surface;
     int        clip_x_origin, clip_y_origin;
     int        gx;
     int        lw;              /* line width */
@@ -292,10 +315,20 @@ static void copy_clip(MwCanvas *c, cairo_t *to)
     cairo_rectangle_list_t *__single _Nullable rl =
         cairo_copy_clip_rectangle_list(c->cr);
     if (rl && rl->status == CAIRO_STATUS_SUCCESS) {
-        for (int i = 0; i < rl->num_rectangles; i++) {
-            const cairo_rectangle_t *r =
-                MW_AT(const cairo_rectangle_t, rl->rectangles, (size_t)i);
-            cairo_rectangle(to, r->x, r->y, r->width, r->height);
+        int nr = rl->num_rectangles;
+        if (nr > 0 && (size_t)nr <= SIZE_MAX / sizeof(cairo_rectangle_t)) {
+            const unsigned char *__bidi_indexable raw =
+                mw_xlib_text_bytes(rl->rectangles,
+                                   (size_t)nr * sizeof(cairo_rectangle_t));
+            for (int i = 0; i < nr; i++) {
+                _Slice(const unsigned char, rp, raw,
+                       (size_t)i * sizeof(cairo_rectangle_t),
+                       sizeof(cairo_rectangle_t));
+                (void)rp_n;
+                cairo_rectangle_t r;
+                memcpy(&r, rp, sizeof r);
+                cairo_rectangle(to, r.x, r.y, r.width, r.height);
+            }
         }
     } else {
         double x1, y1, x2, y2;
@@ -312,9 +345,9 @@ static void copy_clip(MwCanvas *c, cairo_t *to)
  * megabytes) for a one-pixel line. */
 #define ROP_BAND_ROWS 64
 
-typedef struct { uint32_t *_Nullable px; int stride; uint32_t src; } RopSolid;
+typedef struct { uint32_t *__bidi_indexable _Nullable px; int stride; uint32_t src; } RopSolid;
 typedef struct {
-    uint32_t *_Nullable px; int stride;
+    uint32_t *__bidi_indexable _Nullable px; int stride;
     MwSurface *_Nullable pat; int x_origin, y_origin, fill_style;
     uint32_t fg, bg;
 } RopPattern;
@@ -325,7 +358,7 @@ typedef struct RopBandCtx {
 
 /* Called for each band with its A8 coverage: rows [y0,y1), columns [x0,x1)
  * in physical pixels; the mask's row 0 is y0. */
-typedef void (*rop_band_fn)(MwCanvas *c, RopBandCtx *ctx, const unsigned char *md,
+typedef void (*rop_band_fn)(MwCanvas *c, RopBandCtx *ctx, const unsigned char *__bidi_indexable md,
                             int ms, int x0, int y0, int x1, int y1);
 
 /* Rasterise the current path (filled or stroked) with the canvas's clip and
@@ -336,7 +369,7 @@ typedef void (*rop_band_fn)(MwCanvas *c, RopBandCtx *ctx, const unsigned char *m
 static void path_coverage_bands(MwCanvas *c, bool stroke, rop_band_fn fn, RopBandCtx *ctx)
 {
     if (!c) return;
-    MwSurface *__single surf = MW_FORGE_PTR(MwSurface *, c->surface);
+    MwSurface *__single surf = c->surface;
     if (!surf) return;
     double x1, y1, x2, y2;
     int px0, py0, px1, py1;
@@ -390,8 +423,10 @@ static void path_coverage_bands(MwCanvas *c, bool stroke, rop_band_fn fn, RopBan
         }
         cairo_destroy(mc);
         cairo_surface_flush(m);
-        fn(c, ctx, cairo_image_surface_get_data(m), cairo_image_surface_get_stride(m),
-           px0, by, px1, by + bh);
+        const unsigned char *__bidi_indexable md = image_bytes(m);
+        if (md)
+            fn(c, ctx, md, cairo_image_surface_get_stride(m),
+               px0, by, px1, by + bh);
     }
 out:
     cairo_surface_destroy(m);
@@ -402,9 +437,9 @@ out:
 /* The destination pixels, ready to be changed in place (NULL if there are
  * none to change). */
 /* Returns the raw Cairo image-surface pixel pointer and stride. */
-static uint32_t *_Nullable rop_target(MwCanvas *c, int *stride)
+static uint32_t *__bidi_indexable _Nullable rop_target(MwCanvas *c, int *stride)
 {
-    MwSurface *__single s = ((MwSurface *__single)(c->surface));
+    MwSurface *__single s = c->surface;
     if (!s) return NULL;
     cairo_surface_t *_Nullable cs = surface_cs(s);
     if (!cs) return NULL;
@@ -415,17 +450,17 @@ static uint32_t *_Nullable rop_target(MwCanvas *c, int *stride)
  }
 
 /* Applies the raster op over a raw mask/pixel stride band. */
-static void rop_solid_band(MwCanvas *c, RopBandCtx *ctx, const unsigned char *md,
+static void rop_solid_band(MwCanvas *c, RopBandCtx *ctx, const unsigned char *__bidi_indexable md,
                            int ms, int x0, int y0, int x1, int y1)
 {
     RopSolid *_Nullable r = ctx->solid;
     if (!r || !r->px) return;
-    uint32_t *__single px = ((uint32_t *__single)(r->px));
+    uint32_t *__bidi_indexable px = r->px;
     for (int y = y0; y < y1; y++)
         for (int x = x0; x < x1; x++) {
-            if (*AT_PTR(const unsigned char, md, (size_t)(y - y0) * ms + (x - x0)) < 0x80) continue;
-            uint32_t *p = AT_PTR(uint32_t, px, (size_t)y * r->stride + x);
-            *p = rop_apply_px(c, r->src, *p);
+            if (md[(size_t)(y - y0) * ms + (x - x0)] < 0x80) continue;
+            size_t idx = (size_t)y * r->stride + x;
+            px[idx] = rop_apply_px(c, r->src, px[idx]);
         }
  }
 
@@ -551,16 +586,20 @@ void mw_set_line(MwCanvas *c, int width, int line_style, int cap, int join,
         && dashes && ndash > 0) {
         int n = ndash;
         double stack_d[16];
-        double *__single _Nullable d = NULL;
-        if (n <= 16)
-            d = MW_AT(double, stack_d, 0);
-        else
+        double *__bidi_indexable _Nullable d = NULL;
+        if (n <= 16) {
+            _Slice(double, sv, stack_d, 0,
+                   sizeof stack_d / sizeof stack_d[0]);
+            (void)sv_n;
+            d = sv;
+        } else {
             d = calloc((size_t)n, sizeof(double));
+        }
         if (d) {
             double total = 0, off = dash_offset;
             for (int i = 0; i < n; i++) {
-                double v = (double)(unsigned char)*MW_AT(const char, dashes, (size_t)i);
-                *MW_AT(double, d, (size_t)i) = v;
+                double v = (double)(unsigned char)dashes[i];
+                d[i] = v;
                 total += v;
             }
             /* A thin line's path starts half a pixel before its first point
@@ -644,7 +683,7 @@ void mw_clip_mask(MwCanvas *c, MwSurface *mask, int x_org, int y_org)
 {
     if (!c || !mask) return;
     int mw = mw_surface_width(mask), mh = mw_surface_height(mask);
-    uint32_t *_Nullable px = surface_px(mask);
+    uint32_t *__bidi_indexable _Nullable px = surface_px(mask);
     int stride = mw_surface_stride(mask) / 4;
     if (!px || mw <= 0 || mh <= 0 || stride <= 0) return;
     cairo_surface_t *_Nullable cs = surface_cs(mask);
@@ -660,9 +699,9 @@ void mw_clip_mask(MwCanvas *c, MwSurface *mask, int x_org, int y_org)
     for (int y = 0; y < mh; y++) {
         int x = 0;
         while (x < mw) {
-            if (*AT_PTR(uint32_t, px, (size_t)y * stride + (size_t)x) & 1u) {
+            if (px[(size_t)y * stride + (size_t)x] & 1u) {
                 int x0 = x;
-                while (x < mw && (*AT_PTR(uint32_t, px, (size_t)y * stride + (size_t)x) & 1u)) x++;
+                while (x < mw && (px[(size_t)y * stride + (size_t)x] & 1u)) x++;
                 cairo_rectangle(c->cr, x_org + x0, y_org + y, x - x0, 1);
             } else {
                 x++;
@@ -691,33 +730,34 @@ void mw_stroke_path(MwCanvas *c)
 
 /* Applies tiled/stippled raster ops over raw mask, tile and target pixel
  * buffers. */
-static void rop_pattern_band(MwCanvas *c, RopBandCtx *ctx, const unsigned char *md,
+static void rop_pattern_band(MwCanvas *c, RopBandCtx *ctx, const unsigned char *__bidi_indexable md,
                              int ms, int x0, int y0, int x1, int y1)
 {
     RopPattern *_Nullable r = ctx->pattern;
     if (!r || !r->pat || !r->px) return;
-    MwSurface *__single pat = ((MwSurface *__single)(r->pat));
+    MwSurface *__single pat = r->pat;
     cairo_surface_t *_Nullable pcs = surface_cs(pat);
     if (!pcs) return;
-    MwSurface *__single csurf = ((MwSurface *__single)(c->surface));
+    MwSurface *__single csurf = c->surface;
     if (!csurf) return;
-    uint32_t *__single px = ((uint32_t *__single)(r->px));
+    uint32_t *__bidi_indexable px = r->px;
+    uint32_t *__bidi_indexable sp = image_px(pcs);
+    if (!px || !sp) return;
     int pw = pat->w, ph = pat->h, psc = pat->scale, sc = csurf->scale;
-    uint32_t *__single sp = image_px(pcs);
     int ss = cairo_image_surface_get_stride(pcs) / 4;
     for (int y = y0; y < y1; y++) {
         int py = ((y / sc - r->y_origin) % ph + ph) % ph;
         for (int x = x0; x < x1; x++) {
-            if (*AT_PTR(const unsigned char, md, (size_t)(y - y0) * ms + (x - x0)) < 0x80) continue;
+            if (md[(size_t)(y - y0) * ms + (x - x0)] < 0x80) continue;
             int qx = ((x / sc - r->x_origin) % pw + pw) % pw;
-            uint32_t v = *AT_PTR(uint32_t, sp, (size_t)(py * psc) * ss + (size_t)(qx * psc));
+            uint32_t v = sp[(size_t)(py * psc) * ss + (size_t)(qx * psc)];
             uint32_t src;
             if (r->fill_style == FillTiled) src = v;
             else if (v & 1u)                src = r->fg;
             else if (r->fill_style == FillOpaqueStippled) src = r->bg;
             else continue;
-            uint32_t *p = AT_PTR(uint32_t, px, (size_t)y * r->stride + x);
-            *p = rop_apply_px(c, src & 0xffffff, *p);
+            size_t idx = (size_t)y * r->stride + x;
+            px[idx] = rop_apply_px(c, src & 0xffffff, px[idx]);
         }
     }
  }
@@ -754,13 +794,13 @@ void mw_fill_pattern(MwCanvas *c, MwSurface *pat, int x_origin, int y_origin,
         ctx.pattern = &r;
         ctx.solid = NULL;
         path_coverage_bands(c, false, rop_pattern_band, &ctx);
-        MwSurface *__single surf = ((MwSurface *__single)(c->surface));
+        MwSurface *__single surf = c->surface;
         cairo_surface_t *_Nullable dcs = surface_cs(surf);
         if (dcs) cairo_surface_mark_dirty(dcs);
         return;
     }
     cairo_surface_t *__single tmp = ((cairo_surface_t *__single)(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, pw, ph)));
-    uint32_t *_Nullable td = image_px(tmp);
+    uint32_t *__bidi_indexable td = image_px(tmp);
     if (cairo_surface_status(tmp) != CAIRO_STATUS_SUCCESS || !td) {
         cairo_surface_destroy(tmp);
         cairo_new_path(c->cr);
@@ -768,11 +808,15 @@ void mw_fill_pattern(MwCanvas *c, MwSurface *pat, int x_origin, int y_origin,
     }
     int ts = cairo_image_surface_get_stride(tmp) / 4;
     cairo_surface_flush(pcs);
-    uint32_t *__single sp = image_px(pcs);
+    uint32_t *__bidi_indexable sp = image_px(pcs);
+    if (!sp) {
+        cairo_surface_destroy(tmp);
+        return;
+    }
     int ss = cairo_image_surface_get_stride(pcs) / 4;
     for (int y = 0; y < ph; y++)
         for (int x = 0; x < pw; x++) {
-            uint32_t v = *AT_PTR(uint32_t, sp, (size_t)(y * psc) * ss + (size_t)(x * psc));
+            uint32_t v = sp[(size_t)(y * psc) * ss + (size_t)(x * psc)];
             uint32_t out;
             if (fill_style == FillTiled)
                 out = 0xff000000u | (v & 0xffffff);
@@ -781,7 +825,7 @@ void mw_fill_pattern(MwCanvas *c, MwSurface *pat, int x_origin, int y_origin,
             else
                 out = fill_style == FillOpaqueStippled
                       ? 0xff000000u | (bg & 0xffffff) : 0;
-            *AT_PTR(uint32_t, td, (size_t)y * ts + x) = out;
+            td[(size_t)y * ts + x] = out;
         }
     cairo_surface_mark_dirty(tmp);
     cairo_pattern_t *__single p = ((cairo_pattern_t *__single)(cairo_pattern_create_for_surface(tmp)));
@@ -867,40 +911,40 @@ void mw_arc(MwCanvas *c, double x, double y, double w, double h,
  * polyline has no ends: it is closed, so the shared point is drawn once.
  * `xy` holds n absolute points, already snapped. */
 /* Computes a thin-line direction from raw absolute point coordinates. */
-static void thin_dir(double *xy, int from, int to, int step, double *ux, double *uy)
+static void thin_dir(const double *__bidi_indexable xy, int from, int to, int step, double *ux, double *uy)
 {
     *ux = 1; *uy = 0;                        /* a single point: any direction */
     for (int k = from + step; k != to + step; k += step) {
-        double dx = *AT_PTR(double, xy, 2 * from) - *AT_PTR(double, xy, 2 * k);
-        double dy = *AT_PTR(double, xy, 2 * from + 1) - *AT_PTR(double, xy, 2 * k + 1);
+        double dx = xy[2 * from] - xy[2 * k];
+        double dy = xy[2 * from + 1] - xy[2 * k + 1];
         double len = hypot(dx, dy);
         if (len > 0) { *ux = dx / len; *uy = dy / len; return; }
     }
  }
 
 /* Emits a thin-line subpath from raw point coordinates. */
-static void thin_subpath(MwCanvas *c, double *xy, int n)
+static void thin_subpath(MwCanvas *c, const double *__bidi_indexable xy, int n)
 {
     if (n <= 0) return;
-    if (n == 1) { cairo_move_to(c->cr, *AT_PTR(double, xy, 0), *AT_PTR(double, xy, 1)); return; }
-    if (n > 2 && *AT_PTR(double, xy, 0) == *AT_PTR(double, xy, 2 * (n - 1)) && *AT_PTR(double, xy, 1) == *AT_PTR(double, xy, 2 * (n - 1) + 1)) {
-        cairo_move_to(c->cr, *AT_PTR(double, xy, 0), *AT_PTR(double, xy, 1));
-        for (int i = 1; i < n - 1; i++) cairo_line_to(c->cr, *AT_PTR(double, xy, 2 * i), *AT_PTR(double, xy, 2 * i + 1));
+    if (n == 1) { cairo_move_to(c->cr, xy[0], xy[1]); return; }
+    if (n > 2 && xy[0] == xy[2 * (n - 1)] && xy[1] == xy[2 * (n - 1) + 1]) {
+        cairo_move_to(c->cr, xy[0], xy[1]);
+        for (int i = 1; i < n - 1; i++) cairo_line_to(c->cr, xy[2 * i], xy[2 * i + 1]);
         cairo_close_path(c->cr);
         return;
     }
     double ux, uy;
     thin_dir(xy, 0, n - 1, 1, &ux, &uy);          /* pointing back from p0 */
-    cairo_move_to(c->cr, *AT_PTR(double, xy, 0) + 0.5 * ux, *AT_PTR(double, xy, 1) + 0.5 * uy);
-    for (int i = 1; i < n - 1; i++) cairo_line_to(c->cr, *AT_PTR(double, xy, 2 * i), *AT_PTR(double, xy, 2 * i + 1));
+    cairo_move_to(c->cr, xy[0] + 0.5 * ux, xy[1] + 0.5 * uy);
+    for (int i = 1; i < n - 1; i++) cairo_line_to(c->cr, xy[2 * i], xy[2 * i + 1]);
     double vx, vy;
     thin_dir(xy, n - 1, 0, -1, &vx, &vy);         /* pointing on past p(n-1) */
     double ext = c->not_last ? -0.5 : 0.5;
     if (vx == 1 && vy == 0 && ux == 1 && uy == 0 &&
-        *AT_PTR(double, xy, 0) == *AT_PTR(double, xy, 2 * (n - 1)) && *AT_PTR(double, xy, 1) == *AT_PTR(double, xy, 2 * (n - 1) + 1)) {
+        xy[0] == xy[2 * (n - 1)] && xy[1] == xy[2 * (n - 1) + 1]) {
         vx = -1;                                   /* a point: span its pixel */
     }
-    cairo_line_to(c->cr, *AT_PTR(double, xy, 2 * (n - 1)) + ext * vx, *AT_PTR(double, xy, 2 * (n - 1) + 1) + ext * vy);
+    cairo_line_to(c->cr, xy[2 * (n - 1)] + ext * vx, xy[2 * (n - 1) + 1] + ext * vy);
  }
 
 /* Emits polygon/polyline paths from a raw XPoint array. */
@@ -909,8 +953,17 @@ void mw_polygon(MwCanvas *c, const XPoint *__counted_by_or_null(n) pts, int n, i
     if (!pts || n <= 0) return;
     if (c->thin && !filled) {
         double stack_xy[128];
-        double *__single xy = stack_xy;
-        if (n > 64) xy = ((double *__single)(malloc(sizeof *xy * 2 * (size_t)n)));
+        bool heap_xy = n > 64;
+        double *__bidi_indexable xy = NULL;
+        if (heap_xy) {
+            if ((size_t)n > SIZE_MAX / (2 * sizeof(double))) return;
+            xy = malloc(sizeof *xy * 2 * (size_t)n);
+        } else {
+            _Slice(double, sv, stack_xy, 0,
+                   sizeof stack_xy / sizeof stack_xy[0]);
+            (void)sv_n;
+            xy = sv;
+        }
         if (!xy) return;
         double x = pts[0].x, y = pts[0].y;
         for (int i = 0; i < n; i++) {
@@ -918,11 +971,11 @@ void mw_polygon(MwCanvas *c, const XPoint *__counted_by_or_null(n) pts, int n, i
                 if (relative) { x += pts[i].x; y += pts[i].y; }
                 else          { x = pts[i].x;  y = pts[i].y; }
             }
-            *AT_PTR(double, xy, 2 * i) = x + c->snap;
-            *AT_PTR(double, xy, 2 * i + 1) = y + c->snap;
+            xy[2 * i] = x + c->snap;
+            xy[2 * i + 1] = y + c->snap;
         }
         thin_subpath(c, xy, n);
-        if (xy != stack_xy) free(xy);
+        if (heap_xy) free(xy);
         return;
     }
     double x = pts[0].x + c->snap, y = pts[0].y + c->snap;
@@ -981,14 +1034,17 @@ static void copy_rop(MwCanvas *dst, MwSurface *src, int sx, int sy,
     /* Snapshot source in full only on self-copy (overlapping regions);
      * otherwise band in 64-row chunks so peak memory stays O(bw * 64). */
     int band = (src == ds) ? bh : (bh < 64 ? bh : 64);
-    uint32_t *__single snap = ((uint32_t *__single)(malloc((size_t)bw * (size_t)band * 4)));
+    if (bw <= 0 || band <= 0) return;
+    size_t snap_n = (size_t)bw * (size_t)band;
+    if (snap_n > SIZE_MAX / sizeof(uint32_t)) return;
+    uint32_t *__bidi_indexable snap = malloc(snap_n * sizeof *snap);
     if (!snap) return;
     cairo_surface_flush(scs);
     cairo_surface_flush(dcs);
-    uint32_t *_Nullable sp = image_px(scs);
+    uint32_t *__bidi_indexable _Nullable sp = image_px(scs);
     int sstr = cairo_image_surface_get_stride(scs) / 4;
     int spw = src->w * ssc, sph = src->h * ssc;
-    uint32_t *_Nullable dp = image_px(dcs);
+    uint32_t *__bidi_indexable _Nullable dp = image_px(dcs);
     int dstr = cairo_image_surface_get_stride(dcs) / 4;
     if (!sp || !dp) { free(snap); return; }
 
@@ -998,9 +1054,9 @@ static void copy_rop(MwCanvas *dst, MwSurface *src, int sx, int sy,
             for (int x = 0; x < bw; x++) {
                 int lx = (x0 + x) - dx * dsc, ly = (y0 + by + y) - dy * dsc;
                 int qx = sx * ssc + lx * ssc / dsc, qy = sy * ssc + ly * ssc / dsc;
-                *AT_PTR(uint32_t, snap, (size_t)y * bw + x) =
+                snap[(size_t)y * bw + x] =
                     (qx >= 0 && qy >= 0 && qx < spw && qy < sph)
-                    ? *AT_PTR(uint32_t, sp, (size_t)qy * sstr + qx) : 0;
+                    ? sp[(size_t)qy * sstr + qx] : 0;
             }
         cairo_surface_t *__single m = ((cairo_surface_t *__single)(cairo_image_surface_create(CAIRO_FORMAT_A8, bw, cur_h)));
         if (!m || cairo_surface_status(m) != CAIRO_STATUS_SUCCESS) {
@@ -1015,14 +1071,14 @@ static void copy_rop(MwCanvas *dst, MwSurface *src, int sx, int sy,
         cairo_paint(mc);
         cairo_destroy(mc);
         cairo_surface_flush(m);
-        unsigned char *_Nullable md = image_bytes(m);
+        const unsigned char *__bidi_indexable _Nullable md = image_bytes(m);
         int ms = cairo_image_surface_get_stride(m);
         if (!md) { cairo_surface_destroy(m); break; }
         for (int y = 0; y < cur_h; y++)
             for (int x = 0; x < bw; x++) {
-                if (*AT_PTR(const unsigned char, md, (size_t)y * ms + x) < 0x80) continue;
-                uint32_t *p = AT_PTR(uint32_t, dp, (size_t)(y0 + by + y) * dstr + (x0 + x));
-                *p = rop_apply_px(dst, *AT_PTR(uint32_t, snap, (size_t)y * bw + x), *p);
+                if (md[(size_t)y * ms + x] < 0x80) continue;
+                size_t pidx = (size_t)(y0 + by + y) * (size_t)dstr + (x0 + x);
+                dp[pidx] = rop_apply_px(dst, snap[(size_t)y * bw + x], dp[pidx]);
             }
         cairo_surface_destroy(m);
     }
@@ -1061,41 +1117,34 @@ void mw_canvas_copy(MwCanvas *dst, MwSurface *src, int sx, int sy,
             if (sy + y0 + ch > src->h) ch = src->h - (sy + y0);
             if (cw > 0 && ch > 0) {
                 cairo_surface_flush(src->cs);
-                unsigned char *__single base =
-                    MW_FORGE_PTR(unsigned char *, src->data);
                 int stride = src->stride;
                 int psx = (sx + x0) * ssc, psy = (sy + y0) * ssc;
                 int pdx = (dx + x0) * ssc, pdy = (dy + y0) * ssc;
                 int pcw = cw * ssc, pch = ch * ssc;
                 size_t row_bytes = (size_t)pcw * 4;
-                if (pdy > psy) {
-                    for (int row = pch - 1; row >= 0; row--) {
-                        unsigned char *__single dp =
-                            MW_FORGE_PTR(unsigned char *,
-                                (uintptr_t)base +
-                                (size_t)(pdy + row) * (size_t)stride +
-                                (size_t)pdx * 4);
-                        unsigned char *__single sp =
-                            MW_FORGE_PTR(unsigned char *,
-                                (uintptr_t)base +
-                                (size_t)(psy + row) * (size_t)stride +
-                                (size_t)psx * 4);
-                        memmove(dp, sp, row_bytes);
-                    }
-                } else {
-                    for (int row = 0; row < pch; row++) {
-                        unsigned char *__single dp =
-                            MW_FORGE_PTR(unsigned char *,
-                                (uintptr_t)base +
-                                (size_t)(pdy + row) * (size_t)stride +
-                                (size_t)pdx * 4);
-                        unsigned char *__single sp =
-                            MW_FORGE_PTR(unsigned char *,
-                                (uintptr_t)base +
-                                (size_t)(psy + row) * (size_t)stride +
-                                (size_t)psx * 4);
-                        memmove(dp, sp, row_bytes);
-                    }
+                size_t rows = (size_t)src->h * (size_t)ssc;
+                if (stride <= 0 || rows > SIZE_MAX / (size_t)stride) return;
+                size_t total = (size_t)stride * rows;
+                unsigned char *__bidi_indexable base =
+                    mw_xlib_bytes_mut(src->data, total);
+                if (!base) return;
+                bool backward = pdy > psy;
+                int row = backward ? pch - 1 : 0;
+                int step = backward ? -1 : 1;
+                for (int done = 0; done < pch; done++, row += step) {
+                    if (row < 0 || row >= pch) break;
+                    size_t doff = (size_t)(pdy + row) * (size_t)stride +
+                                  (size_t)pdx * 4;
+                    size_t soff = (size_t)(psy + row) * (size_t)stride +
+                                  (size_t)psx * 4;
+                    if (doff > total || soff > total ||
+                        row_bytes > total - doff || row_bytes > total - soff)
+                        break;
+                    _Slice(unsigned char, dsl, base, doff, row_bytes);
+                    _Slice(unsigned char, ssl, base, soff, row_bytes);
+                    (void)dsl_n;
+                    (void)ssl_n;
+                    memmove(dsl, ssl, row_bytes);
                 }
                 cairo_surface_mark_dirty(src->cs);
             }
@@ -1156,18 +1205,18 @@ void mw_canvas_copy_plane(MwCanvas *c, MwSurface *src, int sx, int sy,
     cairo_surface_t *_Nullable tcs = surface_cs(tmp);
     cairo_surface_t *_Nullable scs = surface_cs(src);
     if (!tcs || !scs) { mw_surface_destroy(tmp); return; }
-    uint32_t *_Nullable td = image_px(tcs);
+    uint32_t *__bidi_indexable _Nullable td = image_px(tcs);
     int ts = cairo_image_surface_get_stride(tcs) / 4;
     cairo_surface_flush(scs);
-    uint32_t *_Nullable sp = surface_px(src);
+    uint32_t *__bidi_indexable _Nullable sp = surface_px(src);
     int sstride = cairo_image_surface_get_stride(scs) / 4;
     int ssc = src->scale > 0 ? src->scale : 1;
     if (!td || !sp) { mw_surface_destroy(tmp); return; }
     for (int y = 0; y < h; y++)
         for (int x = 0; x < w; x++) {
-            uint32_t px = *AT_PTR(uint32_t, sp, (size_t)((sy + y) * ssc) * sstride +
-                                     (size_t)((sx + x) * ssc));
-            *AT_PTR(uint32_t, td, (size_t)y * ts + x) = 0xff000000u |
+            uint32_t px = sp[(size_t)((sy + y) * ssc) * sstride +
+                                     (size_t)((sx + x) * ssc)];
+            td[(size_t)y * ts + x] = 0xff000000u |
                 (((px >> bit) & 1u) ? (fg & 0xffffff) : (bg & 0xffffff));
         }
     mw_surface_mark_dirty(tmp);
@@ -1179,12 +1228,17 @@ void mw_canvas_copy_plane(MwCanvas *c, MwSurface *src, int sx, int sy,
 void mw_surface_get(MwSurface *s, int x, int y, int w, int h,
                     uint32_t *out, int out_stride_px)
 {
-    if (!s || !out) return;
+    if (!s || !out || w <= 0 || h <= 0 || out_stride_px <= 0) return;
     cairo_surface_flush(s->cs);
-    uint32_t *_Nullable sp = surface_px(s);
+    uint32_t *__bidi_indexable _Nullable sp = surface_px(s);
     int sstride = s->stride / 4;
     int sc = s->scale > 0 ? s->scale : 1;
     int pw = s->w * sc, ph = s->h * sc;
+    size_t out_rows = (size_t)h;
+    size_t out_stride = (size_t)out_stride_px;
+    if (out_rows > SIZE_MAX / out_stride) return;
+    uint32_t *__bidi_indexable outv =
+        mw_xlib_u32_mut(out, out_rows * out_stride);
     /* x,y,w,h are logical (the caller works in drawable coordinates).  On a
      * device-scaled surface each logical pixel covers a sc x sc physical block;
      * return its top-left physical pixel. */
@@ -1193,8 +1247,8 @@ void mw_surface_get(MwSurface *s, int x, int y, int w, int h,
             int sx = (x + i) * sc, sy = (y + j) * sc;
             uint32_t px = 0;
             if (sp && sx >= 0 && sy >= 0 && sx < pw && sy < ph)
-                px = *AT_PTR(uint32_t, sp, (size_t)sy * sstride + sx);
-            *AT_PTR(uint32_t, out, (size_t)j * out_stride_px + i) = px;
+                px = sp[(size_t)sy * sstride + (size_t)sx];
+            outv[(size_t)j * out_stride + (size_t)i] = px;
         }
     }
  }
@@ -1294,10 +1348,19 @@ static FcPattern *_Nullable font_match(FcPattern *pat)
 /* cairo's user-data destructor, for the FT_Face a cairo font face owns.
  * (Casting FT_Done_Face itself calls it through the wrong type.) */
 /* FreeType face user-data destructor callback. */
+/* Cairo stores opaque user data as void *; this is the matching store
+ * boundary for the FT_Face token whose callback is ft_face_destroy. */
+static void *cairo_face_user_data(FT_Face face)
+{
+    __unsafe { return __unsafe_forge_single(void *, face); }
+}
+
 static void ft_face_destroy(void *face)
 {
     pthread_mutex_lock(&g_ft_lock);
-    FT_Done_Face(MW_FORGE_PTR(FT_Face, face));
+    /* cairo passes back the opaque FT_Face token stored via
+     * cairo_font_face_set_user_data; the callback's void* is the Cairo ABI. */
+    __unsafe { FT_Done_Face((FT_Face)face); }
     pthread_mutex_unlock(&g_ft_lock);
 }
 
@@ -1315,7 +1378,7 @@ static MwFont *_Nullable font_from_match(FcPattern *match, int px_hint, int anti
     double mpx = px;
     FcPatternGetDouble(match, FC_PIXEL_SIZE, 0, &mpx);
     char *__null_terminated _Nullable fpath = file ?
-        strdup(MW_FORGE_PTR(const char *__null_terminated, file)) : NULL;
+        mw_strdup(mw_xlib_cstr((char *)file)) : NULL;
 
     MwFont *__single _Nullable f = ((MwFont *__single _Nullable)(calloc(1, sizeof *f)));
     if (!f) { free(fpath); FcPatternDestroy(match); return NULL; }
@@ -1338,7 +1401,7 @@ static MwFont *_Nullable font_from_match(FcPattern *match, int px_hint, int anti
          * not by mw_font_destroy. */
         static const cairo_user_data_key_t ft_key;
         if (f->face && cairo_font_face_set_user_data(
-                f->face, &ft_key, MW_FORGE_PTR(XPointer, f->ft),
+                f->face, &ft_key, cairo_face_user_data(f->ft),
                 ft_face_destroy) == CAIRO_STATUS_SUCCESS)
             f->ft_owned_by_cairo = true;
     } else {
@@ -1418,7 +1481,7 @@ MwFont *_Nullable mw_font_create(const char *__null_terminated _Nullable pattern
         }
     } else if (family[0]) {
         char *__null_terminated _Nullable fam =
-            strdup(MW_FORGE_PTR(const char *__null_terminated, family));
+            mw_strdup(mw_xlib_cstr(family));
         if (fam) {
             FcPatternAddString(pat, FC_FAMILY, (const FcChar8 *)fam);
             free(fam);
@@ -1438,7 +1501,12 @@ MwFont *_Nullable mw_font_create(const char *__null_terminated _Nullable pattern
 /* Duplicates/creates a fontconfig pattern from a legacy const void* handle. */
 static FcPattern *_Nullable fc_pattern_dup(const void *fcpat)
 {
-    return fcpat ? FcPatternDuplicate(FORGE_PTR(FcPattern, fcpat)) : FcPatternCreate();
+    if (!fcpat) return FcPatternCreate();
+    /* The raster API accepts an opaque fontconfig handle (Xft ABI); recover
+     * the FcPattern pointer at this documented backend boundary. */
+    FcPattern *pat = NULL;
+    __unsafe { pat = __unsafe_forge_single(FcPattern *, (void *)fcpat); }
+    return FcPatternDuplicate(pat);
 }
 
 MwFont *_Nullable mw_font_create_fc(const void *fcpat, int pixel_size_hint, int antialias)
@@ -1617,11 +1685,18 @@ void mw_show_utf8(MwCanvas *c, MwFont *f, const char *__sized_by(len) s _Noescap
      * but far too slow: a full-window repaint (which is what a resize causes)
      * issued thousands of calls and blocked the application for seconds. */
     cairo_glyph_t stack_glyphs[256];
-    cairo_glyph_t *__single glyphs = stack_glyphs;
-    if (slen > (int)(sizeof stack_glyphs / sizeof stack_glyphs[0])) {
-        glyphs = ((cairo_glyph_t *__single)(malloc(sizeof *glyphs * (size_t)slen)));
-        if (!glyphs) return;
+    bool heap_glyphs = slen > (int)(sizeof stack_glyphs / sizeof stack_glyphs[0]);
+    cairo_glyph_t *__bidi_indexable glyphs = NULL;
+    if (heap_glyphs) {
+        if ((size_t)slen > SIZE_MAX / sizeof *glyphs) return;
+        glyphs = malloc(sizeof *glyphs * (size_t)slen);
+    } else {
+        _Slice(cairo_glyph_t, gview, stack_glyphs, 0,
+               sizeof stack_glyphs / sizeof stack_glyphs[0]);
+        (void)gview_n;
+        glyphs = gview;
     }
+    if (!glyphs) return;
     int ng = 0;
     double px = x;
     for (int i = 0; i < slen; ) {
@@ -1630,10 +1705,9 @@ void mw_show_utf8(MwCanvas *c, MwFont *f, const char *__sized_by(len) s _Noescap
         if (f->ft_m) {
             FT_UInt gi = ft_char_index(f->ft_m, cp);
             if (gi != 0) {
-                cairo_glyph_t *gl = AT_PTR(cairo_glyph_t, glyphs, (size_t)ng);
-                gl->index = gi;
-                gl->x = px;
-                gl->y = y;
+                glyphs[(size_t)ng].index = gi;
+                glyphs[(size_t)ng].x = px;
+                glyphs[(size_t)ng].y = y;
                 ng++;
             }
         }
@@ -1641,7 +1715,7 @@ void mw_show_utf8(MwCanvas *c, MwFont *f, const char *__sized_by(len) s _Noescap
         i += n;
     }
     show_glyph_array(c, glyphs, ng);
-    if (glyphs != stack_glyphs) free(glyphs);
+    if (heap_glyphs) free(glyphs);
  }
 
 /* Builds a Cairo glyph array from raw glyph-index and coordinate arrays. */
@@ -1655,20 +1729,26 @@ void mw_show_glyphs(MwCanvas *c, MwFont *f,
     else { cairo_set_font_face(c->cr, f->face); cairo_set_font_size(c->cr, f->pixel_size); }
 
     cairo_glyph_t stack_glyphs[256];
-    cairo_glyph_t *__single g = stack_glyphs;
-    if (n > (int)(sizeof stack_glyphs / sizeof stack_glyphs[0])) {
-        g = ((cairo_glyph_t *__single)(malloc(sizeof *g * (size_t)n)));
-        if (!g) return;
+    bool heap_g = n > (int)(sizeof stack_glyphs / sizeof stack_glyphs[0]);
+    cairo_glyph_t *__bidi_indexable g = NULL;
+    if (heap_g) {
+        if ((size_t)n > SIZE_MAX / sizeof *g) return;
+        g = malloc(sizeof *g * (size_t)n);
+    } else {
+        _Slice(cairo_glyph_t, gview, stack_glyphs, 0,
+               sizeof stack_glyphs / sizeof stack_glyphs[0]);
+        (void)gview_n;
+        g = gview;
     }
+    if (!g) return;
     int ng = 0;
     for (int i = 0; i < n; i++) {
         if (glyphs[i] == 0) continue;      /* glyph 0 is .notdef */
-        cairo_glyph_t *gl = AT_PTR(cairo_glyph_t, g, (size_t)ng);
-        gl->index = glyphs[i];
-        gl->x = xs ? xs[i] : 0.0;
-        gl->y = ys ? ys[i] : 0.0;
+        g[(size_t)ng].index = glyphs[i];
+        g[(size_t)ng].x = xs ? xs[i] : 0.0;
+        g[(size_t)ng].y = ys ? ys[i] : 0.0;
         ng++;
     }
     show_glyph_array(c, g, ng);
-    if (g != stack_glyphs) free(g);
+    if (heap_g) free(g);
  }

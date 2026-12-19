@@ -1,4 +1,3 @@
-  70 src/raster/raster_cairo.c
   13 src/wayland/wl.c
   27 src/xft/xft.c
   56 src/xlib/broker.c

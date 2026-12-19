@@ -1,3 +1,4 @@
+   4 src/raster/raster_cairo.c
    1 src/wayland/surface.c
    1 src/xcursor/xcursor.c
    2 src/xext/xext.c
