@@ -158,7 +158,7 @@ static int buf_alloc(MwBuf *b, MwToplevel *tl, int idx,
     MwWindow *__single _Nullable win = tl->win;
     if (!win || !win->d) return -1;
     Display *__single d = win->d;
-    XDisplayImpl *__single dp = MW_FORGE_PTR(XDisplayImpl *, MWD(d));
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (pw <= 0 || ph <= 0 || pw > 32768 || ph > 32768) return -1;
     uint64_t size64 = (uint64_t)pw * 4u * (uint64_t)ph;
     if (size64 > (uint64_t)INT32_MAX) return -1;
@@ -367,7 +367,7 @@ void mw_toplevel_create(MwWindow *win)
     Display *__single _Nullable d_raw = win->d;
     if (!d_raw) return;
     Display *__single d = d_raw;
-    XDisplayImpl *__single dp = MW_FORGE_PTR(XDisplayImpl *, MWD(d));
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     MwToplevel *__single tl = ((MwToplevel *__single)(calloc(1, sizeof *tl)));
     if (!tl) return;
     tl->win = win;
@@ -1090,8 +1090,7 @@ static void toplevel_render_one(MwToplevel *tl)
     MwWindow *__single _Nullable win = tl->win;
     if (!win || !win->d || !tl->surface) return;
     Display *__single d = win->d;
-    struct wl_surface *__single surface =
-        MW_FORGE_PTR(struct wl_surface *, tl->surface);
+    struct wl_surface *__single surface = tl->surface;
 
     /* The output scale can change at runtime (the window moved to another
      * monitor, or the compositor's scale changed): buffers made for the old
@@ -1125,8 +1124,9 @@ static void toplevel_render_one(MwToplevel *tl)
     if (!buf->frame || buf->frame_w != w || buf->frame_h != h ||
         buf->frame_scale != sc) {
         if (buf->frame) mw_surface_destroy(buf->frame);
+        if (!buf->data) return;
         buf->frame = mw_surface_create_for_data_scaled(
-            MW_FORGE_PTR(unsigned char *, buf->data), w, h, buf->stride, sc);
+            buf->data, w, h, buf->stride, sc);
         buf->frame_w = w;
         buf->frame_h = h;
         buf->frame_scale = sc;
