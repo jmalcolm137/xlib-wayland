@@ -366,7 +366,7 @@ void mw_toplevel_create(MwWindow *win)
     if (win->tl) return;
     Display *__single _Nullable d_raw = win->d;
     if (!d_raw) return;
-    Display *__single d = MW_FORGE_PTR(Display *, d_raw);
+    Display *__single d = d_raw;
     XDisplayImpl *__single dp = MW_FORGE_PTR(XDisplayImpl *, MWD(d));
     MwToplevel *__single tl = ((MwToplevel *__single)(calloc(1, sizeof *tl)));
     if (!tl) return;
@@ -920,7 +920,7 @@ void mw_toplevel_reposition(MwToplevel *tl)
     if (!win) return;
     Display *__single _Nullable d_raw = win->d;
     if (!d_raw) return;
-    Display *__single d = MW_FORGE_PTR(Display *, d_raw);
+    Display *__single d = d_raw;
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     int rx = 0, ry = 0, tx = 0, ty = 0;
     mw_window_origin(win, &rx, &ry);
@@ -1362,12 +1362,12 @@ static void tl_configure(void *data, struct xdg_toplevel *t, int32_t w, int32_t 
         tl->maximized = maximized;
         tl->fullscreen = fullscreen;
         if (win->d)
-            toplevel_sync_net_wm_state(MW_FORGE_PTR(Display *, win->d), win);
+            toplevel_sync_net_wm_state(win->d, win);
     }
     /* The window is now managed, so relay _MOTIF_WM_HINTS.  The WM may not
      * have registered the window's title yet; the helper retries briefly. */
     if (!tl->motif_functions_sent && win && win->d)
-        mw_apply_motif_functions(MW_FORGE_PTR(Display *, win->d), win);
+        mw_apply_motif_functions(win->d, win);
     mw_toplevel_damage(tl);
 }
 
