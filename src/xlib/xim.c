@@ -96,7 +96,7 @@ struct _XIC {
     bool          preedit_active;
 
     /* Committed-but-unread text (FIFO). */
-    char        **__single _Nullable commits;
+    char         *__null_terminated _Nullable *__bidi_indexable _Nullable commits;
     int           ncommits, commit_cap;
 
     /* text_input_v3 events are double-buffered: they take effect together
@@ -120,18 +120,170 @@ struct _XIC {
 
 /* Wayland protocol listener registration takes type-erased callback data. */
 
-/* Display's active text-input IC is stored as a type-erased void * slot. */
+/* Display's active text-input IC lives in a type-erased uintptr_t slot in the
+ * private display struct (kept integer so the opaque _XIC type stays local to
+ * this translation unit); recover the xim.c-owned IC pointer here. */
 static struct _XIC *_Nullable xim_display_ic(Display *d)
 {
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
-    return dp->text_input_ic ? MW_FORGE_PTR(struct _XIC *, dp->text_input_ic) : NULL;
+    if (!dp->text_input_ic) return NULL;
+    __unsafe {
+        return __unsafe_forge_single(struct _XIC *,
+            (void *)dp->text_input_ic);
+    }
 }
 
-/* Stores the display's active text-input IC in its type-erased void * slot. */
 static void xim_set_display_ic(Display *d, struct _XIC *_Nullable ic)
 {
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     dp->text_input_ic = (uintptr_t)ic;
+}
+
+/* XIM attributes are passed through libX11's legacy variadic C ABI and
+ * long/XPointer attribute slots.  These small helpers restore the declared
+ * pointer types after the ABI has already fixed their representation; they
+ * do not relax any bounds checks on the objects they point to. */
+static XIMCallback *__single _Nullable xim_long_cb(long value)
+{
+    if (!value) return NULL;
+    __unsafe {
+        return __unsafe_forge_single(XIMCallback *,
+            (void *)(uintptr_t)(unsigned long)value);
+    }
+}
+static const XPoint *__single _Nullable xim_long_point(long value)
+{
+    if (!value) return NULL;
+    __unsafe {
+        return __unsafe_forge_single(const XPoint *,
+            (void *)(uintptr_t)(unsigned long)value);
+    }
+}
+static const XRectangle *__single _Nullable xim_long_rect(long value)
+{
+    if (!value) return NULL;
+    __unsafe {
+        return __unsafe_forge_single(const XRectangle *,
+            (void *)(uintptr_t)(unsigned long)value);
+    }
+}
+static XFontSet xim_long_fontset(long value)
+{
+    __unsafe {
+        return __unsafe_forge_single(XFontSet,
+            (void *)(uintptr_t)(unsigned long)value);
+    }
+}
+static const MwArg *__single _Nullable xim_long_args(long value)
+{
+    if (!value) return NULL;
+    __unsafe {
+        return __unsafe_forge_single(const MwArg *,
+            (void *)(uintptr_t)(unsigned long)value);
+    }
+}
+static void *__single _Nullable xim_long_void(long value)
+{
+    if (!value) return NULL;
+    __unsafe {
+        return __unsafe_forge_single(void *,
+            (void *)(uintptr_t)(unsigned long)value);
+    }
+}
+static const MwArg *__single _Nullable xim_args_from_void(
+    const void *__single _Nullable p)
+{
+    if (!p) return NULL;
+    __unsafe { return (const MwArg *)p; }
+}
+static const MwArg *__single _Nullable xim_arg_at(
+    const MwArg *__single _Nullable list, size_t i)
+{
+    if (!list) return NULL;
+    __unsafe {
+        return __unsafe_forge_single(const MwArg *,
+            (void *)((uintptr_t)list + i * sizeof *list));
+    }
+}
+static XIM xim_im_from_ic(struct _XIC *ic)
+{
+    __unsafe { return (XIM)ic; }
+}
+static XPointer xim_xpointer(const void *_Nullable p)
+{
+    __unsafe {
+        return __unsafe_forge_single(XPointer,
+            (void *)(uintptr_t)p);
+    }
+}
+static char *xim_locale_abi(void)
+{
+    const char *__single loc = setlocale(LC_CTYPE, NULL);
+    __unsafe {
+        return __unsafe_forge_single(char *,
+            (void *)(uintptr_t)(loc ? loc : "C"));
+    }
+}
+/* XSetICValues passes preedit/status text through a public XIMText union;
+ * the union has pointer members of different pointee types, so store the
+ * selected multi_byte member in this typed boundary. */
+static void xim_text_set_multibyte(XIMText *xt, char *s)
+{
+    __unsafe { xt->string.multi_byte = s; }
+}
+static const char *__null_terminated _Nullable xim_va_key(va_list *ap)
+{
+    const char *__null_terminated p = NULL;
+    __unsafe {
+        p = __unsafe_forge_single(const char *__null_terminated,
+            (void *)va_arg(*ap, const char *));
+    }
+    return p;
+}
+static void *__single _Nullable xim_va_value(va_list *ap)
+{
+    void *__single p = NULL;
+    __unsafe {
+        p = __unsafe_forge_single(void *, (void *)va_arg(*ap, void *));
+    }
+    return p;
+}
+static XIMCallback *__single _Nullable xim_va_cb(va_list *ap)
+{
+    XIMCallback *__single p = NULL;
+    __unsafe {
+        p = __unsafe_forge_single(XIMCallback *,
+            (void *)va_arg(*ap, XIMCallback *));
+    }
+    return p;
+}
+static XIMStyles *_Nullable *__single _Nullable xim_va_styles_out(va_list *ap)
+{
+    XIMStyles *_Nullable *__single p = NULL;
+    __unsafe {
+        p = __unsafe_forge_single(XIMStyles *_Nullable *,
+            (void *)va_arg(*ap, XIMStyles **));
+    }
+    return p;
+}
+static XIMValuesList *_Nullable *__single _Nullable xim_va_values_out(va_list *ap)
+{
+    XIMValuesList *_Nullable *__single p = NULL;
+    __unsafe {
+        p = __unsafe_forge_single(XIMValuesList *_Nullable *,
+            (void *)va_arg(*ap, XIMValuesList **));
+    }
+    return p;
+}
+static void xim_va_discard(va_list *ap)
+{
+    __unsafe { (void)va_arg(*ap, XPointer); }
+}
+static long xim_va_long(va_list *ap)
+{
+    long v = 0;
+    __unsafe { v = va_arg(*ap, long); }
+    return v;
 }
 
 /* Stores a typed getter result through the legacy raw output pointer. */
@@ -144,7 +296,7 @@ static void xim_commit_free_all(struct _XIC *ic)
 {
     if (ic->commits) {
         for (int i = 0; i < ic->ncommits; i++)
-            free(*MW_AT(char *, ic->commits, i));
+            free(ic->commits[i]);
     }
     free(ic->commits);
     ic->commits = NULL;
@@ -153,9 +305,9 @@ static void xim_commit_free_all(struct _XIC *ic)
 /* Invokes an XIM callback through its legacy XIMProc/XPointer ABI; extra is
  * the optional client data pointer (often NULL). */
 static void xim_cb_call(XIMProc fn, XIM im, XPointer data,
-                        void *_Nullable extra)
+                        XPointer _Nullable extra)
 {
-    if (fn) fn(im, data, MW_FORGE_PTR(XPointer, extra));
+    if (fn) fn(im, data, xim_xpointer(extra));
 }
 
 /* ------------------------------------------------------------- utf-8 helpers */
@@ -195,19 +347,21 @@ static MwToplevel *_Nullable window_toplevel(MwWindow *_Nullable w)
 static void ic_apply_preedit(struct _XIC *ic, const char *__null_terminated key, long value)
 {
     if (KEYEQ(key, XNPreeditStartCallback))
-        ic->preedit_start = MW_FORGE_PTR(XIMCallback *, value);
+        ic->preedit_start = xim_long_cb(value);
     else if (KEYEQ(key, XNPreeditDoneCallback))
-        ic->preedit_done = MW_FORGE_PTR(XIMCallback *, value);
+        ic->preedit_done = xim_long_cb(value);
     else if (KEYEQ(key, XNPreeditDrawCallback))
-        ic->preedit_draw = MW_FORGE_PTR(XIMCallback *, value);
+        ic->preedit_draw = xim_long_cb(value);
     else if (KEYEQ(key, XNPreeditCaretCallback))
-        ic->preedit_caret = MW_FORGE_PTR(XIMCallback *, value);
+        ic->preedit_caret = xim_long_cb(value);
     else if (KEYEQ(key, XNStringConversionCallback))
-        ic->string_conversion = MW_FORGE_PTR(XIMCallback *, value);
+        ic->string_conversion = xim_long_cb(value);
     else if (KEYEQ(key, XNSpotLocation)) {
-        if (value) { const XPoint *p = MW_FORGE_PTR(const XPoint *, value); if (p) ic->spot = *p; ic->have_spot = true; }
+        const XPoint *p = xim_long_point(value);
+        if (p) ic->spot = *p;
+        if (value) ic->have_spot = true;
     } else if (KEYEQ(key, XNFontSet))
-        ic->preedit_font = MW_FORGE_PTR(XFontSet, value);
+        ic->preedit_font = xim_long_fontset(value);
     else if (KEYEQ(key, XNForeground)) {
         ic->preedit_fg = (unsigned long)value; ic->have_preedit_fg = true;
     } else if (KEYEQ(key, XNBackground)) {
@@ -215,7 +369,9 @@ static void ic_apply_preedit(struct _XIC *ic, const char *__null_terminated key,
     } else if (KEYEQ(key, XNLineSpace))
         ic->line_space = (int)value;
     else if (KEYEQ(key, XNArea)) {
-        if (value) { const XRectangle *r = MW_FORGE_PTR(const XRectangle *, value); if (r) ic->preedit_area = *r; ic->have_preedit_area = true; }
+        const XRectangle *r = xim_long_rect(value);
+        if (r) ic->preedit_area = *r;
+        if (value) ic->have_preedit_area = true;
     } else if (KEYEQ(key, XNPreeditState))
         ic->preedit_state = (XIMPreeditState)value;
  }
@@ -223,19 +379,21 @@ static void ic_apply_preedit(struct _XIC *ic, const char *__null_terminated key,
 static void ic_apply_status(struct _XIC *ic, const char *__null_terminated key, long value)
 {
     if (KEYEQ(key, XNStatusStartCallback))
-        ic->status_start = MW_FORGE_PTR(XIMCallback *, value);
+        ic->status_start = xim_long_cb(value);
     else if (KEYEQ(key, XNStatusDoneCallback))
-        ic->status_done = MW_FORGE_PTR(XIMCallback *, value);
+        ic->status_done = xim_long_cb(value);
     else if (KEYEQ(key, XNStatusDrawCallback))
-        ic->status_draw = MW_FORGE_PTR(XIMCallback *, value);
+        ic->status_draw = xim_long_cb(value);
     else if (KEYEQ(key, XNForeground)) {
         ic->status_fg = (unsigned long)value; ic->have_status_fg = true;
     } else if (KEYEQ(key, XNBackground)) {
         ic->status_bg = (unsigned long)value; ic->have_status_bg = true;
     } else if (KEYEQ(key, XNFontSet))
-        ic->status_font = MW_FORGE_PTR(XFontSet, value);
+        ic->status_font = xim_long_fontset(value);
     else if (KEYEQ(key, XNArea)) {
-        if (value) { const XRectangle *r = MW_FORGE_PTR(const XRectangle *, value); if (r) ic->status_area = *r; ic->have_status_area = true; }
+        const XRectangle *r = xim_long_rect(value);
+        if (r) ic->status_area = *r;
+        if (value) ic->have_status_area = true;
     }
  }
 
@@ -262,11 +420,14 @@ static void ic_apply(struct _XIC *ic, const char *__null_terminated key, long va
         if (value && ic->im && ic->im->display)
             ic->tl = window_toplevel(mw_window(ic->im->display, ic->focus));
     } else if (KEYEQ(key, XNPreeditAttributes)) {
-        if (value) ic_apply_list(ic, MW_FORGE_PTR(const MwArg *, value), 1);
+        const MwArg *list = xim_long_args(value);
+        if (list) ic_apply_list(ic, list, 1);
     } else if (KEYEQ(key, XNStatusAttributes)) {
-        if (value) ic_apply_list(ic, MW_FORGE_PTR(const MwArg *, value), 2);
+        const MwArg *list = xim_long_args(value);
+        if (list) ic_apply_list(ic, list, 2);
     } else if (KEYEQ(key, XNVaNestedList)) {
-        if (value) ic_apply_list(ic, MW_FORGE_PTR(const MwArg *, value), 0);
+        const MwArg *list = xim_long_args(value);
+        if (list) ic_apply_list(ic, list, 0);
     } else if (KEYEQ(key, XNResetState)) {
         ic->reset_state = (XIMResetState)value;
     }
@@ -290,8 +451,11 @@ static bool ic_key_known(const char *__null_terminated key)
 
 static void ic_apply_list(struct _XIC *ic, const MwArg *list, int context)
 {
-    for (const MwArg *it = list; it && it->name; it = MW_FORGE_PTR(const MwArg *, (uintptr_t)it + sizeof *it))
+    for (size_t i = 0; ; i++) {
+        const MwArg *it = xim_arg_at(list, i);
+        if (!it || !it->name) break;
         ic_apply(ic, it->name, it->value, context);
+    }
  }
 
 /* ------------------------------------------------- XGetICValues nested fills */
@@ -300,8 +464,10 @@ static void ic_apply_list(struct _XIC *ic, const MwArg *list, int context)
  * legacy raw pointers. */
 static void ic_fill_preedit(struct _XIC *ic, const MwArg *list)
 {
-    for (const MwArg *it = list; it && it->name; it = MW_FORGE_PTR(const MwArg *, (uintptr_t)it + sizeof *it)) {
-        char *__single out = MW_FORGE_PTR(char *, it->value);
+    for (size_t i = 0; ; i++) {
+        const MwArg *it = xim_arg_at(list, i);
+        if (!it || !it->name) break;
+        void *__single out = xim_long_void(it->value);
         if (!out) continue;
         if (KEYEQ(it->name, XNPreeditState)) {
             XIMPreeditState v = ic->preedit_active ? XIMPreeditEnable
@@ -335,8 +501,10 @@ static void ic_fill_preedit(struct _XIC *ic, const MwArg *list)
  * legacy raw pointers. */
 static void ic_fill_status(struct _XIC *ic, const MwArg *list)
 {
-    for (const MwArg *it = list; it && it->name; it = MW_FORGE_PTR(const MwArg *, (uintptr_t)it + sizeof *it)) {
-        char *__single out = MW_FORGE_PTR(char *, it->value);
+    for (size_t i = 0; ; i++) {
+        const MwArg *it = xim_arg_at(list, i);
+        if (!it || !it->name) break;
+        void *__single out = xim_long_void(it->value);
         if (!out) continue;
         if (KEYEQ(it->name, XNArea)) {
             XRectangle *__single r = ((XRectangle *__single)(malloc(sizeof *r)));
@@ -362,14 +530,14 @@ static void ic_fill_status(struct _XIC *ic, const MwArg *list)
 static void call_preedit_start(struct _XIC *ic)
 {
     if (ic->preedit_start && ic->preedit_start->callback)
-        xim_cb_call(ic->preedit_start->callback, MW_FORGE_PTR(XIM, ic),
+        xim_cb_call(ic->preedit_start->callback, xim_im_from_ic(ic),
                     ic->preedit_start->client_data, NULL);
  }
 
 static void call_preedit_done(struct _XIC *ic)
 {
     if (ic->preedit_done && ic->preedit_done->callback)
-        xim_cb_call(ic->preedit_done->callback, MW_FORGE_PTR(XIM, ic),
+        xim_cb_call(ic->preedit_done->callback, xim_im_from_ic(ic),
                     ic->preedit_done->client_data, NULL);
  }
 
@@ -391,7 +559,7 @@ static void call_preedit_draw(struct _XIC *ic,
             xt.feedback = fb;
             xt.encoding_is_wchar = False;
             char *copy = mw_cstr(text);
-            if (copy) *MW_FORGE_PTR(char **, &xt.string) = copy;
+            if (copy) xim_text_set_multibyte(&xt, copy);
         } else {
             chars = 0;
         }
@@ -402,9 +570,9 @@ static void call_preedit_draw(struct _XIC *ic,
     d.chg_first = 0;
     d.chg_length = old_chars;
     d.text = chars > 0 ? &xt : NULL;
-    ic->preedit_draw->callback(MW_FORGE_PTR(XIM, ic),
+    ic->preedit_draw->callback(xim_im_from_ic(ic),
                                ic->preedit_draw->client_data,
-                               MW_FORGE_PTR(XPointer, &d));
+                               xim_xpointer(&d));
     free(fb);
 }
 
@@ -416,8 +584,8 @@ static void call_preedit_caret(struct _XIC *ic, int pos)
     c.position = pos;
     c.direction = XIMAbsolutePosition;
     c.style = XIMIsPrimary;
-    xim_cb_call(ic->preedit_caret->callback, MW_FORGE_PTR(XIM, ic),
-                ic->preedit_caret->client_data, &c);
+    xim_cb_call(ic->preedit_caret->callback, xim_im_from_ic(ic),
+                ic->preedit_caret->client_data, xim_xpointer(&c));
  }
 
 /* --------------------------------------------------------------- text-input */
@@ -428,19 +596,22 @@ static void ti_commit_event(Display *d, struct _XIC *ic,
                             const char *__null_terminated text)
 {
     if (!text || !*text) return;
-    char *__single copy = mw_abi_str(mw_strdup(text));
+    char *__null_terminated copy = mw_strdup(text);
     if (!copy) return;
     if (ic->ncommits == ic->commit_cap) {
         size_t cap = (size_t)ic->commit_cap + 1;
-        char **__single nb = calloc(cap, sizeof(char *));
+        char *__null_terminated _Nullable *__bidi_indexable nb =
+            calloc(cap, sizeof(char *));
         if (!nb) { free(copy); return; }
-        for (int i = 0; i < ic->ncommits; i++)
-            *MW_AT(char *, nb, i) = *MW_AT(char *, ic->commits, i);
+        if (ic->commits)
+            for (int i = 0; i < ic->ncommits; i++)
+                nb[i] = ic->commits[i];
         free(ic->commits);
         ic->commits = nb;
         ic->commit_cap = (int)cap;
     }
-    *MW_AT(char *, ic->commits, (size_t)ic->ncommits++) = copy;
+    if (!ic->commits) { free(copy); return; }
+    ic->commits[(size_t)ic->ncommits++] = copy;
 
     /* libX11 delivers a commit as a synthetic KeyPress with keycode 0; the
      * client's XFilterEvent sees it (False) and XmbLookupString returns the
@@ -781,13 +952,10 @@ Status XCloseIM(XIM im)
 Display *_Nullable XDisplayOfIM(XIM im) { return im ? im->display : NULL; }
 /* Returns the locale string from setlocale; the legacy const/mutable string
  * cast stays at this audited boundary. */
-/* Returns the locale string from setlocale; the legacy const/mutable string
- * cast stays at this audited boundary. */
 char *XLocaleOfIM(XIM im)
 {
     (void)im;
-    const char *__single loc = setlocale(LC_CTYPE, NULL);
-    return MW_FORGE_PTR(char *, loc ? loc : "C");
+    return xim_locale_abi();
 }
 /* Pack XIMStyles and its array into a single allocation so the caller's
  * single XFree() frees everything without leaking. */
@@ -838,22 +1006,20 @@ static XIMValuesList *_Nullable query_values_list(void)
  * forging stay in this audited ABI boundary. */
 char *_Nullable XGetIMValues(XIM im, ...)
 {
-    if (!im) return MW_FORGE_PTR(char *, "no input method");
+    if (!im) return mw_abi_str("no input method");
     va_list ap;
     va_start(ap, im);
     const char *__null_terminated key;
-    while ((key = MW_FORGE_PTR(const char *__null_terminated, va_arg(ap, const char *))) != NULL) {
+    while ((key = xim_va_key(&ap)) != NULL) {
         if (KEYEQ(key, XNQueryInputStyle)) {
-            XIMStyles *_Nullable *__single out =
-                MW_FORGE_PTR(XIMStyles *_Nullable *, va_arg(ap, XIMStyles **));
+            XIMStyles *_Nullable *__single out = xim_va_styles_out(&ap);
             if (out) *out = query_styles();
         } else if (KEYEQ(key, XNQueryIMValuesList) ||
                    KEYEQ(key, XNQueryICValuesList)) {
-            XIMValuesList *_Nullable *__single out =
-                MW_FORGE_PTR(XIMValuesList *_Nullable *, va_arg(ap, XIMValuesList **));
+            XIMValuesList *_Nullable *__single out = xim_va_values_out(&ap);
             if (out) *out = query_values_list();
         } else {
-            (void)MW_FORGE_PTR(XPointer, va_arg(ap, XPointer));
+            xim_va_discard(&ap);
         }
     }
     va_end(ap);
@@ -864,25 +1030,19 @@ char *_Nullable XGetIMValues(XIM im, ...)
  * storage stay in this audited ABI boundary. */
 char *_Nullable XSetIMValues(XIM im, ...)
 {
-    if (!im) return MW_FORGE_PTR(char *, "no input method");
+    if (!im) return mw_abi_str("no input method");
     va_list ap;
     va_start(ap, im);
     const char *__null_terminated key;
-    while ((key = MW_FORGE_PTR(const char *__null_terminated, va_arg(ap, const char *))) != NULL) {
+    while ((key = xim_va_key(&ap)) != NULL) {
         if (KEYEQ(key, XNDestroyCallback))
-            im->destroy_cb = MW_FORGE_PTR(XIMCallback *, va_arg(ap, XIMCallback *));
+            im->destroy_cb = xim_va_cb(&ap);
         else
-            (void)MW_FORGE_PTR(XPointer, va_arg(ap, XPointer));
+            xim_va_discard(&ap);
     }
     va_end(ap);
     return NULL;
 }
-
-/* Long IC attribute varargs are read inside the shared typed-forge expansion,
- * which keeps the variadic ABI read at that audited boundary while these
- * callers stay checked. */
-#define XIM_VA_LONG(ap) \
-    ((long)(intptr_t)MW_FORGE_PTR(XPointer, va_arg((ap), long)))
 
 /* Legacy varargs IC constructor; attribute extraction stays checked. */
 XIC XCreateIC(XIM im, ...)
@@ -897,8 +1057,8 @@ XIC XCreateIC(XIM im, ...)
     va_list ap;
     va_start(ap, im);
     const char *__null_terminated key;
-    while ((key = MW_FORGE_PTR(const char *__null_terminated, va_arg(ap, const char *))) != NULL) {
-        long value = XIM_VA_LONG(ap);
+    while ((key = xim_va_key(&ap)) != NULL) {
+        long value = xim_va_long(&ap);
         ic_apply(ic, key, value, 0);
     }
     va_end(ap);
@@ -952,34 +1112,43 @@ void XDestroyIC(XIC xic)
 
 /* One XGetICValues item: `value` is where to store the attribute.  A nested
  * list is a list of more items to fill (not values to apply). */
-static char *__null_terminated _Nullable ic_get(struct _XIC *ic, const char *__null_terminated key,
-                              void *__single _Nullable value)
+static const char *__null_terminated _Nullable ic_get(
+    struct _XIC *ic, const char *__null_terminated key,
+    void *__single _Nullable value)
 {
     if (!value) return NULL;
-    if (KEYEQ(key, XNInputStyle))
-        *MW_FORGE_PTR(XIMStyle *, value) = ic->input_style;
-    else if (KEYEQ(key, XNClientWindow))
-        *MW_FORGE_PTR(Window *, value) = ic->client;
-    else if (KEYEQ(key, XNFocusWindow))
-        *MW_FORGE_PTR(Window *, value) = ic->focus;
-    else if (KEYEQ(key, XNFilterEvents))
-        *MW_FORGE_PTR(unsigned long *, value) = 0;
-    else if (KEYEQ(key, XNResetState))
-        *MW_FORGE_PTR(XIMResetState *, value) = ic->reset_state;
-    else if (KEYEQ(key, XNPreeditAttributes))
-        ic_fill_preedit(ic, MW_FORGE_PTR(const MwArg *, value));
-    else if (KEYEQ(key, XNStatusAttributes))
-        ic_fill_status(ic, MW_FORGE_PTR(const MwArg *, value));
+    if (KEYEQ(key, XNInputStyle)) {
+        XIMStyle v = ic->input_style;
+        xim_out_value(value, &v, sizeof v);
+    } else if (KEYEQ(key, XNClientWindow)) {
+        Window v = ic->client;
+        xim_out_value(value, &v, sizeof v);
+    } else if (KEYEQ(key, XNFocusWindow)) {
+        Window v = ic->focus;
+        xim_out_value(value, &v, sizeof v);
+    } else if (KEYEQ(key, XNFilterEvents)) {
+        unsigned long v = 0;
+        xim_out_value(value, &v, sizeof v);
+    } else if (KEYEQ(key, XNResetState)) {
+        XIMResetState v = ic->reset_state;
+        xim_out_value(value, &v, sizeof v);
+    } else if (KEYEQ(key, XNPreeditAttributes)) {
+        const MwArg *list = xim_args_from_void(value);
+        if (list) ic_fill_preedit(ic, list);
+    } else if (KEYEQ(key, XNStatusAttributes)) {
+        const MwArg *list = xim_args_from_void(value);
+        if (list) ic_fill_status(ic, list);
+    }
     else if (KEYEQ(key, XNVaNestedList)) {
-        const MwArg *l = MW_FORGE_PTR(const MwArg *, value);
-        while (l && l->name) {
-            char *_Nullable bad = ic_get(ic, l->name,
-                                         MW_FORGE_PTR(char *, (uintptr_t)l->value));
+        const MwArg *list = xim_args_from_void(value);
+        for (size_t i = 0; ; i++) {
+            const MwArg *l = xim_arg_at(list, i);
+            if (!l || !l->name) break;
+            const char *bad = ic_get(ic, l->name, xim_long_void(l->value));
             if (bad) return bad;
-            l = MW_FORGE_PTR(const MwArg *, (uintptr_t)l + sizeof *l);
         }
     } else if (!ic_key_known(key)) {
-        return MW_FORGE_PTR(char *__null_terminated, key);
+        return key;
     }
     return NULL;
 }
@@ -987,34 +1156,34 @@ static char *__null_terminated _Nullable ic_get(struct _XIC *ic, const char *__n
 /* Legacy varargs IC getter; va_list pointer extraction stays audited. */
 char *XGetICValues(XIC xic, ...)
 {
-    if (!xic) return MW_FORGE_PTR(char *, "no input context");
+    if (!xic) return mw_abi_str("no input context");
     struct _XIC *__single ic = ((struct _XIC *__single)(xic));
     va_list ap;
     va_start(ap, xic);
     const char *__null_terminated key;
-    char *__null_terminated _Nullable bad = NULL;
-    while ((key = MW_FORGE_PTR(const char *__null_terminated, va_arg(ap, const char *))) != NULL) {
-        bad = ic_get(ic, key, MW_FORGE_PTR(char *, va_arg(ap, void *)));
+    const char *__null_terminated _Nullable bad = NULL;
+    while ((key = xim_va_key(&ap)) != NULL) {
+        bad = ic_get(ic, key, xim_va_value(&ap));
         if (bad) break;
     }
     va_end(ap);
-    return MW_FORGE_PTR(char *, bad);
+    return mw_abi_str(bad);
 }
 
 /* Legacy varargs IC setter; va_list attribute extraction stays checked. */
 char *XSetICValues(XIC xic, ...)
 {
-    if (!xic) return MW_FORGE_PTR(char *, "no input context");
+    if (!xic) return mw_abi_str("no input context");
     struct _XIC *__single ic = ((struct _XIC *__single)(xic));
     va_list ap;
     va_start(ap, xic);
     const char *__null_terminated key;
-    char *__null_terminated _Nullable bad = NULL;
-    while ((key = MW_FORGE_PTR(const char *__null_terminated, va_arg(ap, const char *))) != NULL) {
-        long value = XIM_VA_LONG(ap);
+    const char *__null_terminated _Nullable bad = NULL;
+    while ((key = xim_va_key(&ap)) != NULL) {
+        long value = xim_va_long(&ap);
         /* As libX11: stop at the first attribute that is not understood and
          * return its name; NULL means every one was applied. */
-        if (!ic_key_known(key)) { bad = MW_FORGE_PTR(char *__null_terminated, key); break; }
+        if (!ic_key_known(key)) { bad = key; break; }
         ic_apply(ic, key, value, 0);
     }
     va_end(ap);
@@ -1026,7 +1195,7 @@ char *XSetICValues(XIC xic, ...)
         if (MWD(d)->text_input)
             zwp_text_input_v3_commit(MWD(d)->text_input);
     }
-    return MW_FORGE_PTR(char *, bad);
+    return mw_abi_str(bad);
 }
 
 void XSetICFocus(XIC xic)
@@ -1240,9 +1409,8 @@ static int im_lookup(struct _XIC *ic, XKeyEvent *event, char *_Nullable buffer,
 
     /* A synthetic keycode-0 KeyPress carries a queued IME commit. */
     if (event && event->type == KeyPress && event->keycode == 0 &&
-        ic && ic->ncommits > 0) {
-        char *__null_terminated _Nullable s =
-            MW_FORGE_PTR(char *__null_terminated, *MW_AT(char *, ic->commits, 0));
+        ic && ic->commits && ic->ncommits > 0) {
+        char *__null_terminated _Nullable s = ic->commits[0];
         if (!s) return 0;
         int len = (int)strlen(s);
         /* As in libX11 no NUL is written, so exactly len bytes suffice; on
@@ -1251,11 +1419,14 @@ static int im_lookup(struct _XIC *ic, XKeyEvent *event, char *_Nullable buffer,
             if (status) *status = XBufferOverflow;
             return len;
         }
-        for (int i = 0; i < len; i++)
-            *MW_AT(char, buffer, i) = *MW_AT(const char, s, i);
-        free(MW_FORGE_PTR(char *, *MW_AT(char *, ic->commits, 0)));
+        if (len > 0) {
+            char *__bidi_indexable bv = mw_xlib_chars_mut(buffer, (size_t)nbytes);
+            const char *__bidi_indexable sv = __null_terminated_to_indexable(s);
+            for (int i = 0; i < len; i++) bv[i] = sv[i];
+        }
+        free(ic->commits[0]);
         for (int i = 0; i + 1 < ic->ncommits; i++)
-            *MW_AT(char *, ic->commits, i) = *MW_AT(char *, ic->commits, i + 1);
+            ic->commits[i] = ic->commits[i + 1];
         ic->ncommits--;
         if (status) *status = XLookupChars;
         if (MW_TRACE())
@@ -1290,12 +1461,14 @@ static int im_lookup(struct _XIC *ic, XKeyEvent *event, char *_Nullable buffer,
         n = retry.n;
         ks = retry.ks;
         for (size_t i = 0; i < sizeof tmp; i++)
-            tmp[i] = *MW_AT(const char, retry.buf, i);
+            tmp[i] = retry.buf[i];
     } else {
         n = XLookupString(event, tmp, (int)sizeof tmp, &ks, NULL);
         if (utf8 && n == 1 && (unsigned char)tmp[0] >= 0x80) {
             unsigned char c = (unsigned char)tmp[0];
-            n = (int)mw_utf8_put(MW_AT(unsigned char, tmp, 0), c);
+            unsigned char *__bidi_indexable tv =
+                mw_xlib_bytes_mut(tmp, sizeof tmp);
+            n = (int)mw_utf8_put(tv, c);
         }
     }
     retry.valid = false;
@@ -1310,13 +1483,14 @@ static int im_lookup(struct _XIC *ic, XKeyEvent *event, char *_Nullable buffer,
         retry.n = n;
         retry.ks = ks;
         for (size_t i = 0; i < sizeof tmp; i++)
-            *MW_AT(char, retry.buf, i) = tmp[i];
+            retry.buf[i] = tmp[i];
         if (status) *status = XBufferOverflow;
         return n;
     }
-    if (n > 0)
-        for (int i = 0; i < n; i++)
-            *MW_AT(char, buffer, i) = tmp[i];
+    if (n > 0 && buffer) {
+        char *__bidi_indexable bv = mw_xlib_chars_mut(buffer, (size_t)nbytes);
+        for (int i = 0; i < n; i++) bv[i] = tmp[i];
+    }
     if (status)
         *status = n > 0 ? (ks != NoSymbol ? XLookupBoth : XLookupChars)
                         : (ks != NoSymbol ? XLookupKeySym : XLookupNone);
@@ -1341,12 +1515,12 @@ int Xutf8LookupString(XIC ic, XKeyEvent *event, char *_Nullable buffer, int nbyt
     return im_lookup(ic, event, buffer, nbytes, keysym, status, true);
  }
 
-/* Decode one UTF-8 scalar from a raw byte buffer at an offset. */
-static int utf8_next_at(const char *__single _Nullable s, int off, int len,
-                        uint32_t *cp)
+/* Decode one UTF-8 scalar from a bounded byte buffer at an offset. */
+static int utf8_next_at(const char *__bidi_indexable _Nullable s,
+                        int off, int len, uint32_t *cp)
 {
     if (!s || off < 0 || off >= len) { *cp = 0; return 0; }
-    unsigned char c = (unsigned char)*MW_AT(const char, s, off);
+    unsigned char c = (unsigned char)s[off];
     if (c < 0x80) { *cp = c; return 1; }
     int n;
     uint32_t v;
@@ -1356,7 +1530,7 @@ static int utf8_next_at(const char *__single _Nullable s, int off, int len,
     else { *cp = 0xFFFDu; return 1; }
     if (off + n > len) { *cp = 0xFFFDu; return 1; }
     for (int j = 1; j < n; j++) {
-        unsigned char b = (unsigned char)*MW_AT(const char, s, off + j);
+        unsigned char b = (unsigned char)s[off + j];
         if ((b & 0xC0u) != 0x80u) { *cp = 0xFFFDu; return 1; }
         v = (v << 6) | (b & 0x3Fu);
     }
@@ -1378,14 +1552,14 @@ int XwcLookupString(XIC ic, XKeyEvent *event, wchar_t *buffer, int nchars,
      * lookup reports rather than truncating (or overrunning) a fixed one. */
     struct _XIC *__single xic = ((struct _XIC *__single)(ic));
     if (event && event->type == KeyPress && event->keycode == 0 &&
-        xic && xic->ncommits > 0) {
+        xic && xic->commits && xic->ncommits > 0) {
         /* Check the size before the commit is dequeued, so the caller can
          * retry with a larger buffer. */
-        char *__null_terminated _Nullable s =
-            MW_FORGE_PTR(char *__null_terminated, *MW_AT(char *, xic->commits, 0));
+        char *__null_terminated _Nullable s = xic->commits[0];
         if (!s) return 0;
         int len = (int)strlen(s), count = 0;
-        const char *__single sb = MW_FORGE_PTR(const char *, s);
+        const char *__bidi_indexable sb =
+            __null_terminated_to_indexable(s);
         for (int i = 0; i < len; count++) {
             uint32_t cp;
             int adv = utf8_next_at(sb, i, len, &cp);
@@ -1413,10 +1587,15 @@ int XwcLookupString(XIC ic, XKeyEvent *event, wchar_t *buffer, int nchars,
         if (status) *status = st;
         return 0;
     }
+    if (!mb) {
+        if (status) *status = XLookupNone;
+        return 0;
+    }
+    char *__bidi_indexable mbv = mw_xlib_chars_mut(mb, (size_t)(n > 0 ? n : 0));
     int count = 0;
     for (int i = 0; i < n; count++) {
         uint32_t cp;
-        int adv = utf8_next_at(mb, i, n, &cp);
+        int adv = utf8_next_at(mbv, i, n, &cp);
         if (adv <= 0) break;
         i += adv;
     }
@@ -1425,13 +1604,15 @@ int XwcLookupString(XIC ic, XKeyEvent *event, wchar_t *buffer, int nchars,
         if (status) *status = XBufferOverflow;
         return count;
     }
+    wchar_t *__bidi_indexable wv =
+        mw_xlib_wcs_mut(buffer, (size_t)(nchars > 0 ? nchars : 0));
     int k = 0;
     for (int i = 0; i < n; k++) {
         uint32_t cp;
-        int adv = utf8_next_at(mb, i, n, &cp);
+        int adv = utf8_next_at(mbv, i, n, &cp);
         if (adv <= 0) break;
         i += adv;
-        *MW_AT(wchar_t, buffer, k) = (wchar_t)cp;
+        wv[k] = (wchar_t)cp;
     }
     if (mb && mb != stackbuf) free(mb);
     if (status) *status = st;
@@ -1468,9 +1649,9 @@ char *Xutf8ResetIC(XIC ic) { return XmbResetIC(ic); }
  * raw mb/wchar allocation and mbstowcs. */
 wchar_t *_Nullable XwcResetIC(XIC ic)
 {
-    char *__null_terminated _Nullable mb =
-        MW_FORGE_PTR(char *__null_terminated, XmbResetIC(ic));
-    if (!mb) return NULL;
+    char *raw = XmbResetIC(ic);
+    if (!raw) return NULL;
+    char *__null_terminated mb = mw_xlib_cstr(raw);
     size_t n = mbstowcs(NULL, mb, 0);
     if (n == (size_t)-1) {
         free(mb);

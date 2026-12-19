@@ -119,6 +119,15 @@ mw_xlib_wcs_view(const wchar_t *__single _Nullable s)
         return __unsafe_forge_bidi_indexable(const wchar_t *, s, n + 1);
     }
 }
+/* Public Xlib wide-character output buffers (XwcLookupString/Xwc* APIs) are
+ * caller-owned raw wchar_t pointers paired with an external character count;
+ * restore that bounded mutable view without changing the ABI signature. */
+static inline wchar_t *__bidi_indexable
+mw_xlib_wcs_mut(void *_Unchecked p, size_t n)
+{
+    (void)n;
+    __unsafe { return __unsafe_forge_bidi_indexable(wchar_t *, p, n); }
+}
 static inline const long *__bidi_indexable
 mw_xlib_long_view(const void *_Unchecked p, size_t n)
 {
