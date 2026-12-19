@@ -1223,13 +1223,13 @@ static void toplevel_render_one(MwToplevel *tl)
             mw_secure_getenv("MW_DUMP_DIR");
         if (!dir || !*dir)
             dir = mw_runtime_dir(rdir, sizeof rdir) ?
-                  MW_FORGE_PTR(const char *__null_terminated, rdir) : NULL;
+                  mw_xlib_cstr(rdir) : NULL;
         if (dir && *dir) {
             char p[256];
             int seq = atomic_fetch_add_explicit(&dump_n, 1, memory_order_relaxed);
             int wlen = snprintf(p, sizeof p, "%s/mwroll-%02d.png", dir, seq % 16);
             if (wlen > 0 && (size_t)wlen < sizeof p)
-                mw_surface_write_png(frame, MW_FORGE_PTR(const char *__null_terminated, p));
+                mw_surface_write_png(frame, mw_xlib_cstr(p));
         }
     }
     if (MW_TRACE())

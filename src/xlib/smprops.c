@@ -97,15 +97,16 @@ void mw_smprop_publish(Display *d, Atom prop, Atom type, int format,
     char *__single _Nullable pn_raw = XGetAtomName(d, prop);
     char *__single _Nullable tn_raw = XGetAtomName(d, type);
     const char *__null_terminated _Nullable pname = pn_raw ?
-        MW_FORGE_PTR(const char *__null_terminated, pn_raw) : NULL;
+        mw_xlib_cstr(pn_raw) : NULL;
     const char *__null_terminated _Nullable tname = tn_raw ?
-        MW_FORGE_PTR(const char *__null_terminated, tn_raw) : NULL;
+        mw_xlib_cstr(tn_raw) : NULL;
     if (!pname || strpbrk(pname, "\t\r\n") ||
         (tname && strpbrk(tname, "\t\r\n"))) {
         if (pn_raw) XFree(pn_raw);
         if (tn_raw) XFree(tn_raw);
         return;
     }
+    const char *__bidi_indexable pname_i = __null_terminated_to_indexable(pname);
     size_t unit = (size_t)format / 8;
     if (nitems > (SMP_MAX / 2) / unit) {
         XFree(pn_raw);
@@ -157,7 +158,7 @@ void mw_smprop_publish(Display *d, Atom prop, Atom type, int format,
                 cap = ncap;
             }
             for (ssize_t k = 0; k < n; k++)
-                text[len + (size_t)k] = *MW_AT(const char, chunk, (size_t)k);
+                text[len + (size_t)k] = chunk[k];
             len += (size_t)n;
         }
         if (oom) { free(text); text = NULL; }
@@ -174,7 +175,7 @@ void mw_smprop_publish(Display *d, Atom prop, Atom type, int format,
                     size_t sl = nl - poff;
                     int match = sl > pn;
                     for (size_t j = 0; match && j < pn; j++)
-                        if (text[poff + j] != *MW_AT(const char, pname, j)) match = 0;
+                        if (text[poff + j] != pname_i[j]) match = 0;
                     if (match && text[poff + pn] != '\t') match = 0;
                     if (!match) {
                         for (size_t k = 0; k < sl; k++)
@@ -232,8 +233,8 @@ bool mw_smprop_lookup(Display *d, Atom prop, Atom *type, int *format,
     if (!mw_smprop_is_shared(d, prop)) return false;
     char *__single _Nullable pn_raw = XGetAtomName(d, prop);
     if (!pn_raw) return false;
-    const char *__null_terminated pname =
-        MW_FORGE_PTR(const char *__null_terminated, pn_raw);
+    const char *__null_terminated pname = mw_xlib_cstr(pn_raw);
+    const char *__bidi_indexable pname_i = __null_terminated_to_indexable(pname);
     char *__null_terminated _Nullable buf = smp_read_all();
     bool found = false;
     size_t pn = strlen(pname);
@@ -247,7 +248,7 @@ bool mw_smprop_lookup(Display *d, Atom prop, Atom *type, int *format,
             size_t sl = nl - pos;
             int match = sl > pn;
             for (size_t j = 0; match && j < pn; j++)
-                if (bi[pos + j] != *MW_AT(const char, pname, j)) match = 0;
+                if (bi[pos + j] != pname_i[j]) match = 0;
             if (match && bi[pos + pn] != '\t') match = 0;
             if (!match) {
                 pos = (nl < blen) ? nl + 1 : nl;
@@ -294,13 +295,12 @@ bool mw_smprop_lookup(Display *d, Atom prop, Atom *type, int *format,
             for (size_t k = 0; k < hlen; k++)
                 hx[k] = (char)bi[hx_s + k];
             hx[hlen] = 0;
-            unsigned char *__single _Nullable out_raw =
-                malloc(bytes ? bytes : 1);
-            if (!out_raw) { free(hx); break; }
-            unsigned char *out = MW_FORGE_PTR(unsigned char *, out_raw);
-            char *__null_terminated hx_term =
-                MW_FORGE_PTR(char *__null_terminated, hx);
+            unsigned char *__bidi_indexable out = malloc(bytes ? bytes : 1);
+            if (!out) { free(hx); break; }
+            char *__null_terminated _Nullable hx_term = strndup(hx, hlen);
+            if (!hx_term) { free(out); free(hx); break; }
             size_t got = mw_hex_decode(hx_term, out, bytes);
+            free(hx_term);
             free(hx);
             if (got != bytes) { free(out); break; }
             if (type) {
@@ -311,9 +311,9 @@ bool mw_smprop_lookup(Display *d, Atom prop, Atom *type, int *format,
                     for (size_t k = 0; k < tlen; k++)
                         tstr[k] = (char)bi[tn_s + k];
                     tstr[tlen] = 0;
-                    char *__null_terminated tstr_term =
-                        MW_FORGE_PTR(char *__null_terminated, tstr);
-                    *type = XInternAtom(d, tstr_term, False);
+                    char *__null_terminated _Nullable tstr_term = strndup(tstr, tlen);
+                    if (tstr_term) *type = XInternAtom(d, tstr_term, False);
+                    free(tstr_term);
                     free(tstr);
                 } else {
                     *type = None;
@@ -321,7 +321,7 @@ bool mw_smprop_lookup(Display *d, Atom prop, Atom *type, int *format,
             }
             if (format) *format = fmt;
             if (nitems) *nitems = nit;
-            *data = MW_FORGE_PTR(unsigned char *, out);
+            *data = out;
             found = true;
             break;
         }
