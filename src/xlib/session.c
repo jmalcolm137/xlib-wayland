@@ -112,9 +112,14 @@ static void session_deliver(Display *d, Atom msg)
         unsigned char *__single data = mw_prop_get(d, w->id, wmproto, XA_ATOM, 32, &n);
         if (!data) continue;
         int has = 0;
-        for (unsigned long i = 0; i < n; i++) {
-            long v = *MW_AT(const long, data, i);
-            if ((Atom)v == msg) { has = 1; break; }
+        if (n <= SIZE_MAX / sizeof(long)) {
+            const unsigned char *__bidi_indexable bytes =
+                mw_xlib_text_bytes(data, n * sizeof(long));
+            for (unsigned long i = 0; i < n; i++) {
+                long v;
+                memcpy(&v, &bytes[(size_t)i * sizeof(long)], sizeof v);
+                if ((Atom)v == msg) { has = 1; break; }
+            }
         }
         XFree(data);
         if (!has) continue;

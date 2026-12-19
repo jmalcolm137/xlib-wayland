@@ -84,12 +84,13 @@ bool mw_xdnd_owns_window(Display *d, Window w)
 /* X property format-32 values are returned as an array of longs; XDND only
  * uses the low 32 bits of each argument, matching the wire format. */
 static unsigned long xdnd_prop_long_at(const unsigned char *data,
-                                       unsigned long i)
+                                       unsigned long count, unsigned long i)
 {
+    if (i >= count || count > SIZE_MAX / sizeof(long)) return 0;
+    const unsigned char *__bidi_indexable bytes =
+        mw_xlib_text_bytes(data, count * sizeof(long));
     unsigned long v = 0;
-    for (size_t k = 0; k < 4; k++)
-        *MW_AT(unsigned char, &v, k) =
-            *MW_AT(const unsigned char, data, (size_t)i * sizeof(long) + k);
+    memcpy(&v, &bytes[(size_t)i * sizeof(long)], 4);
     return v;
 }
 
@@ -100,7 +101,7 @@ bool mw_xdnd_aware(Display *d, Window win)
     unsigned long n = 0;
     unsigned char *_Nullable data = mw_prop_get(d, win, a_aware(d), XA_ATOM, 32, &n);
     if (!data) return false;
-    bool ok = n >= 1 && xdnd_prop_long_at(data, 0) >= 3;
+    bool ok = n >= 1 && xdnd_prop_long_at(data, n, 0) >= 3;
     free(data);
     return ok;
  }
@@ -468,7 +469,7 @@ bool mw_xdnd_notify(Display *d, XSelectionEvent *se)
         Atom *__bidi_indexable targets = malloc((size_t)nt * sizeof *targets);
         if (targets) {
             for (int i = 0; i < nt; i++)
-                targets[i] = (Atom)xdnd_prop_long_at(data, (unsigned long)i);
+                targets[i] = (Atom)xdnd_prop_long_at(data, n, (unsigned long)i);
             xdnd_start_wayland_drag(d, targets, nt);
             free(targets);
         }

@@ -25,10 +25,8 @@
   17 src/xlib/region.c
  107 src/xlib/render.c
  141 src/xlib/resource.c
-   1 src/xlib/session.c
   22 src/xlib/utf8.h
    1 src/xlib/window.c
-   2 src/xlib/xdnd.c
    1 src/xlib/xfixes.c
    2 src/xlib/xi2.c
   88 src/xlib/xim.c
