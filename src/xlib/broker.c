@@ -336,7 +336,7 @@ void mw_broker_init(Display *d)
         unlink(b->sock_path);
         b->listen_fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
         if (b->listen_fd < 0 ||
-            bind(b->listen_fd, MW_FORGE_PTR(struct sockaddr *, &sa), sizeof sa) != 0 ||
+            bind(b->listen_fd, (const struct sockaddr *)&sa, sizeof sa) != 0 ||
             chmod(b->sock_path, 0600) != 0 ||
             listen(b->listen_fd, 8) != 0) {
             if (b->listen_fd >= 0) close(b->listen_fd);
@@ -440,7 +440,7 @@ static bool xfer_start(Display *d, Atom selection, Atom target, Atom property,
     sa.sun_family = AF_UNIX;
     for (int i = 0; i <= pl; i++)
         *MW_AT(char, sa.sun_path, i) = *MW_AT(const char, path, i);
-    if (connect(fd, MW_FORGE_PTR(const struct sockaddr *, &sa), sizeof sa) != 0) {
+    if (connect(fd, (const struct sockaddr *)&sa, sizeof sa) != 0) {
         close(fd);
         mwb_free_name(selname);
         return false;

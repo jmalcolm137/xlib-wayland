@@ -69,7 +69,7 @@ void mw_session_init(Display *d)
     memset(&sa, 0, sizeof sa);
     sa.sun_family = AF_UNIX;
     memcpy(sa.sun_path, dp->session_path, (size_t)w + 1);
-    if (bind(fd, MW_FORGE_PTR(struct sockaddr *, &sa), sizeof sa) != 0 ||
+    if (bind(fd, (const struct sockaddr *)&sa, sizeof sa) != 0 ||
         chmod(dp->session_path, 0600) != 0 ||
         listen(fd, 8) != 0) {
         close(fd);

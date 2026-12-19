@@ -180,34 +180,34 @@ char *__null_terminated _Nullable mw_state_read(int fd, size_t max_bytes, size_t
     if (fd < 0) return NULL;
     size_t cap = 4096;
     if (max_bytes && cap > max_bytes) cap = max_bytes;
-    char *__single _Nullable buf_raw = malloc(cap + 1);
-    if (!buf_raw) return NULL;
-    char *buf = MW_FORGE_PTR(char *, buf_raw);
+    char *__bidi_indexable buf = malloc(cap + 1);
+    if (!buf) return NULL;
     size_t n = 0;
     for (;;) {
         if (max_bytes && n >= max_bytes) break;
         if (n == cap) {
             size_t ncap = cap * 2;
             if (max_bytes && ncap > max_bytes) ncap = max_bytes;
-            char *__single _Nullable nb_raw = malloc(ncap + 1);
-            if (!nb_raw) { free(buf); return NULL; }
-            for (size_t i = 0; i < n; i++)
-                *MW_AT(char, nb_raw, i) = *MW_AT(const char, buf, i);
+            char *__bidi_indexable nb = malloc(ncap + 1);
+            if (!nb) { free(buf); return NULL; }
+            for (size_t i = 0; i < n; i++) nb[i] = buf[i];
             free(buf);
-            buf = MW_FORGE_PTR(char *, nb_raw);
+            buf = nb;
             cap = ncap;
         }
         size_t want = cap - n;
-        ssize_t r = read(fd, MW_AT(char, buf, n), want);
+        ssize_t r = read(fd, &buf[n], want);
         if (r > 0) { n += (size_t)r; continue; }
         if (r == 0) break;
         if (errno == EINTR) continue;
         free(buf);
         return NULL;
     }
-    *MW_AT(char, buf, n) = '\0';
+    buf[n] = '\0';
     if (out_len) *out_len = n;
-    return MW_FORGE_PTR(char *__null_terminated, buf);
+    char *__null_terminated _Nullable out = strndup(buf, n);
+    free(buf);
+    return out;
 }
 
 /* The runtime directory is 0700, but a socket path is still reachable by
@@ -226,6 +226,6 @@ bool mw_peer_is_self(int fd)
  * restores the NUL-terminated result contract. */
 const char *__null_terminated _Nullable mw_secure_getenv(const char *__null_terminated name)
 {
-    const char *__single _Nullable s = secure_getenv(name);
+    char *_Nullable s = secure_getenv(name);
     return s ? MW_FORGE_PTR(const char *__null_terminated, s) : NULL;
 }
