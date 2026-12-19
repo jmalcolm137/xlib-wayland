@@ -318,9 +318,10 @@ static void cursor_theme_reload(Display *d)
     for (size_t i = 0; i < mw_table_cap(d); i++) {
         MwObjKind kind = MW_OBJ_FREE;
         XID id = 0;
-        MwCursor *__single _Nullable c =
-            MW_TABLE_TYPED(MwCursor, d, i, &kind, &id);
-        if (!c || kind != MW_OBJ_CURSOR || !c->wl) continue;
+        if (!mw_table_entry(d, i, &kind, &id) || kind != MW_OBJ_CURSOR)
+            continue;
+        MwCursor *__single _Nullable c = mw_cursor(d, id);
+        if (!c || !c->wl) continue;
         const char *__null_terminated _Nullable nm = c->wl_name;
         c->wl = (dp->cursor_theme && nm)
                 ? wl_cursor_theme_get_cursor(dp->cursor_theme, nm) : NULL;

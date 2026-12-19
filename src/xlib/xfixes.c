@@ -241,10 +241,10 @@ void mw_xfixes_change_cursor_by_name(Display *d, Cursor image, Atom name)
     for (size_t i = 0; i < mw_table_cap(d); i++) {
         MwObjKind kind = MW_OBJ_FREE;
         XID id = 0;
-        MwCursor *__single _Nullable c =
-            MW_TABLE_TYPED(MwCursor, d, i, &kind, &id);
-        if (c && kind == MW_OBJ_CURSOR && c->id != image &&
-            mw_xfixes_cursor_name(d, c->id) == name)
+        if (!mw_table_entry(d, i, &kind, &id) || kind != MW_OBJ_CURSOR)
+            continue;
+        MwCursor *__single _Nullable c = mw_cursor(d, id);
+        if (c && c->id != image && mw_xfixes_cursor_name(d, c->id) == name)
             c->alias_to = image;
     }
  }

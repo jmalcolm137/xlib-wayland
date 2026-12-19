@@ -44,10 +44,10 @@ static MwWindow *_Nullable drag_window_for_surface(Display *d, struct wl_surface
     for (size_t i = 0; i < mw_table_cap(d); i++) {
         MwObjKind kind = MW_OBJ_FREE;
         XID id = 0;
-        MwWindow *__single _Nullable w =
-            MW_TABLE_TYPED(MwWindow, d, i, &kind, &id);
-        if (w && kind == MW_OBJ_WINDOW && w->tl && w->tl->surface == s)
-            return w;
+        if (!mw_table_entry(d, i, &kind, &id) || kind != MW_OBJ_WINDOW)
+            continue;
+        MwWindow *__single _Nullable w = mw_window(d, id);
+        if (w && w->tl && w->tl->surface == s) return w;
     }
     return NULL;
  }

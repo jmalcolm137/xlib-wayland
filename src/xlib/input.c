@@ -845,9 +845,10 @@ static void clear_all_observers(Display *d)
     for (size_t i = 0; i < mw_table_cap(d); i++) {
         MwObjKind kind = MW_OBJ_FREE;
         XID id = 0;
-        MwWindow *__single _Nullable w =
-            MW_TABLE_TYPED(MwWindow, d, i, &kind, &id);
-        if (w && kind == MW_OBJ_WINDOW && w->tl && w->tl->ptr_observer)
+        if (!mw_table_entry(d, i, &kind, &id) || kind != MW_OBJ_WINDOW)
+            continue;
+        MwWindow *__single w = mw_window(d, id);
+        if (w && w->tl && w->tl->ptr_observer)
             mw_input_unobserve_toplevel(d, w->tl);
     }
  }
@@ -1187,10 +1188,10 @@ void mw_input_ensure_observers(Display *d)
     for (size_t i = 0; i < mw_table_cap(d); i++) {
         MwObjKind kind = MW_OBJ_FREE;
         XID id = 0;
-        MwWindow *__single _Nullable w =
-            MW_TABLE_TYPED(MwWindow, d, i, &kind, &id);
-        if (w && kind == MW_OBJ_WINDOW && w->tl && !w->tl->is_popup &&
-            !w->tl->ptr_observer)
+        if (!mw_table_entry(d, i, &kind, &id) || kind != MW_OBJ_WINDOW)
+            continue;
+        MwWindow *__single w = mw_window(d, id);
+        if (w && w->tl && !w->tl->is_popup && !w->tl->ptr_observer)
             mw_input_observe_toplevel(d, w->tl);
     }
  }

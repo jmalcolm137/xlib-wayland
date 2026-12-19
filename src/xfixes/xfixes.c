@@ -196,12 +196,19 @@ void XFixesExpandRegion(Display *dpy, XserverRegion dst, XserverRegion src,
     int n = mw_region_rectangles(s, &rects);
     if (n < 0) return;
     region_set(d, NULL);
+    const unsigned char *__bidi_indexable raw = n > 0
+        ? mw_xlib_text_bytes(rects, (size_t)n * sizeof *rects) : NULL;
     for (int i = 0; i < n; i++) {
-        XRectangle *src_r = MW_AT(XRectangle, rects, (size_t)i);
-        XRectangle r = { (short)(src_r->x - (int)left),
-                         (short)(src_r->y - (int)top),
-                         (unsigned short)(src_r->width + left + right),
-                         (unsigned short)(src_r->height + top + bottom) };
+        if (!raw) break;
+        _Slice(const unsigned char, rp, raw, (size_t)i * sizeof *rects,
+               sizeof *rects);
+        (void)rp_n;
+        XRectangle src_r;
+        memcpy(&src_r, rp, sizeof src_r);
+        XRectangle r = { (short)(src_r.x - (int)left),
+                         (short)(src_r.y - (int)top),
+                         (unsigned short)(src_r.width + left + right),
+                         (unsigned short)(src_r.height + top + bottom) };
         XUnionRectWithRegion(&r, d, d);
     }
     free(rects);

@@ -352,9 +352,10 @@ static void dismiss_anchored_popups(Display *d, MwWindow *win)
     for (size_t i = 0; i < mw_table_cap(d); i++) {
         MwObjKind kind = MW_OBJ_FREE;
         XID id = 0;
-        MwWindow *__single _Nullable o =
-            MW_TABLE_TYPED(MwWindow, d, i, &kind, &id);
-        if (!o || kind != MW_OBJ_WINDOW || o == win) continue;
+        if (!mw_table_entry(d, i, &kind, &id) || kind != MW_OBJ_WINDOW)
+            continue;
+        MwWindow *__single o = mw_window(d, id);
+        if (!o || o == win) continue;
         bool anchored = o->popup_parent == win ||
                         (o->tl && o->tl->parent_tl == win);
         if (!anchored) continue;
