@@ -10,9 +10,9 @@
   48 src/xlib/atom.c
   88 src/xlib/broker.c
   21 src/xlib/cde.c
-  18 src/xlib/compat.c
+  16 src/xlib/compat.c
    1 src/xlib/context.c
-   5 src/xlib/cursor.c
+   1 src/xlib/cursor.c
   26 src/xlib/display.c
   36 src/xlib/dnd.c
    2 src/xlib/drawing.c
@@ -35,7 +35,7 @@
   22 src/xlib/utf8.h
    1 src/xlib/util.c
   14 src/xlib/window.c
-  18 src/xlib/xcursor_io.h
+   1 src/xlib/xcursor_io.h
    2 src/xlib/xdamage.c
    4 src/xlib/xdnd.c
    4 src/xlib/xfixes.c

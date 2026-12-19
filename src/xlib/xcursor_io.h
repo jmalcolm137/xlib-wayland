@@ -21,12 +21,10 @@
 #define MW_XCUR_IMAGE_MAX_SIZE   0x7fffu
 #define MW_XCUR_MAX_TOC          0x10000u
 
-static inline uint32_t mw_xcur_rd32(const unsigned char *p)
+static inline uint32_t mw_xcur_rd32(const unsigned char *__counted_by(4) p)
 {
-    return (uint32_t)*MW_AT(const unsigned char, p, 0)
-         | ((uint32_t)*MW_AT(const unsigned char, p, 1) << 8)
-         | ((uint32_t)*MW_AT(const unsigned char, p, 2) << 16)
-         | ((uint32_t)*MW_AT(const unsigned char, p, 3) << 24);
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
+           ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
 }
 
 static inline const char *__null_terminated _Nullable mw_xcur_default_path(void)
@@ -191,12 +189,12 @@ static inline uint32_t *__single _Nullable mw_xcur_read_best_image(
             }
         }
     }
-    uint32_t *__single _Nullable out = NULL;
+    uint32_t *__bidi_indexable out = NULL;
     if (!len || !buf ||
-        mw_xcur_rd32(MW_AT(const unsigned char, buf, 0)) != MW_XCUR_MAGIC)
+        mw_xcur_rd32(&buf[0]) != MW_XCUR_MAGIC)
         goto done;
-    uint32_t hdr = mw_xcur_rd32(MW_AT(const unsigned char, buf, 4));
-    uint32_t ntoc = mw_xcur_rd32(MW_AT(const unsigned char, buf, 12));
+    uint32_t hdr = mw_xcur_rd32(&buf[4]);
+    uint32_t ntoc = mw_xcur_rd32(&buf[12]);
     if (hdr < MW_XCUR_HEADER_LEN || hdr > len ||
         ntoc > MW_XCUR_MAX_TOC || ntoc > (len - hdr) / 12)
         goto done;
@@ -204,21 +202,21 @@ static inline uint32_t *__single _Nullable mw_xcur_read_best_image(
     uint32_t best = 0, best_dist = UINT32_MAX, pos = 0;
     for (uint32_t i = 0; i < ntoc; i++) {
         size_t toff = (size_t)hdr + (size_t)i * 12;
-        if (mw_xcur_rd32(MW_AT(const unsigned char, buf, toff)) !=
+        if (mw_xcur_rd32(&buf[toff]) !=
             MW_XCUR_IMAGE_TYPE) continue;
-        uint32_t sub = mw_xcur_rd32(MW_AT(const unsigned char, buf, toff + 4));
+        uint32_t sub = mw_xcur_rd32(&buf[toff + 4]);
         uint32_t dist = sub > target ? sub - target : target - sub;
         if (!pos || dist < best_dist) {
             best = sub;
             best_dist = dist;
-            pos = mw_xcur_rd32(MW_AT(const unsigned char, buf, toff + 8));
+            pos = mw_xcur_rd32(&buf[toff + 8]);
         }
     }
     (void)best;
     if (!pos || pos > len || len - pos < MW_XCUR_IMAGE_HEADER_LEN) goto done;
-    uint32_t cw = mw_xcur_rd32(MW_AT(const unsigned char, buf, (size_t)pos + 16));
-    uint32_t ch = mw_xcur_rd32(MW_AT(const unsigned char, buf, (size_t)pos + 20));
-    if (mw_xcur_rd32(MW_AT(const unsigned char, buf, (size_t)pos + 4)) !=
+    uint32_t cw = mw_xcur_rd32(&buf[(size_t)pos + 16]);
+    uint32_t ch = mw_xcur_rd32(&buf[(size_t)pos + 20]);
+    if (mw_xcur_rd32(&buf[(size_t)pos + 4]) !=
             MW_XCUR_IMAGE_TYPE || cw == 0 || ch == 0 ||
         cw > MW_XCUR_IMAGE_MAX_SIZE || ch > MW_XCUR_IMAGE_MAX_SIZE ||
         (len - pos - MW_XCUR_IMAGE_HEADER_LEN) / 4 / cw < ch)
@@ -227,12 +225,12 @@ static inline uint32_t *__single _Nullable mw_xcur_read_best_image(
     if (!out) goto done;
     for (size_t i = 0; i < (size_t)cw * ch; i++) {
         size_t off = (size_t)pos + MW_XCUR_IMAGE_HEADER_LEN + i * 4;
-        *MW_AT(uint32_t, out, i) = mw_xcur_rd32(MW_AT(const unsigned char, buf, off));
+        out[i] = mw_xcur_rd32(&buf[off]);
     }
     *w = (int)cw;
     *h = (int)ch;
-    *xhot = (int)mw_xcur_rd32(MW_AT(const unsigned char, buf, (size_t)pos + 24));
-    *yhot = (int)mw_xcur_rd32(MW_AT(const unsigned char, buf, (size_t)pos + 28));
+    *xhot = (int)mw_xcur_rd32(&buf[(size_t)pos + 24]);
+    *yhot = (int)mw_xcur_rd32(&buf[(size_t)pos + 28]);
 done:
     free(buf);
     return out;

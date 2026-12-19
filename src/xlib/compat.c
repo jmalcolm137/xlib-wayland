@@ -320,7 +320,7 @@ int XSetIconSizes(Display *d, Window w, XIconSize *__counted_by_or_null(count) s
         return 0;
     /* XIconSize holds ints, but format-32 property data must be a long array,
      * so convert rather than passing the struct. */
-    long *__single prop = NULL;
+    long *__bidi_indexable prop = NULL;
     if (count) {
         prop = malloc((size_t)count * 6 * sizeof(long));
         if (!prop) {
@@ -328,15 +328,14 @@ int XSetIconSizes(Display *d, Window w, XIconSize *__counted_by_or_null(count) s
             return 0;
         }
     }
-    for (int i = 0; i < count; i++) {
-        const XIconSize *sz = MW_AT(const XIconSize, size_list, i);
-        long *p = MW_AT(long, prop, (size_t)i * 6);
-        p[0] = sz->min_width;
-        p[1] = sz->min_height;
-        p[2] = sz->max_width;
-        p[3] = sz->max_height;
-        p[4] = sz->width_inc;
-        p[5] = sz->height_inc;
+    for (int i = 0; i < count && prop; i++) {
+        const XIconSize *sz = &size_list[i];
+        prop[(size_t)i * 6 + 0] = sz->min_width;
+        prop[(size_t)i * 6 + 1] = sz->min_height;
+        prop[(size_t)i * 6 + 2] = sz->max_width;
+        prop[(size_t)i * 6 + 3] = sz->max_height;
+        prop[(size_t)i * 6 + 4] = sz->width_inc;
+        prop[(size_t)i * 6 + 5] = sz->height_inc;
     }
     int r = XChangeProperty(d, w, XA_WM_ICON_SIZE, XA_WM_ICON_SIZE, 32,
                             PropModeReplace, MW_FORGE_PTR(const unsigned char *, prop), count * 6);
