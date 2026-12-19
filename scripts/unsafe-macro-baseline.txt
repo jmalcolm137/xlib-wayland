@@ -6,7 +6,6 @@
    1 src/xfixes/xfixes.c
   27 src/xft/xft.c
   56 src/xlib/broker.c
-  19 src/xlib/cde.c
    1 src/xlib/context.c
    1 src/xlib/cursor.c
   13 src/xlib/display.c

@@ -69,8 +69,8 @@ static void mw_read_workspace_state(char *__counted_by(namesz) names, size_t nam
                     size_t n = v_end - v_start;
                     if (n >= namesz) n = namesz - 1;
                     for (size_t i = 0; i < n; i++)
-                        *MW_AT(char, names, i) = bi[v_start + i];
-                    *MW_AT(char, names, n) = 0;
+                        names[i] = bi[v_start + i];
+                    names[n] = 0;
                 } else if (line_len >= 8 &&
                            bi[line_start] == 'c' && bi[line_start + 1] == 'u' &&
                            bi[line_start + 2] == 'r' && bi[line_start + 3] == 'r' &&
@@ -83,9 +83,9 @@ static void mw_read_workspace_state(char *__counted_by(namesz) names, size_t nam
                     size_t n = v_end - v_start;
                     if (n >= sizeof num) n = sizeof num - 1;
                     for (size_t i = 0; i < n; i++)
-                        *MW_AT(char, num, i) = bi[v_start + i];
-                    *MW_AT(char, num, n) = 0;
-                    *current = mw_parse_int(MW_FORGE_PTR(const char *, num));
+                        num[i] = bi[v_start + i];
+                    num[n] = 0;
+                    *current = mw_parse_int(num);
                 }
                 if (bi[pos] == '\n') pos++;
             }
@@ -100,8 +100,8 @@ static void mw_read_workspace_state(char *__counted_by(namesz) names, size_t nam
         size_t n = strlen(env);
         if (n >= namesz) n = namesz - 1;
         for (size_t i = 0; i < n; i++)
-            *MW_AT(char, names, i) = ev[i];
-        *MW_AT(char, names, n) = 0;
+            names[i] = ev[i];
+        names[n] = 0;
     }
     env_raw = getenv("CDE_WS_CURRENT");
     env = env_raw;
@@ -130,11 +130,11 @@ static void mw_set_workspace_props(Display *d, MwWindow *wm)
             size_t tlen = end - start;
             if (tlen >= sizeof token) tlen = sizeof token - 1;
             for (size_t i = 0; i < tlen; i++)
-                *MW_AT(char, token, i) = names_buf[start + i];
-            *MW_AT(char, token, tlen) = 0;
+                token[i] = names_buf[start + i];
+            token[tlen] = 0;
             const char *__null_terminated tok =
                 mw_xlib_cstr(token);
-            *MW_AT(Atom, ws, (size_t)nws) = mw_intern_atom(d, tok, False);
+            ws[nws] = mw_intern_atom(d, tok, False);
             nws++;
         }
     }
@@ -143,15 +143,17 @@ static void mw_set_workspace_props(Display *d, MwWindow *wm)
 
     uint32_t list[64];
     for (int i = 0; i < nws; i++)
-        *MW_AT(uint32_t, list, (size_t)i) = (uint32_t)*MW_AT(Atom, ws, (size_t)i);
+        list[i] = (uint32_t)ws[i];
     Atom pl = mw_intern_atom(d, "_DT_WORKSPACE_LIST", False);
-    mw_set_prop(d, wm, pl, XA_ATOM, 32,
-                MW_FORGE_PTR(const unsigned char *, list), (unsigned long)nws);
+    const unsigned char *__bidi_indexable lv =
+        mw_xlib_text_bytes(list, (size_t)nws * sizeof(uint32_t));
+    mw_set_prop(d, wm, pl, XA_ATOM, 32, lv, (unsigned long)nws);
 
-    uint32_t cur = (uint32_t)*MW_AT(Atom, ws, (size_t)current);
+    uint32_t cur = (uint32_t)ws[current];
     Atom pc = mw_intern_atom(d, "_DT_WORKSPACE_CURRENT", False);
-    mw_set_prop(d, wm, pc, XA_ATOM, 32,
-                MW_FORGE_PTR(const unsigned char *, &cur), 1);
+    const unsigned char *__bidi_indexable cv =
+        mw_xlib_text_bytes(&cur, sizeof cur);
+    mw_set_prop(d, wm, pc, XA_ATOM, 32, cv, 1);
 }
 #endif /* MW_ENABLE_CDE */
 
@@ -193,10 +195,11 @@ void mw_cde_patch_smprop(Display *d, Atom property, int format,
         format == 32 && nitems >= 2 && data) {
         /* Substitute our local proxy window for the manager's. */
         uint32_t v = (uint32_t)mw_smprop_proxy_window(d);
-        *MW_AT(unsigned char, data, 4) = (unsigned char)(v & 0xffu);
-        *MW_AT(unsigned char, data, 5) = (unsigned char)((v >> 8) & 0xffu);
-        *MW_AT(unsigned char, data, 6) = (unsigned char)((v >> 16) & 0xffu);
-        *MW_AT(unsigned char, data, 7) = (unsigned char)((v >> 24) & 0xffu);
+        unsigned char *__bidi_indexable dv = mw_xlib_bytes_mut(data, 8);
+        dv[4] = (unsigned char)(v & 0xffu);
+        dv[5] = (unsigned char)((v >> 8) & 0xffu);
+        dv[6] = (unsigned char)((v >> 16) & 0xffu);
+        dv[7] = (unsigned char)((v >> 24) & 0xffu);
     }
 #else
     (void)d; (void)property; (void)format; (void)nitems; (void)data;
