@@ -302,8 +302,7 @@ void mw_put_event(Display *d, XEvent *ev)
     if ((tany->type == ConfigureNotify || tany->type == Expose) &&
         !tany->send_event) {
         for (int i = 0; i < dp->qcount; i++) {
-            XEvent *q = MW_AT(XEvent, dp->queue,
-                              (size_t)((dp->qhead + i) % dp->qcap));
+            XEvent *q = queue_at(dp, i);
             XAnyEvent *qany = mw_event_any(q);
             if (qany->type != tany->type || qany->send_event)
                 continue;
@@ -343,8 +342,7 @@ void mw_put_event(Display *d, XEvent *ev)
         }
     }
     if (!queue_reserve(dp)) return;
-    *MW_AT(XEvent, dp->queue,
-           (size_t)((dp->qhead + dp->qcount) % dp->qcap)) = tmp;
+    *queue_at(dp, dp->qcount) = tmp;
     dp->qcount++;
     dp->qlen = dp->qcount;
 }
@@ -472,7 +470,7 @@ int XPutBackEvent(Display *d, XEvent *event)
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (!queue_reserve(dp)) return 0;
     int idx = (dp->qhead - 1 + dp->qcap) % dp->qcap;
-    XEvent *slot = MW_AT(XEvent, dp->queue, idx);
+    XEvent *slot = queue_at(dp, dp->qcap - 1);
     *slot = *event;
     /* Cookie data the client never claimed goes back to the queue (taking
      * the event again re-arms it); claimed data is the client's to free, so
@@ -540,7 +538,7 @@ if (mask == 0) return false;          /* libX11: an empty mask matches nothing *
     };
     const XAnyEvent *any = mw_event_any_const(e);
     long m = (any->type > 0 && any->type < LASTEvent)
-                 ? *MW_AT(const long, tbl, any->type) : 0;
+                 ? tbl[any->type] : 0;
     if (!(m & mask)) return false;
     /* A MotionNotify is also answered by a ButtonNMotionMask, but only when the
      * event's state reports that button held (libX11 masks it the same way). */
