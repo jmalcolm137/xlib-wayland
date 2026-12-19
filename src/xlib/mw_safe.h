@@ -81,6 +81,15 @@ static inline char *_Nullable mw_cstr(const char *s)
     return mw_abi_str(MW_FORGE_PTR(const char *__null_terminated, s));
 }
 
+/* Raw Xlib ABI byte buffers (XTextProperty.value, XGetWindowProperty data)
+ * arrive as a pointer paired with an item count; this single documented cast
+ * recovers Safe C bounds for callers that keep the count alongside. */
+static inline const unsigned char *__bidi_indexable
+mw_xlib_text_bytes(const void *_Unchecked p, unsigned long n)
+{
+    (void)n;
+    __unsafe { return __unsafe_forge_bidi_indexable(const unsigned char *, p, n); }
+}
 /* 32-bit pixel buffers from Xlib/XFixes/raster APIs are raw typed pointers
  * paired with an external pixel count; these documented views restore Safe C
  * bounds without changing the public pointer ABI. */

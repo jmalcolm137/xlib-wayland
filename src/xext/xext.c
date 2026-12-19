@@ -300,14 +300,21 @@ Bool XShmGetImage(Display *dpy, Drawable d, XImage *_Nullable image,
     }
     size_t row_bytes = (size_t)(image->bytes_per_line < src->bytes_per_line
                                 ? image->bytes_per_line : src->bytes_per_line);
-    unsigned char *idst = MW_FORGE_PTR(unsigned char *, image->data);
-    const unsigned char *isrc = MW_FORGE_PTR(const unsigned char *, src->data);
+    size_t dbpl = (size_t)image->bytes_per_line, sbpl = (size_t)src->bytes_per_line;
+    if ((size_t)image->height > SIZE_MAX / dbpl ||
+        (size_t)image->height > SIZE_MAX / sbpl) return False;
+    unsigned char *__bidi_indexable idst =
+        mw_xlib_bytes_mut(image->data, dbpl * (size_t)image->height);
+    const unsigned char *__bidi_indexable isrc =
+        mw_xlib_text_bytes(src->data, sbpl * (size_t)image->height);
     for (int row = 0; row < image->height; row++) {
-        size_t doff = (size_t)row * (size_t)image->bytes_per_line;
-        size_t soff = (size_t)row * (size_t)src->bytes_per_line;
-        for (size_t k = 0; k < row_bytes; k++)
-            *MW_AT(unsigned char, idst, doff + k) =
-                *MW_AT(const unsigned char, isrc, soff + k);
+        size_t doff = (size_t)row * dbpl;
+        size_t soff = (size_t)row * sbpl;
+        _Slice(unsigned char, dslice, idst, doff, row_bytes);
+        _Slice(const unsigned char, sslice, isrc, soff, row_bytes);
+        (void)dslice_n;
+        (void)sslice_n;
+        memcpy(dslice, sslice, row_bytes);
     }
     XDestroyImage(src);
     return True;

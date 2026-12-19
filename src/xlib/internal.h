@@ -1607,14 +1607,5 @@ mw_pixman_boxes_view(const pixman_region32_t *region, int *n_out)
         return __unsafe_forge_bidi_indexable(const pixman_box32_t *, p, (size_t)n);
     }
 }
-/* Raw Xlib ABI byte buffers (XTextProperty.value, XGetWindowProperty data)
- * arrive as a pointer paired with an item count; this single documented cast
- * recovers Safe C bounds for callers that keep the count alongside. */
-static inline const unsigned char *__bidi_indexable
-mw_xlib_text_bytes(const void *_Unchecked p, unsigned long n)
-{
-    (void)n;
-    __unsafe { return __unsafe_forge_bidi_indexable(const unsigned char *, p, n); }
-}
 
 #endif /* MW_XLIB_INTERNAL_H */
