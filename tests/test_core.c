@@ -1217,11 +1217,11 @@ int main(void)
         }
 
         /* Regression checks for review round 6:
-         * - XGetWMNormalHints returns flags bitmask in *supplied
+         * - XGetWMNormalHints reports the full Xorg supplied-hint mask
          * - XGetWindowProperty on empty property returns non-NULL 1-byte NUL
          * - XUnionRectWithRegion with empty rect copies src to dest
          * - XrmGetResource handles name_str longer than class_str safely
-         * - XParseGeometry accepts uppercase X and rejects double signs
+         * - XParseGeometry edge cases match Xorg ParseGeom
          * - XCreateBitmapFromData / CoordModePrevious drawing */
         {
             Window tw = XCreateSimpleWindow(d, root, 0, 0, 64, 64, 0, 0, 0);
@@ -1234,7 +1234,8 @@ int main(void)
             XSizeHints got; long sup = 0;
             memset(&got, 0, sizeof got);
             CHECK(XGetWMNormalHints(d, tw, &got, &sup) == 1);
-            CHECK(sup == (PMinSize | PMaxSize));
+            CHECK(sup == (USPosition | USSize | PAllHints |
+                          PBaseSize | PWinGravity));
 
             Atom empty_prop = XInternAtom(d, "MW_EMPTY_PROP_TEST", False);
             XChangeProperty(d, tw, empty_prop, XA_STRING, 8, PropModeReplace,
@@ -1261,9 +1262,11 @@ int main(void)
             XrmDestroyDatabase(rdb);
 
             int gx = 0, gy = 0; unsigned int gw = 0, gh = 0;
-            CHECK((XParseGeometry("X100", &gx, &gy, &gw, &gh) & HeightValue) && gh == 100);
-            CHECK(XParseGeometry("+-10+20", &gx, &gy, &gw, &gh) == 0);
-            CHECK(XParseGeometry("--10+20", &gx, &gy, &gw, &gh) == 0);
+            CHECK(XParseGeometry("X100", &gx, &gy, &gw, &gh) == 0);
+            CHECK(XParseGeometry("+-10+20", &gx, &gy, &gw, &gh) ==
+                  (XValue | YValue) && gx == -10 && gy == 20);
+            CHECK(XParseGeometry("--10+20", &gx, &gy, &gw, &gh) ==
+                  (XValue | YValue | XNegative) && gx == 10 && gy == 20);
 
             /* Direct bitmap write + CoordModePrevious. */
             static const char bits[2] = { 0x05, 0x02 }; /* row0: x=0,2; row1: x=1 */
