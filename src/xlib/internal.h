@@ -1537,5 +1537,11 @@ static inline MwToplevel *mw_wl_cb_toplevel(void *data)
 {
     __unsafe { return (MwToplevel *)data; }
 }
+/* libwayland protocol user_data/listener slots are public void * ABI; this
+ * single cast stores a typed object pointer in those opaque slots. */
+static inline void *mw_wl_cb_data(const void *p)
+{
+    __unsafe { return __unsafe_forge_single(void *, p); }
+}
 
 #endif /* MW_XLIB_INTERNAL_H */
