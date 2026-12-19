@@ -867,7 +867,7 @@ static void include_file(XrmDatabase db, const char *__null_terminated line,
         *MW_AT(char, path, nlen) = 0;
     }
     char *__null_terminated _Nullable text =
-        read_in_file(MW_FORGE_PTR(const char *__null_terminated, path));
+        read_in_file(mw_xlib_cstr(path));
     if (text) {
         size_t slash = 0;
         bool have_slash = false;
@@ -876,7 +876,7 @@ static void include_file(XrmDatabase db, const char *__null_terminated line,
             if (*MW_AT(const char, path, i) == '/') { slash = i; have_slash = true; }
         if (have_slash) *MW_AT(char, path, slash) = 0;
         parse_database_in(db, text, True,
-                          have_slash ? MW_FORGE_PTR(const char *__null_terminated, path)
+                          have_slash ? mw_xlib_cstr(path)
                                      : NULL,
                           depth + 1, includes);
         free(text);
@@ -936,7 +936,7 @@ parse_database_in(XrmDatabase db, const char *__null_terminated data, Bool doall
                         *MW_AT(char, line, j) = p[start + j];
                     *MW_AT(char, line, l) = 0;
                     include_file(db,
-                                 MW_FORGE_PTR(const char *__null_terminated, line),
+                                 mw_xlib_cstr(line),
                                  dir, depth, includes);
                     free(line);
                 }
@@ -1594,20 +1594,20 @@ opt_at(XrmOptionDescList options, int i)
 static const char *__null_terminated
 opt_name(XrmOptionDescRec *__single opt)
 {
-    return MW_FORGE_PTR(const char *__null_terminated, opt->option);
+    return mw_xlib_cstr(opt->option);
 }
 
 static const char *__null_terminated
 opt_spec(XrmOptionDescRec *__single opt)
 {
-    return MW_FORGE_PTR(const char *__null_terminated, opt->specifier);
+    return mw_xlib_cstr(opt->specifier);
 }
 
 static const char *__null_terminated _Nullable
 opt_value(XrmOptionDescRec *__single opt)
 {
     return opt->value
-        ? MW_FORGE_PTR(const char *__null_terminated, opt->value) : NULL;
+        ? mw_xlib_cstr(opt->value) : NULL;
 }
 
 static const char *__null_terminated

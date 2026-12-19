@@ -316,7 +316,7 @@ XFixesCursorImage *_Nullable XFixesGetCursorImage(Display *dpy)
     for (size_t i = 0; i < nlen; i++)
         *MW_AT(char, n, i) = *MW_AT(const char, name_s, i);
     ci->atom = atom;
-    ci->name = MW_FORGE_PTR(const char *__null_terminated, n);
+    ci->name = mw_xlib_cstr(n);
     if (name) XFree(name);
     free(px);
     return ci;
@@ -344,8 +344,7 @@ const char *__null_terminated _Nullable XFixesGetCursorName(
     Atom a = mw_xfixes_cursor_name(dpy, cursor);
     if (atom) *atom = a;
     char *__single _Nullable n = a != None ? XGetAtomName(dpy, a) : NULL;
-    const char *__null_terminated src =
-        n ? MW_FORGE_PTR(const char *__null_terminated, n) : "";
+    const char *__null_terminated src = n ? mw_xlib_cstr(n) : "";
     size_t len = strlen(src) + 1;
     char *__single _Nullable copy_raw = malloc(len);
     if (!copy_raw) {
@@ -356,7 +355,7 @@ const char *__null_terminated _Nullable XFixesGetCursorName(
     for (size_t i = 0; i < len; i++)
         *MW_AT(char, copy, i) = *MW_AT(const char, src, i);
     if (n) XFree(n);
-    return MW_FORGE_PTR(const char *__null_terminated, copy);
+    return mw_xlib_cstr(copy);
 }
 
 void XFixesChangeCursorByName(Display *dpy, Cursor source, const char *name)

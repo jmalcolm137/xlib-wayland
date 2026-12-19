@@ -4,12 +4,12 @@
   16 src/wayland/wl.c
    4 src/xcursor/xcursor.c
    6 src/xext/xext.c
-  16 src/xfixes/xfixes.c
+  13 src/xfixes/xfixes.c
   27 src/xft/xft.c
   47 src/xlib/atom.c
   87 src/xlib/broker.c
-  21 src/xlib/cde.c
-  16 src/xlib/compat.c
+  19 src/xlib/cde.c
+  15 src/xlib/compat.c
    1 src/xlib/context.c
    1 src/xlib/cursor.c
   25 src/xlib/display.c
@@ -25,7 +25,7 @@
   40 src/xlib/mw_safe.h
   17 src/xlib/region.c
  114 src/xlib/render.c
- 149 src/xlib/resource.c
+ 143 src/xlib/resource.c
    2 src/xlib/selection.c
    1 src/xlib/session.c
   22 src/xlib/utf8.h
@@ -38,7 +38,7 @@
   88 src/xlib/xim.c
    4 src/xlib/xkb.c
   38 src/xlib/xlibint.c
-  46 src/xlib/xmb.c
+  44 src/xlib/xmb.c
   20 src/xlib/xresources.c
   12 src/xlib/xshape.c
    6 src/xlib/xtcompat.c

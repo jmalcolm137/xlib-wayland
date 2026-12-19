@@ -191,7 +191,7 @@ char *XGetDefault(Display *d, _Xconst char *prog, _Xconst char *name)
     if (!prog || !name) return NULL;
     if (!dp->defaults_db) {
         const char *__null_terminated ds = dp->xdefaults ?
-            MW_FORGE_PTR(const char *__null_terminated, dp->xdefaults) : "";
+            mw_xlib_cstr(dp->xdefaults) : "";
         dp->defaults_db = XrmGetStringDatabase(ds);
         if (!dp->defaults_db) return NULL;
     }

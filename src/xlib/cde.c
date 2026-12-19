@@ -43,7 +43,7 @@ static void mw_read_workspace_state(char *__counted_by(namesz) names, size_t nam
             mw_secure_getenv("XDG_RUNTIME_DIR");
         snprintf(path, sizeof path, "%s/cde-wayland/workspace",
                  (rt && rt[0]) ? rt : "/tmp");
-        state = MW_FORGE_PTR(const char *__null_terminated, path);
+        state = mw_xlib_cstr(path);
     }
     int fd = mw_state_open(state, O_RDONLY, LOCK_SH);
     if (fd >= 0) {
@@ -133,7 +133,7 @@ static void mw_set_workspace_props(Display *d, MwWindow *wm)
                 *MW_AT(char, token, i) = names_buf[start + i];
             *MW_AT(char, token, tlen) = 0;
             const char *__null_terminated tok =
-                MW_FORGE_PTR(const char *__null_terminated, token);
+                mw_xlib_cstr(token);
             *MW_AT(Atom, ws, (size_t)nws) = mw_intern_atom(d, tok, False);
             nws++;
         }

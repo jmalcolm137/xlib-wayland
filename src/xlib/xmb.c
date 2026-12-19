@@ -525,8 +525,7 @@ static int text_list_to_property(
     size_t total = 1;
     for (int i = 0; i < count; i++) {
         char *__single _Nullable si = *MW_AT(char *, list, i);
-        const char *__null_terminated p = si ?
-            MW_FORGE_PTR(const char *__null_terminated, si) : "";
+        const char *__null_terminated p = si ? mw_xlib_cstr(si) : "";
         size_t len = strlen(p);
         total += len * 4 + 1;
         const unsigned char *__single base =
@@ -562,8 +561,7 @@ static int text_list_to_property(
     size_t o = 0;
     for (int i = 0; i < count; i++) {
         char *__single _Nullable si = *MW_AT(char *, list, i);
-        const char *__null_terminated p = si ?
-            MW_FORGE_PTR(const char *__null_terminated, si) : "";
+        const char *__null_terminated p = si ? mw_xlib_cstr(si) : "";
         size_t len = strlen(p);
         const unsigned char *__single base =
             MW_FORGE_PTR(const unsigned char *, p);
