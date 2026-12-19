@@ -21,8 +21,8 @@
 #include <string.h>
 
 typedef struct {
-    const char *_Unchecked _Nullable name;
-    char       *_Unchecked _Nullable prev;
+    const char *__null_terminated _Nullable name;
+    char       *__null_terminated _Nullable prev;
     int         had_prev;
 } MwSavedEnv;
 
@@ -34,16 +34,14 @@ static inline void mw_env_set(MwSavedEnv *s, const char *__null_terminated name,
     s->name = name;
     char *__null_terminated _Nullable prev = mw_env_update(name, val, 1);
     s->had_prev = prev != NULL;
-    s->prev = prev ? MW_FORGE_PTR(char *, prev) : NULL;
+    s->prev = prev;
 }
 
 static inline void mw_env_restore(MwSavedEnv *s)
 {
     if (!s || !s->name) return;
-    const char *__null_terminated name =
-        MW_FORGE_PTR(const char *__null_terminated, s->name);
-    const char *__null_terminated prev = s->prev ?
-        MW_FORGE_PTR(const char *__null_terminated, s->prev) : NULL;
+    const char *__null_terminated name = s->name;
+    const char *__null_terminated _Nullable prev = s->prev;
     (void)mw_env_update(name, s->had_prev ? prev : NULL, 0);
     free(s->prev);
     s->prev = NULL;

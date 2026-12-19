@@ -24,7 +24,7 @@ int main(int argc, const char *__null_terminated _Static const *__counted_by(arg
         fprintf(stderr, "usage: mw-session save|close\n");
         return 2;
     }
-    const char *__null_terminated arg = *MW_AT(const char *__null_terminated, argv, 1);
+    const char *__null_terminated arg = argv[1];
     if (strcmp(arg, "save") && strcmp(arg, "close")) {
         fprintf(stderr, "usage: mw-session save|close\n");
         return 2;
@@ -59,26 +59,26 @@ int main(int argc, const char *__null_terminated _Static const *__counted_by(arg
     int sent = 0;
     struct dirent *e;
     while ((e = readdir(dd))) {
-        if (*MW_AT(char, e->d_name, 0) == '.') continue;
+        if (e->d_name[0] == '.') continue;
         struct sockaddr_un sa;
         memset(&sa, 0, sizeof sa);
         sa.sun_family = AF_UNIX;
         char entry[256];
         size_t el = 0;
         for (; el + 1 < sizeof entry; el++) {
-            char ch = *MW_AT(const char, e->d_name, el);
+            char ch = e->d_name[el];
             entry[el] = ch;
             if (ch == 0) break;
         }
         entry[el] = 0;
         size_t dl = 0;
-        while (dl < sizeof dir && *MW_AT(const char, dir, dl) != 0) dl++;
+        while (dl < sizeof dir && dir[dl] != 0) dl++;
         if (dl + 1 + el + 1 > sizeof sa.sun_path) continue;
         for (size_t i = 0; i < dl; i++)
-            *MW_AT(char, sa.sun_path, i) = *MW_AT(const char, dir, i);
-        *MW_AT(char, sa.sun_path, dl) = '/';
+            sa.sun_path[i] = dir[i];
+        sa.sun_path[dl] = '/';
         for (size_t i = 0; i <= el; i++)
-            *MW_AT(char, sa.sun_path, dl + 1 + i) = entry[i];
+            sa.sun_path[dl + 1 + i] = entry[i];
         int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
         if (fd < 0) continue;
         if (connect(fd, (struct sockaddr *)&sa, sizeof sa) == 0) {

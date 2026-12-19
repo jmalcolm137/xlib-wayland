@@ -52,7 +52,6 @@
   21 tests/clip_wl.c
   31 tests/clip_x.c
    8 tests/dnd_target_wl.c
-   3 tests/harness.h
   18 tests/test_broker.c
    6 tests/test_composite.c
   65 tests/test_conformance_core.c
@@ -93,4 +92,3 @@
   57 tools/hc_extras.c
   23 tools/hc_script.c
  185 tools/headless-compositor.c
-   8 tools/mw-session.c
