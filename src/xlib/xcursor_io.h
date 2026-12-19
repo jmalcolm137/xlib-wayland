@@ -158,10 +158,11 @@ static inline FILE *__single _Nullable mw_xcur_scan_theme(
             if (tlen >= sizeof tok) tlen = sizeof tok - 1;
             for (size_t i = 0; i < tlen; i++) tok[i] = inh[start + i];
             tok[tlen] = 0;
-            const char *__null_terminated tok_s =
-                MW_FORGE_PTR(const char *__null_terminated, tok);
-            if (strcmp(tok_s, theme) != 0)
+            char *__null_terminated _Nullable tok_s =
+                mw_strdup_bounded(tok, sizeof tok);
+            if (tok_s && strcmp(tok_s, theme) != 0)
                 f = mw_xcur_scan_theme(tok_s, name, spath, depth + 1);
+            free(tok_s);
         }
     }
     free(inherits);

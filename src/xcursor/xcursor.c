@@ -97,23 +97,25 @@ static int xcur_comment_read(XcursorFile *file, char *__null_terminated comment,
     if (!buf) return -1;
     int r = (*file->read)(file, buf, len);
     if (r == len) {
+        char *__bidi_indexable dst = __null_terminated_to_indexable(comment);
         for (int i = 0; i < len; i++)
-            *MW_AT(char, comment, (size_t)i) = (char)buf[i];
-        *MW_AT(char, comment, (size_t)len) = 0;
+            dst[i] = (char)buf[i];
+        dst[len] = 0;
     }
     free(buf);
     return r;
 }
 
 static int xcur_comment_write(XcursorFile *file,
-                              char *__null_terminated comment,
+                              const char *__null_terminated comment,
                               int len)
 {
     if (len <= 0) return 0;
     unsigned char *__bidi_indexable buf = malloc((size_t)len);
     if (!buf) return 0;
+    const char *__bidi_indexable src = __null_terminated_to_indexable(comment);
     for (int i = 0; i < len; i++)
-        buf[i] = (unsigned char)*MW_AT(const char, comment, (size_t)i);
+        buf[i] = (unsigned char)src[i];
     int r = (*file->write)(file, buf, len);
     free(buf);
     return r;

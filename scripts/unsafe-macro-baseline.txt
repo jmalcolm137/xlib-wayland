@@ -2,7 +2,7 @@
   12 src/wayland/clipboard.c
   11 src/wayland/surface.c
   16 src/wayland/wl.c
-   4 src/xcursor/xcursor.c
+   1 src/xcursor/xcursor.c
    6 src/xext/xext.c
    8 src/xfixes/xfixes.c
   27 src/xft/xft.c
@@ -29,7 +29,6 @@
    1 src/xlib/session.c
   22 src/xlib/utf8.h
    1 src/xlib/window.c
-   1 src/xlib/xcursor_io.h
    2 src/xlib/xdnd.c
    1 src/xlib/xfixes.c
    3 src/xlib/xi2.c
