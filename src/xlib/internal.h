@@ -848,7 +848,7 @@ typedef struct _XDisplay {
     struct MwXFont             *_Unchecked _Nullable default_font;
 
     /* cut buffers */
-    unsigned char              *_Nullable cutbuf[8];
+    unsigned char          *__bidi_indexable _Nullable cutbuf[8];
     size_t                      cutbuf_len[8];
 
     /* Coalescing: when the last damage flush happened, so that a client which
@@ -1146,7 +1146,7 @@ void      mw_contexts_fini(Display *d);
 void      mw_map_window(Display *d, MwWindow *win, bool raised);
 void      mw_unmap_window(Display *d, MwWindow *win);
 void      mw_set_focus(Display *d, MwWindow *win);
-int       mw_write_all(int fd, const void *__sized_by(len) buf, size_t len,
+int       mw_write_all(int fd, const char *__counted_by(len) buf, size_t len,
                        int timeout_ms);
 ssize_t   mw_write_some(int fd, const void *buf, size_t len);
 bool      mw_runtime_dir(char *__counted_by(n) buf, size_t n);

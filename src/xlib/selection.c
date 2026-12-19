@@ -201,15 +201,13 @@ char *_Nullable XFetchBuffer(Display *d, int *_Nullable nbytes, int buffer)
 {
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (buffer < 0 || buffer > 7) { if (nbytes) *nbytes = 0; return NULL; }
-    unsigned char *src = dp->cutbuf[buffer];
+    const unsigned char *__bidi_indexable src = dp->cutbuf[buffer];
     if (!src) { if (nbytes) *nbytes = 0; return NULL; }
     if (nbytes) *nbytes = (int)dp->cutbuf_len[buffer];
     char *__single _Nullable out = malloc(dp->cutbuf_len[buffer] + 1);
     if (!out) { if (nbytes) *nbytes = 0; return NULL; }
-    /* Cut buffers are raw unchecked byte storage with a separate length. */
     size_t n = dp->cutbuf_len[buffer] + 1;
-    for (size_t i = 0; i < n; i++)
-        *MW_AT(char, out, i) = (char)*MW_AT(const unsigned char, src, i);
+    memcpy(out, src, n);
     return out;
  }
 
@@ -218,7 +216,7 @@ int XRotateBuffers(Display *d, int rotate)
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (rotate == 0) return 1;
     rotate = ((rotate % 8) + 8) % 8;
-    unsigned char *_Nullable buf[8];
+    unsigned char *__bidi_indexable _Nullable buf[8];
     size_t len[8];
     for (int i = 0; i < 8; i++) {
         buf[i] = dp->cutbuf[i];

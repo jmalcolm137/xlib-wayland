@@ -49,11 +49,10 @@ static uint64_t mono_ms(void)
 /* Nonblocking write loop with SIGPIPE masking and timeout polling; this raw
  * POSIX I/O boundary keeps the original checked-at-call / unchecked-inside
  * pointer walk. */
-int mw_write_all(int fd, const void *__sized_by(len) buf, size_t len,
+int mw_write_all(int fd, const char *__counted_by(len) buf, size_t len,
                  int timeout_ms)
 {
     if (fd < 0) return -1;
-    const unsigned char *base = MW_FORGE_PTR(const unsigned char *, buf);
     size_t off = 0, rem = len;
     int fl = fcntl(fd, F_GETFL);
     if (fl >= 0 && !(fl & O_NONBLOCK)) fcntl(fd, F_SETFL, fl | O_NONBLOCK);
@@ -67,8 +66,7 @@ int mw_write_all(int fd, const void *__sized_by(len) buf, size_t len,
     int rc = 0;
     bool epipe = false;
     while (rem > 0) {
-        const unsigned char *p = MW_AT(const unsigned char, base, off);
-        ssize_t n = write(fd, p, rem);
+        ssize_t n = write(fd, &buf[off], rem);
         if (n > 0) { off += (size_t)n; rem -= (size_t)n; continue; }
         if (n < 0 && errno == EINTR) continue;
         if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {

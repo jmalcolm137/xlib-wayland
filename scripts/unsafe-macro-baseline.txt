@@ -14,7 +14,7 @@
    1 src/xlib/cursor.c
   24 src/xlib/display.c
   32 src/xlib/dnd.c
-   3 src/xlib/fdio.c
+   1 src/xlib/fdio.c
   11 src/xlib/font.c
   40 src/xlib/image.c
    7 src/xlib/input.c
@@ -25,7 +25,6 @@
   17 src/xlib/region.c
  107 src/xlib/render.c
  141 src/xlib/resource.c
-   2 src/xlib/selection.c
    1 src/xlib/session.c
   22 src/xlib/utf8.h
    1 src/xlib/window.c
