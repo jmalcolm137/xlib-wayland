@@ -1,4 +1,4 @@
-  71 src/raster/raster_cairo.c
+  70 src/raster/raster_cairo.c
   28 src/wayland/clipboard.c
    1 src/wayland/decor.c
   63 src/wayland/surface.c
@@ -6,7 +6,7 @@
    4 src/xcursor/xcursor.c
    8 src/xext/xext.c
   16 src/xfixes/xfixes.c
-  28 src/xft/xft.c
+  27 src/xft/xft.c
   48 src/xlib/atom.c
   88 src/xlib/broker.c
   21 src/xlib/cde.c
@@ -39,7 +39,6 @@
    2 src/xlib/xdamage.c
    4 src/xlib/xdnd.c
    4 src/xlib/xfixes.c
-  10 src/xlib/xftbridge.c
    8 src/xlib/xi2.c
   96 src/xlib/xim.c
    4 src/xlib/xkb.c

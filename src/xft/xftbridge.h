@@ -13,23 +13,26 @@
 #pragma GCC visibility push(default)
 #include <X11/Xlib.h>
 
+struct MwFont;
+struct FT_FaceRec_;
+
 /* Open a font from a fontconfig pattern (the pattern is not consumed).
  * antialias enables grayscale smoothing. */
-void *_Nullable mw_xft_font_open(const void *fc_pattern, int pixel_size_hint, int antialias);
-void  mw_xft_font_close(void *font);
+struct MwFont *_Nullable mw_xft_font_open(const void *fc_pattern, int pixel_size_hint, int antialias);
+void  mw_xft_font_close(struct MwFont *font);
 
-int   mw_xft_ascent      (const void *font);
-int   mw_xft_descent     (const void *font);
-int   mw_xft_max_advance (const void *font);
-int   mw_xft_char_width  (const void *font, unsigned int ucs4);
-int   mw_xft_text_width  (const void *font,
+int   mw_xft_ascent      (const struct MwFont *font);
+int   mw_xft_descent     (const struct MwFont *font);
+int   mw_xft_max_advance (const struct MwFont *font);
+int   mw_xft_char_width  (const struct MwFont *font, unsigned int ucs4);
+int   mw_xft_text_width  (const struct MwFont *font,
                           const char *__sized_by(len) utf8, int len);
-unsigned int mw_xft_char_index(const void *font, unsigned int ucs4);
-void *_Nullable mw_xft_face(const void *font);
+unsigned int mw_xft_char_index(const struct MwFont *font, unsigned int ucs4);
+struct FT_FaceRec_ *_Nullable mw_xft_face(const struct MwFont *font);
 
 /* Draw UTF-8 text at baseline (x,y) in the given ARGB colour, clipped to
  * `clip` (nclip rectangles, already in drawable coordinates) when non-NULL. */
-void  mw_xft_draw_utf8(Display *dpy, Drawable dr, void *font, int x, int y,
+void  mw_xft_draw_utf8(Display *dpy, Drawable dr, struct MwFont *font, int x, int y,
                        const char *__sized_by(len) utf8, int len,
                        unsigned int argb,
                        const XRectangle *__counted_by_or_null(nclip) _Nullable clip,
@@ -37,7 +40,7 @@ void  mw_xft_draw_utf8(Display *dpy, Drawable dr, void *font, int x, int y,
 
 /* Draw a run of FreeType glyph indices (from the same face as
  * mw_xft_char_index) at explicit baselines xs/ys. */
-void  mw_xft_draw_glyphs(Display *dpy, Drawable dr, void *font,
+void  mw_xft_draw_glyphs(Display *dpy, Drawable dr, struct MwFont *font,
                          const unsigned int *__counted_by(n) glyphs,
                          const int *__counted_by(n) xs,
                          const int *__counted_by(n) ys, int n,

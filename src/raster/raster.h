@@ -19,6 +19,7 @@
 typedef struct MwSurface MwSurface;
 typedef struct MwCanvas  MwCanvas;
 typedef struct MwFont    MwFont;
+struct FT_FaceRec_;
 
 /* ---------------------------------------------------------------- surfaces */
 
@@ -157,7 +158,7 @@ void mw_font_char_metrics(const MwFont *f, unsigned int ch,
                           int *width, int *lbearing, int *rbearing);
 /* FreeType glyph index for a UCS-4 code, and the underlying face (for Xft). */
 int mw_font_char_index(const MwFont *f, unsigned int ch);
-void *_Nullable mw_font_ft_face(const MwFont *f);
+struct FT_FaceRec_ *_Nullable mw_font_ft_face(const MwFont *f);
 /* Advance for a UTF-8 buffer. */
 int mw_font_text_width_utf8(const MwFont *f,
                             const char *__sized_by(len) s, int len);

@@ -50,7 +50,7 @@ struct _XftDraw {
 /* The public XftFont is the first member so an XftFont* can be cast to this. */
 typedef struct {
     XftFont pub;
-    void   *_Unchecked raster;
+    struct MwFont *_Unchecked raster;
     int     ref;
 } MwXftFont;
 
@@ -61,11 +61,9 @@ static MwXftFont *mw_xft_impl(XftFont *pub)
     return MW_FORGE_PTR(MwXftFont *, pub);
 }
 
-/* The raster bridge exposes its FT_Face as void * to keep the public bridge
- * header freetype-free; recover the typed face at this boundary. */
-static FT_Face xft_face(XftFont *pub)
+static FT_Face _Nullable xft_face(XftFont *pub)
 {
-    return MW_FORGE_PTR(FT_Face, mw_xft_face(mw_xft_impl(pub)->raster));
+    return mw_xft_face(mw_xft_impl(pub)->raster);
 }
 
 /* FreeType is reached here only to advance a glyph; the bundled types file
@@ -383,7 +381,7 @@ XftFont *_Nullable XftFontOpenPattern(Display *dpy, FcPattern *pattern)
     MwXftFont *__single f = ((MwXftFont *__single)(calloc(1, sizeof *f)));
     if (!f) return NULL;
     f->ref = 1;
-    void *__single raster = mw_xft_font_open(pattern, px > 0 ? (int)(px + 0.5) : 0, 1);
+    struct MwFont *__single raster = mw_xft_font_open(pattern, px > 0 ? (int)(px + 0.5) : 0, 1);
     if (!raster) { free(f); return NULL; }
     f->raster = raster;
     f->pub.ascent  = mw_xft_ascent(f->raster);

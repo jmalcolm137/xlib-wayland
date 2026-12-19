@@ -1508,10 +1508,9 @@ int mw_font_char_index(const MwFont *f, unsigned int ch)
     return face ? (int)ft_char_index(face, ch) : 0;
  }
 
-/* Exposes the internal FreeType face pointer through the public void * ABI. */
-void *_Nullable mw_font_ft_face(const MwFont *f)
+struct FT_FaceRec_ *_Nullable mw_font_ft_face(const MwFont *f)
 {
-    return f ? MW_FORGE_PTR(XPointer, f->ft_m) : NULL;
+    return f ? f->ft_m : NULL;
 }
 
 /* Loads FreeType glyph metrics and caches the advance in wcache. */
