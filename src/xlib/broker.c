@@ -107,14 +107,15 @@ static void hexenc_str(const char *__null_terminated _Nullable s,
 static void reg_set(MwBroker *b, const char *__null_terminated name, int pid)
 {
     if (!name || !*name || strpbrk(name, "\t\r\n")) return;
+    const char *__bidi_indexable nm = __null_terminated_to_indexable(name);
     int fd = open(b->reg_path, O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0600);
     if (fd < 0) return;
     if (!mw_fd_owned_regular(fd)) { close(fd); return; }
     flock(fd, LOCK_EX);
 
-    /* Read the whole file (bounded). */
-    char *__single _Nullable text = NULL;
-    size_t cap = 0, len = 0;
+    char *__bidi_indexable text = malloc(512);
+    if (!text) { flock(fd, LOCK_UN); close(fd); return; }
+    size_t cap = 512, len = 0;
     char chunk[512];
     ssize_t n;
     bool oom = false;
@@ -122,54 +123,41 @@ static void reg_set(MwBroker *b, const char *__null_terminated name, int pid)
         if (len + (size_t)n + 1 > MWB_REG_MAX) { oom = true; break; }
         if (len + (size_t)n + 1 > cap) {
             cap = (len + (size_t)n + 1) * 2;
-            char *__single _Nullable nt = realloc(text, cap);
+            char *__bidi_indexable nt = realloc(text, cap);
             if (!nt) { oom = true; break; }
             text = nt;
         }
         for (ssize_t i = 0; i < n; i++)
-            *MW_AT(char, text, len + (size_t)i) =
-                *MW_AT(const char, chunk, i);
+            text[len + (size_t)i] = chunk[i];
         len += (size_t)n;
     }
     if (oom) { free(text); flock(fd, LOCK_UN); close(fd); return; }
-    if (!text) {
-        text = malloc(1);
-        if (!text) { flock(fd, LOCK_UN); close(fd); return; }
-    }
-    *MW_AT(char, text, len) = 0;
+    text[len] = 0;
 
-    /* Rewrite it without any existing entry for this name. */
     size_t nlen = strlen(name);
     size_t ocap = len + nlen + 32;
-    char *__single _Nullable out = malloc(ocap);
+    char *__bidi_indexable out = malloc(ocap);
     if (!out) { free(text); flock(fd, LOCK_UN); close(fd); return; }
     size_t olen = 0;
     size_t pos = 0;
-    while (pos < len && *MW_AT(char, text, pos)) {
+    while (pos < len && text[pos]) {
         size_t line_end = pos;
-        while (line_end < len &&
-               *MW_AT(char, text, line_end) != '\n' &&
-               *MW_AT(char, text, line_end) != 0)
+        while (line_end < len && text[line_end] != '\n' && text[line_end] != 0)
             line_end++;
         size_t ll = line_end - pos;
         bool skip = false;
-        if (ll > nlen && *MW_AT(char, text, pos + nlen) == '\t') {
+        if (ll > nlen && text[pos + nlen] == '\t') {
             skip = true;
             for (size_t i = 0; i < nlen; i++)
-                if (*MW_AT(char, text, pos + i) !=
-                    *MW_AT(const char, name, i)) {
-                    skip = false;
-                    break;
-                }
+                if (text[pos + i] != nm[i]) { skip = false; break; }
         }
         if (!skip) {
             for (size_t i = 0; i < ll; i++)
-                *MW_AT(char, out, olen + i) =
-                    *MW_AT(const char, text, pos + i);
+                out[olen + i] = text[pos + i];
             olen += ll;
-            *MW_AT(char, out, olen++) = '\n';
+            out[olen++] = '\n';
         }
-        if (line_end < len && *MW_AT(char, text, line_end) == '\n')
+        if (line_end < len && text[line_end] == '\n')
             pos = line_end + 1;
         else
             pos = line_end;
@@ -181,11 +169,11 @@ static void reg_set(MwBroker *b, const char *__null_terminated name, int pid)
             size_t extra = nlen + 1 + (size_t)w + 1;
             if (extra < ocap - olen) {
                 for (size_t i = 0; i < nlen; i++)
-                    *MW_AT(char, out, olen++) = *MW_AT(const char, name, i);
-                *MW_AT(char, out, olen++) = '\t';
+                    out[olen++] = nm[i];
+                out[olen++] = '\t';
                 for (int i = 0; i < w; i++)
-                    *MW_AT(char, out, olen++) = *MW_AT(const char, num, i);
-                *MW_AT(char, out, olen++) = '\n';
+                    out[olen++] = num[i];
+                out[olen++] = '\n';
             }
         }
     }
@@ -212,19 +200,14 @@ static int reg_get(MwBroker *b, const char *name)
     char line[512];
     int  pid = 0;
     size_t nlen = strlen(name);
+    const char *__bidi_indexable nm = __null_terminated_to_indexable(name);
     if (nlen + 1 < sizeof line) {
         while (fgets(line, sizeof line, f)) {
             bool equal = true;
             for (size_t i = 0; i < nlen; i++)
-                if (*MW_AT(const char, line, i) !=
-                    *MW_AT(const char, name, i)) {
-                    equal = false;
-                    break;
-                }
-            if (equal && *MW_AT(const char, line, nlen) == '\t') {
-                const char *__null_terminated rest =
-                    MW_FORGE_PTR(const char *__null_terminated,
-                                 (uintptr_t)line + nlen + 1);
+                if (line[i] != nm[i]) { equal = false; break; }
+            if (equal && line[nlen] == '\t') {
+                const char *__null_terminated rest = mw_xlib_cstr(&line[nlen + 1]);
                 pid = mw_parse_int(rest);
                 break;
             }
