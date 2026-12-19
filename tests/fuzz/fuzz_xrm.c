@@ -8,11 +8,11 @@
 #include <X11/Xlib.h>
 #include <X11/Xresource.h>
 
-int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
+int LLVMFuzzerTestOneInput(const uint8_t *__counted_by(size) data, size_t size)
 {
     char *s = malloc(size + 1);
     if (!s) return 0;
-    mw_memcpy(s, data, size);
+    for (size_t i = 0; i < size; i++) s[i] = (char)data[i];
     s[size] = '\0';
     XrmInitialize();
     XrmDatabase db = XrmGetStringDatabase(s);

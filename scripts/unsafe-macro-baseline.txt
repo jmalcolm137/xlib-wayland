@@ -25,7 +25,7 @@
    9 src/xlib/keyboard.c
   25 src/xlib/keymap.c
    1 src/xlib/mw_poll.h
-  42 src/xlib/mw_safe.h
+  40 src/xlib/mw_safe.h
   17 src/xlib/region.c
  114 src/xlib/render.c
  149 src/xlib/resource.c
@@ -52,7 +52,6 @@
   21 tests/clip_wl.c
   31 tests/clip_x.c
    8 tests/dnd_target_wl.c
-   1 tests/fuzz/fuzz_xrm.c
    3 tests/harness.h
   18 tests/test_broker.c
    6 tests/test_composite.c

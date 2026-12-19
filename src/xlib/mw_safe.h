@@ -152,13 +152,6 @@ static inline int mw_posix_spawn_motif(pid_t *pid,
         posix_spawnp(pid, file, NULL, NULL, argv, environ));
 }
 
-/* Take pointers through __unsafe_forge_single so string literals and
- * __null_terminated arguments are accepted at the call boundary. */
-#define mw_memcpy(dst, src, n) \
-    MW_UNSAFE_VOID(__builtin_memcpy( \
-        (void *)__unsafe_forge_single(void *, (dst)), \
-        (const void *)__unsafe_forge_single(const void *, (src)), (n)))
-
 /* Wayland's list/array iteration macros do pointer arithmetic on plain
  * single pointers, which Safe C rejects at the expansion site.  These
  * equivalents do the offset arithmetic in uintptr_t and forge the result. */
