@@ -236,7 +236,7 @@ char **XListFontsWithInfo(Display *d, _Xconst char *pattern, int maxnames,
         if (info) *info = NULL;
         return names;
     }
-    XFontStruct *__single _Nullable arr = calloc((size_t)n, sizeof(XFontStruct));
+    XFontStruct *__bidi_indexable arr = calloc((size_t)n, sizeof(XFontStruct));
     if (!arr) {
         XFreeFontNames(MW_FORGE_PTR(char **__null_terminated, names));
         if (count) *count = 0;
@@ -248,7 +248,7 @@ char **XListFontsWithInfo(Display *d, _Xconst char *pattern, int maxnames,
             MW_FORGE_PTR(char *__null_terminated, *MW_AT(char *, names, i));
         XFontStruct *__single _Nullable fs = XLoadQueryFont(d, nm);
         if (fs) {
-            XFontStruct *dst = MW_AT(XFontStruct, arr, i);
+            XFontStruct *dst = &arr[i];
             dst->ext_data = fs->ext_data;
             dst->fid = None;
             dst->direction = fs->direction;

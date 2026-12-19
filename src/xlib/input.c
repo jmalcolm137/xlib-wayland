@@ -22,7 +22,7 @@
 MwWindow *mw_input_window_for_surface(Display *d, struct wl_surface *s)
 {
     if (!s) return NULL;
-    MwWindow *__single w = MW_FORGE_PTR(MwWindow *, wl_surface_get_user_data(s));
+    MwWindow *__single w = mw_wl_cb_window(wl_surface_get_user_data(s));
     if (w && w->d == d && w->tl && w->tl->surface == s)
         return w;
     return NULL;
