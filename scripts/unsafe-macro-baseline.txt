@@ -1,5 +1,4 @@
   13 src/wayland/wl.c
-  56 src/xlib/broker.c
   13 src/xlib/display.c
    1 src/xlib/font.c
    6 src/xlib/internal.h

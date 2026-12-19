@@ -1040,7 +1040,7 @@ typedef struct MwBroker {
         Window   requestor;
         Time     time;
         uint64_t deadline_ms;
-        char    *_Unchecked _Nullable buf;        /* grows with the reply (hex doubles the data) */
+        char    *__bidi_indexable _Nullable buf;  /* grows with the reply (hex doubles the data) */
         size_t   len, cap;
     } xfer;
 
@@ -1055,13 +1055,13 @@ typedef struct MwBroker {
         Atom           ptype;
         int            pformat;
         unsigned long  pnitems;
-        unsigned char *_Unchecked _Nullable pdata;
+        unsigned char *__bidi_indexable _Nullable pdata;
         size_t         pnbytes;
         uint64_t       deadline_ms;
         /* The reply, once built, goes out as the peer takes it: a peer that
          * does not read must not block this client. */
         bool           sending;
-        char          *_Unchecked _Nullable out;
+        char          *__bidi_indexable _Nullable out;
         size_t         out_len, out_off;
         bool           motif;  /* a Motif drag's icc conversion: tell dnd.c */
     } serve;
