@@ -33,29 +33,83 @@ static bool img_in_bounds(const XImage *img, int x, int y)
            x < img->width && y < img->height;
  }
 
+/* Size in bytes of XImage's public raw pixel allocation: all planes for an
+ * XYPixmap, otherwise one plane. */
+static size_t img_buffer_bytes(const XImage *img)
+{
+    if (!img || !img->data || img->bytes_per_line <= 0 || img->height <= 0)
+        return 0;
+    size_t planes = img_planar(img) ? (size_t)img->depth : 1;
+    if (planes == 0) return 0;
+    size_t bpl = (size_t)img->bytes_per_line;
+    size_t h = (size_t)img->height;
+    if (bpl > SIZE_MAX / h) return 0;
+    size_t rowbytes = bpl * h;
+    if (rowbytes > SIZE_MAX / planes) return 0;
+    return rowbytes * planes;
+ }
+
+/* Checked view of a raster surface's 32-bit pixel storage. */
+static uint32_t *__bidi_indexable _Nullable surface_px_mut(MwSurface *s)
+{
+    if (!s) return NULL;
+    int stride = mw_surface_stride(s);
+    int h = mw_surface_height(s), scale = mw_surface_scale(s);
+    if (stride <= 0 || (stride % 4) != 0 || h <= 0 || scale <= 0) return NULL;
+    size_t row_px = (size_t)stride / 4;
+    size_t rows = (size_t)h * (size_t)scale;
+    if (rows > SIZE_MAX / row_px) return NULL;
+    void *__single _Nullable p = mw_surface_data(s);
+    return p ? mw_xlib_u32_mut(p, rows * row_px) : NULL;
+}
+static const uint32_t *__bidi_indexable _Nullable surface_px_view(const MwSurface *s)
+{
+    if (!s) return NULL;
+    int stride = mw_surface_stride(s);
+    int h = mw_surface_height(s), scale = mw_surface_scale(s);
+    if (stride <= 0 || (stride % 4) != 0 || h <= 0 || scale <= 0) return NULL;
+    size_t row_px = (size_t)stride / 4;
+    size_t rows = (size_t)h * (size_t)scale;
+    if (rows > SIZE_MAX / row_px) return NULL;
+    void *__single _Nullable p = mw_surface_data(s);
+    return p ? mw_xlib_u32_view(p, rows * row_px) : NULL;
+}
+
 /* Reads raw XImage pixel/planar memory at byte/word offsets. */
 static unsigned long img_get_pixel(XImage *img, int x, int y)
 {
     if (!img_in_bounds(img, x, y)) return 0;
-    const unsigned char *data = MW_FORGE_PTR(const unsigned char *, img->data);
-    long off = (long)y * img->bytes_per_line;
+    size_t nbytes = img_buffer_bytes(img);
+    if (!nbytes) return 0;
+    const unsigned char *__bidi_indexable data =
+        mw_xlib_text_bytes(img->data, nbytes);
+    size_t off = (size_t)y * (size_t)img->bytes_per_line;
     if (img_planar(img)) {
-        size_t plane = (size_t)img->bytes_per_line * img->height;
+        size_t plane = (size_t)img->bytes_per_line * (size_t)img->height;
         unsigned long v = 0;
         for (int p = 0; p < img->depth; p++) {
-            unsigned char b = *MW_AT(const unsigned char, data,
-                                     plane * (size_t)p + (size_t)off + (size_t)(x >> 3));
+            unsigned char b = data[plane * (size_t)p + off + (size_t)(x >> 3)];
             v = (v << 1) | ((b >> (x & 7)) & 1);
         }
         return v;
     }
-    const unsigned char *row = MW_AT(const unsigned char, data, (size_t)off);
     switch (img->bits_per_pixel) {
-    case 32: return *MW_AT(const uint32_t, row, (size_t)x);
-    case 16: return *MW_AT(const uint16_t, row, (size_t)x);
-    case 8:  return *MW_AT(const uint8_t, row, (size_t)x);
-    case 1:  return (unsigned long)((*MW_AT(const unsigned char, data,
-                                              (size_t)off + (size_t)(x >> 3)) >> (x & 7)) & 1);
+    case 32: {
+        uint32_t v = 0;
+        _Slice(const unsigned char, px, data, off + (size_t)x * 4, 4);
+        (void)px_n;
+        memcpy(&v, px, sizeof v);
+        return v;
+    }
+    case 16: {
+        uint16_t v = 0;
+        _Slice(const unsigned char, px, data, off + (size_t)x * 2, 2);
+        (void)px_n;
+        memcpy(&v, px, sizeof v);
+        return v;
+    }
+    case 8:  return data[off + (size_t)x];
+    case 1:  return (unsigned long)((data[off + (size_t)(x >> 3)] >> (x & 7)) & 1);
     default: return 0;
     }
 }
@@ -64,27 +118,41 @@ static unsigned long img_get_pixel(XImage *img, int x, int y)
 static int img_put_pixel(XImage *img, int x, int y, unsigned long v)
 {
     if (!img_in_bounds(img, x, y)) return 0;
-    unsigned char *data = MW_FORGE_PTR(unsigned char *, img->data);
-    long off = (long)y * img->bytes_per_line;
+    size_t nbytes = img_buffer_bytes(img);
+    if (!nbytes) return 0;
+    unsigned char *__bidi_indexable data = mw_xlib_bytes_mut(img->data, nbytes);
+    size_t off = (size_t)y * (size_t)img->bytes_per_line;
     if (img_planar(img)) {
-        size_t plane = (size_t)img->bytes_per_line * img->height;
+        size_t plane = (size_t)img->bytes_per_line * (size_t)img->height;
         for (int p = 0; p < img->depth; p++) {
-            unsigned char *b = MW_AT(unsigned char, data,
-                                     plane * (size_t)p + (size_t)off + (size_t)(x >> 3));
-            if ((v >> (img->depth - 1 - p)) & 1) *b |= (unsigned char)(1 << (x & 7));
-            else                                 *b &= (unsigned char)~(1 << (x & 7));
+            size_t idx = plane * (size_t)p + off + (size_t)(x >> 3);
+            if ((v >> (img->depth - 1 - p)) & 1)
+                data[idx] |= (unsigned char)(1 << (x & 7));
+            else
+                data[idx] &= (unsigned char)~(1 << (x & 7));
         }
         return 1;
     }
-    unsigned char *row = MW_AT(unsigned char, data, (size_t)off);
     switch (img->bits_per_pixel) {
-    case 32: *MW_AT(uint32_t, row, (size_t)x) = (uint32_t)v; break;
-    case 16: *MW_AT(uint16_t, row, (size_t)x) = (uint16_t)v; break;
-    case 8:  *MW_AT(uint8_t, row, (size_t)x) = (uint8_t)v; break;
+    case 32: {
+        uint32_t v32 = (uint32_t)v;
+        _Slice(unsigned char, px, data, off + (size_t)x * 4, 4);
+        (void)px_n;
+        memcpy(px, &v32, sizeof v32);
+        break;
+    }
+    case 16: {
+        uint16_t v16 = (uint16_t)v;
+        _Slice(unsigned char, px, data, off + (size_t)x * 2, 2);
+        (void)px_n;
+        memcpy(px, &v16, sizeof v16);
+        break;
+    }
+    case 8:  data[off + (size_t)x] = (uint8_t)v; break;
     case 1: {
-        unsigned char *b = MW_AT(unsigned char, data, (size_t)off + (size_t)(x >> 3));
-        if (v & 1) *b |= (unsigned char)(1 << (x & 7));
-        else       *b &= (unsigned char)~(1 << (x & 7));
+        size_t idx = off + (size_t)(x >> 3);
+        if (v & 1) data[idx] |= (unsigned char)(1 << (x & 7));
+        else       data[idx] &= (unsigned char)~(1 << (x & 7));
         break;
     }
     default: return 0;
@@ -349,24 +417,35 @@ int XPutImage(Display *d, Drawable dr, GC gc, XImage *img,
         if (cx + cw > dw) cw = dw - cx;
         if (cy + ch > dh) ch = dh - cy;
         if (cw > 0 && ch > 0) {
-            uint32_t *__single dst =
-                MW_FORGE_PTR(uint32_t *, mw_surface_data(dsurf));
+            uint32_t *__bidi_indexable dst = surface_px_mut(dsurf);
+            size_t nbytes = img_buffer_bytes(img);
+            const unsigned char *__bidi_indexable srcb =
+                nbytes ? mw_xlib_text_bytes(img->data, nbytes) : NULL;
             int dstride = mw_surface_stride(dsurf) / 4;
-            for (int j = 0; j < ch; j++) {
-                const uint32_t *__single srow = MW_FORGE_PTR(const uint32_t *,
-                    (uintptr_t)img->data +
-                    (size_t)(csy + j) * (size_t)img->bytes_per_line +
-                    (size_t)csx * 4);
-                uint32_t *__single drow = MW_AT(uint32_t, dst,
-                    (size_t)(cy + j) * (size_t)dstride + (size_t)cx);
-                if (keep_alpha) {
-                    for (int i = 0; i < cw; i++)
-                        *MW_AT(uint32_t, drow, (size_t)i) =
-                            *MW_AT(const uint32_t, srow, (size_t)i);
-                } else {
-                    for (int i = 0; i < cw; i++)
-                        *MW_AT(uint32_t, drow, (size_t)i) = 0xff000000u |
-                            (*MW_AT(const uint32_t, srow, (size_t)i) & 0xffffffu);
+            if (dst && srcb) {
+                for (int j = 0; j < ch; j++) {
+                    size_t dbase = (size_t)(cy + j) * (size_t)dstride + (size_t)cx;
+                    size_t sbase = (size_t)(csy + j) * (size_t)img->bytes_per_line +
+                                   (size_t)csx * 4;
+                    if (keep_alpha) {
+                        for (int i = 0; i < cw; i++) {
+                            uint32_t sv = 0;
+                            _Slice(const unsigned char, sp, srcb,
+                                   sbase + (size_t)i * 4, 4);
+                            (void)sp_n;
+                            memcpy(&sv, sp, sizeof sv);
+                            dst[dbase + (size_t)i] = sv;
+                        }
+                    } else {
+                        for (int i = 0; i < cw; i++) {
+                            uint32_t sv = 0;
+                            _Slice(const unsigned char, sp, srcb,
+                                   sbase + (size_t)i * 4, 4);
+                            (void)sp_n;
+                            memcpy(&sv, sp, sizeof sv);
+                            dst[dbase + (size_t)i] = 0xff000000u | (sv & 0xffffffu);
+                        }
+                    }
                 }
             }
             mw_surface_mark_dirty(dsurf);
@@ -378,13 +457,13 @@ int XPutImage(Display *d, Drawable dr, GC gc, XImage *img,
 
     MwSurface *__single tmp = ((MwSurface *__single)(mw_surface_create((int)width, (int)height)));
     if (!tmp) return 0;
-    uint32_t *__single td = MW_FORGE_PTR(uint32_t *, mw_surface_data(tmp));
+    uint32_t *__bidi_indexable td = surface_px_mut(tmp);
     if (!td) { mw_surface_destroy(tmp); return 0; }
     int tstride = mw_surface_stride(tmp) / 4;
     for (unsigned int j = 0; j < height; j++)
         for (unsigned int i = 0; i < width; i++) {
             unsigned long px = img_get_pixel(img, src_x + (int)i, src_y + (int)j);
-            *MW_AT(uint32_t, td, (size_t)j * (size_t)tstride + i) = onebit
+            td[(size_t)j * (size_t)tstride + i] = onebit
                 ? (px ? fg : bg)
                 : (alpha_only ? (((uint32_t)px & 0xffu) << 24)
                               : (keep_alpha ? (uint32_t)px
@@ -446,17 +525,17 @@ Pixmap XCreateBitmapFromData(Display *d, Drawable dr, _Xconst char *data,
     Pixmap p = XCreatePixmap(d, dr, width, height, 1);
     MwPixmap *__single pm = ((MwPixmap *__single)(mw_pixmap(d, p)));
     if (!pm || !pm->surface) return None;
-    uint32_t *__single dst = MW_FORGE_PTR(uint32_t *, mw_surface_data(pm->surface));
+    uint32_t *__bidi_indexable dst = surface_px_mut(pm->surface);
     int dstride = mw_surface_stride(pm->surface) / 4;
     if (!dst || !data) return p;
-    const unsigned char *src = MW_FORGE_PTR(const unsigned char *, data);
-    int stride = (int)((width + 7) / 8);
+    size_t stride = ((size_t)width + 7) / 8;
+    if (height && stride > SIZE_MAX / (size_t)height) return p;
+    const unsigned char *__bidi_indexable src =
+        mw_xlib_text_bytes((const void *)data, stride * (size_t)height);
     for (unsigned int y = 0; y < height; y++) {
-        uint32_t *row = MW_AT(uint32_t, dst, (size_t)y * (size_t)dstride);
         for (unsigned int x = 0; x < width; x++) {
-            unsigned char b = *MW_AT(const unsigned char, src,
-                                     (size_t)y * (size_t)stride + (size_t)(x >> 3));
-            *MW_AT(uint32_t, row, (size_t)x) =
+            unsigned char b = src[(size_t)y * stride + (size_t)(x >> 3)];
+            dst[(size_t)y * (size_t)dstride + (size_t)x] =
                 ((b >> (x & 7)) & 1) ? 0xffffffffu : 0x00000000u;
         }
     }
@@ -473,19 +552,19 @@ Pixmap XCreatePixmapFromBitmapData(Display *d, Drawable dr, char *data,
     Pixmap p = XCreatePixmap(d, dr, width, height, depth);
     MwPixmap *__single pm = ((MwPixmap *__single)(mw_pixmap(d, p)));
     if (!pm || !pm->surface) return None;
-    uint32_t *__single dst = MW_FORGE_PTR(uint32_t *, mw_surface_data(pm->surface));
+    uint32_t *__bidi_indexable dst = surface_px_mut(pm->surface);
     int dstride = mw_surface_stride(pm->surface) / 4;
     if (!dst || !data) return p;
     uint32_t fgpx = 0xff000000u | (uint32_t)(fg & 0xffffffu);
     uint32_t bgpx = 0xff000000u | (uint32_t)(bg & 0xffffffu);
-    const unsigned char *src = MW_FORGE_PTR(const unsigned char *, data);
-    int stride = (int)((width + 7) / 8);
+    size_t stride = ((size_t)width + 7) / 8;
+    if (height && stride > SIZE_MAX / (size_t)height) return p;
+    const unsigned char *__bidi_indexable src =
+        mw_xlib_text_bytes((const void *)data, stride * (size_t)height);
     for (unsigned int y = 0; y < height; y++) {
-        uint32_t *row = MW_AT(uint32_t, dst, (size_t)y * (size_t)dstride);
         for (unsigned int x = 0; x < width; x++) {
-            unsigned char b = *MW_AT(const unsigned char, src,
-                                     (size_t)y * (size_t)stride + (size_t)(x >> 3));
-            *MW_AT(uint32_t, row, (size_t)x) =
+            unsigned char b = src[(size_t)y * stride + (size_t)(x >> 3)];
+            dst[(size_t)y * (size_t)dstride + (size_t)x] =
                 ((b >> (x & 7)) & 1) ? fgpx : bgpx;
         }
     }
@@ -580,7 +659,9 @@ static int parse_xbm(_Xconst char *__null_terminated data _Noescape, int *w,
                 p++;
             }
             if (any && idx < nbytes) {
-                *MW_AT(char, bits, (size_t)idx) = (char)(byte & 0xffu);
+                unsigned char *__bidi_indexable bv =
+                    mw_xlib_bytes_mut(bits, (size_t)nbytes);
+                bv[idx] = (unsigned char)(byte & 0xffu);
                 idx++;
                 pos = p;
                 continue;
@@ -640,7 +721,7 @@ int XReadBitmapFile(Display *d, Drawable dr, _Xconst char *filename,
 int XWriteBitmapFile(Display *d, _Xconst char *filename, Pixmap bitmap,
                      unsigned int width, unsigned int height, int x_hot, int y_hot)
 {
-    FILE *__single f = fopen(MW_FORGE_PTR(const char *__null_terminated, filename), "w");
+    FILE *__single f = fopen(filename, "w");
     if (!f) return BitmapOpenFailed;
     fprintf(f, "#define image_width %u\n#define image_height %u\n", width, height);
     /* As libX11: the hotspot as defines the reader (any XBM reader) parses. */
@@ -649,26 +730,23 @@ int XWriteBitmapFile(Display *d, _Xconst char *filename, Pixmap bitmap,
     fprintf(f, "static unsigned char image_bits[] = {\n");
     MwPixmap *__single pm = ((MwPixmap *__single)(mw_pixmap(d, bitmap)));
     int stride = (int)((width + 7) / 8);
-    unsigned char *__single row = calloc(stride ? (size_t)stride : 1u, 1);
+    unsigned char *__bidi_indexable row =
+        calloc(stride ? (size_t)stride : 1u, 1);
     if (!row) { fclose(f); return BitmapNoMemory; }
+    const uint32_t *__bidi_indexable surf_px = pm && pm->surface
+        ? surface_px_view(pm->surface) : NULL;
+    int ss = pm && pm->surface ? mw_surface_stride(pm->surface) / 4 : 0;
     for (unsigned int y = 0; y < height; y++) {
-        for (int z = 0; z < stride; z++) *MW_AT(unsigned char, row, (size_t)z) = 0;
+        for (int z = 0; z < stride; z++) row[(size_t)z] = 0;
         for (unsigned int x = 0; x < width; x++) {
             uint32_t px = 0;
-            if (pm && pm->surface) {
-                uint32_t *__single s =
-                    MW_FORGE_PTR(uint32_t *, mw_surface_data(pm->surface));
-                int ss = mw_surface_stride(pm->surface) / 4;
-                if (s && (int)x < pm->w && (int)y < pm->h)
-                    px = *MW_AT(uint32_t, s, (size_t)y * (size_t)ss + x);
-            }
+            if (surf_px && (int)x < pm->w && (int)y < pm->h)
+                px = surf_px[(size_t)y * (size_t)ss + x];
             if (px & 0xffffff)
-                *MW_AT(unsigned char, row, (size_t)(x >> 3)) |=
-                    (unsigned char)(1u << (x & 7));
+                row[(size_t)(x >> 3)] |= (unsigned char)(1u << (x & 7));
         }
         for (int i = 0; i < stride; i++)
-            fprintf(f, "0x%02x, ",
-                    (unsigned int)*MW_AT(const unsigned char, row, (size_t)i));
+            fprintf(f, "0x%02x, ", (unsigned int)row[(size_t)i]);
         fprintf(f, "\n");
     }
     free(row);

@@ -16,7 +16,6 @@
   31 src/xlib/dnd.c
    1 src/xlib/fdio.c
    6 src/xlib/font.c
-  40 src/xlib/image.c
    2 src/xlib/input.c
    6 src/xlib/internal.h
   25 src/xlib/keymap.c

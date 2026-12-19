@@ -85,16 +85,22 @@ static inline char *_Nullable mw_cstr(const char *s)
  * paired with an external pixel count; these documented views restore Safe C
  * bounds without changing the public pointer ABI. */
 static inline const uint32_t *__bidi_indexable
-mw_xlib_u32_view(const uint32_t *p, size_t n)
+mw_xlib_u32_view(const void *_Unchecked p, size_t n)
 {
     (void)n;
     __unsafe { return __unsafe_forge_bidi_indexable(const uint32_t *, p, n); }
 }
 static inline uint32_t *__bidi_indexable
-mw_xlib_u32_mut(uint32_t *p, size_t n)
+mw_xlib_u32_mut(void *_Unchecked p, size_t n)
 {
     (void)n;
     __unsafe { return __unsafe_forge_bidi_indexable(uint32_t *, p, n); }
+}
+static inline unsigned char *__bidi_indexable
+mw_xlib_bytes_mut(void *_Unchecked p, size_t n)
+{
+    (void)n;
+    __unsafe { return __unsafe_forge_bidi_indexable(unsigned char *, p, n); }
 }
 
 static inline char *__null_terminated _Nullable
