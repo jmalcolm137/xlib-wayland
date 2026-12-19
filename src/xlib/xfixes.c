@@ -281,8 +281,7 @@ Pixmap mw_xfixes_gc_clip(GC gc, Region out)
     if (gc->clip_mask != None) return gc->clip_mask;
     if (gc->has_clip_rects && gc->clip_rects) {
         for (int i = 0; i < gc->nclip; i++)
-            XUnionRectWithRegion(MW_AT(XRectangle, gc->clip_rects, i),
-                                 out, out);
+            XUnionRectWithRegion(&gc->clip_rects[i], out, out);
     }
     return None;
  }

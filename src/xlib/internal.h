@@ -266,7 +266,7 @@ struct _XGC {
     int            ndash;
     /* resolved clip (drawable-relative) */
     bool           has_clip_rects;
-    XRectangle    *_Unchecked _Nullable clip_rects;
+    XRectangle    *__counted_by_or_null(nclip) _Nullable clip_rects;
     int            nclip;
     Region         _Unchecked _Nullable clip_region;
     MwXFont       *_Unchecked _Nullable xfont;

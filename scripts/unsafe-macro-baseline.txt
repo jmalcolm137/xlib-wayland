@@ -38,8 +38,8 @@
    1 src/xlib/xcursor_io.h
    2 src/xlib/xdamage.c
    4 src/xlib/xdnd.c
-   4 src/xlib/xfixes.c
-   8 src/xlib/xi2.c
+   3 src/xlib/xfixes.c
+   7 src/xlib/xi2.c
   96 src/xlib/xim.c
    4 src/xlib/xkb.c
   38 src/xlib/xlibint.c

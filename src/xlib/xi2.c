@@ -586,7 +586,7 @@ void mw_xi2_event(Display *d, Window win, int evtype, int detail,
     ev->buttons.mask = NULL;
     ev->valuators.mask_len = 1;
     ev->valuators.mask = e->valuator_mask;
-    *MW_AT(unsigned char, e->valuator_mask, 0) = 0x3;
+    e->valuator_mask[0] = 0x3;
     ev->valuators.values = e->valuator_values;
     *MW_AT(double, e->valuator_values, 0) = x;
     *MW_AT(double, e->valuator_values, 1) = y;

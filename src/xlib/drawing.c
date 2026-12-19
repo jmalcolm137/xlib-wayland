@@ -229,11 +229,13 @@ int XCopyGC(Display *d, GC src, unsigned long mask, GC dest)
         dest->has_clip_rects = src->has_clip_rects;
         if (src->clip_rects && src->nclip > 0) {
             dest->clip_rects = malloc((size_t)src->nclip * sizeof *dest->clip_rects);
+            dest->nclip = dest->nclip;
             if (dest->clip_rects) {
                 /* GC-owned dash/clip buffers are raw internal allocations. */
                 memcpy(dest->clip_rects, src->clip_rects,
                        (size_t)src->nclip * sizeof *dest->clip_rects);
                 dest->nclip = src->nclip;
+                dest->clip_rects = dest->clip_rects;
                 dest->has_clip_rects = true;
             }
         }
