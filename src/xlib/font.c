@@ -223,25 +223,25 @@ int XFreeFontNames(char **__null_terminated list)
 /* Builds caller-owned XFontStruct and string-list outputs for XListFontsWithInfo;
  * XFontStruct contains raw pointer fields so the array copy stays audited. */
 char **XListFontsWithInfo(Display *d, _Xconst char *pattern, int maxnames,
-                          int *count, XFontStruct **info)
+                          int *count, XFontStruct *_Nullable *info)
 {
     int n = 0;
     char **__single _Nullable names = XListFonts(d, pattern, maxnames, &n);
     if (count) *count = n;
     if (!names) {
-        if (info) *info = MW_FORGE_PTR(XFontStruct *, 0);
-        return MW_FORGE_PTR(char **, 0);
+        if (info) *info = NULL;
+        return NULL;
     }
     if (n <= 0) {
-        if (info) *info = MW_FORGE_PTR(XFontStruct *, 0);
+        if (info) *info = NULL;
         return names;
     }
     XFontStruct *__single _Nullable arr = calloc((size_t)n, sizeof(XFontStruct));
     if (!arr) {
         XFreeFontNames(MW_FORGE_PTR(char **__null_terminated, names));
         if (count) *count = 0;
-        if (info) *info = MW_FORGE_PTR(XFontStruct *, 0);
-        return MW_FORGE_PTR(char **, 0);
+        if (info) *info = NULL;
+        return NULL;
     }
     for (int i = 0; i < n; i++) {
         char *__null_terminated _Nullable nm =
@@ -636,13 +636,13 @@ int XQueryTextExtents16(Display *d, XID font_ID,
 /* XFontSet uses the opaque XOC handle as a type-erased MwXFont*, and its
  * accessor arrays are legacy Xlib pointer fields; keep this ABI boundary. */
 XFontSet _Nullable XCreateFontSet(Display *d, _Xconst char *base_font_name_list,
-                                  char ***missing_charset_list,
+                                  char **_Nullable *missing_charset_list,
                                   int *missing_charset_count,
-                                  char **def_string)
+                                  char *_Nullable *def_string)
 {
-    if (missing_charset_list) *missing_charset_list = MW_FORGE_PTR(char **, 0);
+    if (missing_charset_list) *missing_charset_list = NULL;
     if (missing_charset_count) *missing_charset_count = 0;
-    if (def_string) *def_string = MW_FORGE_PTR(char *, "");
+    if (def_string) *def_string = mw_abi_str("");
     MwXFont *__single _Nullable xf =
         load_xfont(d, base_font_name_list, true);
     if (!xf) return NULL;

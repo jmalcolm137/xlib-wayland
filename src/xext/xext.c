@@ -293,7 +293,7 @@ Bool XShmGetImage(Display *dpy, Drawable d, XImage *_Nullable image,
         XGetImage(dpy, d, x, y, (unsigned)image->width,
                   (unsigned)image->height, plane_mask, ZPixmap);
     if (!src_raw) return False;
-    XImage *src = MW_FORGE_PTR(XImage *, src_raw);
+    XImage *__single src = src_raw;
     if (!src->data || src->bytes_per_line <= 0) {
         XDestroyImage(src);
         return False;

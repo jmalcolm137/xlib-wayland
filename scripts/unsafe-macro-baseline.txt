@@ -4,7 +4,7 @@
   51 src/wayland/surface.c
   22 src/wayland/wl.c
    4 src/xcursor/xcursor.c
-   7 src/xext/xext.c
+   6 src/xext/xext.c
   16 src/xfixes/xfixes.c
   27 src/xft/xft.c
   47 src/xlib/atom.c
@@ -17,7 +17,7 @@
   35 src/xlib/dnd.c
   12 src/xlib/event.c
    3 src/xlib/fdio.c
-  19 src/xlib/font.c
+  12 src/xlib/font.c
   40 src/xlib/image.c
   21 src/xlib/input.c
    8 src/xlib/internal.h
