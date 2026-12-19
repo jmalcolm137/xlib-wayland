@@ -524,8 +524,8 @@ static int text_list_to_property(
     bool all_latin1 = true;
     size_t total = 1;
     for (int i = 0; i < count; i++) {
-        char *__single _Nullable si = *MW_AT(char *, list, i);
-        const char *__null_terminated p = si ? mw_xlib_cstr(si) : "";
+        char *__null_terminated _Nullable si = list[i];
+        const char *__null_terminated p = si ? si : "";
         size_t len = strlen(p);
         total += len * 4 + 1;
         const unsigned char *__single base =
@@ -555,13 +555,13 @@ static int text_list_to_property(
     default:                  /* XUTF8StringStyle */
         latin1_out = false; enc = XInternAtom(d, "UTF8_STRING", False); break;
     }
-    unsigned char *__single _Nullable buf = calloc(total, 1);
+    unsigned char *__bidi_indexable buf = calloc(total, 1);
     if (!buf) return XNoMemory;
     int unconvertible = 0;
     size_t o = 0;
     for (int i = 0; i < count; i++) {
-        char *__single _Nullable si = *MW_AT(char *, list, i);
-        const char *__null_terminated p = si ? mw_xlib_cstr(si) : "";
+        char *__null_terminated _Nullable si = list[i];
+        const char *__null_terminated p = si ? si : "";
         size_t len = strlen(p);
         const unsigned char *__single base =
             MW_FORGE_PTR(const unsigned char *, p);
@@ -570,12 +570,12 @@ static int text_list_to_property(
             unsigned int c = text_next_at(base, len, &off, utf8_in);
             if (latin1_out) {
                 if (c > 0xFF) { c = '?'; unconvertible++; }
-                *MW_AT(unsigned char, buf, o++) = (unsigned char)c;
+                buf[o++] = (unsigned char)c;
             } else {
-                o += mw_utf8_put(MW_AT(unsigned char, buf, o), c);
+                o += mw_utf8_put(&buf[o], c);
             }
         }
-        if (i + 1 < count) *MW_AT(unsigned char, buf, o++) = 0;
+        if (i + 1 < count) buf[o++] = 0;
     }
     tp->value = buf;
     tp->encoding = enc;
@@ -611,7 +611,7 @@ static int text_property_to_list(Display *d, _Xconst XTextProperty *tp,
     int n = 1;
     for (unsigned long i = 0; i < tp->nitems; i++)
         if (*MW_AT(const unsigned char, tp->value, i) == 0) n++;
-    char *_Nullable *__single _Nullable v =
+    char *_Nullable *__bidi_indexable v =
         calloc((size_t)n + 1, sizeof(char *));
     if (!v) return XNoMemory;
     int i = 0, unconvertible = 0;
@@ -620,10 +620,10 @@ static int text_property_to_list(Display *d, _Xconst XTextProperty *tp,
         if (k < tp->nitems &&
             *MW_AT(const unsigned char, tp->value, k) != 0) continue;
         if (k == tp->nitems && start == k && k != 0) break;   /* ended in NUL */
-        char *__single _Nullable s = malloc((size_t)(k - start) * 4 + 1);
+        char *__bidi_indexable s = malloc((size_t)(k - start) * 4 + 1);
         if (!s) {
             for (int q = 0; q < i; q++)
-                free(*MW_AT(char *, v, (size_t)q));
+                free(v[q]);
             free(v);
             return XNoMemory;
         }
@@ -634,17 +634,17 @@ static int text_property_to_list(Display *d, _Xconst XTextProperty *tp,
         while (off < k) {
             unsigned int c = text_next_at(base, k, &off, utf8_in);
             if (utf8_out) {
-                o += mw_utf8_put(MW_AT(unsigned char, s, o), c);
+                o += mw_utf8_put((unsigned char *)&s[o], c);
             } else {
                 if (c > 0xFF) { c = '?'; unconvertible++; }
-                *MW_AT(unsigned char, s, o++) = (unsigned char)c;
+                s[o++] = (unsigned char)c;
             }
         }
-        *MW_AT(unsigned char, s, o) = 0;
-        *MW_AT(char *, v, (size_t)i++) = s;
+        s[o] = 0;
+        v[i++] = s;
         start = k + 1;
     }
-    *MW_AT(char *_Nullable, v, (size_t)i) = NULL;
+    v[i] = NULL;
     *list = v;
     *count = i;
     return unconvertible;
