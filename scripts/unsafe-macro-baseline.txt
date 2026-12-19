@@ -5,7 +5,6 @@
    6 src/xlib/internal.h
    1 src/xlib/mw_poll.h
   38 src/xlib/mw_safe.h
-  15 src/xlib/region.c
  107 src/xlib/render.c
  141 src/xlib/resource.c
   86 src/xlib/xim.c
