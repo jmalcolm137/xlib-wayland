@@ -68,7 +68,7 @@ static uint64_t now_ms(void)
 static char *__null_terminated _Nullable mwb_atom_name(Display *d, Atom a)
 {
     char *n = XGetAtomName(d, a);
-    return n ? MW_FORGE_PTR(char *__null_terminated, n) : NULL;
+    return n ? mw_xlib_cstr(n) : NULL;
 }
 
 /* Returns a prefix-set entry from the raw char** array. */

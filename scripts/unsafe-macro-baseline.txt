@@ -7,7 +7,7 @@
   12 src/xfixes/xfixes.c
   27 src/xft/xft.c
   47 src/xlib/atom.c
-  80 src/xlib/broker.c
+  79 src/xlib/broker.c
   19 src/xlib/cde.c
   15 src/xlib/compat.c
    1 src/xlib/context.c
