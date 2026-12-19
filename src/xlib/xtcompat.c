@@ -14,7 +14,7 @@
 #include <stdarg.h>
 
 /* Matches Xt's Arg: { String name; XtArgVal value; } with XtArgVal == long. */
-typedef struct { char *_Unchecked _Nullable name; long value; } MwArg;
+typedef struct { char *__single _Nullable name; long value; } MwArg;
 
 void *XVaCreateNestedList(int dummy, ...)
 {
@@ -23,23 +23,46 @@ void *XVaCreateNestedList(int dummy, ...)
     va_start(ap, dummy);
 
     size_t cap = 8, n = 0;
-    MwArg *__single list = ((MwArg *__single)(malloc(cap * sizeof(MwArg))));
-    char *__single name;
-    while ((name = MW_UNSAFE_EXPR(char *__single,
-                __unsafe_forge_single(char *, va_arg(ap, char *)))) != NULL) {
-        long value = MW_UNSAFE_EXPR(long, va_arg(ap, long));
+    MwArg *__bidi_indexable list = malloc(cap * sizeof *list);
+    for (;;) {
+        char *__single _Nullable name;
+        long value = 0;
+        /* Xt's ArgList is an untyped C varargs ABI: the callee cannot know
+         * argument types or count without the trailing NULL name marker, and
+         * Safe C has no checks for va_arg.  Keep only these two reads here. */
+        __unsafe {
+            name = __unsafe_forge_single(char *, va_arg(ap, char *));
+            if (name) value = va_arg(ap, long);
+        }
+        if (!name) break;
         if (!list) continue;               /* drain the varargs, then fail */
-        if (!MW_GROW(list, cap, n + 2)) { free(list); list = NULL; continue; }
-        MwArg *__single slot = MW_AT(MwArg, list, n);
-        slot->name = name;
-        slot->value = value;
+        if (n + 2 > cap) {
+            size_t ncap = cap * 2;
+            while (ncap < n + 2) ncap *= 2;
+            if (ncap <= cap || ncap > SIZE_MAX / sizeof *list) {
+                free(list);
+                list = NULL;
+                continue;
+            }
+            MwArg *__bidi_indexable nl = malloc(ncap * sizeof *nl);
+            if (!nl) { free(list); list = NULL; continue; }
+            for (size_t i = 0; i < n; i++) {
+                nl[i].name = list[i].name;
+                nl[i].value = list[i].value;
+            }
+            free(list);
+            list = nl;
+            cap = ncap;
+        }
+        list[n].name = name;
+        list[n].value = value;
         n++;
     }
     va_end(ap);
 
     if (!list) return NULL;
-    MwArg *__single end = MW_AT(MwArg, list, n);
-    end->name = NULL;
-    end->value = 0;
-    return MW_UNSAFE_EXPR(void *__single, __unsafe_forge_single(void *, list));
+    list[n].name = NULL;
+    list[n].value = 0;
+    /* The public Xt entry point returns the ArgList as opaque void*. */
+    __unsafe { return __unsafe_forge_single(void *, list); }
 }
