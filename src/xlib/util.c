@@ -15,7 +15,7 @@ static _Atomic int g_trace_inited;
 
 static bool env_truthy(const char *name)
 {
-    const char *v = getenv(name);
+    const char *v = mw_getenv(name);
     if (!v) return false;
     const char *__bidi_indexable s = __null_terminated_to_indexable(v);
     return s[0] != 0 && s[0] != '0' && s[0] != 'n' && s[0] != 'N';
@@ -32,7 +32,7 @@ unsigned int mw_trace_flags(void)
     if (env_truthy("MW_DND_TRACE"))    f |= MW_TF_DND;
     if (env_truthy("MW_DUMP"))         f |= MW_TF_DUMP;
     {
-        const char *gate = getenv("MW_RENDER");
+        const char *gate = mw_getenv("MW_RENDER");
         if (gate) {
             const char *__bidi_indexable g = __null_terminated_to_indexable(gate);
             if (g[0] == '0' || g[0] == 'n' || g[0] == 'N')

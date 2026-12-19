@@ -66,8 +66,8 @@ static void mw_compose_init(Display *d)
     /* An application that never called setlocale() reports "C", which has no
      * compose sequences; fall back to the environment's locale. */
     if (!*loc || strcmp(loc, "C") == 0 || strcmp(loc, "POSIX") == 0) {
-        const char *__null_terminated _Nullable e = getenv("LC_CTYPE");
-        if (!e || !*e) e = getenv("LANG");
+        const char *__null_terminated _Nullable e = mw_getenv("LC_CTYPE");
+        if (!e || !*e) e = mw_getenv("LANG");
         if (e && *e) loc = e;
     }
     if (!*loc) loc = "C";
@@ -154,7 +154,7 @@ KeySym XStringToKeysym(_Xconst char *__null_terminated s)
             return 0x01000000 | (KeySym)cp;
         }
     }
-    if (si[off] == '0' && (si[off + 1] == 'x' || si[off + 1] == 'X') && si[off + 2]) {
+    if (si[off] == '0' && si[off + 1] == 'x' && si[off + 2]) {
         unsigned long v = 0;
         size_t j = off + 2;
         bool ok = true;
@@ -223,7 +223,7 @@ char *_Nullable XKeysymToString(KeySym ks)
                 unsigned long cp = ks & 0xffffff;
                 e->ks = ks;
                 if (cp > 0xffff)
-                    snprintf(e->name, sizeof e->name, "U%06lX", cp);
+                    snprintf(e->name, sizeof e->name, "U%08lX", cp);
                 else
                     snprintf(e->name, sizeof e->name, "U%04lX", cp);
                 ksnames[knnames++] = e;
@@ -619,7 +619,7 @@ char *_Nullable XSetLocaleModifiers(_Xconst char *__null_terminated _Nullable mo
     }
     const char *__null_terminated want = mods;
     if (!*mods) {
-        const char *__null_terminated _Nullable e = getenv("XMODIFIERS");
+        const char *__null_terminated _Nullable e = mw_getenv("XMODIFIERS");
         want = e ? e : "";
     }
     char *__null_terminated _Nullable n = mw_strdup_term(want);

@@ -19,6 +19,8 @@
 
 #include "harness.h"
 
+void mw_xcursor_set_library_path(const char *__null_terminated path _Noescape);
+
 static XcursorImage *_Nullable make_image(int dim, XcursorPixel fill, int delay)
 {
 
@@ -225,7 +227,7 @@ static void xcursor_files(const char *__null_terminated dir _Noescape,
 
     char env[600];
     snprintf(env, sizeof env, "/nonexistent:%s", icons);
-    (void)mw_env_update("XCURSOR_PATH", env, 0);
+    mw_xcursor_set_library_path(env);
     CHECK(!strcmp(XcursorLibraryPath(), env));
     got = XcursorLibraryLoadImages("foo", "t1", 24);
     CHECK(got && got->nimage == 2 && got->name && !strcmp(got->name, "foo"));

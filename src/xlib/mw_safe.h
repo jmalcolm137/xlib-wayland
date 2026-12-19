@@ -70,9 +70,10 @@ static inline char *__null_terminated mw_abi_cstr(const char *__null_terminated 
 {
     __unsafe { return __unsafe_forge_null_terminated(char *, (void *)(uintptr_t)s); }
 }
-/* Legacy Xlib list-returning APIs return plain pointer arrays without Safe C
- * terminator/list annotations; these audited helpers restore the public Xlib
- * string/list contracts after callers have checked the returned count. */
+/* Legacy Xlib list- and wide-string-returning APIs return plain pointer
+ * arrays/strings without Safe C terminator annotations; these audited helpers
+ * restore the public Xlib string/list contracts after callers have checked
+ * the returned count, without changing any Xorg header signature. */
 static inline char **__null_terminated mw_xlib_strlist(char **p)
 {
     __unsafe { return __unsafe_forge_single(char **__null_terminated, p); }
@@ -140,9 +141,9 @@ mw_xlib_text_bytes(const void *_Unchecked p, unsigned long n)
     (void)n;
     __unsafe { return __unsafe_forge_bidi_indexable(const unsigned char *, p, n); }
 }
-/* 32-bit pixel buffers from Xlib/XFixes/raster APIs are raw typed pointers
- * paired with an external pixel count; these documented views restore Safe C
- * bounds without changing the public pointer ABI. */
+/* Public Xlib/XFixes/XRandR pixel buffers arrive as raw typed pointers paired
+ * with an external count; these documented views restore Safe C bounds at
+ * that public API boundary without changing the pointer ABI. */
 static inline const uint32_t *__bidi_indexable
 mw_xlib_u32_view(const void *_Unchecked p, size_t n)
 {
@@ -155,7 +156,8 @@ mw_xlib_u32_mut(void *_Unchecked p, size_t n)
     (void)n;
     __unsafe { return __unsafe_forge_bidi_indexable(uint32_t *, p, n); }
 }
-/* XRandR gamma ramps are caller-visible uint16_t arrays paired with size. */
+/* Public XRandR gamma ramps are caller-visible uint16_t arrays paired with a
+ * size argument, with no Safe C bounds in the Xorg API declaration. */
 static inline const uint16_t *__bidi_indexable
 mw_xlib_u16_view(const void *_Unchecked p, size_t n)
 {
@@ -256,28 +258,20 @@ static inline void mw_setlocale(int category, const char *__null_terminated loca
 }
 char *__null_terminated _Nullable mw_current_locale(int category);
 
-/* setenv/unsetenv are libc process-environment mutations outside Safe C's
- * buffer contracts; Safe C also refuses to accept a types-file declaration
- * for setenv/unsetenv/putenv and its own diagnostic says to write a small
- * escape-marked helper that calls setenv before any getenv.  This is that
- * single audited process-environment mutation boundary, with checked inputs
- * and an optional copy of the prior value. */
-static inline char *__null_terminated _Nullable
-mw_env_update(const char *name _Noescape, const char *val _Noescape, int save)
-{
-    char *__null_terminated _Nullable copy = NULL;
-    if (save) {
-        const char *__null_terminated _Nullable old = getenv(name);
-        if (old) copy = strdup(old);
-    }
-    /* POSIX setenv/unsetenv have no Safe C memory contracts in the system
-     * headers; these process-environment mutations are confined here. */
-    __unsafe {
-        if (val) (void)setenv(name, val, 1);
-        else (void)unsetenv(name);
-    }
-    return copy;
-}
+/* Checked environment reads.  Production code calls mw_getenv (real getenv
+ * unless a hidden test override is active); mw_secure_getenv does the same
+ * check before calling libc secure_getenv.  Tests use the override table
+ * below rather than mutating the process environment: Safe C blocks
+ * types-file declarations for setenv/unsetenv/putenv and directs callers to
+ * an escape helper, so the test harness keeps its overrides in-process. */
+const char *__null_terminated _Nullable mw_getenv(const char *__null_terminated name);
+const char *__null_terminated _Nullable
+mw_env_override_lookup(const char *__null_terminated name);
+char *__null_terminated _Nullable
+mw_test_env_set(const char *__null_terminated name,
+                const char *__null_terminated val);
+void mw_test_env_restore(const char *__null_terminated name,
+                         const char *__null_terminated _Nullable prev);
 
 /* mkdir is a raw filesystem syscall boundary; keep its path-count contract
  * here while callers retain checked buffers. */

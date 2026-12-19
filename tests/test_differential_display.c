@@ -156,6 +156,8 @@ static void check_display(Display *d)
     Atom found_atom = XInternAtom(d, "MW_DIFF_CREATED_ATOM", True);
     printf("atom.only-if-exists=%d,%d,%d\n", missing_atom == None,
            created_atom != None, found_atom == created_atom);
+    Atom sel_none = XInternAtom(d, "MW_DIFF_SEL_NONE", False);
+    printf("selection.none-owner=%d\n", XGetSelectionOwner(d, sel_none) == None);
 
     const unsigned char data1[] = "value-one";
     XChangeProperty(d, top, a1, XA_STRING, 8, PropModeReplace, data1, 9);
@@ -243,6 +245,39 @@ static void check_display(Display *d)
         XFree(prop);
     }
     putchar('\n');
+
+    /* 16-bit property payload and delete-on-read semantics. */
+    Atom a16 = XInternAtom(d, "MW_DIFF_PROP_16", False);
+    short vals16[3] = { 0x1234, -2, 7 };
+    XChangeProperty(d, top, a16, XA_INTEGER, 16, PropModeReplace,
+                    (const unsigned char *)vals16, 3);
+    XSync(d, False);
+    at = None; af = -1; ni = 0; ba = 0; prop = NULL;
+    gr = XGetWindowProperty(d, top, a16, 0, 64, False, XA_INTEGER,
+                            &at, &af, &ni, &ba, &prop);
+    printf("prop16.get=%d,%d,%lu,%lu,%d", gr, af, ni, ba, prop != NULL);
+    if (prop) {
+        const short *sp = (const short *)prop;
+        for (unsigned long i = 0; i < ni && i < 3; i++)
+            printf(",0x%x", (unsigned short)sp[i] & 0xffffu);
+        XFree(prop);
+    }
+    putchar('\n');
+    Atom aDel = XInternAtom(d, "MW_DIFF_PROP_DELETE", False);
+    XChangeProperty(d, top, aDel, XA_STRING, 8, PropModeReplace,
+                    (const unsigned char *)"gone", 4);
+    XSync(d, False);
+    at = None; af = -1; ni = 0; ba = 0; prop = NULL;
+    gr = XGetWindowProperty(d, top, aDel, 0, 64, True, AnyPropertyType,
+                            &at, &af, &ni, &ba, &prop);
+    printf("prop.delete-read=%d,%d,%lu,%lu,%d,", gr, af, ni, ba, prop != NULL);
+    if (prop) { for (unsigned long i = 0; i < ni; i++) putchar(prop[i]); XFree(prop); }
+    putchar('\n');
+    prop = NULL; at = None; af = -1; ni = 0; ba = 0;
+    gr = XGetWindowProperty(d, top, aDel, 0, 64, False, AnyPropertyType,
+                            &at, &af, &ni, &ba, &prop);
+    printf("prop.delete-after=%d,%d,%lu,%d\n", gr, af, ni, prop != NULL);
+    if (prop) XFree(prop);
 
     /* ICCCM WM properties on an unmanaged override-redirect window. */
     XStoreName(d, top, "diff-title");

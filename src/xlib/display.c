@@ -323,7 +323,7 @@ Display *_Nullable XOpenDisplay(_Xconst char *__null_terminated _Nullable displa
      * Derive the name from XOpenDisplay's argument, then $DISPLAY, then a
      * local ":0", and use it as the open-display key so repeated opens of the
      * same display still return the same Display. */
-    const char *__null_terminated _Nullable env = getenv("DISPLAY");
+    const char *__null_terminated _Nullable env = mw_getenv("DISPLAY");
     const char *__null_terminated resolved;
     if (display_name && *display_name) resolved = display_name;
     else if (env && *env) resolved = env;
@@ -726,9 +726,9 @@ int XCloseDisplay(Display *d)
 char *XDisplayName(_Xconst char *__null_terminated _Nullable string)
 {
     if (string && *string) return mw_cstr(string);
-    const char *__null_terminated _Nullable w = getenv("WAYLAND_DISPLAY");
+    const char *__null_terminated _Nullable w = mw_getenv("WAYLAND_DISPLAY");
     if (w) return mw_cstr(w);
-    const char *__null_terminated _Nullable d = getenv("DISPLAY");
+    const char *__null_terminated _Nullable d = mw_getenv("DISPLAY");
     return d ? mw_cstr(d) : NULL;
  }
 

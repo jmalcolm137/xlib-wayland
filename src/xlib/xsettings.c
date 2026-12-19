@@ -335,17 +335,17 @@ static bool xsettings_owns(MwXSettings *x)
  * paths into the caller buffer; environment strings are legacy pointer scans. */
 static bool xsettings_path(char *__counted_by(sz) buf, size_t sz)
 {
-    const char *__null_terminated _Nullable p = getenv("XLIB_WAYLAND_XSETTINGS");
+    const char *__null_terminated _Nullable p = mw_getenv("XLIB_WAYLAND_XSETTINGS");
     if (p && p[0]) {
         int n = snprintf(buf, sz, "%s", p);
         return n > 0 && (size_t)n < sz;
     }
-    const char *__null_terminated _Nullable xdg = getenv("XDG_CONFIG_HOME");
+    const char *__null_terminated _Nullable xdg = mw_getenv("XDG_CONFIG_HOME");
     if (xdg && xdg[0]) {
         int n = snprintf(buf, sz, "%s/xlib-wayland/xsettings", xdg);
         return n > 0 && (size_t)n < sz;
     }
-    const char *__null_terminated _Nullable home = getenv("HOME");
+    const char *__null_terminated _Nullable home = mw_getenv("HOME");
     if (!home || !home[0]) return false;
     int n = snprintf(buf, sz, "%s/.config/xlib-wayland/xsettings", home);
     return n > 0 && (size_t)n < sz;

@@ -234,7 +234,7 @@ static int buffer_create(MwToplevel *tl, int w, int h)
     if (w > 32767 / sc || h > 32767 / sc) return -1;
     int pw = w * sc, ph = h * sc;
 
-    bool want_crop = dp->viewporter && !getenv("MW_NOVIEWPORT");
+    bool want_crop = dp->viewporter && !mw_getenv("MW_NOVIEWPORT");
     if (!tl->viewport && want_crop && tl->surface)
         tl->viewport = wp_viewporter_get_viewport(dp->viewporter, tl->surface);
     bool crop = tl->viewport != NULL;

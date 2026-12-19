@@ -93,7 +93,7 @@ static void mw_read_workspace_state(char *__counted_by(namesz) names, size_t nam
         }
     }
 
-    const char *__null_terminated _Nullable env_raw = getenv("CDE_WS_NAMES");
+    const char *__null_terminated _Nullable env_raw = mw_getenv("CDE_WS_NAMES");
     const char *__null_terminated _Nullable env = env_raw;
     if (env && *env) {
         const char *__bidi_indexable ev = __null_terminated_to_indexable(env);
@@ -103,7 +103,7 @@ static void mw_read_workspace_state(char *__counted_by(namesz) names, size_t nam
             names[i] = ev[i];
         names[n] = 0;
     }
-    env_raw = getenv("CDE_WS_CURRENT");
+    env_raw = mw_getenv("CDE_WS_CURRENT");
     env = env_raw;
     if (env && *env) *current = mw_parse_int(env);
 }

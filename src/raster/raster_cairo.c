@@ -1526,7 +1526,7 @@ MwFont *_Nullable mw_font_create(const char *__null_terminated _Nullable pattern
      * not the advances (hinting stays off on both paths), so the widths we
      * report through XTextWidth still match what we draw -- which is what the
      * no-antialias rule was protecting.  Set MW_NO_AA=1 for the old flat look. */
-    return font_from_match(font_match(pat), px, getenv("MW_NO_AA") ? 0 : 1);
+    return font_from_match(font_match(pat), px, mw_getenv("MW_NO_AA") ? 0 : 1);
  }
 
 /* The Xft path: match the caller's own fontconfig pattern so weight, slant and

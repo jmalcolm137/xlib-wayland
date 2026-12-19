@@ -171,7 +171,7 @@ void mw_load_resources(Display *d)
     size_t len = 0, cap = 0;
 
     char path[PATH_MAX];
-    const char *__null_terminated _Nullable home = getenv("HOME");
+    const char *__null_terminated _Nullable home = mw_getenv("HOME");
     const char *__null_terminated _Nullable xenv =
         mw_secure_getenv("XENVIRONMENT");
 
@@ -200,7 +200,7 @@ void mw_load_resources(Display *d)
      * the user's generic files. */
     append_file(&buf, &len, &cap, "/etc/xlib-wayland/Xresources");
     append_dir(&buf, &len, &cap, "/usr/share/xlib-wayland/Xresources");
-    const char *__null_terminated _Nullable xdg = getenv("XDG_CONFIG_HOME");
+    const char *__null_terminated _Nullable xdg = mw_getenv("XDG_CONFIG_HOME");
     if (xdg && *xdg) {
         snprintf(path, sizeof path, "%s/xlib-wayland/Xresources", xdg);
         append_file(&buf, &len, &cap, path);

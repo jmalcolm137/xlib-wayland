@@ -252,7 +252,7 @@ void mw_broker_init(Display *d)
 {
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     const char *__null_terminated _Nullable env =
-        getenv("XLIB_WAYLAND_SHARE_SELECTIONS");
+        mw_getenv("XLIB_WAYLAND_SHARE_SELECTIONS");
     if (!env || !*env) return;              /* sharing off by default */
     const char *__bidi_indexable envs = __null_terminated_to_indexable(env);
 

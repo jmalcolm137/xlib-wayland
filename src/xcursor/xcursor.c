@@ -869,9 +869,19 @@ static const char *const standard_names[] = {
 };
 #define NUM_STANDARD_NAMES (int)(sizeof standard_names / sizeof *standard_names)
 
+/* Checked in-process path override for the Xcursor test harness; production
+ * resolves $XCURSOR_PATH below and the override is unused there. */
+static _Thread_local char *__null_terminated _Nullable xcur_test_path;
+void mw_xcursor_set_library_path(const char *__null_terminated path _Noescape);
+void mw_xcursor_set_library_path(const char *__null_terminated path _Noescape)
+{
+    xcur_test_path = mw_strdup(path);
+}
+
 const char *__null_terminated XcursorLibraryPath(void)
 {
     _Thread_local static const char *__null_terminated _Nullable path;
+    if (xcur_test_path) return xcur_test_path;
     if (!path) {
         path = getenv("XCURSOR_PATH");
         if (!path)

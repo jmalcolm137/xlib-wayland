@@ -27,12 +27,13 @@ typedef struct {
 } MwSavedEnv;
 
 /* Save the previous environment value before changing it; callers restore
- * around tests. */
+ * around tests.  Overrides live in the checked in-process table from
+ * src/xlib/mw_env.c, never in the libc process environment. */
 static inline void mw_env_set(MwSavedEnv *s, const char *__null_terminated name,
                               const char *__null_terminated _Noescape val)
 {
     s->name = name;
-    char *__null_terminated _Nullable prev = mw_env_update(name, val, 1);
+    char *__null_terminated _Nullable prev = mw_test_env_set(name, val);
     s->had_prev = prev != NULL;
     s->prev = prev;
 }
@@ -42,7 +43,7 @@ static inline void mw_env_restore(MwSavedEnv *s)
     if (!s || !s->name) return;
     const char *__null_terminated name = s->name;
     const char *__null_terminated _Nullable prev = s->prev;
-    (void)mw_env_update(name, s->had_prev ? prev : NULL, 0);
+    mw_test_env_restore(name, s->had_prev ? prev : NULL);
     free(s->prev);
     s->prev = NULL;
     s->had_prev = 0;

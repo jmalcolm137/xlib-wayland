@@ -293,7 +293,8 @@ static void check_keysyms(void)
         "U+20ac", "U+1F600", "U+e9", "U+110000", "dead_acute",
         "Multi_key", "Mode_switch", "XF86AudioRaiseVolume", "Greek_alpha",
         "Cyrillic_ya", "KP_Home", "XF86Back", "U+0000", "U+007f", "U+00a0",
-        "U+00a1", "XK_a", "0x61"
+        "U+00a1", "XK_a", "0x61", "0X41", "0x4A", "U00e9", "U20ac",
+        "U1F600", "U0000a0", "U00010000", "U00010ffff"
     };
     for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) {
         KeySym ks = XStringToKeysym(names[i]);
@@ -323,6 +324,22 @@ static void check_keysyms(void)
                (unsigned long)case_syms[i], (unsigned long)lower,
                (unsigned long)upper);
     }
+    const KeySym unicode_syms[] = {
+        0x01000000UL, 0x01000001UL, 0x010000ffUL, 0x01000100UL,
+        0x0100ffffUL, 0x01010000UL, 0x01010001UL, 0x01020acUL,
+        0x010fffffUL, 0x0110ffffUL, 0x01110000UL
+    };
+    for (size_t i = 0; i < sizeof unicode_syms / sizeof unicode_syms[0]; i++) {
+        const char *back = XKeysymToString(unicode_syms[i]);
+        printf("keysym.unicode.%zu=0x%lx:%s\n", i,
+               (unsigned long)unicode_syms[i], back ? back : "(null)");
+    }
+    const char *mods = XSetLocaleModifiers("@im=diff-test");
+    out_str("locale-mods.set", mods);
+    mods = XSetLocaleModifiers(NULL);
+    out_str("locale-mods.query", mods);
+    mods = XSetLocaleModifiers("");
+    out_str("locale-mods.default", mods);
 }
 
 static void check_textprops(void)

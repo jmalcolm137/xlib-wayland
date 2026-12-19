@@ -79,7 +79,7 @@ int mw_wakeup_start(XDisplayImpl *dp)
     dp->wake.timer = 0;
     dp->wake.running = false;
 
-    if (getenv("MW_NO_WAKEUP"))
+    if (mw_getenv("MW_NO_WAKEUP"))
         return -1;
 
     int ep = epoll_create1(EPOLL_CLOEXEC);

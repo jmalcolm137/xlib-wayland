@@ -110,7 +110,8 @@ xlib_sources = files(
   'src/xlib/dnd.c', 'src/xlib/xsettings.c', 'src/xlib/fdio.c',
   'src/xlib/xdnd.c', 'src/xlib/xfixes.c', 'src/xlib/xsync.c',
   'src/xlib/xdamage.c', 'src/xlib/session.c', 'src/xlib/xinerama.c',
-  'src/xlib/util.c', 'src/xlib/layout.c', 'src/xlib/mw_locale.c')
+  'src/xlib/util.c', 'src/xlib/layout.c', 'src/xlib/mw_locale.c',
+  'src/xlib/mw_env.c')
 
 libx11_deps = [x_headers, wl_dep, wcursor_dep, xkb_dep, cairo_dep, ft_dep, fc_dep,
                pixman_dep, threads_dep, m_dep]
@@ -254,8 +255,13 @@ if get_option('tests')
     install: false)
 
   # Registered at the end of the file, once the headless compositor exists.
+  # Links libx11/libxext objects directly so the harness can use the checked
+  # hidden environment-override API (shared libX11 hides internal symbols).
   test_core = executable('test_core', 'tests/test_core.c',
-    include_directories: inc, link_with: [libx11, libxext])
+    include_directories: inc,
+    objects: [libx11.extract_all_objects(recursive: true),
+              libxext.extract_all_objects(recursive: true)],
+    dependencies: libx11_deps)
 
   # Render through the real libXrender request encoders.
   test_render = executable('test_render', 'tests/test_render.c',
@@ -266,7 +272,8 @@ if get_option('tests')
   # A shared selection carried between two shim processes by the broker.
   test_broker = executable('test_broker', 'tests/test_broker.c',
     include_directories: inc,
-    link_with: libx11)
+    objects: libx11.extract_all_objects(recursive: true),
+    dependencies: libx11_deps)
 
   # The libXext/libXfixes/libXdamage/libX11-xcb facades through their public APIs.
   test_ext = executable('test_ext', 'tests/test_ext.c',
@@ -350,9 +357,12 @@ if get_option('tests')
     include_directories: inc, dependencies: x_headers,
     link_with: [libx11, libxrandr], install: false)
   # Xcursor files and themes, XLFD parsing, font lists, XftDrawChange.
+  # libXcursor objects link directly so the checked hidden path override is
+  # available to the test without adding any public/exported symbol.
   test_xcursor_xft = executable('test_xcursor_xft', 'tests/test_xcursor_xft.c',
     include_directories: inc, dependencies: [x_headers, fc_dep, ft_dep],
-    link_with: [libx11, libxcursor, libxft], install: false)
+    objects: libxcursor.extract_all_objects(recursive: true),
+    link_with: [libx11, libxft], install: false)
 
   # Format-32 property semantics (long array) and mask-based event selection.
   test_props = executable('test_props', 'tests/test_props.c',

@@ -221,9 +221,12 @@ bool mw_peer_is_self(int fd)
  }
 
 /* libc's secure_getenv has no safe-C terminator annotation; this wrapper
- * restores the NUL-terminated result contract. */
+ * restores the NUL-terminated result contract and checks the hidden test
+ * override table first. */
 const char *__null_terminated _Nullable mw_secure_getenv(const char *__null_terminated name)
 {
+    const char *__null_terminated _Nullable ov = mw_env_override_lookup(name);
+    if (ov) return ov;
     char *_Nullable s = secure_getenv(name);
     return s ? mw_xlib_cstr(s) : NULL;
 }

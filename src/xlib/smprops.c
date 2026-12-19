@@ -56,7 +56,7 @@ static char *__null_terminated _Nullable smp_read_all(void)
 
 static bool smp_interest(const char *__null_terminated name)
 {
-    const char *env = getenv("XLIB_WAYLAND_SHARE_PROPERTIES");
+    const char *env = mw_getenv("XLIB_WAYLAND_SHARE_PROPERTIES");
     if (!env || !*env || !name) return false;
     const char *__bidi_indexable nm = __null_terminated_to_indexable(name);
     const char *__bidi_indexable ep = __null_terminated_to_indexable(env);
@@ -82,7 +82,7 @@ static bool smp_interest(const char *__null_terminated name)
 
 bool mw_smprop_is_shared(Display *d, Atom prop)
 {
-    const char *env = getenv("XLIB_WAYLAND_SHARE_PROPERTIES");
+    const char *env = mw_getenv("XLIB_WAYLAND_SHARE_PROPERTIES");
     if (!env || !*env) return false;
     const char *__null_terminated _Nullable name = mw_atom_name(d, prop);
     return name ? smp_interest(name) : false;
