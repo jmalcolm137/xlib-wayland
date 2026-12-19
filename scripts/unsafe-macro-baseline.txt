@@ -34,7 +34,7 @@
    1 src/xlib/xdamage.c
    2 src/xlib/xdnd.c
    2 src/xlib/xfixes.c
-   5 src/xlib/xi2.c
+   3 src/xlib/xi2.c
   88 src/xlib/xim.c
    4 src/xlib/xkb.c
   38 src/xlib/xlibint.c

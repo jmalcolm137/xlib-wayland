@@ -599,7 +599,7 @@ void mw_xi2_event(Display *d, Window win, int evtype, int detail,
     c->type = GenericEvent;
     c->extension = MW_XI_OPCODE;
     c->evtype = evtype;
-    c->data = MW_FORGE_PTR(void *__single, e);
+    c->data = mw_event_cookie_data(e);
     mw_put_event(d, &xev);
 
     if (MW_TRACE())
@@ -656,7 +656,7 @@ void mw_xi2_crossing(Display *d, Window win, int evtype, int mode, int detail,
     c->type = GenericEvent;
     c->extension = MW_XI_OPCODE;
     c->evtype = evtype;
-    c->data = MW_FORGE_PTR(void *__single, e);
+    c->data = mw_event_cookie_data(e);
     mw_put_event(d, &xev);
 
     if (MW_TRACE())

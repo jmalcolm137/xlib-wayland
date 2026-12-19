@@ -28,6 +28,12 @@ static inline XGenericEventCookie *mw_event_cookie(XEvent *e)
 {
     __unsafe { return (XGenericEventCookie *)e; }
 }
+/* XGenericEventCookie.data is a public Xlib ABI void * carrying an owned
+ * extension event payload; this single-cast helper preserves that ABI. */
+static inline void *mw_event_cookie_data(const void *p)
+{
+    __unsafe { return __unsafe_forge_single(void *, p); }
+}
 static inline XClientMessageEvent *mw_event_client(XEvent *e)
 {
     __unsafe { return (XClientMessageEvent *)e; }
