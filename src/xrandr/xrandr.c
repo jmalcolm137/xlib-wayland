@@ -11,6 +11,24 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* Xorg packs the trailing name/output arrays into the same allocation as the
+ * public RandR struct; these two typed helpers expose the tail with the
+ * declared element type after the caller computed its offset and size. */
+static char *__single xrr_trailing_char(uintptr_t base, size_t off)
+{
+    __unsafe {
+        return __unsafe_forge_single(char *,
+            (void *)(base + off));
+    }
+}
+static RROutput *__single xrr_trailing_output(uintptr_t base, size_t off)
+{
+    __unsafe {
+        return __unsafe_forge_single(RROutput *,
+            (void *)(base + off));
+    }
+}
+
 Bool XRRQueryExtension(Display *d, int *event_base, int *error_base)
 {
     (void)d;
@@ -101,13 +119,17 @@ void XRRFreeScreenResources(XRRScreenResources *r)
 XRRModeInfo * _Nullable XRRAllocModeInfo(const char *name, int nameLength)
 {
     if (nameLength < 0) return NULL;
-    XRRModeInfo *__single m = calloc(1, sizeof *m + (size_t)nameLength + 1);
+    size_t name_sz = (size_t)nameLength + 1;
+    XRRModeInfo *__single m = calloc(1, sizeof *m + name_sz);
     if (!m) return NULL;
-    m->name = MW_FORGE_PTR(char *, (uintptr_t)m + sizeof *m);
+    m->name = xrr_trailing_char((uintptr_t)m, sizeof *m);
     m->nameLength = (unsigned)nameLength;
-    if (name && nameLength)
+    if (name && nameLength) {
+        const char *__bidi_indexable nv = __null_terminated_to_indexable(name);
+        char *__bidi_indexable mv = mw_xlib_chars_mut(m->name, name_sz);
         for (int i = 0; i < nameLength; i++)
-            *MW_AT(char, m->name, (size_t)i) = *MW_AT(const char, name, (size_t)i);
+            mv[i] = nv[i];
+    }
     return m;
 }
 
@@ -257,7 +279,7 @@ XRRMonitorInfo * _Nullable XRRAllocateMonitor(Display *dpy, int noutput)
     XRRMonitorInfo *__single m =
         calloc(1, sizeof *m + (size_t)noutput * sizeof(RROutput));
     if (!m) return NULL;
-    m->outputs = MW_FORGE_PTR(RROutput *, (uintptr_t)m + sizeof *m);
+    m->outputs = xrr_trailing_output((uintptr_t)m, sizeof *m);
     m->noutput = noutput;
     return m;
 }
@@ -495,7 +517,7 @@ Status XRRGetCrtcTransform(Display *dpy, RRCrtc crtc,
     XRRCrtcTransformAttributes *__single a =
         calloc(1, sizeof *a + 1);
     if (!a) return False;
-    char *empty = MW_FORGE_PTR(char *, (uintptr_t)a + sizeof *a);
+    char *empty = xrr_trailing_char((uintptr_t)a, sizeof *a);
     for (int i = 0; i < 3; i++) {
         a->pendingTransform.matrix[i][i] = XDoubleToFixed(1);
         a->currentTransform.matrix[i][i] = XDoubleToFixed(1);

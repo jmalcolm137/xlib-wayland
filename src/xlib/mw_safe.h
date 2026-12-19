@@ -259,12 +259,6 @@ static inline int mw_posix_spawn_motif(pid_t *pid,
          pos = MW_WL_ARRAY_PTR(__typeof__(*(pos)), \
              (void *)((uintptr_t)(void *)pos + sizeof(*(pos)))))
 
-/* Wayland protocol add_listener wrappers take type-erased callback data and
- * generated function-pointer signatures; keep the registration cast boundary
- * here so call sites remain checked. */
-#define MW_ADD_LISTENER(fn, proxy, listener, data) \
-    ((void)fn((proxy), (listener), mw_wl_cb_data(data)))
-
 
 
 #endif /* MW_SAFE_H */

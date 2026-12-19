@@ -130,7 +130,7 @@ static void mw_toplevel_request_frame(MwToplevel *tl)
     if (!tl || tl->frame_cb || !tl->surface) return;
     tl->frame_cb = wl_surface_frame(tl->surface);
     if (tl->frame_cb)
-        MW_ADD_LISTENER(wl_callback_add_listener, tl->frame_cb, &frame_listener, tl);
+        wl_callback_add_listener(tl->frame_cb, &frame_listener, mw_wl_cb_data(tl));
  }
 
 /* --------------------------------------------------------------- buffers */

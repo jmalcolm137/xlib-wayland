@@ -423,7 +423,7 @@ struct MwWindow {
 
     MwToplevel     *_Unchecked _Nullable tl;                  /* non-NULL iff top-level */
 
-    MwProp         *_Unchecked _Nullable props;
+    MwProp         *_Nullable props;
 
     bool            has_shape;
     pixman_region32_t shape;
@@ -1088,15 +1088,6 @@ Atom  mw_intern_atom(Display *d, const char *__null_terminated _Nullable name,
 char *__null_terminated _Nullable mw_atom_name(Display *d, Atom a);
 void  mw_init_atoms(Display *d);
 
-/* Type-erased object-table lookup with explicit result type.  The cast
- * boundary is confined to this macro and each caller supplies its own tag. */
-#define MW_LOOKUP_TYPED(type, d, id, kind) \
-    ({ type *__single __mw_lookup_r = NULL; \
-       const void *__single _Nullable __mw_lookup_p = mw_lookup((d), (id), (kind)); \
-       if (__mw_lookup_p) \
-           __mw_lookup_r = MW_FORGE_PTR(type *, __mw_lookup_p); \
-       __mw_lookup_r; })
-
 /* XFontSet is the public opaque XOC pointer type, while this shim's font
  * sets are internal MwXFont objects handed out only by XCreateFontSet.  The
  * public header cannot express that internal type, so these two documented
@@ -1111,20 +1102,56 @@ static inline XFontSet mw_xfont_fontset(MwXFont *xf)
     __unsafe { return (XFontSet)xf; }
 }
 
-/* Typed view of a live display object-table slot at scan index i. */
-#define MW_TABLE_TYPED(type, d, i, kindp, idp) \
-    ({ type *__single _Nullable __mw_table_r = NULL; \
-       const void *__single _Nullable __mw_table_p = \
-           mw_table_entry((d), (i), (kindp), (idp)); \
-       if (__mw_table_p) \
-           __mw_table_r = MW_FORGE_PTR(type *, __mw_table_p); \
-       __mw_table_r; })
-
 char *__null_terminated _Nullable mw_strdup_term(const char *__null_terminated _Nullable s _Noescape);
 
 /* -------------------------------------------------------------- object table */
 
 const void *_Nullable mw_lookup(Display *d, XID id, MwObjKind kind);   /* kind MW_OBJ_FREE = any */
+/* Type-erased object-table lookups restore the concrete object type at this
+ * private registry boundary; callers keep null checks and field bounds. */
+static inline MwWindow *mw_lookup_window(Display *d, XID id)
+{
+    const void *__single _Nullable p = mw_lookup(d, id, MW_OBJ_WINDOW);
+    __unsafe {
+        return __unsafe_forge_single(MwWindow *, (void *)(uintptr_t)p);
+    }
+}
+static inline MwPixmap *mw_lookup_pixmap(Display *d, XID id)
+{
+    const void *__single _Nullable p = mw_lookup(d, id, MW_OBJ_PIXMAP);
+    __unsafe {
+        return __unsafe_forge_single(MwPixmap *, (void *)(uintptr_t)p);
+    }
+}
+static inline MwXFont *mw_lookup_font(Display *d, XID id)
+{
+    const void *__single _Nullable p = mw_lookup(d, id, MW_OBJ_FONT);
+    __unsafe {
+        return __unsafe_forge_single(MwXFont *, (void *)(uintptr_t)p);
+    }
+}
+static inline MwColormap *mw_lookup_colormap(Display *d, XID id)
+{
+    const void *__single _Nullable p = mw_lookup(d, id, MW_OBJ_COLORMAP);
+    __unsafe {
+        return __unsafe_forge_single(MwColormap *, (void *)(uintptr_t)p);
+    }
+}
+static inline MwCursor *mw_lookup_cursor(Display *d, XID id)
+{
+    const void *__single _Nullable p = mw_lookup(d, id, MW_OBJ_CURSOR);
+    __unsafe {
+        return __unsafe_forge_single(MwCursor *, (void *)(uintptr_t)p);
+    }
+}
+static inline struct _XGC *mw_lookup_gc(Display *d, XID id)
+{
+    const void *__single _Nullable p = mw_lookup(d, id, MW_OBJ_GC);
+    __unsafe {
+        return __unsafe_forge_single(struct _XGC *, (void *)(uintptr_t)p);
+    }
+}
+
 const void *_Nullable mw_table_entry(Display *d, size_t index,
                                      MwObjKind *_Nullable kind,
                                      XID *_Nullable id);

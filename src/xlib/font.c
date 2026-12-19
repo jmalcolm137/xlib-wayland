@@ -13,7 +13,7 @@ static bool fill_font_struct(Display *d, MwXFont *xf, XFontStruct *fs);
 /* Object-table GC lookup is type-erased through void *. */
 static struct _XGC *font_gc_for_id(Display *d, XID id)
 {
-    return MW_LOOKUP_TYPED(struct _XGC, d, id, MW_OBJ_GC);
+    return mw_lookup_gc(d, id);
 }
 
 /* XListFonts returns a NULL-terminated array of string pointers with a count

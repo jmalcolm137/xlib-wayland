@@ -12,12 +12,119 @@
 #include <errno.h>
 #include <poll.h>
 
-/* Wayland's generated protocol wrappers return type-erased proxy pointers and
- * take void * callback data; keep those two casts in audited macros. */
-#define WL_BIND(field, type, iface, version) do { \
-    (field) = MW_FORGE_PTR(type *, \
-        wl_registry_bind(reg, name, &(iface), (uint32_t)(version))); \
-} while (0)
+/* Wayland's generated registry wrapper returns a type-erased proxy pointer;
+ * these typed per-interface helpers restore the concrete protocol type at
+ * that ABI boundary without relaxing checks on the returned object. */
+static struct wl_compositor *__single _Nullable wl_bind_compositor(
+    struct wl_registry *reg, uint32_t name, uint32_t version)
+{
+    void *__single p = wl_registry_bind(reg, name, &wl_compositor_interface, version);
+    if (!p) return NULL;
+    __unsafe {
+        return __unsafe_forge_single(struct wl_compositor *,
+            (void *)(uintptr_t)p);
+    }
+}
+static struct wl_shm *__single _Nullable wl_bind_shm(
+    struct wl_registry *reg, uint32_t name, uint32_t version)
+{
+    void *__single p = wl_registry_bind(reg, name, &wl_shm_interface, version);
+    if (!p) return NULL;
+    __unsafe {
+        return __unsafe_forge_single(struct wl_shm *,
+            (void *)(uintptr_t)p);
+    }
+}
+static struct xdg_wm_base *__single _Nullable wl_bind_wm_base(
+    struct wl_registry *reg, uint32_t name, uint32_t version)
+{
+    void *__single p = wl_registry_bind(reg, name, &xdg_wm_base_interface, version);
+    if (!p) return NULL;
+    __unsafe {
+        return __unsafe_forge_single(struct xdg_wm_base *,
+            (void *)(uintptr_t)p);
+    }
+}
+static struct wl_seat *__single _Nullable wl_bind_seat(
+    struct wl_registry *reg, uint32_t name, uint32_t version)
+{
+    void *__single p = wl_registry_bind(reg, name, &wl_seat_interface, version);
+    if (!p) return NULL;
+    __unsafe {
+        return __unsafe_forge_single(struct wl_seat *,
+            (void *)(uintptr_t)p);
+    }
+}
+static struct wl_output *__single _Nullable wl_bind_output(
+    struct wl_registry *reg, uint32_t name, uint32_t version)
+{
+    void *__single p = wl_registry_bind(reg, name, &wl_output_interface, version);
+    if (!p) return NULL;
+    __unsafe {
+        return __unsafe_forge_single(struct wl_output *,
+            (void *)(uintptr_t)p);
+    }
+}
+static struct zxdg_decoration_manager_v1 *__single _Nullable wl_bind_deco(
+    struct wl_registry *reg, uint32_t name, uint32_t version)
+{
+    void *__single p = wl_registry_bind(reg, name, &zxdg_decoration_manager_v1_interface, version);
+    if (!p) return NULL;
+    __unsafe {
+        return __unsafe_forge_single(struct zxdg_decoration_manager_v1 *,
+            (void *)(uintptr_t)p);
+    }
+}
+static struct wp_viewporter *__single _Nullable wl_bind_viewporter(
+    struct wl_registry *reg, uint32_t name, uint32_t version)
+{
+    void *__single p = wl_registry_bind(reg, name, &wp_viewporter_interface, version);
+    if (!p) return NULL;
+    __unsafe {
+        return __unsafe_forge_single(struct wp_viewporter *,
+            (void *)(uintptr_t)p);
+    }
+}
+static struct wl_data_device_manager *__single _Nullable wl_bind_dnd_mgr(
+    struct wl_registry *reg, uint32_t name, uint32_t version)
+{
+    void *__single p = wl_registry_bind(reg, name, &wl_data_device_manager_interface, version);
+    if (!p) return NULL;
+    __unsafe {
+        return __unsafe_forge_single(struct wl_data_device_manager *,
+            (void *)(uintptr_t)p);
+    }
+}
+static struct zwp_text_input_manager_v3 *__single _Nullable wl_bind_text_input_mgr(
+    struct wl_registry *reg, uint32_t name, uint32_t version)
+{
+    void *__single p = wl_registry_bind(reg, name, &zwp_text_input_manager_v3_interface, version);
+    if (!p) return NULL;
+    __unsafe {
+        return __unsafe_forge_single(struct zwp_text_input_manager_v3 *,
+            (void *)(uintptr_t)p);
+    }
+}
+static struct zwp_primary_selection_device_manager_v1 *__single _Nullable wl_bind_primary_mgr(
+    struct wl_registry *reg, uint32_t name, uint32_t version)
+{
+    void *__single p = wl_registry_bind(reg, name, &zwp_primary_selection_device_manager_v1_interface, version);
+    if (!p) return NULL;
+    __unsafe {
+        return __unsafe_forge_single(struct zwp_primary_selection_device_manager_v1 *,
+            (void *)(uintptr_t)p);
+    }
+}
+static struct ext_input_observation_manager_v1 *__single _Nullable wl_bind_input_obs_mgr(
+    struct wl_registry *reg, uint32_t name, uint32_t version)
+{
+    void *__single p = wl_registry_bind(reg, name, &ext_input_observation_manager_v1_interface, version);
+    if (!p) return NULL;
+    __unsafe {
+        return __unsafe_forge_single(struct ext_input_observation_manager_v1 *,
+            (void *)(uintptr_t)p);
+    }
+}
 
 static void registry_global(void *data, struct wl_registry *reg, uint32_t name,
                             const char *interface, uint32_t version)
@@ -28,19 +135,19 @@ static void registry_global(void *data, struct wl_registry *reg, uint32_t name,
     if (strcmp(interface, wl_compositor_interface.name) == 0 &&
                dp->wl_compositor == NULL) {
         uint32_t v = version < 5 ? version : 5;
-        WL_BIND(dp->wl_compositor, struct wl_compositor, wl_compositor_interface, v);
+        dp->wl_compositor = wl_bind_compositor(reg, name, v);
     } else if (strcmp(interface, wl_shm_interface.name) == 0 &&
                dp->wl_shm == NULL) {
-        WL_BIND(dp->wl_shm, struct wl_shm, wl_shm_interface, 1);
+        dp->wl_shm = wl_bind_shm(reg, name, 1);
     } else if (strcmp(interface, xdg_wm_base_interface.name) == 0 &&
                dp->wm_base == NULL) {
         uint32_t v = version < 6 ? version : 6;
-        WL_BIND(dp->wm_base, struct xdg_wm_base, xdg_wm_base_interface, v);
+        dp->wm_base = wl_bind_wm_base(reg, name, v);
     } else if (strcmp(interface, wl_seat_interface.name) == 0 &&
                dp->wl_seat == NULL) {
         uint32_t v = version < 7 ? version : 7;
-        struct wl_seat *__single seat = NULL;
-        WL_BIND(seat, struct wl_seat, wl_seat_interface, v);
+        struct wl_seat *__single _Nullable seat =
+            wl_bind_seat(reg, name, v);
         if (seat) {
             dp->wl_seat = seat;
             mw_input_init(d, seat);
@@ -48,27 +155,28 @@ static void registry_global(void *data, struct wl_registry *reg, uint32_t name,
     } else if (strcmp(interface, wl_output_interface.name) == 0 &&
                dp->wl_output == NULL) {
         uint32_t v = version < 3 ? version : 3;
-        WL_BIND(dp->wl_output, struct wl_output, wl_output_interface, v);
+        dp->wl_output = wl_bind_output(reg, name, v);
         dp->wl_output_name = name;
     } else if (strcmp(interface, zxdg_decoration_manager_v1_interface.name) == 0 &&
                dp->deco_mgr == NULL) {
-        WL_BIND(dp->deco_mgr, struct zxdg_decoration_manager_v1, zxdg_decoration_manager_v1_interface, 1);
+        dp->deco_mgr = wl_bind_deco(reg, name, 1);
     } else if (strcmp(interface, wp_viewporter_interface.name) == 0 &&
                dp->viewporter == NULL) {
-        WL_BIND(dp->viewporter, struct wp_viewporter, wp_viewporter_interface, version < 1 ? version : 1);
+        dp->viewporter = wl_bind_viewporter(reg, name,
+                                            version < 1 ? version : 1);
     } else if (strcmp(interface, wl_data_device_manager_interface.name) == 0 &&
                dp->dnd_mgr == NULL) {
-        WL_BIND(dp->dnd_mgr, struct wl_data_device_manager,
-                wl_data_device_manager_interface, version < 3 ? version : 3);
+        dp->dnd_mgr = wl_bind_dnd_mgr(reg, name,
+                                      version < 3 ? version : 3);
     } else if (strcmp(interface, zwp_text_input_manager_v3_interface.name) == 0 &&
                dp->text_input_mgr == NULL) {
-        WL_BIND(dp->text_input_mgr, struct zwp_text_input_manager_v3, zwp_text_input_manager_v3_interface, 1);
+        dp->text_input_mgr = wl_bind_text_input_mgr(reg, name, 1);
     } else if (strcmp(interface, zwp_primary_selection_device_manager_v1_interface.name) == 0 &&
                dp->primary_mgr == NULL) {
-        WL_BIND(dp->primary_mgr, struct zwp_primary_selection_device_manager_v1, zwp_primary_selection_device_manager_v1_interface, 1);
+        dp->primary_mgr = wl_bind_primary_mgr(reg, name, 1);
     } else if (strcmp(interface, ext_input_observation_manager_v1_interface.name) == 0 &&
                dp->input_observation_mgr == NULL) {
-        WL_BIND(dp->input_observation_mgr, struct ext_input_observation_manager_v1, ext_input_observation_manager_v1_interface, 1);
+        dp->input_observation_mgr = wl_bind_input_obs_mgr(reg, name, 1);
         dp->input_obs_name = name;
     }
  }

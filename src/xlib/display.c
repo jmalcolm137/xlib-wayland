@@ -178,15 +178,15 @@ int mw_display_scale(Display *d)
  }
 
 /* Typed casts over the type-erased object lookup stay at this registry edge. */
-MwWindow   *mw_window(Display *d, Window w)       { return MW_LOOKUP_TYPED(MwWindow, d, w, MW_OBJ_WINDOW); }
-MwPixmap   *mw_pixmap(Display *d, Pixmap p)       { return MW_LOOKUP_TYPED(MwPixmap, d, p, MW_OBJ_PIXMAP); }
+MwWindow   *mw_window(Display *d, Window w)       { return mw_lookup_window(d, w); }
+MwPixmap   *mw_pixmap(Display *d, Pixmap p)       { return mw_lookup_pixmap(d, p); }
 MwXFont    *_Nullable mw_font(Display *d, Font f)
 {
-    MwXFont *__single xf = MW_LOOKUP_TYPED(MwXFont, d, f, MW_OBJ_FONT);
+    MwXFont *xf = mw_lookup_font(d, f);
     return xf && !xf->released ? xf : NULL;        /* a released ID is gone */
  }
-MwColormap *mw_colormap(Display *d, Colormap c)   { return MW_LOOKUP_TYPED(MwColormap, d, c, MW_OBJ_COLORMAP); }
-MwCursor   *mw_cursor(Display *d, Cursor c)       { return MW_LOOKUP_TYPED(MwCursor, d, c, MW_OBJ_CURSOR); }
+MwColormap *mw_colormap(Display *d, Colormap c)   { return mw_lookup_colormap(d, c); }
+MwCursor   *mw_cursor(Display *d, Cursor c)       { return mw_lookup_cursor(d, c); }
 
 /* ------------------------------------------------------------- lifecycle */
 
@@ -504,7 +504,7 @@ int XCloseDisplay(Display *d)
         for (size_t i = 0; i < dp->table_cap; i++) {
             MwEntry *entry = &table[i];
             if (entry->id && entry->kind == MW_OBJ_WINDOW) {
-                MwWindow *__single w = MW_FORGE_PTR(MwWindow *, entry->obj);
+                MwWindow *w = mw_lookup_window(d, entry->id);
                 if (w && w->tl) { mw_toplevel_destroy(w->tl); w->tl = NULL; }
             }
         }
@@ -514,20 +514,20 @@ int XCloseDisplay(Display *d)
         if (!entry->id) continue;
         switch (entry->kind) {
         case MW_OBJ_WINDOW: {
-            MwWindow *__single w = MW_FORGE_PTR(MwWindow *, entry->obj);
-            if (w) { while (w->props) { MwProp *__single p = MW_FORGE_PTR(MwProp *, w->props);
-                                         w->props = p->next;
-                                         free(p->data); free(p); }
+            MwWindow *w = mw_lookup_window(d, entry->id);
+            if (w) { while (w->props) { MwProp *p = w->props;
+                                        w->props = p->next;
+                                        free(p->data); free(p); }
                      if (w->surface) mw_surface_destroy(w->surface);
                      if (w->has_shape) pixman_region32_fini(&w->shape);
                      free(w); }
             break; }
         case MW_OBJ_PIXMAP: {
-            MwPixmap *__single p = MW_FORGE_PTR(MwPixmap *, entry->obj);
+            MwPixmap *p = mw_lookup_pixmap(d, entry->id);
             if (p) { if (p->surface) mw_surface_destroy(p->surface); free(p); }
             break; }
         case MW_OBJ_GC: {
-            struct _XGC *__single gc = MW_FORGE_PTR(struct _XGC *, entry->obj);
+            struct _XGC *gc = mw_lookup_gc(d, entry->id);
             if (gc) {
                 free(gc->clip_rects);
                 free(gc->dash_list);
@@ -536,7 +536,7 @@ int XCloseDisplay(Display *d)
             }
             break; }
         case MW_OBJ_FONT: {
-            MwXFont *__single f = MW_FORGE_PTR(MwXFont *, entry->obj);
+            MwXFont *f = mw_lookup_font(d, entry->id);
             if (f) {
                 if (f->fs) { free(f->fs->per_char); free(f->fs); }
                 if (f->rfont) mw_font_destroy(f->rfont);
@@ -544,9 +544,9 @@ int XCloseDisplay(Display *d)
                 free(f);
             }
             break; }
-        case MW_OBJ_COLORMAP: free(MW_FORGE_PTR(void *__single, entry->obj)); break;
+        case MW_OBJ_COLORMAP: free(mw_lookup_colormap(d, entry->id)); break;
         case MW_OBJ_CURSOR: {
-            MwCursor *__single c = MW_FORGE_PTR(MwCursor *, entry->obj);
+            MwCursor *c = mw_lookup_cursor(d, entry->id);
             if (c) {
                 if (c->img_buffer) wl_buffer_destroy(c->img_buffer);
                 if (c->surface && c->created_surface) wl_surface_destroy(c->surface);

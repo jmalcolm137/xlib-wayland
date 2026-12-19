@@ -207,7 +207,11 @@ int mw_render_opcode(void) {  return 138;  }
 /* Type-erased object-table lookup cast boundary. */
 static MwRenderPicture *pic(Display *d, XID id)
 {
-    return MW_LOOKUP_TYPED(MwRenderPicture, d, id, MW_OBJ_PICTURE);
+    const void *__single _Nullable p = mw_lookup(d, id, MW_OBJ_PICTURE);
+    __unsafe {
+        return __unsafe_forge_single(MwRenderPicture *,
+            (void *)(uintptr_t)p);
+    }
  }
 
 /* For the Xft Render-level entry points (xft.c): the drawable behind a Picture
@@ -281,7 +285,11 @@ int mw_xfixes_picture_clip(Display *d, unsigned long picture, Region out)
 /* Type-erased object-table lookup cast boundary. */
 static MwGlyphSet *glyphset(Display *d, XID id)
 {
-    return MW_LOOKUP_TYPED(MwGlyphSet, d, id, MW_OBJ_GLYPHSET);
+    const void *__single _Nullable p = mw_lookup(d, id, MW_OBJ_GLYPHSET);
+    __unsafe {
+        return __unsafe_forge_single(MwGlyphSet *,
+            (void *)(uintptr_t)p);
+    }
  }
 
 /* --------------------------------------------------------------- geometry */

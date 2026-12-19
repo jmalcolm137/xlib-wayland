@@ -105,6 +105,23 @@ XkbDescPtr _Nullable XkbGetKeyboardByName(Display *dpy, unsigned int deviceSpec,
 
 /* ------------------------------------------------------------- keysyms */
 
+/* Public XKB map structs carry plain arrays with separate size/count fields;
+ * restore bounded typed views at this XKB ABI boundary for indexed walks. */
+static XkbKeyTypeRec *__bidi_indexable
+xkb_types_view(XkbKeyTypeRec *types, size_t n)
+{
+    (void)n;
+    __unsafe { return __unsafe_forge_bidi_indexable(XkbKeyTypeRec *, types, n); }
+}
+static const XkbSymMapRec *__bidi_indexable
+xkb_sym_map_view(const XkbSymMapRec *map, size_t n)
+{
+    (void)n;
+    __unsafe {
+        return __unsafe_forge_bidi_indexable(const XkbSymMapRec *, map, n);
+    }
+}
+
 /* xkbcommon returns a pointer into the keymap plus a count; the pointed-to
  * symbol list has no standalone Safe C bound, so this one-call ABI helper
  * extracts the first symbol for checked callers. */
@@ -114,8 +131,10 @@ static KeySym xkb_first_keysym(struct xkb_keymap *km, xkb_keycode_t kc,
 {
     const xkb_keysym_t *__single _Nullable syms = NULL;
     int n = xkb_keymap_key_get_syms_by_level(km, kc, group, level, &syms);
-    return (n > 0 && syms) ? (KeySym)*MW_AT(const xkb_keysym_t, syms, 0)
-                           : NoSymbol;
+    if (n <= 0 || !syms) return NoSymbol;
+    const uint32_t *__bidi_indexable keys =
+        mw_xlib_u32_view(syms, (size_t)n);
+    return (KeySym)keys[0];
 }
 
 KeySym XkbKeycodeToKeysym(Display *dpy, KeyCode kc, int group, int level)
@@ -721,13 +740,16 @@ void XkbFreeKeyboard(XkbDescPtr xkb, unsigned int which, Bool freeDesc)
         /* XkbClientMapRec's types/num_types pair lives in the system XKB
          * header with no Safe C bounds annotation; this teardown follows its
          * documented layout and frees each key type's owned submaps. */
-        if (xkb->map->types)
+        if (xkb->map->types && xkb->map->num_types > 0) {
+            XkbKeyTypeRec *__bidi_indexable types =
+                xkb_types_view(xkb->map->types,
+                               (size_t)xkb->map->num_types);
             for (int i = 0; i < xkb->map->num_types; i++) {
-                XkbKeyTypeRec *kt =
-                    MW_AT(XkbKeyTypeRec, xkb->map->types, (size_t)i);
+                XkbKeyTypeRec *kt = &types[i];
                 free(kt->map);
                 free(kt->preserve);
             }
+        }
         free(xkb->map->types);
         free(xkb->map->syms);
         free(xkb->map->key_sym_map);
@@ -804,9 +826,11 @@ Bool XkbTranslateKeyCode(XkbDescPtr xkb, KeyCode keycode, unsigned int modifiers
      * header without Safe C bounds annotations; follow those fields here
      * after XkbKeycodeInRange bounds the keycode to 0..255. */
     KeySym ks = NoSymbol;
-    if (xkb->map && xkb->map->key_sym_map && xkb->map->syms) {
-        const XkbSymMapRec *ksm =
-            MW_AT(const XkbSymMapRec, xkb->map->key_sym_map, (size_t)keycode);
+    if (xkb->map && xkb->map->key_sym_map && xkb->map->syms &&
+        xkb->map->size_syms > 0) {
+        const XkbSymMapRec *__bidi_indexable ksmv =
+            xkb_sym_map_view(xkb->map->key_sym_map, MW_XKB_NKEYS);
+        const XkbSymMapRec *ksm = &ksmv[keycode];
         int ng = XkbNumGroups(ksm->group_info);
         if (ng >= 1) {
             int width = ksm->width;
@@ -815,9 +839,11 @@ Bool XkbTranslateKeyCode(XkbDescPtr xkb, KeyCode keycode, unsigned int modifiers
             if (group >= ng) group %= ng;
             int level = (modifiers & ShiftMask) ? 1 : 0;   /* core shift -> level 1 */
             if (level >= width) level = 0;
-            ks = *MW_AT(const KeySym, xkb->map->syms,
-                        (size_t)ksm->offset + (size_t)(width * group) +
-                        (size_t)level);
+            const long *__bidi_indexable syms =
+                mw_xlib_long_view(xkb->map->syms,
+                                  (size_t)xkb->map->size_syms);
+            ks = (KeySym)syms[(size_t)ksm->offset +
+                              (size_t)(width * group) + (size_t)level];
         }
     }
     if (keysym_return) *keysym_return = ks;

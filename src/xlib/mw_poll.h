@@ -14,7 +14,7 @@
 static inline int mw_poll(struct pollfd *__counted_by(nfds) fds,
                           nfds_t nfds, int timeout)
 {
-    return MW_UNSAFE_EXPR(int, poll(fds, nfds, timeout));
+    __unsafe { return poll(fds, nfds, timeout); }
 }
 
 #endif /* MW_POLL_H */
