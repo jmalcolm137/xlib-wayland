@@ -201,9 +201,10 @@ static void check_properties(Display *d, Window win)
     CHECK(ni == 0 && ba == 5 && af == 8 && at == XA_STRING);
     XFree(data); data = NULL;
 
-    /* An offset past the end is BadValue and deletes nothing. */
+    /* An offset past the end is BadValue and deletes nothing.  Real libX11
+     * returns 1 (not the error code) when the request produces an error. */
     CHECK(XGetWindowProperty(d, win, p, 5, 1, True, AnyPropertyType,
-                             &at, &af, &ni, &ba, &data) == BadValue);
+                             &at, &af, &ni, &ba, &data) == 1);
     CHECK(data == NULL);
     XGetWindowProperty(d, win, p, 0, 100, False, AnyPropertyType,
                        &at, &af, &ni, &ba, &data);

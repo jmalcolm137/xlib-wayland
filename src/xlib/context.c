@@ -16,8 +16,10 @@ int XSaveContext(Display *d, XID rid, XContext context,
 {
     XDisplayImpl *dp = MWD(d);
     XPointer ptr = NULL;
-    /* XSaveContext takes _Xconst char* while the legacy XPointer returned by
-     * XFindContext is char*; this const cast is the Xlib public API contract. */
+    /* Real Xlib.h declares XSaveContext's data as _Xconst char* while the
+     * XPointer returned by XFindContext is char*; this const-erasing cast is
+     * the documented Xlib public API contract and is zero-cost.  Changing the
+     * signature would break client source/ABI compatibility. */
     if (data)
         __unsafe { ptr = __unsafe_forge_single(XPointer, (void *)data); }
     for (struct MwContext *c = dp->contexts; c; c = c->next)

@@ -16,8 +16,11 @@ static struct _XGC *_Nullable font_gc_for_id(Display *d, XID id)
     return mw_lookup_gc(d, id);
 }
 
-/* XListFonts returns a NULL-terminated array of string pointers with a count
- * beside it; this single documented view exposes its n+1 slots safely. */
+/* XListFonts/XListFontsWithInfo return a plain NULL-terminated array of
+ * string pointers plus a separate count, with no Safe C bounds in real
+ * Xlib.h.  After the caller validates n, this single zero-cost view exposes
+ * exactly the n strings and trailing NULL slot safely; preserving the Xlib
+ * char** ABI is the only reason the view exists. */
 static char **__bidi_indexable font_string_list(char **names, int n)
 {
     (void)n;

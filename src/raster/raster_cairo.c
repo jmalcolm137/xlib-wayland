@@ -876,6 +876,10 @@ void mw_arc(MwCanvas *c, double x, double y, double w, double h,
     if (w <= 0 || h <= 0) return;
     cairo_t *__single cr = ((cairo_t *__single)(c->cr));
     if (!cr) return;
+    /* X11 ellipses are centred on integer pixel coordinates with inclusive
+     * extents [x, x+w] x [y, y+h]; Cairo samples at pixel centres. */
+    x += 0.5;
+    y += 0.5;
     if (mode == ArcPieSlice) {
         double cx = x + w / 2.0, cy = y + h / 2.0;
         cairo_move_to(cr, cx, cy);
@@ -971,11 +975,15 @@ void mw_polygon(MwCanvas *c, const XPoint *__counted_by_or_null(n) pts, int n, i
         if (heap_xy) free(xy);
         return;
     }
-    double x = pts[0].x + c->snap, y = pts[0].y + c->snap;
+    /* X11 samples filled polygons at integer pixel coordinates; Cairo
+     * samples its paths at pixel centres (x+0.5, y+0.5), so shift filled
+     * polygon edges by -0.5 to align the two rasterisations. */
+    double off = filled ? 0.5 : c->snap;
+    double x = pts[0].x + off, y = pts[0].y + off;
     cairo_move_to(c->cr, x, y);
     for (int i = 1; i < n; i++) {
         if (relative) { x += pts[i].x; y += pts[i].y; }
-        else          { x = pts[i].x + c->snap; y = pts[i].y + c->snap; }
+        else          { x = pts[i].x + off; y = pts[i].y + off; }
         cairo_line_to(c->cr, x, y);
     }
     if (filled) cairo_close_path(c->cr);

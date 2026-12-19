@@ -427,6 +427,239 @@ static void check_allocators(void)
     if (is) { is->min_width = 1; XFree(is); }
 }
 
+
+struct enum_state {
+    char *items[64];
+    int count;
+};
+
+static Bool enum_collect(XrmDatabase *db, XrmBindingList bindings,
+                         XrmQuarkList quarks, XrmRepresentation *type,
+                         XrmValue *value, XPointer closure)
+{
+    (void)db;
+    struct enum_state *st = (struct enum_state *)closure;
+    if (st->count >= 64) return False;
+    char buf[512];
+    size_t off = 0;
+    for (int i = 0; quarks && quarks[i] != NULLQUARK && off + 8 < sizeof buf; i++) {
+        if (i > 0) buf[off++] = bindings[i] == XrmBindTightly ? '.' : '*';
+        const char *q = XrmQuarkToString(quarks[i]);
+        if (!q) q = "?";
+        int n = snprintf(buf + off, sizeof buf - off, "%s", q);
+        if (n > 0) off += (size_t)n;
+        if (off >= sizeof buf) off = sizeof buf - 1;
+    }
+    if (type) {
+        const char *tn = XrmQuarkToString(*type);
+        snprintf(buf + off, sizeof buf - off, ":%s=",
+                 tn ? tn : "(null)");
+        off = strlen(buf);
+    }
+    if (value && value->addr && off + 1 < sizeof buf) {
+        size_t n = value->size;
+        if (n > sizeof buf - off - 1) n = sizeof buf - off - 1;
+        for (size_t i = 0; i < n; i++) {
+            unsigned char c = ((const unsigned char *)value->addr)[i];
+            if (off + 3 >= sizeof buf) break;
+            if (c >= 32 && c < 127 && c != '\\') buf[off++] = (char)c;
+            else {
+                snprintf(buf + off, sizeof buf - off, "\\x%02x", c);
+                off += 4;
+            }
+        }
+    }
+    buf[off] = 0;
+    st->items[st->count] = strdup(buf);
+    if (st->items[st->count]) st->count++;
+    return False;
+}
+
+static int cmp_strptr(const void *a, const void *b)
+{
+    const char *const *sa = a, *const *sb = b;
+    return strcmp(*sa, *sb);
+}
+
+static int cmp_cstr_row(const void *a, const void *b)
+{
+    return strcmp((const char *)a, (const char *)b);
+}
+
+static void check_xrm_extra(void)
+{
+    XrmDatabase db = XrmGetStringDatabase(
+        "extra.one: 1\nextra.two: 2\nextra*sub.three: 3\n");
+    XrmBinding binds[8];
+    XrmQuark quarks[8];
+    XrmStringToBindingQuarkList("extra*tight.put", binds, quarks);
+    XrmValue v = { 5, (XPointer)"hello" };
+    XrmQPutResource(&db, binds, quarks, XrmStringToQuark("String"), &v);
+    xrm_dump("xrm-qput", db, "extra.tight.put", "Extra.Tight.Put");
+    XrmStringToBindingQuarkList("extra*loose.put", binds, quarks);
+    XrmQPutStringResource(&db, binds, quarks, "loose-value");
+    xrm_dump("xrm-qputstr", db, "extra.loose.put", "Extra.Loose.Put");
+
+    XrmDatabase more = XrmGetStringDatabase(
+        "extra.merge: merged\nextra.dup: from-more\n");
+    XrmMergeDatabases(more, &db);
+    xrm_dump("xrm-merge.dup", db, "extra.dup", "Extra.Dup");
+    xrm_dump("xrm-merge.new", db, "extra.merge", "Extra.Merge");
+
+    XrmQuark pn_arr[2] = { XrmStringToQuark("extra"), NULLQUARK };
+    XrmQuark pc_arr[2] = { XrmStringToQuark("Extra"), NULLQUARK };
+    XrmNameList pn = pn_arr;
+    XrmClassList pc = pc_arr;
+    struct enum_state st;
+    memset(&st, 0, sizeof st);
+    Bool eok = XrmEnumerateDatabase(db, pn, pc, XrmEnumAllLevels,
+                                    enum_collect, (XPointer)&st);
+    qsort(st.items, (size_t)st.count, sizeof st.items[0], cmp_strptr);
+    printf("xrm-enum.all=%d,%d\n", eok != 0, st.count);
+    for (int i = 0; i < st.count; i++) {
+        printf("xrm-enum.item.%d=%s\n", i, st.items[i]);
+        free(st.items[i]);
+    }
+    struct enum_state st2;
+    memset(&st2, 0, sizeof st2);
+    eok = XrmEnumerateDatabase(db, pn, pc, XrmEnumOneLevel,
+                               enum_collect, (XPointer)&st2);
+    qsort(st2.items, (size_t)st2.count, sizeof st2.items[0], cmp_strptr);
+    printf("xrm-enum.one=%d,%d\n", eok != 0, st2.count);
+    for (int i = 0; i < st2.count; i++) {
+        printf("xrm-enum.oneitem.%d=%s\n", i, st2.items[i]);
+        free(st2.items[i]);
+    }
+
+    /* Binding/quark list parser corner cases. */
+    const char *edges[] = {
+        "*leading.dot", ".dot.leading", "a..b", "a**b", "trailing.",
+        "trailing*", "a.b*c.d", "Mixed.CASE.name", "a:b", "a b.c",
+        "a*", ".", "*", "..", "**", "a.*", "a*.", "a..", "a**", ".a",
+        "*a", ".*", "*.", "a.b.", "a.b*", "a..b.", "a*b*.", "", "a"
+    };
+    for (size_t i = 0; i < sizeof edges / sizeof edges[0]; i++) {
+        XrmBinding bl[16];
+        XrmQuark ql[16];
+        memset(bl, 0, sizeof bl);
+        memset(ql, 0, sizeof ql);
+        XrmStringToBindingQuarkList(edges[i], bl, ql);
+        printf("xrm-edge.%zu=", i);
+        for (int k = 0; k < 16 && ql[k] != NULLQUARK; k++) {
+            const char *qs = XrmQuarkToString(ql[k]);
+            printf("%s%s:%s", k ? "," : "",
+                   bl[k] == XrmBindTightly ? "tight" : "loose",
+                   qs ? qs : "(null)");
+        }
+        XrmQuark qonly[16];
+        memset(qonly, 0, sizeof qonly);
+        XrmStringToQuarkList(edges[i], qonly);
+        printf("|q=");
+        for (int k = 0; k < 16 && qonly[k] != NULLQUARK; k++) {
+            const char *qs = XrmQuarkToString(qonly[k]);
+            printf("%s%s", k ? "," : "", qs ? qs : "(null)");
+        }
+        putchar('\n');
+    }
+
+    /* XrmPutFileDatabase output format. */
+    char path[] = "/tmp/mw-diff-res-XXXXXX";
+    int fd = mkstemp(path);
+    if (fd >= 0) {
+        close(fd);
+        unlink(path);
+        XrmPutFileDatabase(db, path);
+        FILE *f = fopen(path, "rb");
+        if (f) {
+            char lines[64][512];
+            int li = 0;
+            while (li < 64 && fgets(lines[li], sizeof lines[li], f)) li++;
+            qsort(lines, (size_t)li, sizeof lines[0], cmp_cstr_row);
+            for (int i = 0; i < li; i++)
+                out_str("xrm-file.line", lines[i]);
+            printf("xrm-file.lines=%d\n", li);
+            fclose(f);
+        } else printf("xrm-file.open=0\n");
+        unlink(path);
+    } else printf("xrm-file.open=-1\n");
+
+    XrmDestroyDatabase(db);
+}
+
+static void check_regions_extra(void)
+{
+    Region r = XCreateRegion();
+    XRectangle a = { 5, 6, 10, 20 };
+    int ur = XUnionRectWithRegion(&a, r, r);
+    XRectangle clip;
+    memset(&clip, 0, sizeof clip);
+    XClipBox(r, &clip);
+    printf("region-extra.unionrect=%d,%d,%d,%u,%u\n", ur, clip.x, clip.y,
+           clip.width, clip.height);
+    printf("region-extra.rectin=%d,%d,%d,%d,%d\n",
+           XRectInRegion(r, 5, 6, 10, 20),
+           XRectInRegion(r, 4, 6, 10, 20),
+           XRectInRegion(r, 5, 6, 11, 20),
+           XRectInRegion(r, 20, 30, 0, 0),
+           XRectInRegion(r, 100, 100, 5, 5));
+    XPoint two[2] = { { 0, 0 }, { 10, 10 } };
+    Region rp = XPolygonRegion(two, 2, WindingRule);
+    printf("region-extra.poly2=%d,%d\n", rp != NULL,
+           rp ? XEmptyRegion(rp) : -1);
+    if (rp) XDestroyRegion(rp);
+    Region empty = XCreateRegion();
+    memset(&clip, 0x5a, sizeof clip);
+    XClipBox(empty, &clip);
+    printf("region-extra.emptybox=%d,%d,%u,%u\n", clip.x, clip.y,
+           clip.width, clip.height);
+    XUnionRegion(r, empty, r);
+    printf("region-extra.aliasunion=%d,%d\n", XPointInRegion(r, 6, 7),
+           XPointInRegion(r, 0, 0));
+    XSubtractRegion(r, r, r);
+    printf("region-extra.aliassub=%d\n", XEmptyRegion(r));
+    XOffsetRegion(r, -100, -100);
+    printf("region-extra.offsetempty=%d\n", XEmptyRegion(r));
+    XDestroyRegion(empty);
+    XDestroyRegion(r);
+}
+
+static void check_textprops_extra(void)
+{
+    /* XTextPropertyToStringList rejects non-STRING encodings. */
+    unsigned char val[4] = { 'a', 'b', 'c', 'd' };
+    XTextProperty tp;
+    memset(&tp, 0, sizeof tp);
+    tp.value = val;
+    tp.encoding = (Atom)(XA_STRING + 1);
+    tp.format = 8;
+    tp.nitems = 4;
+    char **list = NULL;
+    int count = -1;
+    Status s = XTextPropertyToStringList(&tp, &list, &count);
+    printf("text-extra.nonstring=%d,%d,%d\n", s, list != NULL, count);
+    if (list) XFreeStringList(list);
+
+    /* XStringListToTextProperty accepts embedded empty strings. */
+    char *items[] = { (char *)"", (char *)"x", (char *)"" };
+    memset(&tp, 0, sizeof tp);
+    s = XStringListToTextProperty(items, 3, &tp);
+    printf("text-extra.empties=%d,%d,%lu\n", s, tp.format,
+           (unsigned long)tp.nitems);
+    list = NULL;
+    count = -1;
+    if (s) {
+        Status back = XTextPropertyToStringList(&tp, &list, &count);
+        printf("text-extra.empties-back=%d,%d", back, count);
+        for (int i = 0; i < count; i++)
+            printf(",[%s]", list[i] ? list[i] : "(null)");
+        putchar('\n');
+        if (list) XFreeStringList(list);
+    }
+    if (tp.value) XFree(tp.value);
+
+    printf("locale.supports=%d\n", XSupportsLocale() != 0);
+}
+
 int main(void)
 {
     int major = 0, minor = 0;
@@ -439,6 +672,9 @@ int main(void)
     check_geometry();
     check_keysyms();
     check_textprops();
+    check_xrm_extra();
+    check_regions_extra();
+    check_textprops_extra();
     check_allocators();
     printf("checks=%d failures=%d\n", checks, failures);
     return failures ? 1 : 0;

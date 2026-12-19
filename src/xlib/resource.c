@@ -38,9 +38,12 @@
 #include <X11/Xresource.h>
 #pragma GCC visibility pop
 
-/* Public Xrm APIs pass legacy raw arrays without Safe C bounds annotations.
- * These typed view helpers restore explicit bounds at that ABI boundary once
- * the caller, sentinel scan or public length argument has established them. */
+/* Public Xrm APIs in real <X11/Xresource.h> pass legacy raw arrays without
+ * Safe C bounds annotations (XrmQuarkList/XrmBindingList/XrmOptionDescList are
+ * plain pointer typedefs).  These typed views restore bounds at that ABI
+ * boundary once the caller, sentinel scan or public length argument has
+ * established them.  They are required to keep the Xorg Xrm pointer ABI and
+ * add no runtime work; indexing through the views stays checked. */
 static const XrmQuark *__bidi_indexable
 xrm_quark_view(XrmQuarkList q, size_t n)
 {
@@ -51,9 +54,12 @@ static XrmQuark *__bidi_indexable
 xrm_quark_mut(XrmQuarkList q, size_t n)
 {
     (void)n;
+    /* Public Xrm raw array/handle ABI view; installed Xresource.h cannot carry Safe C bounds, zero-cost. */
     __unsafe { return __unsafe_forge_bidi_indexable(XrmQuark *, q, n); }
 }
-/* Public Xrm binding lists also carry no Safe C bounds annotation. */
+/* Public Xrm binding lists also carry no Safe C bounds annotation in the
+ * installed Xresource.h; the caller supplies a validated element count and
+ * these views restore the typed array contract with zero runtime cost. */
 static const XrmBinding *__bidi_indexable
 xrm_binding_view(XrmBindingList b, size_t n)
 {
@@ -64,9 +70,13 @@ static XrmBinding *__bidi_indexable
 xrm_binding_mut(XrmBindingList b, size_t n)
 {
     (void)n;
+    /* Public Xrm raw array/handle ABI view; installed Xresource.h cannot carry Safe C bounds, zero-cost. */
     __unsafe { return __unsafe_forge_bidi_indexable(XrmBinding *, b, n); }
 }
-/* Public XrmOptionDescList and argv list ABI bounds come from the caller. */
+/* Public XrmOptionDescList and argv list ABI bounds come from the caller
+ * (XrmParseCommand's table_count and argc); the installed Xorg declarations
+ * cannot carry counted_by, so these zero-cost views restore bounds for
+ * checked iteration while preserving the public pointer types. */
 static XrmOptionDescRec *__bidi_indexable
 xrm_options_view(XrmOptionDescList options, size_t n)
 {
@@ -79,12 +89,18 @@ static char *__null_terminated _Nullable *__bidi_indexable
 xrm_cstr_array_view(char *__null_terminated _Nullable *argv, size_t n)
 {
     (void)n;
+    /* Public Xrm raw array/handle ABI view; installed Xresource.h cannot carry Safe C bounds, zero-cost. */
     __unsafe {
         return __unsafe_forge_bidi_indexable(
             char *__null_terminated _Nullable *, argv, n);
     }
 }
-/* Public Xrm search-list and hash-word ABI conversions. */
+/* Public Xrm search-list and hash-word ABI conversions: XrmQGetSearchList
+ * returns a packed XrmHashTable* where slots encode opaque XrmDatabase and
+ * quark pointers as integer/hash words, and XrmQGetSearchResource receives
+ * that packed list.  Real Xresource.h has no Safe C representation for this
+ * packed layout; these helpers are the single zero-cost ABI conversion needed
+ * for checked callers to use the public search-list contract. */
 static XrmHashTable *__bidi_indexable
 xrm_hash_list_view(XrmHashTable *list, size_t n)
 {
@@ -93,7 +109,10 @@ xrm_hash_list_view(XrmHashTable *list, size_t n)
         return __unsafe_forge_bidi_indexable(XrmHashTable *, list, n);
     }
 }
-/* XrmHashTable is the public packed pointer/integer search-list ABI. */
+/* XrmHashTable/XrmDatabase are the public opaque packed handle types stored
+ * in XrmHashTable slots; real Xresource.h cannot express the pointer/integer
+ * encoding in Safe C.  These single casts preserve that Xorg ABI with zero
+ * runtime instructions. */
 static XrmHashTable
 xrm_hash_from_word(uintptr_t v)
 {
@@ -105,8 +124,10 @@ xrm_db_from_hash(XrmHashTable v)
     __unsafe { return __unsafe_forge_single(XrmDatabase, (void *)(uintptr_t)v); }
 }
 /* Legacy resource parsers and command parsing pass substrings as pointers
- * into an existing NUL-terminated buffer; restore that string contract after
- * the caller has bounded the offset. */
+ * into an existing NUL-terminated buffer (XrmValue/XrmParseCommand storage).
+ * Real Xresource.h exposes no length/terminator annotations; after callers
+ * bound the offset, these helpers restore the NUL-terminated string contract
+ * with a zero-cost pointer retag. */
 static char *__null_terminated
 xrm_cstr_at(char *__null_terminated s, size_t off)
 {
@@ -118,6 +139,7 @@ xrm_cstr_at(char *__null_terminated s, size_t off)
 static const char *__null_terminated
 xrm_cstr_at_const(const char *__null_terminated s, size_t off)
 {
+    /* Public Xrm raw array/handle ABI view; installed Xresource.h cannot carry Safe C bounds, zero-cost. */
     __unsafe {
         return __unsafe_forge_null_terminated(const char *,
             (void *)((uintptr_t)s + off));
@@ -293,7 +315,11 @@ XrmQuarkToString(XrmQuark quark)
     return res;
 }
 
-/* Scans a NULLQUARK-terminated quark list. */
+/* Scans a NULLQUARK-terminated quark list; the public XrmQGetSearch* and
+ * XrmPut* signatures carry no element count, so the sentinel terminator is
+ * the only available bound and Safe C cannot walk the raw XrmQuark pointer
+ * without this single ABI boundary.  The scan performs only the reads the
+ * Xrm API itself requires and adds no extra runtime cost. */
 static int
 quark_list_len(XrmQuarkList q)
 {
@@ -330,7 +356,9 @@ XrmStringToQuarkList(_Xconst char *__null_terminated _Nullable name,
     for (size_t i = 0;; i++) {
         char c = s[i];
         if (c == '.' || c == '*' || c == '\0') {
-            if (i > start) {
+            /* Xorg always terminates the final component at the NUL, even
+             * when the specifier ends in a separator ("a." -> a, ""). */
+            if (i > start || c == '\0') {
                 size_t len = i - start;
                 char *__null_terminated _Nullable tmp = strndup(&s[start], len);
                 if (tmp) {
@@ -374,7 +402,7 @@ XrmStringToBindingQuarkList(_Xconst char *__null_terminated _Nullable name,
     for (size_t i = 0;; i++) {
         char c = s[i];
         if (c == '.' || c == '*' || c == '\0') {
-            if (i > start) {
+            if (i > start || c == '\0') {
                 size_t len = i - start;
                 char *__null_terminated _Nullable tmp = strndup(&s[start], len);
                 bv[have] = binding;
@@ -1594,8 +1622,10 @@ dump_value(FILE *f, XrmRepresentation type, XrmValue *value)
     }
  }
 
-/* The XrmEnumProc closure carries the caller's FILE* in the public XPointer
- * opaque slot; recover it only for this dump callback pair. */
+/* The public XrmEnumProc closure is an opaque XPointer slot; XrmPutFile/
+ * XrmGetFileDatabase dump callbacks stash the caller's FILE* there.  Real
+ * Xresource.h provides no typed closure union, so this dump-only pair is the
+ * zero-cost ABI boundary needed to round-trip the FILE* through the callback. */
 static FILE *__single xrm_closure_file(XPointer closure)
 {
     __unsafe {

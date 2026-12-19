@@ -315,19 +315,44 @@ static size_t wc_len(const wchar_t *__single _Nullable w)
  * character outside it fails the conversion: XNoMemory is not right, so the
  * count of unconvertible characters is returned, as libX11 does);
  * everything else here is UTF8_STRING. */
+static bool locale_is_utf8(void);
+
 int XwcTextListToTextProperty(Display *d,
                               wchar_t *_Nullable *__counted_by(count) list,
                               int count,
                               XICCEncodingStyle style, XTextProperty *tp)
 {
     size_t total = 0;
+    bool all_latin1 = true;
     for (int i = 0; i < count; i++) {
         wchar_t *__single _Nullable w = list[i];
         total += wc_len(w) * 4 + 1;
+        const wchar_t *__bidi_indexable wv = mw_xlib_wcs_view(w);
+        for (size_t k = 0; wv && wv[k]; k++)
+            if ((unsigned int)wv[k] > 0xFF) all_latin1 = false;
     }
     unsigned char *__bidi_indexable buf = calloc(total + 1, 1);
     if (!buf) return XNoMemory;
-    bool latin1 = style == XStringStyle;
+    bool latin1;
+    Atom enc;
+    switch (style) {
+    case XStringStyle:
+        latin1 = true; enc = XA_STRING; break;
+    case XStdICCTextStyle:
+        latin1 = all_latin1;
+        enc = all_latin1 ? XA_STRING : XInternAtom(d, "UTF8_STRING", False);
+        break;
+    case XCompoundTextStyle:
+        latin1 = all_latin1;
+        enc = XInternAtom(d, all_latin1 ? "COMPOUND_TEXT" : "UTF8_STRING", False);
+        break;
+    case XTextStyle:
+        latin1 = !locale_is_utf8();
+        enc = latin1 ? XA_STRING : XInternAtom(d, "UTF8_STRING", False);
+        break;
+    default:
+        latin1 = false; enc = XInternAtom(d, "UTF8_STRING", False); break;
+    }
     int unconvertible = 0;
     size_t o = 0;
     for (int i = 0; i < count; i++) {
@@ -347,8 +372,7 @@ int XwcTextListToTextProperty(Display *d,
         if (i + 1 < count) buf[o++] = 0;
     }
     tp->value = buf;
-    tp->encoding = latin1 ? XA_STRING
-                          : (d ? XInternAtom(d, "UTF8_STRING", False) : XA_STRING);
+    tp->encoding = enc;
     tp->format = 8;
     tp->nitems = o;
     return unconvertible;

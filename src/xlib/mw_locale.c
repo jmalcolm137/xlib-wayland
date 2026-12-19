@@ -16,6 +16,7 @@
 char *__null_terminated _Nullable mw_current_locale(int category)
 {
     char *__null_terminated _Nullable loc = NULL;
+    /* Read-only setlocale(category,NULL) query required for public XLocaleOfIM; Safe C rejects setlocale contracts (see file header). */
     __unsafe {
         const char *raw = setlocale(category, NULL);
         if (raw)

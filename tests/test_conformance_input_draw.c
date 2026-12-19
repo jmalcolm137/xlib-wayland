@@ -356,7 +356,8 @@ static void check_selections_and_events(Display *d, Window w)
     CHECK(XPeekEvent(d, &peek) != 0 && client_msg_type(&peek) == a2);
 
     XEvent found;
-    CHECK(XPeekIfEvent(d, &found, match_client_msg, (XPointer)&a1) != 0);
+    /* Real libX11's XPeekIfEvent returns 0 after copying the match. */
+    CHECK(XPeekIfEvent(d, &found, match_client_msg, (XPointer)&a1) == 0);
     CHECK(client_msg_type(&found) == a1);
     CHECK(XCheckIfEvent(d, &found, match_client_msg, (XPointer)&a1));
     CHECK(client_msg_type(&found) == a1);

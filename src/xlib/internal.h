@@ -883,6 +883,7 @@ typedef struct _XDisplay {
     MwWindow                   *_Nullable ptr_focus;            /* deepest window */
     MwWindow                   *_Nullable kbd_focus;            /* XSetInputFocus target */
     bool                        focus_explicit;
+    int                         focus_revert_to;                /* XGetInputFocus revert_to */
     /* Mouse wheel: Wayland reports scroll as axis events, but X clients expect
      * the wheel buttons (4/5, 6/7).  Accumulate per axis and emit one click per
      * detent in ptr_frame (see input.c). */

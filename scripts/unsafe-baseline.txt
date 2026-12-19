@@ -1,7 +1,7 @@
    1 src/xlib/context.c
    1 src/xlib/font.c
    1 src/xlib/keymap.c
-  30 src/xlib/mw_event.h
+  29 src/xlib/mw_event.h
    1 src/xlib/mw_locale.c
   19 src/xlib/mw_safe.h
    1 src/xlib/render.c

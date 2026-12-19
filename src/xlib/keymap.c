@@ -18,9 +18,12 @@
 /* Typed views over the single-block XModifierKeymap trailing keycode matrix. */
 static KeyCode *modmap_data(XModifierKeymap *m)
 {
-    /* The public XModifierKeymap layout stores its KeyCode array immediately
-     * after the struct in one XFree-able allocation; that interior pointer is
-     * required for Xlib binary compatibility. */
+    /* The public XModifierKeymap layout from real Xlib.h stores its trailing
+     * KeyCode array immediately after the struct in one XFree-able
+     * allocation; Xlib binary compatibility fixes that interior layout and
+     * the public function signatures cannot carry a Safe C pointer.  This
+     * zero-cost interior-pointer boundary is the only way to reach the array
+     * while returning the base pointer to XFree. */
     __unsafe {
         return __unsafe_forge_single(KeyCode *,
             (void *)((uintptr_t)m + sizeof *m));

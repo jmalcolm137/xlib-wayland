@@ -2682,8 +2682,10 @@ typedef struct MwAsyncHandler {
     XPointer _Unchecked _Nullable data;
 } MwAsyncHandler;
 
-/* Display.async_handlers is the public void* list ABI from Xlibint; recover
- * the handler-node type for this Render async dispatch path. */
+/* Display.async_handlers is the public void* list ABI from real Xlibint.h;
+ * Render extension async handlers are queued as opaque pointers through that
+ * same libX11 list.  This zero-cost cast recovers the handler-node type for
+ * the Render dispatch path and is required for libX11 struct/ABI compatibility. */
 static MwAsyncHandler *__single _Nullable render_async_handler(const void *p)
 {
     if (!p) return NULL;

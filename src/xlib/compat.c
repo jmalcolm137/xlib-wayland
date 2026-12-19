@@ -24,7 +24,22 @@ int XSelectInput(Display *d, Window w, long event_mask)
  }
 
 int XSetNormalHints(Display *d, Window w, XSizeHints *hints)
-{  XSetWMNormalHints(d, w, hints); return 1;  }
+{
+    /* Real Xlib's obsolete XSetNormalHints writes the 15-long ICCCM
+     * WM_NORMAL_HINTS format (no base size or gravity). */
+    long prop[15];
+    prop[0]  = hints->flags;
+    prop[1]  = hints->x;            prop[2]  = hints->y;
+    prop[3]  = hints->width;        prop[4]  = hints->height;
+    prop[5]  = hints->min_width;    prop[6]  = hints->min_height;
+    prop[7]  = hints->max_width;    prop[8]  = hints->max_height;
+    prop[9]  = hints->width_inc;    prop[10] = hints->height_inc;
+    prop[11] = hints->min_aspect.x; prop[12] = hints->min_aspect.y;
+    prop[13] = hints->max_aspect.x; prop[14] = hints->max_aspect.y;
+    XChangeProperty(d, w, XA_WM_NORMAL_HINTS, XA_WM_SIZE_HINTS, 32,
+                    PropModeReplace, (const unsigned char *)prop, 15);
+    return 1;
+ }
 
 void XSetRGBColormaps(Display *d, Window w, XStandardColormap *__counted_by_or_null(count) cmaps, int count,
                       Atom property)
@@ -81,10 +96,12 @@ Status XTextPropertyToStringList(XTextProperty *tp, char **_Nullable *list_rtrn,
                                  int *count_rtrn)
 {
     if (!list_rtrn || !count_rtrn) return 0;
-    *list_rtrn = NULL;
-    *count_rtrn = 0;
+    /* Xorg leaves the caller's output arguments untouched when the
+     * XTextProperty is not a valid STRING property. */
     if (!tp || tp->format != 8 || tp->encoding != XA_STRING || !tp->value)
         return 0;
+    *list_rtrn = NULL;
+    *count_rtrn = 0;
     if (tp->nitems == 0) {
         char **__single v = ((char **__single)(calloc(1, sizeof(char *))));
         if (!v) return 0;

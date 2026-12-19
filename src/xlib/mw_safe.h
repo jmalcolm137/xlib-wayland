@@ -36,20 +36,23 @@
 
 /* String-returning libc calls whose results are plain char pointers (the
  * Safe C string qualifiers stay at this boundary). */
-/* Real Xorg Xlib public headers declare string returns/parameters as plain
- * char * without Safe C's __null_terminated qualifier.  This is the single
- * audited ABI boundary that drops that qualifier; the pointer still addresses
- * the same NUL-terminated bytes, and no bounds are relaxed.  Keeping the real
- * header ABI is the only reason this unchecked conversion remains. */
+/* Real Xorg Xlib's installed headers declare string returns/parameters as
+ * plain char* without Safe C's NUL-terminator annotation.  Dropping the
+ * qualifier at this single boundary is required for source/ABI compatibility
+ * with Xlib-ABI clients and cannot be expressed in Safe C without changing
+ * those public signatures.  The bytes and NUL remain the same, callers still
+ * check all accesses, and the conversion is a zero-cost pointer retag. */
 static inline char *_Nullable mw_abi_str(const char *__null_terminated _Nullable s)
 {
     if (!s) return NULL;
     __unsafe { return __unsafe_forge_single(char *, (const void *)(uintptr_t)s); }
 }
-/* Real Xorg Xlib headers return/accept plain char * strings without Safe C's
- * __null_terminated qualifier.  These audited ABI boundaries restore the
- * string contract for legacy Xlib handles; callers have already established
- * the pointer is a NUL-terminated Xlib string. */
+/* Real Xorg Xlib headers return/accept plain char* strings (XGetAtomName,
+ * XFetchName, XClassHint fields, Xrm values, ...) without Safe C's
+ * NUL-terminator annotation.  These audited ABI boundaries restore that
+ * contract for legacy Xlib handles; callers have already established the
+ * string is NUL-terminated.  Changing the public headers is impossible, the
+ * raw pointer still carries the same bytes, and the retag has no runtime cost. */
 static inline char *__null_terminated mw_xlib_cstr(char *p)
 {
     __unsafe { return __unsafe_forge_null_terminated(char *, p); }
@@ -58,22 +61,30 @@ static inline const char *__null_terminated mw_xlib_const_cstr(const char *p)
 {
     __unsafe { return __unsafe_forge_null_terminated(const char *, p); }
 }
-/* Xorg public APIs release allocated structs through XFree(void*); erase the
- * concrete pointer type at that documented ownership/free boundary. */
+/* Xorg public APIs release allocated structs through XFree(void*); real
+ * Xlib.h takes a plain const void* with no ownership or element-count type.
+ * Erasing the concrete pointer type at that documented free boundary is
+ * required to pass checked allocations to the public XFree ABI without
+ * changing the signature; it performs no runtime work. */
 static inline void *mw_xlib_freeable(const void *p)
 {
     __unsafe { return __unsafe_forge_single(void *, p); }
 }
-/* Xlib also exposes mutable char* parameters/fields for string literals and
- * borrowed constant strings; restore that NUL-terminated mutable contract. */
+/* Xlib also exposes mutable char* parameters/fields while callers pass string
+ * literals or borrowed constant strings.  The real header fixes those plain
+ * char* types (XStoreName, XTextProperty.value, XClassHint, ...); restoring a
+ * bounded NUL-terminated view at this one boundary keeps the public ABI and
+ * is a zero-cost retag of the same static bytes. */
 static inline char *__null_terminated mw_abi_cstr(const char *__null_terminated s)
 {
     __unsafe { return __unsafe_forge_null_terminated(char *, (void *)(uintptr_t)s); }
 }
-/* Legacy Xlib list- and wide-string-returning APIs return plain pointer
- * arrays/strings without Safe C terminator annotations; these audited helpers
- * restore the public Xlib string/list contracts after callers have checked
- * the returned count, without changing any Xorg header signature. */
+/* Legacy Xlib list- and wide-string-returning APIs (XListFonts, XGetCommand,
+ * Xmb/Xwc list conversions) return plain NULL-terminated pointer arrays without
+ * Safe C terminator annotations; these audited helpers restore the public Xlib
+ * list contracts after callers have checked the returned count, without
+ * changing any Xorg header signature.  They only reinterpret the same array
+ * header and add no runtime checks or cost. */
 static inline char **__null_terminated mw_xlib_strlist(char **p)
 {
     __unsafe { return __unsafe_forge_single(char **__null_terminated, p); }
@@ -82,8 +93,11 @@ static inline wchar_t **__null_terminated mw_xlib_wcslist(wchar_t **p)
 {
     __unsafe { return __unsafe_forge_single(wchar_t **__null_terminated, p); }
 }
-/* Xlib Xrm/Xmb APIs expose string arrays as raw pointer-to-pointer plus a
- * count; these views bind that established count to the legacy Xlib layout. */
+/* Xlib Xrm/Xmb/Xutil APIs expose caller-owned string arrays as raw
+ * pointer-to-pointer plus a count (argv, converter lists, argv_return).  The
+ * public declaration cannot carry Safe C's counted_by annotation, so these
+ * two views bind the caller's already-validated count to the legacy layout.
+ * They are required to keep the Xorg pointer ABI and are zero-cost. */
 /* Public Xlib string-list ABI view bounded by the caller's element count. */
 static inline char *__single *__bidi_indexable
 mw_xlib_strlist_view(char **p, size_t n)
@@ -93,7 +107,9 @@ mw_xlib_strlist_view(char **p, size_t n)
         return __unsafe_forge_bidi_indexable(char *__single *, p, n);
     }
 }
-/* Public Xlib wide-string-list ABI view bounded by the caller's count. */
+/* Public Xlib wide-string-list ABI view (XGetWMName/Xwc* lists) bounded by
+ * the caller's validated element count; required by the plain wchar_t** Xorg
+ * ABI and zero-cost. */
 static inline wchar_t *__single *__bidi_indexable
 mw_xlib_wcs_list_view(wchar_t **p, size_t n)
 {
@@ -102,9 +118,11 @@ mw_xlib_wcs_list_view(wchar_t **p, size_t n)
         return __unsafe_forge_bidi_indexable(wchar_t *__single *, p, n);
     }
 }
-/* Legacy Xlib fields store NUL-terminated strings through plain char*; this
- * single audited boundary restores the terminated-string contract for
- * callers that read such a field without changing the public ABI. */
+/* Legacy Xlib struct fields (XrmValue.addr, XTextProperty, XClassHint, ...)
+ * store NUL-terminated strings through plain char*; this single audited
+ * boundary restores the terminated-string contract for callers that read such
+ * a field without changing the public struct layout.  It is a zero-cost
+ * retag and callers still check every access through the returned view. */
 static inline char *_Nullable mw_cstr(const char *s)
 {
     const char *__null_terminated t;
@@ -115,18 +133,26 @@ static inline char *_Nullable mw_cstr(const char *s)
     return mw_abi_str(t);
 }
 
-/* Raw Xlib ABI byte buffers (XTextProperty.value, XGetWindowProperty data)
- * arrive as a pointer paired with an item count; this single documented cast
- * recovers Safe C bounds for callers that keep the count alongside. */
+/* Raw Xlib/Xorg ABI byte buffers (XTextProperty.value, XGetWindowProperty
+ * data, XChangeProperty payloads, selection bytes, XFixes regions) arrive as
+ * a plain pointer paired with an external item/byte count.  The installed
+ * public signatures cannot carry counted_by/sized_by, so this offset/length
+ * boundary restores Safe C bounds once callers have validated the count.
+ * Keeping the real Xlib pointer ABI is the only option; the forge is a
+ * zero-cost compile-time annotation with no runtime branches. */
 static inline const unsigned char *__bidi_indexable
 mw_xlib_text_bytes(const void *_Unchecked p, unsigned long n)
 {
     (void)n;
     __unsafe { return __unsafe_forge_bidi_indexable(const unsigned char *, p, n); }
 }
-/* Public Xlib/XFixes/XRandR pixel buffers arrive as raw typed pointers paired
- * with an external count; these documented views restore Safe C bounds at
- * that public API boundary without changing the pointer ABI. */
+/* Public Xlib/XFixes/XRandR/Xft pixel buffers and Cairo/FreeType image-data
+ * handoffs arrive as plain typed pointers paired with an external
+ * stride/count validated by the caller.  Safe C cannot derive pointer bounds
+ * from a separate argument or an opaque third-party getter, and the real
+ * Xorg and Cairo API declarations cannot carry a bounds attribute.  These two
+ * views restore checked bounds at that boundary; they add no runtime work and
+ * leave all index checks on the resulting bidi pointer active. */
 static inline const uint32_t *__bidi_indexable
 mw_xlib_u32_view(const void *_Unchecked p, size_t n)
 {
@@ -137,19 +163,25 @@ static inline uint32_t *__bidi_indexable
 mw_xlib_u32_mut(void *_Unchecked p, size_t n)
 {
     (void)n;
+    /* Public Xlib/Xorg ABI pointer+length or plain-pointer view; Safe C cannot express the installed signature, zero-cost. */
     __unsafe { return __unsafe_forge_bidi_indexable(uint32_t *, p, n); }
 }
 /* Public XRandR gamma ramps are caller-visible uint16_t arrays paired with a
- * size argument, with no Safe C bounds in the Xorg API declaration. */
+ * size argument; real <X11/extensions/Xrandr.h> has no Safe C bounds.  This
+ * view restores the caller-validated count while preserving the Xorg XID
+ * pointer ABI; zero runtime cost. */
 static inline const uint16_t *__bidi_indexable
 mw_xlib_u16_view(const void *_Unchecked p, size_t n)
 {
     (void)n;
     __unsafe { return __unsafe_forge_bidi_indexable(const uint16_t *, p, n); }
 }
-/* Public Xlib wide-character strings arrive as untagged wchar_t* without a
- * Safe C terminator annotation; measure with libc wcslen and expose the
- * bounded view so callers can index the string checked. */
+/* Public Xlib wide-character strings (XwcLookupString results, preedit text,
+ * formula strings) arrive as untagged wchar_t* without a Safe C terminator
+ * annotation.  The real Xlib.h fixes that pointer ABI; this boundary measures
+ * with libc wcslen and exposes the bounded view so callers index checked.
+ * It is required for ABI compatibility and runs only the caller-requested
+ * strlen-equivalent scan, adding no operation beyond the legacy API need. */
 static inline const wchar_t *__bidi_indexable _Nullable
 mw_xlib_wcs_view(const wchar_t *__single _Nullable s)
 {
@@ -162,16 +194,18 @@ mw_xlib_wcs_view(const wchar_t *__single _Nullable s)
 }
 /* Public Xlib wide-character output buffers (XwcLookupString/Xwc* APIs) are
  * caller-owned raw wchar_t pointers paired with an external character count;
- * restore that bounded mutable view without changing the ABI signature. */
+ * real Xlib.h cannot carry Safe C's counted_by.  Restore that bounded mutable
+ * view without changing the ABI signature; zero runtime cost. */
 static inline wchar_t *__bidi_indexable
 mw_xlib_wcs_mut(void *_Unchecked p, size_t n)
 {
     (void)n;
     __unsafe { return __unsafe_forge_bidi_indexable(wchar_t *, p, n); }
 }
-/* Xlib Xmb/XIM long-event and byte/char output buffers are raw pointers paired
- * with an external item count; restore their bounded views without changing
- * the public pointer ABI. */
+/* Xlib Xmb/XIM/XKB/Render long-event and XEvent-array output buffers are raw
+ * pointers paired with an external item count in the real Xorg headers.
+ * Restore their bounded views without changing the public pointer ABI; zero
+ * runtime cost, with all subsequent indexing still checked. */
 static inline const long *__bidi_indexable
 mw_xlib_long_view(const void *_Unchecked p, size_t n)
 {
@@ -182,10 +216,13 @@ static inline long *__bidi_indexable
 mw_xlib_long_mut(void *_Unchecked p, size_t n)
 {
     (void)n;
+    /* Public Xlib/Xorg ABI pointer+length or plain-pointer view; Safe C cannot express the installed signature, zero-cost. */
     __unsafe { return __unsafe_forge_bidi_indexable(long *, p, n); }
 }
-/* Public Xlib raw byte output buffer paired with an external byte count;
- * the ABI cannot carry Safe C bounds, so restore the mutable view. */
+/* Public Xlib raw byte output buffer (XmbLookupString, XGetWindowProperty,
+ * Xrm byte parsers, Xext/Xdnd payloads) paired with an external byte count;
+ * the installed Xorg ABI cannot carry Safe C bounds, so restore the mutable
+ * bounded view.  Required for public ABI compatibility and zero-cost. */
 static inline unsigned char *__bidi_indexable
 mw_xlib_bytes_mut(void *_Unchecked p, size_t n)
 {

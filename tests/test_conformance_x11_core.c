@@ -462,7 +462,8 @@ static void test_image_and_bitmap_roundtrip(Display *d)
     CHECK(sub != NULL);
     if (!sub) return;
     CHECK((XGetPixel(sub, 0, 0) & 0xffffff) == 0x00ff00);
-    CHECK(XAddPixel(sub, 1) != 0);
+    /* Real libX11's default XAddPixel callback returns 0 while updating. */
+    CHECK(XAddPixel(sub, 1) == 0);
     CHECK((XGetPixel(sub, 0, 0) & 0xffffff) == 0x00ff01);
     XDestroyImage(sub);
     XDestroyImage(dst);

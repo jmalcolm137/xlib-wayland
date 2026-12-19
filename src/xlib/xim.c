@@ -72,10 +72,15 @@ static void xim_set_display_ic(Display *d, struct _XIC *_Nullable ic)
     dp->text_input_ic = ic;
 }
 
-/* XIM attributes are passed through libX11's legacy variadic C ABI and
- * long/XPointer attribute slots.  These small helpers restore the declared
- * pointer types after the ABI has already fixed their representation; they
- * do not relax any bounds checks on the objects they point to. */
+/* XIM attributes are passed through libX11's legacy variadic C ABI and long
+ * attribute slots: real <X11/Xlib.h> stores XIMCallback*, XPoint*,
+ * XRectangle*, XFontSet, nested-argument lists and void* client data in plain
+ * "long" fields (XIMCrossingCallbackStruct, XNPreedit*, XNSpotLocation,
+ * XNFontSet, ...).  Safe C has no integer-to-pointer representation for this
+ * ABI and cannot inspect va_arg types; changing those public field types
+ * would break Xlib/Xt ABI.  Each helper below restores exactly one declared
+ * pointer type with a zero-cost bit-preserving retag; all dereferences remain
+ * checked through the returned typed pointer. */
 static XIMCallback *__single _Nullable xim_long_cb(long value)
 {
     if (!value) return NULL;
@@ -87,6 +92,7 @@ static XIMCallback *__single _Nullable xim_long_cb(long value)
 static const XPoint *__single _Nullable xim_long_point(long value)
 {
     if (!value) return NULL;
+    /* XIM attribute long slot carrying XPoint*; required Xlib XIM ABI, zero-cost. */
     __unsafe {
         return __unsafe_forge_single(const XPoint *,
             (void *)(uintptr_t)(unsigned long)value);
@@ -95,6 +101,7 @@ static const XPoint *__single _Nullable xim_long_point(long value)
 static const XRectangle *__single _Nullable xim_long_rect(long value)
 {
     if (!value) return NULL;
+    /* XIM attribute long slot carrying XRectangle*; required Xlib XIM ABI, zero-cost. */
     __unsafe {
         return __unsafe_forge_single(const XRectangle *,
             (void *)(uintptr_t)(unsigned long)value);
@@ -102,6 +109,7 @@ static const XRectangle *__single _Nullable xim_long_rect(long value)
 }
 static XFontSet xim_long_fontset(long value)
 {
+    /* XIM attribute long slot carrying XFontSet; required Xlib XIM ABI, zero-cost. */
     __unsafe {
         return __unsafe_forge_single(XFontSet,
             (void *)(uintptr_t)(unsigned long)value);
@@ -110,6 +118,7 @@ static XFontSet xim_long_fontset(long value)
 static const MwArg *__single _Nullable xim_long_args(long value)
 {
     if (!value) return NULL;
+    /* XIM attribute long slot carrying nested MwArg list; required Xlib XIM ABI, zero-cost. */
     __unsafe {
         return __unsafe_forge_single(const MwArg *,
             (void *)(uintptr_t)(unsigned long)value);
@@ -118,20 +127,27 @@ static const MwArg *__single _Nullable xim_long_args(long value)
 static void *__single _Nullable xim_long_void(long value)
 {
     if (!value) return NULL;
+    /* XIM attribute long slot carrying opaque void* data; required Xlib XIM ABI, zero-cost. */
     __unsafe {
         return __unsafe_forge_single(void *,
             (void *)(uintptr_t)(unsigned long)value);
     }
 }
-/* XVaCreateNestedList/XIM nested attribute lists cross the public XIM ABI as
- * untyped void* or long words; these helpers restore MwArg pointer/list views. */
+/* XVaCreateNestedList/XIM nested attribute lists cross the public XIM/Xt ABI
+ * as untyped void* or long words (the list has no count, only a NULL-name
+ * sentinel).  Safe C cannot recover MwArg element type or element bounds from
+ * those legacy signatures; these helpers restore the declared pointer view
+ * after callers validate the sentinel/list, with zero runtime cost. */
 static const MwArg *__single _Nullable xim_args_from_void(
     const void *__single _Nullable p)
 {
     if (!p) return NULL;
     __unsafe { return (const MwArg *)p; }
 }
-/* Index into the externally supplied MwArg list after its caller bounded it. */
+/* Index into the externally supplied NULL-name-terminated MwArg list after
+ * its caller has bounded the entry count; the Xt/XIM ABI supplies only a
+ * pointer with no element count, so pointer arithmetic cannot be expressed
+ * in Safe C without this single zero-cost element-view helper. */
 static const MwArg *__single _Nullable xim_arg_at(
     const MwArg *__single _Nullable list, size_t i)
 {
@@ -141,13 +157,19 @@ static const MwArg *__single _Nullable xim_arg_at(
             (void *)((uintptr_t)list + i * sizeof *list));
     }
 }
-/* XIMProc/XICProc are declared with an XIM* argument, but toolkits cast the
- * callback to take the XIC* identity instead; this is required XIM ABI. */
+/* XIMProc/XICProc are declared by real Xlib.h with an XIM argument, but Xorg
+ * toolkits cast the callback to take the XIC* identity instead; Xlib passes
+ * the same opaque handle in practice.  This required public XIM callback ABI
+ * reinterpretation is zero-cost and cannot be made type-safe or changed
+ * without breaking existing XIM clients. */
 static XIM xim_im_from_ic(struct _XIC *ic)
 {
     __unsafe { return (XIM)ic; }
 }
-/* Public XIM callback data uses the Xlib XPointer ABI token. */
+/* Public XIM callback data and XGetIMValues use the Xlib XPointer opaque
+ * token (char*), while callers carry typed pointers or NULL.  Real Xlib.h
+ * fixes that token type; this zero-cost pointer retag is required by the
+ * public XIM callback ABI and leaves all pointed-to checks intact. */
 static XPointer xim_xpointer(const void *_Nullable p)
 {
     __unsafe {
@@ -164,8 +186,11 @@ static char *__null_terminated _Nullable xim_locale_abi(void)
     return loc;
 }
 /* Reads the public XIMPreeditDrawCallbackStruct delivered in an XIM
- * callback's opaque XPointer call-data slot; this is the required XIM ABI
- * callback boundary and copies the preedit string into the caller's buffer. */
+ * callback's opaque XPointer call-data slot, whose XIMText union selects the
+ * char* multi_byte arm.  Real Xlib.h declares call_data as XPointer and the
+ * struct pointer as untyped, so Safe C cannot name that live payload without
+ * this zero-cost XIM callback ABI boundary; it copies the preedit string into
+ * the caller's checked buffer. */
 bool mw_xim_preedit_text(XPointer call, char *__counted_by(cap) out, size_t cap)
 {
     if (!call || !out || cap == 0) return false;
@@ -186,15 +211,21 @@ bool mw_xim_preedit_text(XPointer call, char *__counted_by(cap) out, size_t cap)
     return true;
 }
 
-/* XSetICValues passes preedit/status text through a public XIMText union;
- * the union has pointer members of different pointee types, so store the
- * selected multi_byte member in this typed boundary. */
+/* XSetICValues passes preedit/status text through the public XIMText union;
+ * its string members are char*, wchar_t* and XChar2b* with no active-member
+ * tag in
+ * real Xlib.h.  Storing the selected multi_byte arm requires this one
+ * zero-cost union-member boundary; Safe C cannot prove the live arm otherwise
+ * and changing the public union layout would break XIM ABI. */
 static void xim_text_set_multibyte(XIMText *xt, char *s)
 {
     __unsafe { xt->string.multi_byte = s; }
 }
-/* Legacy XGetIMValues/XSetICValues varargs ABI: Safe C cannot inspect
- * va_arg types or counts, and the XIM attribute protocol fixes them. */
+/* Legacy XGetIMValues/XSetICValues/XCreateIC varargs ABI: real Xlib.h
+ * declares "..." with attribute names that determine each argument type and
+ * terminating NULL, but Safe C cannot inspect va_arg types or counts.  These
+ * helpers perform the single required zero-cost raw argument read for each
+ * fixed XIM protocol slot; callers then use checked typed values. */
 static const char *__null_terminated _Nullable xim_va_key(va_list *ap)
 {
     const char *__null_terminated p = NULL;
@@ -207,6 +238,7 @@ static const char *__null_terminated _Nullable xim_va_key(va_list *ap)
 static void *__single _Nullable xim_va_value(va_list *ap)
 {
     void *__single p = NULL;
+    /* XGetIMValues varargs void* value slot; Safe C cannot type va_arg, XIM ABI fixed. */
     __unsafe {
         p = __unsafe_forge_single(void *, (void *)va_arg(*ap, void *));
     }
@@ -215,6 +247,7 @@ static void *__single _Nullable xim_va_value(va_list *ap)
 static XIMCallback *__single _Nullable xim_va_cb(va_list *ap)
 {
     XIMCallback *__single p = NULL;
+    /* XGetIMValues varargs XIMCallback* slot; Safe C cannot type va_arg, XIM ABI fixed. */
     __unsafe {
         p = __unsafe_forge_single(XIMCallback *,
             (void *)va_arg(*ap, XIMCallback *));
@@ -224,6 +257,7 @@ static XIMCallback *__single _Nullable xim_va_cb(va_list *ap)
 static XIMStyles *_Nullable *__single _Nullable xim_va_styles_out(va_list *ap)
 {
     XIMStyles *_Nullable *__single p = NULL;
+    /* XGetIMValues varargs XIMStyles** output slot; Safe C cannot type va_arg, XIM ABI fixed. */
     __unsafe {
         p = __unsafe_forge_single(XIMStyles *_Nullable *,
             (void *)va_arg(*ap, XIMStyles **));
@@ -233,6 +267,7 @@ static XIMStyles *_Nullable *__single _Nullable xim_va_styles_out(va_list *ap)
 static XIMValuesList *_Nullable *__single _Nullable xim_va_values_out(va_list *ap)
 {
     XIMValuesList *_Nullable *__single p = NULL;
+    /* XGetIMValues varargs XIMValuesList** output slot; Safe C cannot type va_arg, XIM ABI fixed. */
     __unsafe {
         p = __unsafe_forge_single(XIMValuesList *_Nullable *,
             (void *)va_arg(*ap, XIMValuesList **));
@@ -241,11 +276,13 @@ static XIMValuesList *_Nullable *__single _Nullable xim_va_values_out(va_list *a
 }
 static void xim_va_discard(va_list *ap)
 {
+    /* Discards one varargs XPointer slot from public XIM attribute list; Safe C cannot type va_arg. */
     __unsafe { (void)va_arg(*ap, XPointer); }
 }
 static long xim_va_long(va_list *ap)
 {
     long v = 0;
+    /* Reads one varargs long XIM attribute value; Safe C cannot type va_arg, XIM ABI fixed. */
     __unsafe { v = va_arg(*ap, long); }
     return v;
 }

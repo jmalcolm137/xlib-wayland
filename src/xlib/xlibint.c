@@ -314,9 +314,11 @@ typedef struct _MwAsyncLink {
     struct _MwAsyncLink *_Unchecked _Nullable next;
 } MwAsyncLink;
 
-/* The public Display ABI stores async_handlers as an opaque void * list and
- * handlers are passed untyped, so recovering the list node type is the one
- * documented libX11 ABI cast in this entry point. */
+/* The public Display ABI stores async_handlers as an opaque void* list and
+ * _XDeqAsyncHandler receives a handler as untyped void*; real Xlibint.h fixes
+ * that layout and signature, and Xlib-internal extension callers pass the
+ * same pointer.  Recovering the list node type here is the one required
+ * zero-cost libX11 ABI cast in this entry point; all node use remains typed. */
 static MwAsyncLink *async_link(const void *p)
 {
     __unsafe { return (MwAsyncLink *)p; }

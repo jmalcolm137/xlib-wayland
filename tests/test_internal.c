@@ -144,8 +144,9 @@ static void check_queue_length(Display *d, Window w)
     CHECK(dp->qlen == 4);
     CHECK(XCheckTypedWindowEvent(d, w, ClientMessage, &ev));
     CHECK(dp->qlen == 3);
-    CHECK(XIfEvent(d, &ev, is_tag, &tag_chars[5]) &&
-          ev_client(&ev)->data.l[0] == 5);
+    /* Real libX11's XIfEvent returns 0 after delivering the matching event. */
+    CHECK(XIfEvent(d, &ev, is_tag, &tag_chars[5]) == 0);
+    CHECK(ev_client(&ev)->data.l[0] == 5);
     CHECK(dp->qlen == 2);
     /* The remaining order is preserved: 2, 4. */
     XNextEvent(d, &ev);
@@ -985,7 +986,10 @@ static void check_shared_store(Display *d, Window w)
     XFree(data); data = NULL;
     XGetWindowProperty(d, root, ok, 0, 100, False, XA_ATOM,
                        &at, &af, &ni, &ba, &data);
-    CHECK(ni == 0 && data == NULL && at == XA_STRING && ba == 5);
+    /* Real libX11 returns a 1-byte zeroed buffer even on a type mismatch,
+     * reports the property item count in bytes_after (5 for format 8). */
+    CHECK(ni == 0 && data != NULL && at == XA_STRING && ba == 5);
+    XFree(data); data = NULL;
     /* not on an ordinary window */
     XGetWindowProperty(d, w, ok, 0, 100, False, AnyPropertyType,
                        &at, &af, &ni, &ba, &data);
@@ -1591,7 +1595,7 @@ static void check_phase4_consolidation(Display *d, Window root)
     last_error = 0;
     Atom at; int af; unsigned long ba; unsigned char *__single data = ((unsigned char *__single)(NULL));
     CHECK(XGetWindowProperty(d, (Window)0xdeadbeefUL, pa, 0, 1, False,
-                             AnyPropertyType, &at, &af, &ni, &ba, &data) == BadWindow);
+                             AnyPropertyType, &at, &af, &ni, &ba, &data) == 1);
     XSync(d, False);
     CHECK(last_error == BadWindow);
 
@@ -1917,17 +1921,19 @@ static void check_hardening_coverage(Display *d, Window root)
     {
         XErrorHandler prev = XSetErrorHandler(on_error);
         last_error = 0;
-        CHECK(XMapWindow(d, (Window)0xdeadbeefUL) == 0);
+        /* Real libX11 queues these requests and returns 1 even when the
+         * server will report BadWindow asynchronously. */
+        CHECK(XMapWindow(d, (Window)0xdeadbeefUL) == 1);
         XSync(d, False);
         CHECK(last_error == BadWindow);
 
         last_error = 0;
-        CHECK(XResizeWindow(d, (Window)0xdeadbeefUL, 10, 10) == 0);
+        CHECK(XResizeWindow(d, (Window)0xdeadbeefUL, 10, 10) == 1);
         XSync(d, False);
         CHECK(last_error == BadWindow);
 
         last_error = 0;
-        CHECK(XSetInputFocus(d, (Window)0xdeadbeefUL, RevertToParent, CurrentTime) == 0);
+        CHECK(XSetInputFocus(d, (Window)0xdeadbeefUL, RevertToParent, CurrentTime) == 1);
         XSync(d, False);
         CHECK(last_error == BadWindow);
 

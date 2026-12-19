@@ -1,5 +1,6 @@
 /* color.c — visuals, colormaps and colour allocation. */
 #include "mw_safe.h"
+#include <X11/Xproto.h>
 #include "internal.h"
 
 #include <stdlib.h>
@@ -12,12 +13,21 @@
 
 Colormap XCreateColormap(Display *d, Window w, Visual *visual, int alloc)
 { 
-    (void)w; (void)alloc;
+    (void)w;
+    Visual *__single v = visual ? visual : &MWD(d)->visual;
     MwColormap *__single cm = ((MwColormap *__single)(calloc(1, sizeof *cm)));
     if (!cm) return None;
     cm->id = mw_alloc_id(d);
     cm->screen = MWSCR(d);
-    cm->visual = visual ? visual : &MWD(d)->visual;
+    cm->visual = v;
+    /* Xorg rejects AllocAll for a read-only visual class (TrueColor etc.);
+     * the client-side XID is still allocated and returned, and the server
+     * reports BadMatch. */
+    if (alloc == AllocAll && v->class != PseudoColor &&
+        v->class != GrayScale && v->class != DirectColor) {
+        mw_deliver_error(d, BadMatch, X_CreateColormap, 0, v->visualid, 0);
+        return cm->id;
+    }
     mw_register_colormap(d, cm->id, cm);
     return cm->id;
  }
@@ -77,10 +87,13 @@ int XStoreColors(Display *d, Colormap cmap, XColor *c, int n) {  (void)d; (void)
 int XAllocColor(Display *d, Colormap cmap, XColor *def)
 { 
     (void)d; (void)cmap;
-    def->pixel = ((unsigned long)(def->red   >> 8) << 16)
-               | ((unsigned long)(def->green >> 8) <<  8)
-               | ((unsigned long)(def->blue  >> 8));
-    def->flags = DoRed | DoGreen | DoBlue;
+    /* TrueColor colormaps quantise each component to 8 bits and leave the
+     * caller's flags field untouched, as real Xorg libX11 does. */
+    unsigned int r = def->red >> 8, g = def->green >> 8, b = def->blue >> 8;
+    def->pixel = ((unsigned long)r << 16) | ((unsigned long)g << 8) | b;
+    def->red = c8to16(r);
+    def->green = c8to16(g);
+    def->blue = c8to16(b);
     return 1;
  }
 
@@ -333,20 +346,25 @@ int XParseColor(Display *d, Colormap cmap, _Xconst char *spec, XColor *def)
 int XLookupColor(Display *d, Colormap cmap, _Xconst char *spec, XColor *exact,
                  XColor *screen)
 { 
-    if (!XParseColor(d, cmap, spec, exact)) return 0;
-    *screen = *exact;
+    XColor parsed;
+    memset(&parsed, 0, sizeof parsed);
+    if (!XParseColor(d, cmap, spec, &parsed)) return 0;
+    exact->red = parsed.red;
+    exact->green = parsed.green;
+    exact->blue = parsed.blue;
+    screen->red = parsed.red;
+    screen->green = parsed.green;
+    screen->blue = parsed.blue;
     /* Xorg's Xcms lookup path reports the colormap-representable screen
      * colour rounded down to the high byte for explicit rgb: components
      * (e.g. rgb:12/34/56 -> 0x1200/0x3400/0x5600), while named and #rrggbb
-     * colours already have 8-bit-expanded values and pass through unchanged. */
+     * colours already have 8-bit-expanded values and pass through unchanged.
+     * Real libX11 leaves the caller's flags and pixel fields untouched. */
     if (strncasecmp(spec, "rgb:", 4) == 0) {
-        screen->red = (unsigned short)(exact->red & 0xff00u);
-        screen->green = (unsigned short)(exact->green & 0xff00u);
-        screen->blue = (unsigned short)(exact->blue & 0xff00u);
+        screen->red = (unsigned short)(parsed.red & 0xff00u);
+        screen->green = (unsigned short)(parsed.green & 0xff00u);
+        screen->blue = (unsigned short)(parsed.blue & 0xff00u);
     }
-    screen->pixel = ((unsigned long)(exact->red >> 8) << 16)
-                  | ((unsigned long)(exact->green >> 8) << 8)
-                  | (unsigned long)(exact->blue >> 8);
     return 1;
  }
 
@@ -354,7 +372,13 @@ int XAllocNamedColor(Display *d, Colormap cmap, _Xconst char *spec,
                      XColor *screen, XColor *exact)
 { 
     if (!XLookupColor(d, cmap, spec, exact, screen)) return 0;
-    exact->pixel = screen->pixel;         /* libX11 sets it in both */
+    /* libX11 sets the allocated TrueColor pixel in both outputs while
+     * leaving flags untouched. */
+    unsigned long px = ((unsigned long)(exact->red >> 8) << 16)
+                     | ((unsigned long)(exact->green >> 8) << 8)
+                     | (unsigned long)(exact->blue >> 8);
+    exact->pixel = px;
+    screen->pixel = px;
     return 1;
  }
 

@@ -27,9 +27,12 @@ void *XVaCreateNestedList(int dummy, ...)
     for (;;) {
         char *__single _Nullable name;
         long value = 0;
-        /* Xt's ArgList is an untyped C varargs ABI: the callee cannot know
-         * argument types or count without the trailing NULL name marker, and
-         * Safe C has no checks for va_arg.  Keep only these two reads here. */
+        /* Xt's ArgList and this public XVaCreateNestedList entry point are an
+         * untyped C varargs ABI: real <X11/Intrinsic.h> passes alternating
+         * char* names and long XtArgVal values terminated by a NULL name, and
+         * Safe C cannot inspect va_arg types or counts.  These two raw reads
+         * are the minimal required ABI boundary; the copied entries are used
+         * through checked MwArg indexing afterward, with no runtime cost. */
         __unsafe {
             name = __unsafe_forge_single(char *, va_arg(ap, char *));
             if (name) value = va_arg(ap, long);
@@ -63,6 +66,8 @@ void *XVaCreateNestedList(int dummy, ...)
     if (!list) return NULL;
     list[n].name = NULL;
     list[n].value = 0;
-    /* The public Xt entry point returns the ArgList as opaque void*. */
+    /* The public Xt/Xlib entry point returns the ArgList as opaque void*;
+     * real headers cannot carry the element type.  Preserve the exact Xlib
+     * ABI and ownership handoff with this zero-cost pointer retag. */
     __unsafe { return __unsafe_forge_single(void *, list); }
 }

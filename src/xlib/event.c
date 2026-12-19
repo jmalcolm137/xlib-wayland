@@ -689,7 +689,9 @@ Bool XIfEvent(Display *d, XEvent *event, Bool (*pred)(Display *, XEvent *, XPoin
             XEvent *e = queue_at(dp, i);
             if (pred(d, e, arg)) {
                 queue_take(dp, i, event);
-                return True;
+                /* Real Xorg libX11 returns 0 from XIfEvent after finding and
+                 * copying the event (only XCheckIfEvent reports a match). */
+                return False;
             }
         }
         XErrorEvent *__single ee = ((XErrorEvent *__single)(pop_error(d)));
@@ -724,7 +726,11 @@ Bool XPeekIfEvent(Display *d, XEvent *event, Bool (*pred)(Display *, XEvent *, X
         XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
         for (int i = 0; i < dp->qcount; i++) {
             XEvent *e = queue_at(dp, i);
-            if (pred(d, e, arg)) { *event = *e; return True; }
+            if (pred(d, e, arg)) {
+                *event = *e;
+                /* Match real libX11: XPeekIfEvent returns 0 on a match. */
+                return False;
+            }
         }
         if (dp->closed) return False;
         mw_block_for_events(d);

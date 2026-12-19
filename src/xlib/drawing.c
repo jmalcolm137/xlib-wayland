@@ -413,11 +413,38 @@ int XDrawPoints(Display *d, Drawable dr, GC gc,
     return 1;
  }
 
+/* Exact X11 Bresenham span of one-pixel rectangles for a thin solid line;
+ * Cairo's stroker rounds the endpoints and widens diagonal steps. */
+static void bresenham_pixels(MwCanvas *c, int x1, int y1, int x2, int y2)
+{
+    int dx = x2 >= x1 ? x2 - x1 : x1 - x2;
+    int dy = y2 >= y1 ? y2 - y1 : y1 - y2;
+    int sx = x1 < x2 ? 1 : -1;
+    int sy = y1 < y2 ? 1 : -1;
+    int err = dx - dy;
+    int x = x1, y = y1;
+    for (;;) {
+        mw_rect(c, x, y, 1, 1);
+        if (x == x2 && y == y2) break;
+        int e2 = 2 * err;
+        if (e2 > -dy) { err -= dy; x += sx; }
+        if (e2 < dx)  { err += dx; y += sy; }
+    }
+}
+
 int XDrawLine(Display *d, Drawable dr, GC gc, int x1, int y1, int x2, int y2)
 { 
     int w, h;
     MwCanvas *__single c = ((MwCanvas *__single)(mw_canvas_for_drawable(d, dr, gc, &w, &h)));
     if (!c) return 0;
+    if (gc->line_width <= 0 && gc->line_style == LineSolid &&
+        gc->cap_style == CapButt && gc->fill_style == FillSolid) {
+        bresenham_pixels(c, x1, y1, x2, y2);
+        mw_fill_path(c);
+        mw_canvas_end(c);
+        after_draw(d, dr);
+        return 1;
+    }
     mw_set_snap(c, (gc->line_width <= 0 || (gc->line_width & 1)) ? 1 : 0);
     // 0.5 offset to match X pixel grid for 1px lines
     mw_polygon(c, (XPoint[]){{ (short)x1, (short)y1 }, { (short)x2, (short)y2 }}, 2, 0, 0);

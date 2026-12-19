@@ -141,7 +141,9 @@ static int img_add_pixel(XImage *img, long v)
         for (int x = 0; x < img->width; x++)
             img_put_pixel(img, x, y,
                           (unsigned long)((long)img_get_pixel(img, x, y) + v));
-    return 1;
+    /* libX11's default ZPixmap add_pixel callback returns 0; keep the
+     * observable return value identical (the pixel update still happens). */
+    return 0;
  }
 
 static int img_destroy(XImage *img)
@@ -349,9 +351,9 @@ int XPutImage(Display *d, Drawable dr, GC gc, XImage *img,
     if (sy < 0) { dy -= sy; lh += sy; sy = 0; }
     if (sx + lw > img->width)  lw = img->width - sx;
     if (sy + lh > img->height) lh = img->height - sy;
-    if (lw <= 0 || lh <= 0) return 1;
+    if (lw <= 0 || lh <= 0) return 0;
     if (dx < INT_MIN / 2 || dx > INT_MAX / 2 ||
-        dy < INT_MIN / 2 || dy > INT_MAX / 2) return 1;
+        dy < INT_MIN / 2 || dy > INT_MAX / 2) return 0;
     src_x = (int)sx; src_y = (int)sy; dest_x = (int)dx; dest_y = (int)dy;
     int w = (int)lw, h = (int)lh;
     width = (unsigned int)w;
@@ -426,7 +428,7 @@ int XPutImage(Display *d, Drawable dr, GC gc, XImage *img,
         }
         MwWindow *__single win = ((MwWindow *__single)(mw_window(d, dr)));
         if (win) mw_window_damage_rect(win, dest_x, dest_y, (int)width, (int)height);
-        return 1;
+        return 0;
     }
 
     MwSurface *__single tmp = ((MwSurface *__single)(mw_surface_create((int)width, (int)height)));
@@ -452,7 +454,7 @@ int XPutImage(Display *d, Drawable dr, GC gc, XImage *img,
     mw_surface_destroy(tmp);
     MwWindow *__single win = ((MwWindow *__single)(mw_window(d, dr)));
     if (win) mw_window_damage_rect(win, dest_x, dest_y, (int)width, (int)height);
-    return 1;
+    return 0;
 }
 /* ---------------------------------------------------------------- pixmaps */
 

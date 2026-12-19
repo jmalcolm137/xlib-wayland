@@ -535,11 +535,13 @@ int XChangeProperty(Display *d, Window w, Atom property, Atom type, int format,
     MwWindow *__single win = ((MwWindow *__single)(mw_window(d, w)));
     if (!win) {
         mw_bad_resource(d, BadWindow, X_ChangeProperty, w);
-        return 0;
+        return 1;
     }
     if ((format != 8 && format != 16 && format != 32) || nelements < 0) {
-        mw_deliver_error(d, BadValue, X_ChangeProperty, 0, w, 0);
-        return 0;
+        /* Real libX11 queues the server BadValue and returns 1. */
+        mw_deliver_error(d, BadValue, X_ChangeProperty, 0,
+                         (XID)(unsigned long)format, 0);
+        return 1;
     }
 
     /* Appending or prepending with another type or format is BadMatch: the
@@ -661,16 +663,33 @@ int XChangeProperty(Display *d, Window w, Atom property, Atom type, int format,
 
 /* Legacy property response codec: walks offsets/counts, widens format-32
  * words into caller-owned long arrays and returns raw property bytes. */
+/* Real libX11 initialises every GetProperty output to zero before sending
+ * the request and returns 1 when the server reports an error. */
+static bool atom_is_known(Display *d, Atom a)
+{
+    return a != None && mw_atom_name(d, a) != NULL;
+}
+
 int XGetWindowProperty(Display *d, Window w, Atom property, long long_offset,
                        long long_length, Bool delete, Atom req_type,
                        Atom *actual_type_return, int *actual_format_return,
                        unsigned long *nitems_return, unsigned long *bytes_after_return,
                        unsigned char *_Nullable *prop_return)
 {
+    if (actual_type_return) *actual_type_return = None;
+    if (actual_format_return) *actual_format_return = 0;
+    if (nitems_return) *nitems_return = 0;
+    if (bytes_after_return) *bytes_after_return = 0;
+    if (prop_return) *prop_return = NULL;
     MwWindow *__single win = ((MwWindow *__single)(mw_window(d, w)));
     if (!win) {
         mw_bad_resource(d, BadWindow, X_GetProperty, w);
-        return BadWindow;
+        return 1;
+    }
+    /* The server rejects None or unknown property atoms with BadAtom. */
+    if (!atom_is_known(d, property)) {
+        mw_deliver_error(d, BadAtom, X_GetProperty, 0, property, 0);
+        return 1;
     }
     mw_cde_before_prop_get(d, win, property);
     /* A shared session-manager property we do not hold locally (dtstyle reading
@@ -710,28 +729,30 @@ int XGetWindowProperty(Display *d, Window w, Atom property, long long_offset,
         if (actual_type_return) *actual_type_return = p->type;
         if (actual_format_return) *actual_format_return = p->format;
         if (nitems_return) *nitems_return = 0;
-        if (bytes_after_return) *bytes_after_return = (unsigned long)p->nbytes;
-        if (prop_return) *prop_return = NULL;
+        /* Real Xorg libX11 reports the property item count in bytes_after
+         * for a type mismatch and still returns a 1-byte zeroed buffer. */
+        if (bytes_after_return) *bytes_after_return = (unsigned long)p->nitems;
+        if (prop_return) {
+            unsigned char *__single _Nullable z = calloc(1, 1);
+            if (!z) { rc = BadAlloc; goto done; }
+            *prop_return = z;
+        }
         rc = Success; goto done;
     }
     size_t unit = p->format == 8 ? 1 : p->format == 16 ? 2 : 4;
     /* long_offset and long_length are in 32-bit units per the X protocol. */
     if (long_offset < 0 || (unsigned long)long_offset > p->nbytes / 4 + 1) {
-        if (actual_type_return) *actual_type_return = None;
-        if (actual_format_return) *actual_format_return = 0;
-        if (nitems_return) *nitems_return = 0;
-        if (bytes_after_return) *bytes_after_return = 0;
-        if (prop_return) *prop_return = NULL;
-        rc = BadValue; goto done;
+        if (from_store) free(shared.data);
+        mw_deliver_error(d, BadValue, X_GetProperty, 0,
+                         (XID)(unsigned long)long_offset, 0);
+        return 1;
     }
     size_t off_bytes = (size_t)long_offset * 4;
     if (off_bytes > p->nbytes) {
-        if (actual_type_return) *actual_type_return = None;
-        if (actual_format_return) *actual_format_return = 0;
-        if (nitems_return) *nitems_return = 0;
-        if (bytes_after_return) *bytes_after_return = 0;
-        if (prop_return) *prop_return = NULL;
-        rc = BadValue; goto done;
+        if (from_store) free(shared.data);
+        mw_deliver_error(d, BadValue, X_GetProperty, 0,
+                         (XID)(unsigned long)long_offset, 0);
+        return 1;
     }
     unsigned long start = off_bytes >= p->nbytes ? p->nitems
                                                  : (unsigned long)(off_bytes / unit);
@@ -806,7 +827,7 @@ int XDeleteProperty(Display *d, Window w, Atom property)
     MwWindow *__single win = ((MwWindow *__single)(mw_window(d, w)));
     if (!win) {
         mw_bad_resource(d, BadWindow, X_DeleteProperty, w);
-        return 0;
+        return 1;
     }
     if (mw_del_prop(d, win, property))
         prop_notify(d, win, property, PropertyDelete);
@@ -1076,6 +1097,23 @@ void XSetWMProperties(Display *d, Window w, XTextProperty *_Nullable window_name
 
 /* Legacy ICCCM convenience setter passing string wrappers through legacy
  * XTextProperty and raw argv/character-pointer interfaces. */
+/* Historical XSetStandardProperties stores the 15-long WM_NORMAL_HINTS
+ * format, matching Xorg's XSetNormalHints rather than XSetWMNormalHints. */
+static void set_standard_size_hints(Display *d, Window w, const XSizeHints *h)
+{
+    long p[15];
+    p[0]  = h->flags;
+    p[1]  = h->x;            p[2]  = h->y;
+    p[3]  = h->width;        p[4]  = h->height;
+    p[5]  = h->min_width;    p[6]  = h->min_height;
+    p[7]  = h->max_width;    p[8]  = h->max_height;
+    p[9]  = h->width_inc;    p[10] = h->height_inc;
+    p[11] = h->min_aspect.x; p[12] = h->min_aspect.y;
+    p[13] = h->max_aspect.x; p[14] = h->max_aspect.y;
+    XChangeProperty(d, w, XA_WM_NORMAL_HINTS, XA_WM_SIZE_HINTS, 32,
+                    PropModeReplace, (const unsigned char *)p, 15);
+}
+
 int XSetStandardProperties(Display *d, Window w,
                             _Xconst char *__null_terminated _Nullable window_name,
                             _Xconst char *__null_terminated _Nullable icon_name,
@@ -1093,7 +1131,7 @@ int XSetStandardProperties(Display *d, Window w,
     if (window_name) XSetWMName(d, w, &tp);
     if (icon_name) XSetIconName(d, w, icon_name);
     if (argv) XSetCommand(d, w, argv, argc);
-    if (hints) XSetWMNormalHints(d, w, hints);
+    if (hints) set_standard_size_hints(d, w, hints);
     return 1;
  }
 
@@ -1114,28 +1152,36 @@ static void size_hints_to_longs(const XSizeHints *h, long *__counted_by(18) p)
     p[17] = h->win_gravity;
  }
 
-static void longs_to_size_hints(const long *__counted_by(n) p, unsigned long n, XSizeHints *h)
+/* Real libX11 requires at least the 15-long ICCCM size-hint format; it
+ * loads only the fields present, masks flags to the supported bits, and
+ * leaves untouched fields beyond the stored format alone. */
+static int size_hints_from_longs(const long *__counted_by(n) p, unsigned long n,
+                                 XSizeHints *h, long *supplied)
 {
-    memset(h, 0, sizeof *h);
-    if (n > 0)  h->flags = (int)p[0];
-    if (n > 1)  h->x = (int)p[1];
-    if (n > 2)  h->y = (int)p[2];
-    if (n > 3)  h->width = (int)p[3];
-    if (n > 4)  h->height = (int)p[4];
-    if (n > 5)  h->min_width = (int)p[5];
-    if (n > 6)  h->min_height = (int)p[6];
-    if (n > 7)  h->max_width = (int)p[7];
-    if (n > 8)  h->max_height = (int)p[8];
-    if (n > 9)  h->width_inc = (int)p[9];
-    if (n > 10) h->height_inc = (int)p[10];
-    if (n > 11) h->min_aspect.x = (int)p[11];
-    if (n > 12) h->min_aspect.y = (int)p[12];
-    if (n > 13) h->max_aspect.x = (int)p[13];
-    if (n > 14) h->max_aspect.y = (int)p[14];
-    if (n > 15) h->base_width = (int)p[15];
-    if (n > 16) h->base_height = (int)p[16];
-    if (n > 17) h->win_gravity = (int)p[17];
- }
+    if (n < 15) return 0;
+    h->flags = (long)((unsigned long)p[0] & (n >= 18 ? 0x3ffUL : 0xffUL));
+    h->x = (int)p[1];
+    h->y = (int)p[2];
+    h->width = (int)p[3];
+    h->height = (int)p[4];
+    h->min_width = (int)p[5];
+    h->min_height = (int)p[6];
+    h->max_width = (int)p[7];
+    h->max_height = (int)p[8];
+    h->width_inc = (int)p[9];
+    h->height_inc = (int)p[10];
+    h->min_aspect.x = (int)p[11];
+    h->min_aspect.y = (int)p[12];
+    h->max_aspect.x = (int)p[13];
+    h->max_aspect.y = (int)p[14];
+    if (n >= 18) {
+        h->base_width = (int)p[15];
+        h->base_height = (int)p[16];
+        h->win_gravity = (int)p[17];
+    }
+    if (supplied) *supplied = (long)(n >= 18 ? 0x3ffUL : 0xffUL);
+    return 1;
+}
 
 void XSetWMNormalHints(Display *d, Window w, XSizeHints *hints)
 {
@@ -1149,19 +1195,13 @@ Status XGetWMNormalHints(Display *d, Window w, XSizeHints *hints,
                          long *_Nullable supplied)
 {
     unsigned long ni = 0;
-    if (supplied) *supplied = 0;
     unsigned char *_Nullable data = mw_prop_get(d, w, XA_WM_NORMAL_HINTS,
                                                 XA_WM_SIZE_HINTS, 32, &ni);
-    if (!data) return 0;
-    if (!hints) { free(data); return 0; }
+    if (!data || !hints) { free(data); return 0; }
     const long *p = prop_long_view(data, ni);
-    longs_to_size_hints(p, ni, hints);
-    long available = USPosition | USSize | PAllHints;
-    if (ni >= 18) available |= PBaseSize | PWinGravity;
-    if (supplied) *supplied = available;
-    hints->flags &= (int)available;
+    int ok = size_hints_from_longs(p, ni, hints, supplied);
     free(data);
-    return 1;
+    return ok;
  }
 
 Status XGetNormalHints(Display *d, Window w, XSizeHints *hints)
@@ -1291,13 +1331,11 @@ Status XGetWMSizeHints(Display *d, Window w, XSizeHints *h,
 {
     unsigned long ni = 0;
     unsigned char *_Nullable data = mw_prop_get(d, w, a, XA_WM_SIZE_HINTS, 32, &ni);
-    if (!data) return 0;
-    if (!h) { free(data); return 0; }
+    if (!data || !h) { free(data); return 0; }
     const long *p = prop_long_view(data, ni);
-    longs_to_size_hints(p, ni, h);
-    if (s) *s = h->flags;
+    int ok = size_hints_from_longs(p, ni, h, s);
     free(data);
-    return 1;
+    return ok;
  }
 
 /* Rotates property atoms across a raw caller Atom array and temporary

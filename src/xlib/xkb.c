@@ -105,8 +105,11 @@ XkbDescPtr _Nullable XkbGetKeyboardByName(Display *dpy, unsigned int deviceSpec,
 
 /* ------------------------------------------------------------- keysyms */
 
-/* Public XKB map structs carry plain arrays with separate size/count fields;
- * restore bounded typed views at this XKB ABI boundary for indexed walks. */
+/* Public XKB map structs (XkbKeyTypeRec/XkbSymMapRec) carry plain arrays with
+ * separate size/count fields in real <X11/extensions/XKBstr.h>; Safe C cannot
+ * attach those counts in the installed header.  These views restore bounded
+ * typed indexing after callers validate the counts, preserving the XKB ABI at
+ * zero runtime cost. */
 XkbKeyTypeRec *__bidi_indexable
 xkb_types_view(XkbKeyTypeRec *types, size_t n)
 {
@@ -117,6 +120,7 @@ static const XkbSymMapRec *__bidi_indexable
 xkb_sym_map_view(const XkbSymMapRec *map, size_t n)
 {
     (void)n;
+    /* XkbGetKeyboardByName: required public Xorg ABI representation boundary; Safe C cannot express it, zero-cost. */
     __unsafe {
         return __unsafe_forge_bidi_indexable(const XkbSymMapRec *, map, n);
     }

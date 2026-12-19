@@ -7,6 +7,7 @@
 #include <X11/Xutil.h>
 #include <X11/Xatom.h>
 #include <X11/Xresource.h>
+#include <X11/cursorfont.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -29,6 +30,13 @@ static int error_handler(Display *d, XErrorEvent *ev)
     (void)d;
     last_error = ev->error_code;
     return 0;
+}
+
+static Bool match_client_msg(Display *d, XEvent *e, XPointer arg)
+{
+    (void)d;
+    const long *want = (const long *)arg;
+    return e->type == ClientMessage && e->xclient.message_type == (Atom)*want;
 }
 
 static void print_win_attrs(Display *d, Window w, const char *tag)
@@ -73,6 +81,142 @@ static void query_children(Display *d, Window w, const char *tag)
     }
     putchar('\n');
     if (kids) XFree(kids);
+}
+
+
+static void fingerprint_image(Display *d, Drawable dr, int w, int h,
+                              const char *tag)
+{
+    XImage *im = XGetImage(d, dr, 0, 0, (unsigned int)w, (unsigned int)h,
+                           AllPlanes, ZPixmap);
+    if (!im) {
+        printf("%s=none\n", tag);
+        return;
+    }
+    unsigned long hsh = 1469598103934665603UL;
+    int lit = 0;
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) {
+            unsigned long p = XGetPixel(im, x, y) & 0xffffffUL;
+            if (p) lit++;
+            hsh ^= p;
+            hsh *= 1099511628211UL;
+        }
+    printf("%s=%d,%016lx\n", tag, lit, hsh);
+    XDestroyImage(im);
+}
+
+static void bbox_image(Display *d, Drawable dr, int w, int h,
+                       const char *tag)
+{
+    XImage *im = XGetImage(d, dr, 0, 0, (unsigned int)w, (unsigned int)h,
+                           AllPlanes, ZPixmap);
+    if (!im) {
+        printf("%s=none\n", tag);
+        return;
+    }
+    int x0 = w, y0 = h, x1 = -1, y1 = -1, n = 0;
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++)
+            if (XGetPixel(im, x, y) & 0xffffffUL) {
+                if (x < x0) x0 = x;
+                if (x > x1) x1 = x;
+                if (y < y0) y0 = y;
+                if (y > y1) y1 = y;
+                n++;
+            }
+    printf("%s=%d,%d,%d,%d,%d\n", tag, x0, y0, x1, y1, n > 0);
+    XDestroyImage(im);
+}
+
+static void probe_drawing(Display *d, Window top)
+{
+    int scr = DefaultScreen(d);
+    unsigned int depth = (unsigned int)DefaultDepth(d, scr);
+    Pixmap pm = XCreatePixmap(d, top, 64, 36, depth);
+    GC gc = XCreateGC(d, pm, 0, NULL);
+    XSetFunction(d, gc, GXcopy);
+    XSetForeground(d, gc, 0UL);
+    XFillRectangle(d, pm, gc, 0, 0, 64, 36);
+    XSync(d, False);
+    fingerprint_image(d, pm, 64, 36, "draw.blank");
+    XSetForeground(d, gc, 0xffffffUL);
+    XDrawPoint(d, pm, gc, 2, 2);
+    XPoint pts[3] = { { 5, 2 }, { 7, 2 }, { 9, 2 } };
+    XDrawPoints(d, pm, gc, pts, 3, CoordModeOrigin);
+    XSync(d, False);
+    fingerprint_image(d, pm, 64, 36, "draw.points");
+    XDrawLine(d, pm, gc, 12, 2, 30, 2);
+    XSync(d, False);
+    fingerprint_image(d, pm, 64, 36, "draw.lineh");
+    XDrawLine(d, pm, gc, 12, 6, 30, 16);
+    XSync(d, False);
+    fingerprint_image(d, pm, 64, 36, "draw.linediag");
+    XDrawRectangle(d, pm, gc, 4, 12, 20, 12);
+    XSync(d, False);
+    fingerprint_image(d, pm, 64, 36, "draw.rect");
+    XRectangle rs[2] = { { 30, 12, 8, 6 }, { 42, 20, 12, 8 } };
+    XFillRectangles(d, pm, gc, rs, 2);
+    XSync(d, False);
+    fingerprint_image(d, pm, 64, 36, "draw.fillrects");
+    XPoint poly[3] = { { 2, 27 }, { 14, 27 }, { 8, 34 } };
+    XFillPolygon(d, pm, gc, poly, 3, Convex, CoordModeOrigin);
+    XSync(d, False);
+    fingerprint_image(d, pm, 64, 36, "draw.fillpoly");
+    int darc = XDrawArc(d, pm, gc, 30, 4, 16, 12, 0, 360 * 64);
+    XSync(d, False);
+    printf("draw.arc.ret=%d\n", darc != 0);
+    bbox_image(d, pm, 64, 36, "draw.arc.bbox");
+    /* Reset before measuring the filled arc pixels independently. */
+    XSetForeground(d, gc, 0UL);
+    XFillRectangle(d, pm, gc, 0, 0, 64, 36);
+    XSetForeground(d, gc, 0xffffffUL);
+    int farc = XFillArc(d, pm, gc, 48, 4, 12, 12, 0, 180 * 64);
+    XSync(d, False);
+    printf("draw.fillarc.ret=%d\n", farc != 0);
+    fingerprint_image(d, pm, 64, 36, "draw.fillarc");
+
+    /* XCopyPlane from a 1-bit bitmap with foreground/background colours. */
+    static const char bits[2] = { 0x05, 0x02 };
+    Pixmap bm = XCreateBitmapFromData(d, top, bits, 8, 2);
+    Pixmap pm2 = XCreatePixmap(d, top, 20, 10, depth);
+    GC gc2 = XCreateGC(d, pm2, 0, NULL);
+    XSetForeground(d, gc2, 0x101010UL);
+    XFillRectangle(d, pm2, gc2, 0, 0, 20, 10);
+    XSetForeground(d, gc2, 0x00ff00UL);
+    XSetBackground(d, gc2, 0x0000ffUL);
+    int cp = XCopyPlane(d, bm, pm2, gc2, 0, 0, 8, 2, 4, 3, 1);
+    XSync(d, False);
+    printf("draw.copyplane.ok=%d\n", cp != 0);
+    fingerprint_image(d, pm2, 20, 10, "draw.copyplane");
+    XFreeGC(d, gc2);
+    XFreePixmap(d, pm2);
+    XFreePixmap(d, bm);
+
+    /* XPutImage from a caller-constructed XImage. */
+    unsigned char *ibuf = (unsigned char *)calloc(16u * 8u, 4u);
+    XImage *xi = XCreateImage(d, DefaultVisual(d, scr), depth, ZPixmap, 0,
+                              (char *)ibuf, 16, 8, 32, 16 * 4);
+    if (xi) {
+        for (int y = 0; y < 8; y++)
+            for (int x = 0; x < 16; x++)
+                XPutPixel(xi, x, y,
+                          ((x + y) % 3) == 0 ? 0x112233UL : 0x445566UL);
+        Pixmap pm3 = XCreatePixmap(d, top, 24, 12, depth);
+        GC gc3 = XCreateGC(d, pm3, 0, NULL);
+        XSetForeground(d, gc3, 0UL);
+        XFillRectangle(d, pm3, gc3, 0, 0, 24, 12);
+        int pr = XPutImage(d, pm3, gc3, xi, 0, 0, 3, 2, 16, 8);
+        XSync(d, False);
+        printf("draw.putimage.ok=%d\n", pr != 0);
+        fingerprint_image(d, pm3, 24, 12, "draw.putimage");
+        XFreeGC(d, gc3);
+        XFreePixmap(d, pm3);
+        XDestroyImage(xi);
+    } else printf("draw.putimage.create=0\n");
+
+    XFreeGC(d, gc);
+    XFreePixmap(d, pm);
 }
 
 static void check_display(Display *d)
@@ -550,7 +694,9 @@ static void check_display(Display *d)
     if (uenc) XFree((char *)uenc);
     char **uback = NULL;
     int nuback = 0;
-    Status ub = uok ? Xutf8TextPropertyToTextList(d, &utp, &uback, &nuback) : -1;
+    Status ub = (uok == Success)
+                    ? Xutf8TextPropertyToTextList(d, &utp, &uback, &nuback)
+                    : -1;
     printf("utf8.back=%d,%d", ub, nuback);
     for (int i = 0; i < nuback; i++) {
         printf(",%s", uback[i] ? uback[i] : "(null)");
@@ -656,6 +802,959 @@ static void check_display(Display *d)
     printf("event.clientmessage=%d,%d,%ld,%ld\n", send_ok, got_cm,
            cm_l0, cm_l1);
 
+    /* ---------------------------------------------------- extended probes */
+
+    /* Window background, border, cursor and clear operations. */
+    int bgs = XSetWindowBackground(d, top, 0x223344UL);
+    int bds = XSetWindowBorder(d, top, 0x556677UL);
+    XSync(d, False);
+    Pixmap bgpm = XCreatePixmap(d, top, 4, 4, DefaultDepth(d, s));
+    int bgps = XSetWindowBackgroundPixmap(d, top, bgpm);
+    int bgpn = XSetWindowBackgroundPixmap(d, top, None);
+    int bdps = XSetWindowBorderPixmap(d, top, bgpm);
+    int bdpn = XSetWindowBorderPixmap(d, top, None);
+    XSync(d, False);
+    printf("win.setters=%d,%d,%d,%d,%d,%d\n", bgs, bds, bgps, bgpn, bdps,
+           bdpn);
+    XFreePixmap(d, bgpm);
+
+    Cursor cur = XCreateFontCursor(d, XC_left_ptr);
+    printf("cursor.font=%d\n", cur != None);
+    int defcok = XDefineCursor(d, top, cur);
+    int undefcok = XUndefineCursor(d, top);
+    XSync(d, False);
+    printf("cursor.define=%d,%d\n", defcok, undefcok);
+    if (cur != None) printf("cursor.free=%d\n", XFreeCursor(d, cur));
+
+    int clrwin = XClearWindow(d, top);
+    int clrarea = XClearArea(d, top, 1, 2, 10, 20, False);
+    XSync(d, False);
+    printf("win.clear=%d,%d\n", clrwin, clrarea);
+    print_win_attrs(d, top, "top.after-style");
+
+    /* Selection ownership and conversion request event. */
+    Atom dsel = XInternAtom(d, "MW_DIFF_SELECTION", False);
+    Atom dtgt = XInternAtom(d, "STRING", False);
+    Atom dprop = XInternAtom(d, "MW_DIFF_SEL_PROP", False);
+    XSetSelectionOwner(d, dsel, top, CurrentTime);
+    printf("sel.owner=%d,%d\n", XGetSelectionOwner(d, dsel) == top,
+           XGetSelectionOwner(d, XInternAtom(d, "MW_DIFF_NO_SEL", False)) == None);
+    int conv = XConvertSelection(d, dsel, dtgt, dprop, top, CurrentTime);
+    XSync(d, False);
+    XEvent sev;
+    memset(&sev, 0, sizeof sev);
+    int got_sr = 0;
+    for (int tries = 0; tries < 100 && !got_sr; tries++) {
+        if (XCheckTypedWindowEvent(d, top, SelectionRequest, &sev)) {
+            got_sr = 1;
+            break;
+        }
+        XSync(d, False);
+    }
+    printf("sel.convert=%d,%d", conv, got_sr);
+    if (got_sr) {
+        printf(",%d,%d,%d,%d", sev.xselectionrequest.selection == dsel,
+               sev.xselectionrequest.target == dtgt,
+               sev.xselectionrequest.property == dprop,
+               sev.xselectionrequest.requestor == top);
+    }
+    putchar('\n');
+    XSetSelectionOwner(d, dsel, None, CurrentTime);
+    printf("sel.unset=%d\n", XGetSelectionOwner(d, dsel) == None);
+
+    /* Synthetic event delivery of several core event types. */
+    Atom ev_atom = XInternAtom(d, "MW_DIFF_EVENT_ATOM", False);
+    XEvent ev;
+    memset(&ev, 0, sizeof ev);
+    ev.xkey.type = KeyPress;
+    ev.xkey.display = d;
+    ev.xkey.window = top;
+    ev.xkey.root = root;
+    ev.xkey.subwindow = c1;
+    ev.xkey.time = 123456;
+    ev.xkey.x = 7; ev.xkey.y = 8;
+    ev.xkey.x_root = 17; ev.xkey.y_root = 18;
+    ev.xkey.state = ShiftMask | ControlMask;
+    ev.xkey.keycode = 42;
+    ev.xkey.same_screen = True;
+    int send_key = XSendEvent(d, top, False, 0, &ev);
+    XSync(d, False);
+    XEvent gev;
+    memset(&gev, 0, sizeof gev);
+    int got_key = XCheckTypedWindowEvent(d, top, KeyPress, &gev);
+    printf("event.key=%d,%d,%d,%d,%d,%d,%d,%u,%u,%lu\n", send_key, got_key,
+           gev.type, gev.xkey.send_event, gev.xkey.display == d,
+           gev.xkey.window == top, gev.xkey.subwindow == c1,
+           gev.xkey.keycode, gev.xkey.state, (unsigned long)gev.xkey.time);
+
+    memset(&ev, 0, sizeof ev);
+    ev.xbutton.type = ButtonPress;
+    ev.xbutton.display = d;
+    ev.xbutton.window = top;
+    ev.xbutton.root = root;
+    ev.xbutton.x = 11; ev.xbutton.y = 12;
+    ev.xbutton.state = Mod1Mask;
+    ev.xbutton.button = 3;
+    ev.xbutton.same_screen = True;
+    int send_btn = XSendEvent(d, top, False, 0, &ev);
+    XSync(d, False);
+    memset(&gev, 0, sizeof gev);
+    int got_btn = XCheckTypedWindowEvent(d, top, ButtonPress, &gev);
+    printf("event.button=%d,%d,%d,%d,%d,%d,%d,%d\n", send_btn, got_btn,
+           gev.type, gev.xbutton.send_event, gev.xbutton.window == top,
+           gev.xbutton.x, gev.xbutton.y, gev.xbutton.button);
+
+    memset(&ev, 0, sizeof ev);
+    ev.xmotion.type = MotionNotify;
+    ev.xmotion.display = d;
+    ev.xmotion.window = top;
+    ev.xmotion.root = root;
+    ev.xmotion.x = 21; ev.xmotion.y = 22;
+    ev.xmotion.state = Button1Mask;
+    ev.xmotion.is_hint = NotifyNormal;
+    ev.xmotion.same_screen = True;
+    int send_mot = XSendEvent(d, top, False, 0, &ev);
+    XSync(d, False);
+    memset(&gev, 0, sizeof gev);
+    int got_mot = XCheckTypedWindowEvent(d, top, MotionNotify, &gev);
+    printf("event.motion=%d,%d,%d,%d,%d,%d,%d\n", send_mot, got_mot,
+           gev.type, gev.xmotion.send_event, gev.xmotion.window == top,
+           gev.xmotion.x, gev.xmotion.y);
+
+    memset(&ev, 0, sizeof ev);
+    ev.xexpose.type = Expose;
+    ev.xexpose.display = d;
+    ev.xexpose.window = top;
+    ev.xexpose.x = 3; ev.xexpose.y = 4;
+    ev.xexpose.width = 20; ev.xexpose.height = 15;
+    ev.xexpose.count = 2;
+    int send_exp = XSendEvent(d, top, False, 0, &ev);
+    XSync(d, False);
+    memset(&gev, 0, sizeof gev);
+    int got_exp = XCheckTypedWindowEvent(d, top, Expose, &gev);
+    printf("event.expose=%d,%d,%d,%d,%d,%d,%d,%d,%d\n", send_exp, got_exp,
+           gev.type, gev.xexpose.send_event, gev.xexpose.x, gev.xexpose.y,
+           gev.xexpose.width, gev.xexpose.height, gev.xexpose.count);
+
+    memset(&ev, 0, sizeof ev);
+    ev.xconfigure.type = ConfigureNotify;
+    ev.xconfigure.display = d;
+    ev.xconfigure.event = top;
+    ev.xconfigure.window = top;
+    ev.xconfigure.x = 13; ev.xconfigure.y = 14;
+    ev.xconfigure.width = 80; ev.xconfigure.height = 70;
+    ev.xconfigure.border_width = 5;
+    ev.xconfigure.above = c1;
+    ev.xconfigure.override_redirect = True;
+    int send_cfg = XSendEvent(d, top, False, 0, &ev);
+    XSync(d, False);
+    memset(&gev, 0, sizeof gev);
+    int got_cfg = XCheckTypedWindowEvent(d, top, ConfigureNotify, &gev);
+    printf("event.configure=%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d\n",
+           send_cfg, got_cfg, gev.type, gev.xconfigure.send_event,
+           gev.xconfigure.window == top, gev.xconfigure.x, gev.xconfigure.y,
+           gev.xconfigure.width, gev.xconfigure.height,
+           gev.xconfigure.border_width, gev.xconfigure.above == c1,
+           gev.xconfigure.override_redirect);
+
+    memset(&ev, 0, sizeof ev);
+    ev.xproperty.type = PropertyNotify;
+    ev.xproperty.display = d;
+    ev.xproperty.window = top;
+    ev.xproperty.atom = ev_atom;
+    ev.xproperty.time = 777;
+    ev.xproperty.state = PropertyNewValue;
+    int send_pn = XSendEvent(d, top, False, 0, &ev);
+    XSync(d, False);
+    memset(&gev, 0, sizeof gev);
+    int got_pn = XCheckTypedWindowEvent(d, top, PropertyNotify, &gev);
+    printf("event.property=%d,%d,%d,%d,%d,%ld,%d\n", send_pn, got_pn,
+           gev.type, gev.xproperty.send_event, gev.xproperty.atom == ev_atom,
+           gev.xproperty.time, gev.xproperty.state);
+
+    /* Event queue ordering, peeking and predicate matching. */
+    Atom qa1 = XInternAtom(d, "MW_DIFF_QUEUE_1", False);
+    Atom qa2 = XInternAtom(d, "MW_DIFF_QUEUE_2", False);
+    XEvent qe1, qe2;
+    memset(&qe1, 0, sizeof qe1);
+    memset(&qe2, 0, sizeof qe2);
+    qe1.xclient.type = ClientMessage;
+    qe1.xclient.window = top;
+    qe1.xclient.message_type = qa1;
+    qe1.xclient.format = 32;
+    qe1.xclient.data.l[0] = 111;
+    qe2.xclient.type = ClientMessage;
+    qe2.xclient.window = top;
+    qe2.xclient.message_type = qa2;
+    qe2.xclient.format = 32;
+    qe2.xclient.data.l[0] = 222;
+    XPutBackEvent(d, &qe1);
+    XPutBackEvent(d, &qe2);
+    XEvent peek;
+    memset(&peek, 0, sizeof peek);
+    printf("queue.queued=%d,%d,%d\n",
+           XEventsQueued(d, QueuedAlready) >= 2,
+           XEventsQueued(d, QueuedAfterFlush) >= 2,
+           XEventsQueued(d, QueuedAfterReading) >= 2);
+    int peek_ret = XPeekEvent(d, &peek) != 0;
+    printf("queue.peek=%d,%d,%d,%d\n", peek_ret, peek.type,
+           peek.xclient.message_type == qa2, peek.xclient.data.l[0] == 222);
+    memset(&gev, 0, sizeof gev);
+    int got_peekif = XPeekIfEvent(d, &gev, match_client_msg, (XPointer)&qa1);
+    printf("queue.peekif=%d,%d,%d\n", got_peekif, gev.type,
+           gev.xclient.message_type == qa1);
+    memset(&gev, 0, sizeof gev);
+    int got_checkif = XCheckIfEvent(d, &gev, match_client_msg, (XPointer)&qa1);
+    printf("queue.checkif=%d,%d,%d,%ld\n", got_checkif, gev.type,
+           gev.xclient.message_type == qa1, gev.xclient.data.l[0]);
+    memset(&gev, 0, sizeof gev);
+    int got_checkif2 = XCheckIfEvent(d, &gev, match_client_msg, (XPointer)&qa2);
+    printf("queue.checkif2=%d,%d,%d,%ld\n", got_checkif2, gev.type,
+           gev.xclient.message_type == qa2, gev.xclient.data.l[0]);
+    memset(&gev, 0, sizeof gev);
+    int got_check3 = XCheckIfEvent(d, &gev, match_client_msg, (XPointer)&qa1);
+    printf("queue.empty=%d,%d\n", got_check3, XPending(d));
+
+    /* Color queries, visual info and image round-trips. */
+    XColor q3[3];
+    memset(q3, 0, sizeof q3);
+    q3[0].pixel = alloc1.pixel;
+    q3[1].pixel = alloc2.pixel;
+    q3[2].pixel = alloc1.pixel;
+    XQueryColors(d, DefaultColormap(d, s), q3, 3);
+    printf("colour.batch=%u,%u,%u,%u,%u,%u,%d\n",
+           q3[0].red, q3[0].green, q3[0].blue,
+           q3[1].red, q3[1].green, q3[1].blue, q3[2].red == q3[0].red);
+
+    Visual *vis = DefaultVisual(d, s);
+    int vdummy = 0;
+    XVisualInfo vtmpl;
+    memset(&vtmpl, 0, sizeof vtmpl);
+    vtmpl.visualid = XVisualIDFromVisual(vis);
+    XVisualInfo *vinfos = XGetVisualInfo(d, VisualIDMask, &vtmpl, &vdummy);
+    printf("visual.info=%d,%d", vinfos != NULL, vdummy);
+    if (vinfos && vdummy > 0) {
+        printf(",%d,%d,%d,%lu,%lu,%lu", vinfos[0].visualid == vtmpl.visualid,
+               vinfos[0].class, vinfos[0].depth,
+               vinfos[0].red_mask, vinfos[0].green_mask, vinfos[0].blue_mask);
+    }
+    putchar('\n');
+    if (vinfos) XFree(vinfos);
+    XVisualInfo vmatch;
+    memset(&vmatch, 0, sizeof vmatch);
+    int vmok = XMatchVisualInfo(d, s, DefaultDepth(d, s), TrueColor, &vmatch);
+    printf("visual.match=%d,%d,%d,%lu,%lu,%lu\n", vmok != 0, vmatch.class,
+           vmatch.depth, vmatch.red_mask, vmatch.green_mask, vmatch.blue_mask);
+
+    unsigned int pmdepth = (unsigned int)DefaultDepth(d, s);
+    Pixmap im_pm = XCreatePixmap(d, top, 40, 30, pmdepth);
+    GC im_gc = XCreateGC(d, im_pm, 0, NULL);
+    XSetForeground(d, im_gc, 0x102030UL);
+    XSetFunction(d, im_gc, GXcopy);
+    XFillRectangle(d, im_pm, im_gc, 0, 0, 40, 30);
+    XSetForeground(d, im_gc, 0x405060UL);
+    XFillRectangle(d, im_pm, im_gc, 10, 5, 20, 15);
+    XSync(d, False);
+    XImage *im1 = XGetImage(d, im_pm, 0, 0, 40, 30, AllPlanes, ZPixmap);
+    printf("image.get=%d\n", im1 != NULL);
+    if (im1) {
+        printf("image.pixels=%d,%d,%d,%d\n",
+               (XGetPixel(im1, 0, 0) & 0xffffffUL) == 0x102030UL,
+               (XGetPixel(im1, 10, 5) & 0xffffffUL) == 0x405060UL,
+               (XGetPixel(im1, 29, 19) & 0xffffffUL) == 0x405060UL,
+               (XGetPixel(im1, 30, 20) & 0xffffffUL) == 0x102030UL);
+        unsigned char *ibuf = (unsigned char *)calloc(40u * 30u, 4u);
+        XImage *cp = XCreateImage(d, vis, pmdepth, ZPixmap, 0, (char *)ibuf,
+                                  40, 30, 32, 40 * 4);
+        printf("image.create=%d\n", cp != NULL);
+        if (cp) {
+            for (int y = 0; y < 30; y++)
+                for (int x = 0; x < 40; x++)
+                    XPutPixel(cp, x, y, XGetPixel(im1, x, y));
+            printf("image.putget=%d,%d\n",
+                   (XGetPixel(cp, 10, 5) & 0xffffffUL) == 0x405060UL,
+                   (XGetPixel(cp, 0, 0) & 0xffffffUL) == 0x102030UL);
+            int addok = XAddPixel(cp, 1);
+            printf("image.add=%d,%d\n", addok,
+                   (XGetPixel(cp, 0, 0) & 0xffffffUL) == 0x102031UL);
+            XImage *sub = XSubImage(cp, 10, 5, 5, 4);
+            printf("image.sub=%d", sub != NULL);
+            if (sub) {
+                printf(",%d,%d", (XGetPixel(sub, 0, 0) & 0xffffffUL) == 0x405061UL,
+                       (XGetPixel(sub, 4, 3) & 0xffffffUL) == 0x405061UL);
+                XDestroyImage(sub);
+            }
+            putchar('\n');
+            XDestroyImage(cp);
+        }
+        XDestroyImage(im1);
+    }
+    Pixmap im_pm2 = XCreatePixmap(d, top, 40, 30, pmdepth);
+    GC im_gc2 = XCreateGC(d, im_pm2, 0, NULL);
+    XSetFunction(d, im_gc2, GXcopy);
+    XSetForeground(d, im_gc2, 0x203040UL);
+    XFillRectangle(d, im_pm2, im_gc2, 0, 0, 40, 30);
+    XCopyArea(d, im_pm, im_pm2, im_gc2, 10, 5, 20, 15, 2, 3);
+    XSync(d, False);
+    XImage *im2 = XGetImage(d, im_pm2, 0, 0, 40, 30, AllPlanes, ZPixmap);
+    if (im2) {
+        printf("image.copyarea=%d,%d,%d\n",
+               (XGetPixel(im2, 2, 3) & 0xffffffUL) == 0x405060UL,
+               (XGetPixel(im2, 21, 17) & 0xffffffUL) == 0x405060UL,
+               (XGetPixel(im2, 22, 18) & 0xffffffUL) == 0x203040UL);
+        XDestroyImage(im2);
+    } else printf("image.copyarea=none\n");
+    XFreeGC(d, im_gc2);
+    XFreePixmap(d, im_pm2);
+    XFreeGC(d, im_gc);
+    XFreePixmap(d, im_pm);
+
+    /* More ICCCM property setters/getters. */
+    char *stdargv[] = { (char *)"stdprog", (char *)"-q", (char *)"v" };
+    XSizeHints stdsh;
+    memset(&stdsh, 0, sizeof stdsh);
+    stdsh.flags = PPosition | PSize | PMinSize | PMaxSize;
+    stdsh.x = 3; stdsh.y = 4; stdsh.width = 210; stdsh.height = 110;
+    stdsh.min_width = 100; stdsh.min_height = 80;
+    stdsh.max_width = 500; stdsh.max_height = 400;
+    int stdok = XSetStandardProperties(d, top, "StdName", "StdIcon", None,
+                                      stdargv, 3, &stdsh);
+    XSync(d, False);
+    printf("wm.std=%d\n", stdok);
+    XTextProperty std_tp;
+    memset(&std_tp, 0, sizeof std_tp);
+    int stdn = XGetWMName(d, top, &std_tp);
+    printf("wm.std.name=%d,%lu,", stdn, (unsigned long)std_tp.nitems);
+    if (stdn && std_tp.value)
+        printf("%.*s", (int)std_tp.nitems, (char *)std_tp.value);
+    putchar('\n');
+    if (std_tp.value) XFree(std_tp.value);
+    char *stdicon = NULL;
+    int stdi = XGetIconName(d, top, &stdicon);
+    out_str("wm.std.icon", stdi ? stdicon : "(none)");
+    if (stdicon) XFree(stdicon);
+    char **stdback = NULL; int stdnargv = 0;
+    int stdc = XGetCommand(d, top, &stdback, &stdnargv);
+    printf("wm.std.command=%d,%d", stdc, stdnargv);
+    for (int i = 0; i < stdnargv; i++)
+        printf(",%s", stdback[i] ? stdback[i] : "(null)");
+    putchar('\n');
+    if (stdback) XFreeStringList(stdback);
+    XSizeHints stdgsh; memset(&stdgsh, 0, sizeof stdgsh);
+    long stdsupplied = 0;
+    int stdshok = XGetWMNormalHints(d, top, &stdgsh, &stdsupplied);
+    printf("wm.std.hints=%d,%ld,%d,%d,%d,%d,%d,%d,%d,%d\n", stdshok,
+           stdsupplied, (stdgsh.flags & PPosition) != 0,
+           (stdgsh.flags & PSize) != 0, (stdgsh.flags & PMinSize) != 0,
+           (stdgsh.flags & PMaxSize) != 0, stdgsh.x, stdgsh.y,
+           stdgsh.width, stdgsh.height);
+
+    Atom custom_sh = XInternAtom(d, "MW_DIFF_SIZE_HINTS", False);
+    XSizeHints csh;
+    memset(&csh, 0, sizeof csh);
+    csh.flags = PPosition | PSize | PMinSize | PMaxSize | PResizeInc |
+                PAspect | PBaseSize | PWinGravity;
+    csh.x = 7; csh.y = 8; csh.width = 120; csh.height = 90;
+    csh.min_width = 60; csh.min_height = 50;
+    csh.max_width = 900; csh.max_height = 800;
+    csh.width_inc = 3; csh.height_inc = 4;
+    csh.min_aspect.x = 1; csh.min_aspect.y = 2;
+    csh.max_aspect.x = 3; csh.max_aspect.y = 4;
+    csh.base_width = 20; csh.base_height = 30;
+    csh.win_gravity = SouthEastGravity;
+    XSetWMSizeHints(d, top, &csh, custom_sh);
+    XSync(d, False);
+    XSizeHints cshg; memset(&cshg, 0, sizeof cshg);
+    long cshsupplied = 0;
+    int cshok = XGetWMSizeHints(d, top, &cshg, &cshsupplied, custom_sh);
+    printf("wm.sizehints=%d,%ld,%ld,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d\n",
+           cshok, cshsupplied, cshg.flags, cshg.x, cshg.y, cshg.width,
+           cshg.height, cshg.min_width, cshg.min_height, cshg.max_width,
+           cshg.max_height, cshg.width_inc, cshg.height_inc,
+           cshg.min_aspect.x, cshg.min_aspect.y, cshg.max_aspect.x,
+           cshg.max_aspect.y, cshg.base_width);
+
+    Window cwin[2] = { top, c1 };
+    Status cwset = XSetWMColormapWindows(d, top, cwin, 2);
+    XSync(d, False);
+    Window *cwget = NULL; int ncwget = 0;
+    int cwaddr = XGetWMColormapWindows(d, top, &cwget, &ncwget);
+    printf("wm.colormapwindows=%d,%d,%d,%d,%d\n", cwset != 0, cwaddr, ncwget,
+           cwget && ncwget > 0 && cwget[0] == top,
+           cwget && ncwget > 1 && cwget[1] == c1);
+    if (cwget) XFree(cwget);
+
+    XIconSize isizes[2];
+    memset(isizes, 0, sizeof isizes);
+    isizes[0].min_width = 16; isizes[0].min_height = 16;
+    isizes[0].max_width = 48; isizes[0].max_height = 48;
+    isizes[0].width_inc = 8; isizes[0].height_inc = 8;
+    isizes[1].min_width = 24; isizes[1].min_height = 24;
+    isizes[1].max_width = 64; isizes[1].max_height = 64;
+    isizes[1].width_inc = 4; isizes[1].height_inc = 4;
+    int isset = XSetIconSizes(d, top, isizes, 2);
+    XSync(d, False);
+    XIconSize *iget = NULL; int nisizes = 0;
+    int isget = XGetIconSizes(d, top, &iget, &nisizes);
+    printf("wm.iconsizes=%d,%d,%d", isset, isget, nisizes);
+    if (iget && nisizes >= 2) {
+        printf(",%d,%d,%d,%d,%d,%d,%d,%d,%d",
+               iget[0].min_width, iget[0].min_height, iget[0].max_width,
+               iget[0].max_height, iget[0].width_inc, iget[0].height_inc,
+               iget[1].min_width, iget[1].max_height, iget[1].width_inc);
+    }
+    putchar('\n');
+    if (iget) XFree(iget);
+
+    Atom txtprop = XInternAtom(d, "MW_DIFF_TEXT_PROP", False);
+    XTextProperty stp;
+    unsigned char stxt[] = "text-prop-value";
+    stp.value = stxt;
+    stp.encoding = XA_STRING;
+    stp.format = 8;
+    stp.nitems = sizeof stxt - 1;
+    XSetTextProperty(d, top, &stp, txtprop);
+    XSync(d, False);
+    XTextProperty gtp;
+    memset(&gtp, 0, sizeof gtp);
+    int gtpok = XGetTextProperty(d, top, &gtp, txtprop);
+    printf("prop.text=%d,%d,", gtpok, gtp.format);
+    if (gtpok && gtp.value)
+        printf("%.*s", (int)gtp.nitems, (char *)gtp.value);
+    printf(",%lu\n", (unsigned long)gtp.nitems);
+    if (gtp.value) XFree(gtp.value);
+
+    /* Xmb/Xutf8 convenience WM property setters. */
+    char *mbargv[] = { (char *)"mbprog", (char *)"arg" };
+    XSizeHints mbsh;
+    memset(&mbsh, 0, sizeof mbsh);
+    mbsh.flags = PSize;
+    mbsh.width = 111; mbsh.height = 222;
+    XmbSetWMProperties(d, top, "MbName", "MbIcon", mbargv, 2, &mbsh,
+                       NULL, NULL);
+    XSync(d, False);
+    XTextProperty mbtp;
+    memset(&mbtp, 0, sizeof mbtp);
+    int mbn = XGetWMName(d, top, &mbtp);
+    printf("wm.mb=%d,%d,%lu,", mbn, mbtp.format,
+           (unsigned long)mbtp.nitems);
+    if (mbn && mbtp.value)
+        printf("%.*s", (int)mbtp.nitems, (char *)mbtp.value);
+    putchar('\n');
+    if (mbtp.value) XFree(mbtp.value);
+    Xutf8SetWMProperties(d, top, "Utf8Name", "Utf8Icon", mbargv, 2, &mbsh,
+                         NULL, NULL);
+    XSync(d, False);
+    memset(&mbtp, 0, sizeof mbtp);
+    int u8n = XGetWMName(d, top, &mbtp);
+    const char *u8enc = mbtp.encoding != None ? XGetAtomName(d, mbtp.encoding) : NULL;
+    printf("wm.utf8=%d,%d,%lu,%s,", u8n, mbtp.format,
+           (unsigned long)mbtp.nitems, u8enc ? u8enc : "(null)");
+    if (u8n && mbtp.value)
+        printf("%.*s", (int)mbtp.nitems, (char *)mbtp.value);
+    putchar('\n');
+    if (u8enc) XFree((char *)u8enc);
+    if (mbtp.value) XFree(mbtp.value);
+
+
+    /* UTF/Xmb/Xwc text-property conversions. */
+    char *mblist[2] = { (char *)"mb-one", (char *)"mb-two" };
+    XTextProperty mbtp2;
+    memset(&mbtp2, 0, sizeof mbtp2);
+    int mbtres = XmbTextListToTextProperty(d, mblist, 2, XStdICCTextStyle,
+                                           &mbtp2);
+    printf("mb.tp=%d,%d,%lu,", mbtres, mbtp2.format,
+           (unsigned long)mbtp2.nitems);
+    {
+        const char *enc = mbtp2.encoding != None
+            ? XGetAtomName(d, mbtp2.encoding) : NULL;
+        printf("%s,", enc ? enc : "(null)");
+        if (enc) XFree((char *)enc);
+        if (mbtp2.value) {
+            for (unsigned long i = 0; i < mbtp2.nitems; i++) {
+                unsigned char c = mbtp2.value[i];
+                if (c >= 32 && c < 127 && c != '\\') putchar(c);
+                else printf("\\x%02x", c);
+            }
+        }
+    }
+    putchar('\n');
+    if (mbtres == Success) {
+        char **mback = NULL; int nmback = 0;
+        int mbback = XmbTextPropertyToTextList(d, &mbtp2, &mback, &nmback);
+        printf("mb.back=%d,%d", mbback, nmback);
+        for (int i = 0; i < nmback; i++)
+            printf(",%s", mback && mback[i] ? mback[i] : "(null)");
+        putchar('\n');
+        if (mback) XFreeStringList(mback);
+    }
+    if (mbtp2.value) XFree(mbtp2.value);
+
+    wchar_t wba[8] = L"wc-one";
+    wchar_t wbb[8] = L"wc-two";
+    wchar_t *wlist[2] = { wba, wbb };
+    XTextProperty wctp;
+    memset(&wctp, 0, sizeof wctp);
+    int wctres = XwcTextListToTextProperty(d, wlist, 2, XStdICCTextStyle,
+                                           &wctp);
+    printf("wc.tp=%d,%d,%lu,", wctres, wctp.format,
+           (unsigned long)wctp.nitems);
+    {
+        const char *enc = wctp.encoding != None
+            ? XGetAtomName(d, wctp.encoding) : NULL;
+        printf("%s,", enc ? enc : "(null)");
+        if (enc) XFree((char *)enc);
+        if (wctp.value) {
+            for (unsigned long i = 0; i < wctp.nitems; i++) {
+                unsigned char c = wctp.value[i];
+                if (c >= 32 && c < 127 && c != '\\') putchar(c);
+                else printf("\\x%02x", c);
+            }
+        }
+    }
+    putchar('\n');
+    if (wctres == Success) {
+        wchar_t **wback = NULL; int nwback = 0;
+        int wcback = XwcTextPropertyToTextList(d, &wctp, &wback, &nwback);
+        printf("wc.back=%d,%d", wcback, nwback);
+        for (int i = 0; i < nwback; i++) {
+            printf(",%ls", wback && wback[i] ? wback[i] : L"(null)");
+        }
+        putchar('\n');
+        if (wback) XwcFreeStringList(wback);
+    }
+    if (wctp.value) XFree(wctp.value);
+
+    /* XTextPropertyToStringList rejects non-STRING without touching outputs. */
+    {
+        XTextProperty ntp;
+        unsigned char nv[4] = { 'a', 'b', 'c', 'd' };
+        ntp.value = nv;
+        ntp.encoding = (Atom)(XA_STRING + 1);
+        ntp.format = 8;
+        ntp.nitems = 4;
+        char **nout = (char **)0x1;
+        int ncount = 77;
+        int nr = XTextPropertyToStringList(&ntp, &nout, &ncount);
+        printf("textprop.nonstring=%d,%d,%d\n", nr,
+               nout == (char **)0x1, ncount);
+    }
+
+    /* Selection request when the selection has no owner. */
+    {
+        Atom nosel = XInternAtom(d, "MW_DIFF_NO_OWNER_SEL", False);
+        XSetSelectionOwner(d, nosel, None, CurrentTime);
+        XSync(d, False);
+        int nconv = XConvertSelection(d, nosel, dtgt, dprop, top, CurrentTime);
+        XSync(d, False);
+        XEvent nsev;
+        memset(&nsev, 0, sizeof nsev);
+        int got_ns = 0;
+        for (int tries = 0; tries < 100 && !got_ns; tries++) {
+            if (XCheckTypedWindowEvent(d, top, SelectionNotify, &nsev)) {
+                got_ns = 1;
+                break;
+            }
+            XSync(d, False);
+        }
+        printf("sel.noowner=%d,%d", nconv, got_ns);
+        if (got_ns) {
+            printf(",%d,%d,%d,%d", nsev.xselection.selection == nosel,
+                   nsev.xselection.target == dtgt,
+                   nsev.xselection.property == None,
+                   nsev.xselection.requestor == top);
+        }
+        putchar('\n');
+    }
+
+    /* Xrm database installed on the Display. */
+    {
+        XrmDatabase sdb = XrmGetStringDatabase(
+            "app.width: 123\napp*height: 45\napp.deep.key: yes\n");
+        XrmDatabase olddb = XrmGetDatabase(d);
+        XrmSetDatabase(d, sdb);
+        XrmDatabase curdb = XrmGetDatabase(d);
+        char *rtype = NULL;
+        XrmValue rv;
+        rv.addr = NULL; rv.size = 0;
+        Bool rok = curdb ? XrmGetResource(curdb, "app.width", "App.Width",
+                                          &rtype, &rv) : False;
+        printf("xrm.display=%d,%d,", curdb == sdb, rok != 0);
+        if (rok && rv.addr && rv.size) {
+            size_t n = rv.size;
+            const char *vp = rv.addr;
+            if (n && vp[n - 1] == 0) n--;
+            for (size_t i = 0; i < n; i++) {
+                unsigned char c = (unsigned char)vp[i];
+                if (c >= 32 && c < 127 && c != '\\') putchar(c);
+                else printf("\\x%02x", c);
+            }
+        }
+        printf(",%s\n", rtype ? rtype : "(null)");
+        rv.addr = NULL; rv.size = 0; rtype = NULL;
+        Bool rok2 = curdb ? XrmGetResource(curdb, "app.other.height",
+                                           "App.Other.Height", &rtype, &rv)
+                          : False;
+        printf("xrm.display.wild=%d,%d,%u\n", rok2 != 0,
+               rv.addr != NULL, (unsigned)rv.size);
+        XrmSetDatabase(d, olddb);
+        XrmDestroyDatabase(sdb);
+    }
+
+    /* More XErrorDB category/key lookups. */
+    {
+        static const char *keys[] = {
+            "0", "1", "2", "3", "4", "8", "9", "10", "11", "16", "17",
+            "18", "20", "31", "100", "-1", "03", "3x", ""
+        };
+        char db[128];
+        for (size_t i = 0; i < sizeof keys / sizeof keys[0]; i++) {
+            memset(db, 0, sizeof db);
+            XGetErrorDatabaseText(d, "XProtoError", keys[i], "DEFAULT",
+                                  db, sizeof db);
+            char nm[64];
+            snprintf(nm, sizeof nm, "errdb.proto.%zu", i);
+            out_str(nm, db);
+        }
+        static const char *rkeys[] = {
+            "0", "1", "2", "16", "50", "100", "109", "150", "200", "-1", "x"
+        };
+        for (size_t i = 0; i < sizeof rkeys / sizeof rkeys[0]; i++) {
+            memset(db, 0, sizeof db);
+            XGetErrorDatabaseText(d, "XRequest", rkeys[i], "DEFAULT",
+                                  db, sizeof db);
+            char nm[64];
+            snprintf(nm, sizeof nm, "errdb.req.%zu", i);
+            out_str(nm, db);
+        }
+        static const char *mkeys[] = {
+            "XError", "MajorCode", "MinorCode", "ResourceID", "Value",
+            "AtomID", "ErrorSerial", "CurrentSerial", "NoSuch"
+        };
+        for (size_t i = 0; i < sizeof mkeys / sizeof mkeys[0]; i++) {
+            memset(db, 0, sizeof db);
+            XGetErrorDatabaseText(d, "XlibMessage", mkeys[i], "DEFAULT",
+                                  db, sizeof db);
+            char nm[64];
+            snprintf(nm, sizeof nm, "errdb.msg.%zu", i);
+            out_str(nm, db);
+        }
+        memset(db, 0, sizeof db);
+        XGetErrorDatabaseText(d, "NoSuchCategory", "key", "DEF",
+                              db, sizeof db);
+        out_str("errdb.badcat", db);
+    }
+
+    /* Size-hint property length/format semantics. */
+    {
+        Window hw = XCreateSimpleWindow(d, root, 0, 0, 20, 20, 0, 0, 0);
+        XSizeHints sh15;
+        memset(&sh15, 0, sizeof sh15);
+        sh15.flags = PPosition | PSize | PMinSize | PMaxSize |
+                     PBaseSize | PWinGravity | 0x400;
+        sh15.x = 1; sh15.y = 2; sh15.width = 3; sh15.height = 4;
+        sh15.min_width = 5; sh15.min_height = 6;
+        sh15.max_width = 7; sh15.max_height = 8;
+        sh15.width_inc = 9; sh15.height_inc = 10;
+        sh15.min_aspect.x = 11; sh15.min_aspect.y = 12;
+        sh15.max_aspect.x = 13; sh15.max_aspect.y = 14;
+        sh15.base_width = 15; sh15.base_height = 16;
+        sh15.win_gravity = 17;
+        XSetNormalHints(d, hw, &sh15);
+        XSync(d, False);
+        Atom hat; int haf; unsigned long hni = 0, hba = 0;
+        unsigned char *hp = NULL;
+        XGetWindowProperty(d, hw, XInternAtom(d, "WM_NORMAL_HINTS", False),
+                           0, 64, False, AnyPropertyType, &hat, &haf, &hni,
+                           &hba, &hp);
+        printf("wm.setnormal=%lu,%d\n", hni, haf);
+        if (hp) XFree(hp);
+        XSizeHints hg;
+        memset(&hg, 0x5a, sizeof hg);
+        long hsupplied = -1;
+        int hok = XGetWMNormalHints(d, hw, &hg, &hsupplied);
+        printf("wm.getnormal=%d,%ld,%ld,%d,%d,%d,%d\n", hok, hsupplied,
+               hg.flags, hg.x, hg.y, hg.width, hg.height);
+        printf("wm.getnormal.extra=%d,%d,%d\n",
+               hg.base_width == 0x5a5a5a5a, hg.base_height == 0x5a5a5a5a,
+               hg.win_gravity == 0x5a5a5a5a);
+
+        Atom shortp = XInternAtom(d, "MW_DIFF_SHORT_HINTS", False);
+        long five[5] = { 0x3ff, 1, 2, 3, 4 };
+        XChangeProperty(d, hw, shortp, XA_WM_SIZE_HINTS, 32, PropModeReplace,
+                        (const unsigned char *)five, 5);
+        XSync(d, False);
+        XSizeHints hs;
+        memset(&hs, 0x5a, sizeof hs);
+        long ssupplied = 777;
+        int sok = XGetWMSizeHints(d, hw, &hs, &ssupplied, shortp);
+        printf("wm.short=%d,%ld,%d,%d\n", sok, ssupplied,
+               hs.flags == 0x5a5a5a5a5a5a5a5aUL, hs.x == 0x5a5a5a5a);
+
+        long fifteen[18];
+        for (int i = 0; i < 18; i++) fifteen[i] = i == 0 ? 0x7ff : i + 10;
+        XChangeProperty(d, hw, shortp, XA_WM_SIZE_HINTS, 32, PropModeReplace,
+                        (const unsigned char *)fifteen, 15);
+        XSync(d, False);
+        memset(&hs, 0x5a, sizeof hs);
+        ssupplied = 777;
+        sok = XGetWMSizeHints(d, hw, &hs, &ssupplied, shortp);
+        printf("wm.hints15=%d,%ld,%ld,%d,%d,%d,%d\n", sok, ssupplied,
+               hs.flags, hs.x, hs.y, hs.max_aspect.y,
+               hs.base_width == 0x5a5a5a5a);
+        XChangeProperty(d, hw, shortp, XA_WM_SIZE_HINTS, 32, PropModeReplace,
+                        (const unsigned char *)fifteen, 18);
+        XSync(d, False);
+        memset(&hs, 0x5a, sizeof hs);
+        ssupplied = 777;
+        sok = XGetWMSizeHints(d, hw, &hs, &ssupplied, shortp);
+        printf("wm.hints18=%d,%ld,%ld,%d,%d,%d,%d\n", sok, ssupplied,
+               hs.flags, hs.x, hs.base_width, hs.base_height,
+               hs.win_gravity);
+        XDestroyWindow(d, hw);
+    }
+
+    /* Property read edge cases on a fresh window. */
+    {
+        XSetErrorHandler(error_handler);
+        XSetWindowAttributes pwa;
+        memset(&pwa, 0, sizeof pwa);
+        pwa.override_redirect = True;
+        Window pw = XCreateWindow(d, root, 0, 0, 20, 20, 0,
+                                  CopyFromParent, InputOutput, CopyFromParent,
+                                  CWOverrideRedirect, &pwa);
+        XSync(d, False);
+        int npl = -1;
+        Atom *plist = XListProperties(d, pw, &npl);
+        printf("prop.empty.list=%d,%d", plist != NULL, npl);
+        if (plist) {
+            for (int i = 0; i < npl; i++) {
+                char *pn = XGetAtomName(d, plist[i]);
+                printf(",%s", pn ? pn : "(null)");
+                if (pn) XFree(pn);
+            }
+            XFree(plist);
+        }
+        putchar('\n');
+        Atom ap = XInternAtom(d, "MW_DIFF_EMPTY_PROP", False);
+        XChangeProperty(d, pw, ap, XA_STRING, 8, PropModeReplace,
+                        (const unsigned char *)"", 0);
+        XSync(d, False);
+        Atom pat = None; int paf = -1; unsigned long pni = 0, pba = 0;
+        unsigned char *pp = NULL;
+        int pgr = XGetWindowProperty(d, pw, ap, 0, 0, False, AnyPropertyType,
+                                     &pat, &paf, &pni, &pba, &pp);
+        printf("prop.zero=%d,%d,%d,%lu,%lu,%d\n", pgr, pat == XA_STRING,
+               paf, pni, pba, pp != NULL);
+        if (pp) XFree(pp);
+        pat = (Atom)0x1234; paf = 77; pni = 88; pba = 99; pp = NULL;
+        last_error = 0;
+        pgr = XGetWindowProperty(d, pw, ap, 2, 10, False, AnyPropertyType,
+                                 &pat, &paf, &pni, &pba, &pp);
+        XSync(d, False);
+        printf("prop.offset=%d,%d,%lu,%d,%lu,%lu,%d\n", pgr, last_error,
+               pat, paf, pni, pba, pp != NULL);
+        if (pp) XFree(pp);
+        XChangeProperty(d, pw, ap, XA_STRING, 8, PropModeAppend,
+                        (const unsigned char *)"app", 3);
+        XSync(d, False);
+        pat = None; paf = -1; pni = 99; pba = 99; pp = NULL;
+        pgr = XGetWindowProperty(d, pw, ap, 0, 10, False, AnyPropertyType,
+                                 &pat, &paf, &pni, &pba, &pp);
+        printf("prop.append-missing=%d,%d,%d,%lu,%lu,%d,", pgr,
+               pat == XA_STRING, paf, pni, pba, pp != NULL);
+        if (pp) {
+            for (unsigned long i = 0; i < pni; i++) putchar(pp[i]);
+            XFree(pp);
+        }
+        putchar('\n');
+        /* Wrong requested type returns actual type, format and size. */
+        long card2[2] = { 0x11, 0x22 };
+        XChangeProperty(d, pw, ap, XA_CARDINAL, 32, PropModeReplace,
+                        (const unsigned char *)card2, 2);
+        XSync(d, False);
+        pat = None; paf = -1; pni = 99; pba = 99; pp = NULL;
+        pgr = XGetWindowProperty(d, pw, ap, 0, 10, False, XA_STRING,
+                                 &pat, &paf, &pni, &pba, &pp);
+        printf("prop.wrongtype=%d,%d,%d,%lu,%lu,%d\n", pgr,
+               pat == XA_CARDINAL, paf, pni, pba, pp != NULL);
+        if (pp) XFree(pp);
+        /* Missing property. */
+        pat = None; paf = -1; pni = 99; pba = 99; pp = NULL;
+        Atom missingp = XInternAtom(d, "MW_DIFF_NOT_SET_PROP", False);
+        pgr = XGetWindowProperty(d, pw, missingp, 0, 10, False,
+                                 AnyPropertyType, &pat, &paf, &pni, &pba,
+                                 &pp);
+        printf("prop.missing=%d,%d,%d,%lu,%lu,%d\n", pgr, pat == None,
+               paf, pni, pba, pp != NULL);
+        if (pp) XFree(pp);
+
+        /* Error return/event conventions for property requests. */
+        Atom ep = XInternAtom(d, "MW_DIFF_ERR_PROP", False);
+        long ev1 = 7;
+        XChangeProperty(d, pw, ep, XA_CARDINAL, 32, PropModeReplace,
+                        (const unsigned char *)&ev1, 1);
+        XSync(d, False);
+        last_error = 0;
+        int cwr = XChangeProperty(d, pw, ep, XA_CARDINAL, 24, PropModeReplace,
+                                  (const unsigned char *)&ev1, 1);
+        XSync(d, False);
+        printf("prop.err.change-fmt24=%d,%d\n", cwr, last_error);
+        last_error = 0;
+        cwr = XChangeProperty(d, pw, ep, XA_CARDINAL, 0, PropModeReplace,
+                              (const unsigned char *)&ev1, 1);
+        XSync(d, False);
+        printf("prop.err.change-fmt0=%d,%d\n", cwr, last_error);
+        last_error = 0;
+        int delr = XDeleteProperty(d, (Window)0x0badc0de, ep);
+        XSync(d, False);
+        printf("prop.err.delete-badwin=%d,%d\n", delr, last_error);
+        pat = (Atom)0x1234; paf = 77; pni = 88; pba = 99; pp = NULL;
+        last_error = 0;
+        pgr = XGetWindowProperty(d, (Window)0x0badc0de, ep, 0, 1, False,
+                                 AnyPropertyType, &pat, &paf, &pni, &pba,
+                                 &pp);
+        XSync(d, False);
+        printf("prop.err.get-badwin=%d,%d,%lu,%d,%lu,%lu,%d\n", pgr,
+               last_error, (unsigned long)pat, paf, pni, pba, pp != NULL);
+        pat = (Atom)0x1234; paf = 77; pni = 88; pba = 99; pp = NULL;
+        last_error = 0;
+        pgr = XGetWindowProperty(d, pw, None, 0, 1, False, AnyPropertyType,
+                                 &pat, &paf, &pni, &pba, &pp);
+        XSync(d, False);
+        printf("prop.err.get-none=%d,%d,%lu,%d,%lu,%lu,%d\n", pgr,
+               last_error, (unsigned long)pat, paf, pni, pba, pp != NULL);
+        pat = (Atom)0x1234; paf = 77; pni = 88; pba = 99; pp = NULL;
+        last_error = 0;
+        pgr = XGetWindowProperty(d, pw, (Atom)0x123456, 0, 1, False,
+                                 AnyPropertyType, &pat, &paf, &pni, &pba,
+                                 &pp);
+        XSync(d, False);
+        printf("prop.err.get-unin=%d,%d,%lu,%d,%lu,%lu,%d\n", pgr,
+               last_error, (unsigned long)pat, paf, pni, pba, pp != NULL);
+        pat = (Atom)0x1234; paf = 77; pni = 88; pba = 99; pp = NULL;
+        last_error = 0;
+        pgr = XGetWindowProperty(d, pw, ep, 2, 1, False, AnyPropertyType,
+                                 &pat, &paf, &pni, &pba, &pp);
+        XSync(d, False);
+        printf("prop.err.get-offset=%d,%d,%lu,%d,%lu,%lu,%d\n", pgr,
+               last_error, (unsigned long)pat, paf, pni, pba, pp != NULL);
+        XDestroyWindow(d, pw);
+        XSetErrorHandler(NULL);
+    }
+
+    /* Focus and pointer queries after controlled changes. */
+    {
+        int sf = XSetInputFocus(d, top, RevertToPointerRoot, CurrentTime);
+        XSync(d, False);
+        Window focus = None; int revert = -1;
+        int gf = XGetInputFocus(d, &focus, &revert);
+        printf("focus.set=%d,%d,%d,%d\n", sf, gf, focus == top, revert);
+        sf = XSetInputFocus(d, top, RevertToParent, CurrentTime);
+        XSync(d, False);
+        gf = XGetInputFocus(d, &focus, &revert);
+        printf("focus.parent=%d,%d,%d,%d\n", sf, gf, focus == top, revert);
+        int wp = XWarpPointer(d, None, top, 0, 0, 0, 0, 120, 100);
+        XSync(d, False);
+        Window qr = None, qc = None;
+        int qrx = -1, qry = -1, qwx = -1, qwy = -1;
+        unsigned int qmask = 0;
+        int qp = XQueryPointer(d, top, &qr, &qc, &qrx, &qry, &qwx, &qwy,
+                               &qmask);
+        printf("pointer.top=%d,%d,%d,%d,%d,%d,%d,%d,%u\n", wp, qp,
+               qr == root, qc == None, qrx, qry, qwx, qwy, qmask);
+        qr = None; qc = None; qrx = qry = qwx = qwy = -1; qmask = 0;
+        qp = XQueryPointer(d, root, &qr, &qc, &qrx, &qry, &qwx, &qwy,
+                           &qmask);
+        printf("pointer.root=%d,%d,%d,%d,%d,%d,%u\n", qp, qr == root,
+               qrx, qry, qwx, qwy, (unsigned)qmask);
+    }
+
+    /* Colormap creation and installed list. */
+    {
+        XSetErrorHandler(error_handler);
+        last_error = 0;
+        Colormap cm1 = XCreateColormap(d, root, vis, AllocNone);
+        XSync(d, False);
+        int err1 = last_error;
+        last_error = 0;
+        Colormap cm2 = XCreateColormap(d, root, vis, AllocAll);
+        XSync(d, False);
+        int err2 = last_error;
+        printf("colormap.create=%d,%d,%d,%d\n", cm1 != None, err1,
+               cm2 != None, err2);
+        int ncm = -1;
+        Colormap *cms = XListInstalledColormaps(d, top, &ncm);
+        int hasdef = 0;
+        for (int i = 0; i < ncm && cms; i++)
+            if (cms[i] == DefaultColormap(d, s)) hasdef = 1;
+        printf("colormap.installed=%d,%d,%d\n", cms != NULL, ncm > 0, hasdef);
+        if (cms) XFree(cms);
+        if (cm1 != None) printf("colormap.free1=%d\n", XFreeColormap(d, cm1));
+        XSetErrorHandler(NULL);
+    }
+
+    probe_drawing(d, top);
+
+
+    /* Window background clear paints the configured pixel. */
+    {
+        Window bw = XCreateWindow(d, root, 0, 0, 12, 10, 0,
+                                  CopyFromParent, InputOutput, CopyFromParent,
+                                  CWOverrideRedirect | CWBackPixel,
+                                  &(XSetWindowAttributes){
+                                      .override_redirect = True,
+                                      .background_pixel = 0x445566UL });
+        XMapWindow(d, bw);
+        XSync(d, False);
+        XClearWindow(d, bw);
+        XSync(d, False);
+        XImage *bim = XGetImage(d, bw, 0, 0, 12, 10, AllPlanes, ZPixmap);
+        printf("win.bgclear=%d,%d,%d\n", bim != NULL,
+               bim ? ((XGetPixel(bim, 0, 0) & 0xffffffUL) == 0x445566UL) : -1,
+               bim ? ((XGetPixel(bim, 11, 9) & 0xffffffUL) == 0x445566UL) : -1);
+        if (bim) XDestroyImage(bim);
+        XDestroyWindow(d, bw);
+        XSync(d, False);
+    }
+
+    /* More WM hints fields and named colour allocation. */
+    {
+        XWMHints wh;
+        memset(&wh, 0, sizeof wh);
+        wh.flags = InputHint | StateHint | IconPositionHint | WindowGroupHint |
+                   IconWindowHint;
+        wh.input = True;
+        wh.initial_state = NormalState;
+        wh.icon_x = 3; wh.icon_y = 4;
+        wh.icon_window = c1;
+        wh.window_group = top;
+        int swh = XSetWMHints(d, top, &wh);
+        XSync(d, False);
+        XWMHints *gwh = XGetWMHints(d, top);
+        printf("wm.hints3=%d,%d,%d,%d,%d,%d,%d,%d\n", swh != 0, gwh != NULL,
+               gwh ? (gwh->flags & InputHint) != 0 : -1,
+               gwh ? (gwh->flags & StateHint) != 0 : -1,
+               gwh ? (gwh->flags & IconPositionHint) != 0 : -1,
+               gwh ? gwh->icon_x : -1, gwh ? gwh->icon_y : -1,
+               gwh ? (gwh->window_group == top) : -1);
+        if (gwh) XFree(gwh);
+
+        XColor named;
+        memset(&named, 0, sizeof named);
+        int anok = XAllocNamedColor(d, DefaultColormap(d, s), "navy",
+                                    &named, &named);
+        printf("colour.allocnamed=%d,%u,%u,%u,%u,%u,%u\n", anok,
+               named.red, named.green, named.blue,
+               named.pixel != 0, named.flags,
+               XAllocNamedColor(d, DefaultColormap(d, s), "bad-colour",
+                                &named, &named));
+        unsigned long planes[2] = { 0, 0 }, pixels[2] = { 0, 0 };
+        int acell = XAllocColorCells(d, DefaultColormap(d, s), False,
+                                     planes, 0, pixels, 2);
+        printf("colour.alloccells=%d\n", acell);
+    }
+
     /* Error codes for bad window operations. */
     XSetErrorHandler(error_handler);
     last_error = 0;
@@ -672,6 +1771,28 @@ static void check_display(Display *d)
                      &(XWindowChanges){ .sibling = 0x0badc0de, .stack_mode = Above });
     XSync(d, False);
     printf("error.configureSibling=%d\n", last_error);
+    last_error = 0;
+    {
+        Window rr2 = None; int gx = 0, gy = 0;
+        unsigned int gw = 0, gh = 0, gbw = 0, gd = 0;
+        int gres = XGetGeometry(d, (Drawable)0x0badc0de, &rr2, &gx, &gy,
+                                &gw, &gh, &gbw, &gd);
+        XSync(d, False);
+        printf("error.geometry=%d,%d\n", gres, last_error);
+    }
+    last_error = 0;
+    {
+        int mres = XMapWindow(d, (Window)0x0badc0de);
+        XSync(d, False);
+        printf("error.map=%d,%d\n", mres, last_error);
+    }
+    last_error = 0;
+    {
+        int fres = XSetInputFocus(d, (Window)0x0badc0de, RevertToParent,
+                                  CurrentTime);
+        XSync(d, False);
+        printf("error.focus=%d,%d\n", fres, last_error);
+    }
     XSetErrorHandler(NULL);
 
     XDestroyWindow(d, c3);

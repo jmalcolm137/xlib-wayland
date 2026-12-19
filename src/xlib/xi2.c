@@ -252,7 +252,9 @@ static void add_touch(struct xibuf *b, int devid, int ntouch)
 }
 
 /* XIDeviceInfo.classes is the public XInput2 pointer array paired with
- * num_classes; restore its bounded view at this XInput2 ABI boundary. */
+ * num_classes in real <X11/extensions/XInput2.h>; the header cannot carry a
+ * Safe C counted_by annotation.  This zero-cost view restores bounded indexing
+ * for the public class check while preserving exact XInput2 ABI layout. */
 bool mw_xi2_device_has_class(const XIDeviceInfo *device, int class_type)
 {
     if (!device || !device->classes || device->num_classes <= 0) return false;
