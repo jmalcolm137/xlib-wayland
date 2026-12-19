@@ -37,7 +37,7 @@
   88 src/xlib/xim.c
    4 src/xlib/xkb.c
   38 src/xlib/xlibint.c
-  44 src/xlib/xmb.c
+  34 src/xlib/xmb.c
   20 src/xlib/xresources.c
   12 src/xlib/xshape.c
    6 src/xlib/xtcompat.c

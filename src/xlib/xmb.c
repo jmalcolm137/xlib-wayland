@@ -323,28 +323,28 @@ int XwcTextListToTextProperty(Display *d,
 {
     size_t total = 0;
     for (int i = 0; i < count; i++) {
-        wchar_t *__single _Nullable w = *MW_AT(wchar_t *, list, i);
+        wchar_t *__single _Nullable w = list[i];
         total += wc_len(w) * 4 + 1;
     }
-    unsigned char *__single _Nullable buf = calloc(total + 1, 1);
+    unsigned char *__bidi_indexable buf = calloc(total + 1, 1);
     if (!buf) return XNoMemory;
     bool latin1 = style == XStringStyle;
     int unconvertible = 0;
     size_t o = 0;
     for (int i = 0; i < count; i++) {
-        wchar_t *__single _Nullable w = *MW_AT(wchar_t *, list, i);
+        wchar_t *__single _Nullable w = list[i];
         if (w) {
             for (size_t k = 0; *MW_AT(const wchar_t, w, k); k++) {
                 unsigned int c = (unsigned int)*MW_AT(const wchar_t, w, k);
                 if (latin1) {
                     if (c > 0xFF) { c = '?'; unconvertible++; }
-                    *MW_AT(unsigned char, buf, o++) = (unsigned char)c;
+                    buf[o++] = (unsigned char)c;
                 } else {
-                    o += mw_utf8_put(MW_AT(unsigned char, buf, o), c);
+                    o += mw_utf8_put(&buf[o], c);
                 }
             }
         }
-        if (i + 1 < count) *MW_AT(unsigned char, buf, o++) = 0;
+        if (i + 1 < count) buf[o++] = 0;
     }
     tp->value = buf;
     tp->encoding = latin1 ? XA_STRING
@@ -365,7 +365,7 @@ int XwcTextPropertyToTextList(Display *d, _Xconst XTextProperty *tp,
     int n = 1;
     for (unsigned long i = 0; i < tp->nitems; i++)
         if (*MW_AT(const unsigned char, tp->value, i) == 0) n++;
-    wchar_t *_Nullable *__single _Nullable v =
+    wchar_t *_Nullable *__bidi_indexable v =
         calloc((size_t)n + 1, sizeof(wchar_t *));
     if (!v) return XNoMemory;
     int i = 0;
@@ -374,11 +374,11 @@ int XwcTextPropertyToTextList(Display *d, _Xconst XTextProperty *tp,
         if (k < tp->nitems &&
             *MW_AT(const unsigned char, tp->value, k) != 0) continue;
         if (k == tp->nitems && start == k && k != 0) break;   /* ended in NUL */
-        wchar_t *__single _Nullable w =
+        wchar_t *__bidi_indexable w =
             calloc((size_t)(k - start) + 1, sizeof(wchar_t));
         if (!w) {
             for (int q = 0; q < i; q++)
-                free(*MW_AT(wchar_t *, v, (size_t)q));
+                free(v[q]);
             free(v);
             return XNoMemory;
         }
@@ -395,17 +395,17 @@ int XwcTextPropertyToTextList(Display *d, _Xconst XTextProperty *tp,
                 uint32_t cp = mw_utf8_next(&p, end);
                 size_t next = (size_t)((uintptr_t)p - (uintptr_t)tp->value);
                 if (next <= off) next = off + 1;
-                *MW_AT(wchar_t, w, (size_t)j++) = (wchar_t)cp;
+                w[j++] = (wchar_t)cp;
                 off = next;
             } else {
-                *MW_AT(wchar_t, w, (size_t)j++) = (wchar_t)(unsigned char)
+                w[j++] = (wchar_t)(unsigned char)
                     *MW_AT(const unsigned char, tp->value, off++);
             }
         }
-        *MW_AT(wchar_t *, v, (size_t)i++) = w;
+        v[i++] = w;
         start = k + 1;
     }
-    *MW_AT(wchar_t *_Nullable, v, (size_t)i) = NULL;
+    v[i] = NULL;
     *list = v;
     *count = i;
     return Success;
