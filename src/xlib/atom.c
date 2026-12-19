@@ -57,8 +57,7 @@ static void atom_name_set(XDisplayImpl *dp, int i,
 static const long *__counted_by(n) prop_long_view(const unsigned char *data,
                                                   unsigned long n)
 {
-    (void)n;
-    return MW_FORGE_PTR(const long *, data);
+    return mw_xlib_long_view(data, n);
 }
 
 /* Mutable view of a format-32 property buffer for APIs that return the
@@ -66,8 +65,7 @@ static const long *__counted_by(n) prop_long_view(const unsigned char *data,
 static long *__counted_by(n) prop_long_mut(unsigned char *data,
                                            unsigned long n)
 {
-    (void)n;
-    return MW_FORGE_PTR(long *, data);
+    return mw_xlib_long_mut(data, n);
 }
 
 /* Custom atoms must be stable across processes: the shim gives every client its
@@ -91,7 +89,7 @@ static bool atom_file_path(char *__counted_by(sz) path, size_t sz)
     return n > 0 && (size_t)n < sz;
  }
 
-static char *__single _Nullable raw_copy_n(const char *__single s, size_t n);
+static char *__null_terminated _Nullable raw_copy_n(const char *__counted_by(n) s, size_t n);
 
 #define MW_ATOM_ID_MAX 65536
 /* XA_LAST_PREDEFINED is an Atom (unsigned); the ids here are signed. */
@@ -107,13 +105,13 @@ static bool atom_table_ensure(Display *d, int id)
     int cap = dp->atoms_cap > 0 ? dp->atoms_cap : 512;
     while (id >= cap && cap < MW_ATOM_ID_MAX) cap *= 2;
     if (cap > MW_ATOM_ID_MAX) cap = MW_ATOM_ID_MAX;
-    char *__null_terminated _Nullable *__single nb =
+    char *__null_terminated _Nullable *__bidi_indexable nb =
         calloc((size_t)cap, sizeof(char *));
     if (!nb) return false;
     int oldcap = dp->atoms_cap;
-    for (int i = 0; i < oldcap; i++)
-        *MW_AT(char *__null_terminated _Nullable, nb, i) =
-            *MW_AT(char *__null_terminated _Nullable, dp->atom_names, i);
+    if (dp->atom_names)
+        for (int i = 0; i < oldcap; i++)
+            nb[i] = dp->atom_names[i];
     free(dp->atom_names);
     _Set(dp->atom_names, dp->atoms_cap, nb, cap);
     for (int i = oldcap; i < cap; i++) atom_name_set(dp, i, NULL);
@@ -150,11 +148,10 @@ static void atom_file_load(Display *d)
         if (id <= MW_ATOM_LAST_PREDEF || id >= MW_ATOM_ID_MAX || nlen == n0) continue;
         if (!atom_table_ensure(d, (int)id)) continue;
         if (!atom_name_at(dp, (int)id)) {
-            char *__single _Nullable copy =
-                raw_copy_n(MW_AT(const char, line, n0), nlen - n0);
-            if (copy)
-                atom_name_set(dp, (int)id,
-                              MW_FORGE_PTR(char *__null_terminated, copy));
+            _Slice(const char, name_slice, line, n0, nlen - n0);
+            char *__null_terminated _Nullable copy =
+                raw_copy_n(name_slice, name_slice_n);
+            if (copy) atom_name_set(dp, (int)id, copy);
         }
         if ((int)id >= dp->natoms) dp->natoms = (int)id + 1;
     }
@@ -352,10 +349,11 @@ static char *__null_terminated _Nullable atom_file_lookup_id(int id)
         size_t len = nlen - n0;
         char *__single _Nullable out = malloc(len + 1);
         if (!out) break;
+        unsigned char *__bidi_indexable ov = mw_xlib_bytes_mut(out, len + 1);
         for (size_t j = 0; j < len; j++)
-            *MW_AT(char, out, j) = line[n0 + j];
-        *MW_AT(char, out, len) = 0;
-        result = MW_FORGE_PTR(char *__null_terminated, out);
+            ov[j] = (unsigned char)line[n0 + j];
+        ov[len] = 0;
+        result = mw_xlib_cstr(out);
         break;
     }
     fclose(f);
@@ -472,10 +470,11 @@ int mw_set_prop(Display *d, MwWindow *win, Atom a, Atom type, int format,
          * titlebar reads WM_NAME) never run off the end. */
         copy = malloc(nbytes + 1);
         if (!copy) return 0;
-        for (size_t i = 0; i < nbytes; i++)
-            *MW_AT(unsigned char, copy, i) =
-                *MW_AT(const unsigned char, data, i);
-        *MW_AT(unsigned char, copy, nbytes) = 0;
+        unsigned char *__bidi_indexable cv = mw_xlib_bytes_mut(copy, nbytes + 1);
+        const unsigned char *__bidi_indexable dv =
+            mw_xlib_text_bytes(data, nbytes);
+        for (size_t i = 0; i < nbytes; i++) cv[i] = dv[i];
+        cv[nbytes] = 0;
     }
     MwProp *__single _Nullable p = mw_get_prop(d, win, a);
     if (p) {
@@ -575,13 +574,15 @@ int XChangeProperty(Display *d, Window w, Atom property, Atom type, int format,
             mw_bad_alloc(d, X_ChangeProperty);
             return 0;
         }
-        const long *src = prop_long_view(data, (unsigned long)nelements);
+        const long *__bidi_indexable src =
+            mw_xlib_long_view(data, (unsigned long)nelements);
+        unsigned char *__bidi_indexable pv =
+            mw_xlib_bytes_mut(packed, (size_t)nelements * 4);
         for (int i = 0; i < nelements; i++) {
             uint32_t v = (uint32_t)(unsigned long)src[i];
             for (size_t j = 0; j < 4; j++) {
                 size_t bj = (size_t)i * 4 + (ATOM_HOST_BIG_ENDIAN ? 3 - j : j);
-                *MW_AT(unsigned char, packed, bj) =
-                    (unsigned char)(v >> (8 * j));
+                pv[bj] = (unsigned char)(v >> (8 * j));
             }
         }
         data = packed;
@@ -609,24 +610,27 @@ int XChangeProperty(Display *d, Window w, Atom property, Atom type, int format,
         }
         size_t add_bytes = (size_t)addn * unit;
         size_t old_bytes = (size_t)oldn * unit;
-        if (mode == PropModePrepend) {
-            if (data && addn)
-                for (size_t i = 0; i < add_bytes; i++)
-                    *MW_AT(unsigned char, buf, i) =
-                        *MW_AT(const unsigned char, data, i);
-            if (old && old->data && oldn)
-                for (size_t i = 0; i < old_bytes; i++)
-                    *MW_AT(unsigned char, buf, add_bytes + i) =
-                        *MW_AT(const unsigned char, old->data, i);
-        } else {
-            if (old && old->data && oldn)
-                for (size_t i = 0; i < old_bytes; i++)
-                    *MW_AT(unsigned char, buf, i) =
-                        *MW_AT(const unsigned char, old->data, i);
-            if (data && addn)
-                for (size_t i = 0; i < add_bytes; i++)
-                    *MW_AT(unsigned char, buf, old_bytes + i) =
-                        *MW_AT(const unsigned char, data, i);
+        unsigned char *__bidi_indexable bv =
+            (total_bytes && buf) ? mw_xlib_bytes_mut(buf, total_bytes) : NULL;
+        const unsigned char *__bidi_indexable dv =
+            (data && addn) ? mw_xlib_text_bytes(data, add_bytes) : NULL;
+        const unsigned char *__bidi_indexable ov =
+            (old && old->data && oldn)
+                ? mw_xlib_text_bytes(old->data, old_bytes) : NULL;
+        if (bv) {
+            if (mode == PropModePrepend) {
+                if (dv)
+                    for (size_t i = 0; i < add_bytes; i++) bv[i] = dv[i];
+                if (ov)
+                    for (size_t i = 0; i < old_bytes; i++)
+                        bv[add_bytes + i] = ov[i];
+            } else {
+                if (ov)
+                    for (size_t i = 0; i < old_bytes; i++) bv[i] = ov[i];
+                if (dv)
+                    for (size_t i = 0; i < add_bytes; i++)
+                        bv[old_bytes + i] = dv[i];
+            }
         }
         mw_set_prop(d, win, property, type, format, buf, oldn + addn);
         free(buf);
@@ -746,15 +750,19 @@ int XGetWindowProperty(Display *d, Window w, Atom property, long long_offset,
             if (p->format == 32) {
                 long *__single lout = malloc((size_t)nret * sizeof(long));
                 if (!lout) { rc = BadAlloc; goto done; }
+                const unsigned char *__bidi_indexable pdata =
+                    p->data && p->nbytes
+                        ? mw_xlib_text_bytes(p->data, p->nbytes) : NULL;
+                long *__bidi_indexable lv = mw_xlib_long_mut(lout, nret);
                 for (unsigned long i = 0; i < nret; i++) {
                     size_t off = (start + i) * 4;
                     uint32_t v = 0;
                     for (size_t j = 0; j < 4; j++) {
                         size_t bj = off + (ATOM_HOST_BIG_ENDIAN ? j : 3 - j);
                         v = (v << 8) |
-                            (uint32_t)*MW_AT(const unsigned char, p->data, bj);
+                            (uint32_t)(pdata ? pdata[bj] : 0);
                     }
-                    *MW_AT(long, lout, i) = (long)v;
+                    lv[i] = (long)v;
                 }
                 out = (unsigned char *)lout;
             } else {
@@ -762,9 +770,13 @@ int XGetWindowProperty(Display *d, Window w, Atom property, long long_offset,
                 if (!out) { rc = BadAlloc; goto done; }
                 size_t off = start * unit;
                 size_t len = (size_t)nret * unit;
+                const unsigned char *__bidi_indexable pdata =
+                    p->data && p->nbytes
+                        ? mw_xlib_text_bytes(p->data, p->nbytes) : NULL;
+                unsigned char *__bidi_indexable ov =
+                    mw_xlib_bytes_mut(out, nret * unit + unit);
                 for (size_t i = 0; i < len; i++)
-                    *MW_AT(unsigned char, out, i) =
-                        *MW_AT(const unsigned char, p->data, off + i);
+                    ov[i] = pdata ? pdata[off + i] : 0;
             }
         } else {
             /* Real libX11 allocates at least 1 NUL byte for an existing
@@ -943,33 +955,35 @@ Status XGetCommand(Display *d, Window w, char ***argv, int *argc)
     unsigned char *__single _Nullable data =
         mw_prop_get(d, w, XA_WM_COMMAND, XA_STRING, 8, &ni);
     if (!data) return 0;
+    const unsigned char *__bidi_indexable val =
+        mw_xlib_text_bytes(data, ni);
     /* split on NUL like Xlib */
     int n = 0;
     for (unsigned long i = 0; i < ni; i++)
-        if (*MW_AT(const unsigned char, data, i) == 0) n++;
-    char **__single v = calloc((size_t)n + 2, sizeof(char *));
+        if (val[i] == 0) n++;
+    char *_Nullable *__bidi_indexable v = calloc((size_t)n + 2, sizeof(char *));
     if (!v) { free(data); return 0; }
     int i = 0;
     unsigned long start = 0;
     for (unsigned long k = 0; k <= ni; k++) {
-        if (k < ni && *MW_AT(const unsigned char, data, k) != 0) continue;
+        if (k < ni && val[k] != 0) continue;
         if (k == ni && start == k) break;
         size_t len = (size_t)(k - start);
         char *__single _Nullable s = malloc(len + 1);
         if (!s) {
-            for (int j = 0; j < i; j++) free(*MW_AT(char *, v, j));
+            for (int j = 0; j < i; j++) free(v[j]);
             free(v);
             free(data);
             return 0;
         }
+        unsigned char *__bidi_indexable sv = mw_xlib_bytes_mut(s, len + 1);
         for (size_t j = 0; j < len; j++)
-            *MW_AT(char, s, j) =
-                (char)*MW_AT(const unsigned char, data, start + j);
-        *MW_AT(char, s, len) = 0;
-        *MW_AT(char *, v, i++) = s;
+            sv[j] = val[start + j];
+        sv[len] = 0;
+        v[i++] = s;
         start = k + 1;
     }
-    *MW_AT(char *__null_terminated _Nullable, v, i) = NULL;
+    v[i] = NULL;
     *argv = v;
     *argc = i;
     free(data);
@@ -977,43 +991,36 @@ Status XGetCommand(Display *d, Window w, char ***argv, int *argc)
 }
 
 /* Builds the WM_CLASS res_name/res_class NUL-separated byte buffer. */
-static size_t raw_cstr_len(const char *__single _Nullable s)
-{
-    if (!s) return 0;
-    size_t n = 0;
-    while (*MW_AT(const char, s, n) != 0) n++;
-    return n;
-}
-
 int XSetClassHint(Display *d, Window w, XClassHint *ch)
 {
-    const char *__single res = ch->res_name;
-    const char *__single cls = ch->res_class;
-    size_t rl = raw_cstr_len(res), cl = raw_cstr_len(cls);
+    const char *__null_terminated res =
+        ch->res_name ? mw_xlib_cstr(ch->res_name) : "";
+    const char *__null_terminated cls =
+        ch->res_class ? mw_xlib_cstr(ch->res_class) : "";
+    const char *__bidi_indexable rv = __null_terminated_to_indexable(res);
+    const char *__bidi_indexable cv = __null_terminated_to_indexable(cls);
+    size_t rl = strlen(res), cl = strlen(cls);
     size_t n = rl + 1 + cl + 1;
-    unsigned char *__single buf = malloc(n);     /* the name can come from argv/-name */
+    unsigned char *__bidi_indexable buf = malloc(n);     /* the name can come from argv/-name */
     if (!buf) return 0;
-    for (size_t i = 0; i < rl; i++)
-        *MW_AT(unsigned char, buf, i) = (unsigned char)*MW_AT(const char, res, i);
-    *MW_AT(unsigned char, buf, rl) = 0;
-    for (size_t i = 0; i < cl; i++)
-        *MW_AT(unsigned char, buf, rl + 1 + i) =
-            (unsigned char)*MW_AT(const char, cls, i);
-    *MW_AT(unsigned char, buf, rl + 1 + cl) = 0;
+    for (size_t i = 0; i < rl; i++) buf[i] = (unsigned char)rv[i];
+    buf[rl] = 0;
+    for (size_t i = 0; i < cl; i++) buf[rl + 1 + i] = (unsigned char)cv[i];
+    buf[rl + 1 + cl] = 0;
     XChangeProperty(d, w, XA_WM_CLASS, XA_STRING, 8, PropModeReplace,
-                    MW_FORGE_PTR(const unsigned char *, buf), (int)n);
+                    buf, (int)n);
     free(buf);
     return 1;
 }
 
-static char *__single _Nullable raw_copy_n(const char *__single s, size_t n)
+static char *__null_terminated _Nullable raw_copy_n(const char *__counted_by(n) s, size_t n)
 {
     char *__single _Nullable out = malloc(n + 1);
     if (!out) return NULL;
-    for (size_t i = 0; i < n; i++)
-        *MW_AT(char, out, i) = *MW_AT(const char, s, i);
-    *MW_AT(char, out, n) = 0;
-    return out;
+    unsigned char *__bidi_indexable ov = mw_xlib_bytes_mut(out, n + 1);
+    for (size_t i = 0; i < n; i++) ov[i] = (unsigned char)s[i];
+    ov[n] = 0;
+    return mw_xlib_cstr(out);
 }
 
 /* Parses the WM_CLASS property into caller-owned class hint strings. */
@@ -1023,22 +1030,30 @@ Status XGetClassHint(Display *d, Window w, XClassHint *ch)
     unsigned char *__single _Nullable data =
         mw_prop_get(d, w, XA_WM_CLASS, XA_STRING, 8, &ni);
     if (!data) return 0;
+    const unsigned char *__bidi_indexable val =
+        mw_xlib_text_bytes(data, ni);
+    const char *__bidi_indexable rdata = (const char *)val;
     size_t rl = 0;
-    while (rl < ni && *MW_AT(const unsigned char, data, rl) != 0) rl++;
-    const char *rdata = MW_FORGE_PTR(const char *, data);
-    char *__single _Nullable res_name = raw_copy_n(rdata, rl);
+    while (rl < ni && val[rl] != 0) rl++;
+    char *__null_terminated _Nullable rn = NULL;
+    char *__null_terminated _Nullable rc = NULL;
+    _Slice(const char, rn_s, rdata, 0, rl);
+    rn = raw_copy_n(rn_s, rn_s_n);
     /* Only one string present: libX11 reports an empty class. */
-    char *__single _Nullable res_class =
-        rl + 1 < ni ? raw_copy_n(MW_AT(const char, rdata, rl + 1), ni - rl - 1)
-                    : raw_copy_n("", 0);
+    if (rl + 1 < ni) {
+        _Slice(const char, rc_s, rdata, rl + 1, ni - rl - 1);
+        rc = raw_copy_n(rc_s, rc_s_n);
+    } else {
+        rc = raw_copy_n(rdata, 0);
+    }
     free(data);
-    if (!res_name || !res_class) {
-        free(res_name);
-        free(res_class);
+    if (!rn || !rc) {
+        free(rn);
+        free(rc);
         return 0;
     }
-    ch->res_name = res_name;
-    ch->res_class = res_class;
+    ch->res_name = mw_abi_str(rn);
+    ch->res_class = mw_abi_str(rc);
     return 1;
 }
 
