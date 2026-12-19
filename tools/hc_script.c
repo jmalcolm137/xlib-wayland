@@ -72,9 +72,9 @@ static bool hc_next_token(const char *__null_terminated line _Noescape,
 /* Parse the --input script.  Returns 0, or -1 after reporting the first
  * unreadable file, unknown command or malformed line: a script that silently
  * dropped a step would make its test fail later for a reason nobody can see. */
-int parse_script(struct mw_compositor *comp, const char *path)
+int parse_script(struct mw_compositor *comp, const char *__null_terminated path)
 {
-	const char *__null_terminated p = mw_xlib_const_cstr(path);
+	const char *__null_terminated p = path;
 	FILE *__single fp = fopen(p, "r");
 	char line[256];
 	int cap = 16;

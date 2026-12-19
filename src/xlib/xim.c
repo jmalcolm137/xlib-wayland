@@ -1546,7 +1546,8 @@ static int utf8_next_at(const char *__bidi_indexable _Nullable s,
 
 /* Legacy wide-character lookup converts commits through raw UTF-8 buffers
  * and raw pointer offsets. */
-int XwcLookupString(XIC ic, XKeyEvent *event, wchar_t *buffer, int nchars,
+int XwcLookupString(XIC ic, XKeyEvent *event,
+                    wchar_t *__counted_by_or_null(nchars) buffer, int nchars,
                     KeySym *keysym, Status *status)
 {
     /* Commits can be arbitrarily long: size the UTF-8 buffer from what the
@@ -1605,8 +1606,7 @@ int XwcLookupString(XIC ic, XKeyEvent *event, wchar_t *buffer, int nchars,
         if (status) *status = XBufferOverflow;
         return count;
     }
-    wchar_t *__bidi_indexable wv =
-        mw_xlib_wcs_mut(buffer, (size_t)(nchars > 0 ? nchars : 0));
+    wchar_t *__bidi_indexable wv = buffer;
     int k = 0;
     for (int i = 0; i < n; k++) {
         uint32_t cp;

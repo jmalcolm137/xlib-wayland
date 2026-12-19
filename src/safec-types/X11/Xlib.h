@@ -122,8 +122,10 @@ Status XGetIconName(Display *dpy, Window w, char *_Nullable *icon_name_return);
 int XDeleteProperty(Display *dpy, Window w, Atom property);
 int XmbLookupString(XIC ic, XKeyEvent *event, char *_Nullable buffer, int nbytes,
                     KeySym *_Nullable keysym, Status *_Nullable status);
-int XwcLookupString(XIC ic, XKeyEvent *event, wchar_t *_Nullable buffer, int nchars,
-                    KeySym *_Nullable keysym, Status *_Nullable status);
+int XwcLookupString(XIC ic, XKeyEvent *event,
+                    wchar_t *__counted_by_or_null(nchars) _Nullable buffer,
+                    int nchars, KeySym *_Nullable keysym,
+                    Status *_Nullable status);
 int Xutf8LookupString(XIC ic, XKeyEvent *event, char *_Nullable buffer, int nbytes,
                       KeySym *_Nullable keysym, Status *_Nullable status);
 int XFreeModifiermap(XModifierKeymap *modifmap);

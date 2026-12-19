@@ -59,13 +59,15 @@ static inline char *__null_terminated mw_xlib_cstr(char *p)
 }
 static inline const char *__null_terminated mw_xlib_const_cstr(const char *p)
 {
+    /* Const plain-char* Xlib return/parameter contract; required Xorg ABI retag, zero-cost. */
     __unsafe { return __unsafe_forge_null_terminated(const char *, p); }
 }
-/* Xorg public APIs release allocated structs through XFree(void*); real
- * Xlib.h takes a plain const void* with no ownership or element-count type.
- * Erasing the concrete pointer type at that documented free boundary is
- * required to pass checked allocations to the public XFree ABI without
- * changing the signature; it performs no runtime work. */
+/* Xorg public APIs release allocated structs through XFree(void*).  Safe C
+ * rejects passing returned structs that contain pointer fields to the plain
+ * void* XFree parameter even when its types-file contract is declared
+ * (pointer-forging rule), and those public structs cannot change layout.
+ * Erasing the concrete pointer type at this documented free boundary is the
+ * only safe implementation of the Xlib free contract; it is zero-cost. */
 static inline void *mw_xlib_freeable(const void *p)
 {
     __unsafe { return __unsafe_forge_single(void *, p); }
@@ -167,13 +169,15 @@ mw_xlib_u32_mut(void *_Unchecked p, size_t n)
     __unsafe { return __unsafe_forge_bidi_indexable(uint32_t *, p, n); }
 }
 /* Public XRandR gamma ramps are caller-visible uint16_t arrays paired with a
- * size argument; real <X11/extensions/Xrandr.h> has no Safe C bounds.  This
- * view restores the caller-validated count while preserving the Xorg XID
- * pointer ABI; zero runtime cost. */
+ * size argument; real <X11/extensions/Xrandr.h> has no Safe C bounds and the
+ * returned XRRCrtcGamma struct cannot be restated without breaking its
+ * anonymous public layout.  This zero-cost view preserves the Xorg ABI once
+ * callers supply the validated ramp length. */
 static inline const uint16_t *__bidi_indexable
 mw_xlib_u16_view(const void *_Unchecked p, size_t n)
 {
     (void)n;
+    /* Public XRandR gamma-ramp pointer+size ABI view; Xorg header lacks Safe C bounds, zero-cost. */
     __unsafe { return __unsafe_forge_bidi_indexable(const uint16_t *, p, n); }
 }
 /* Public Xlib wide-character strings (XwcLookupString results, preedit text,
@@ -191,16 +195,6 @@ mw_xlib_wcs_view(const wchar_t *__single _Nullable s)
         (void)n;
         return __unsafe_forge_bidi_indexable(const wchar_t *, s, n + 1);
     }
-}
-/* Public Xlib wide-character output buffers (XwcLookupString/Xwc* APIs) are
- * caller-owned raw wchar_t pointers paired with an external character count;
- * real Xlib.h cannot carry Safe C's counted_by.  Restore that bounded mutable
- * view without changing the ABI signature; zero runtime cost. */
-static inline wchar_t *__bidi_indexable
-mw_xlib_wcs_mut(void *_Unchecked p, size_t n)
-{
-    (void)n;
-    __unsafe { return __unsafe_forge_bidi_indexable(wchar_t *, p, n); }
 }
 /* Xlib Xmb/XIM/XKB/Render long-event and XEvent-array output buffers are raw
  * pointers paired with an external item count in the real Xorg headers.

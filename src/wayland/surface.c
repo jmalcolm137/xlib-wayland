@@ -507,6 +507,7 @@ void mw_toplevel_create(MwWindow *win)
     {
         XClassHint ch = { NULL, NULL };
         char sub_id[160];
+        char *__null_terminated _Nullable sub_copy = NULL;
         const char *__null_terminated app_id = "org.motif.wayland";
         if (XGetClassHint(d, win->id, &ch) && ch.res_name) {
             if (*ch.res_name)
@@ -524,7 +525,8 @@ void mw_toplevel_create(MwWindow *win)
                 for (size_t j = 0; j + 1 < sizeof sub_id && sub_id[j]; j++)
                     if (sub_id[j] == ' ' || sub_id[j] == '\t')
                         sub_id[j] = '-';
-                app_id = mw_xlib_cstr(sub_id);
+                sub_copy = mw_strdup_bounded(sub_id, sizeof sub_id);
+                app_id = sub_copy ? sub_copy : "sub";
             }
         }
         char wl_str[MW_WL_STRING_MAX];
@@ -532,6 +534,7 @@ void mw_toplevel_create(MwWindow *win)
         xdg_toplevel_set_app_id(tl->xdg_toplevel, wl_str);
         free(tl->app_id);
         tl->app_id = mw_strdup_bounded(wl_str, sizeof wl_str);
+        free(sub_copy);
         XFree(ch.res_name);
         XFree(ch.res_class);
 
@@ -1259,18 +1262,28 @@ static void toplevel_render_one(MwToplevel *tl)
     static _Atomic int dump_n;
     if (MW_TRACE_DUMP() && !tl->is_popup) {
         char rdir[200];
+        char *__null_terminated _Nullable dir_copy = NULL;
         const char *__null_terminated _Nullable dir =
             mw_secure_getenv("MW_DUMP_DIR");
-        if (!dir || !*dir)
-            dir = mw_runtime_dir(rdir, sizeof rdir) ?
-                  mw_xlib_cstr(rdir) : NULL;
+        if (!dir || !*dir) {
+            if (mw_runtime_dir(rdir, sizeof rdir))
+                dir_copy = mw_strdup_bounded(rdir, sizeof rdir);
+            dir = dir_copy;
+        }
         if (dir && *dir) {
             char p[256];
             int seq = atomic_fetch_add_explicit(&dump_n, 1, memory_order_relaxed);
             int wlen = snprintf(p, sizeof p, "%s/mwroll-%02d.png", dir, seq % 16);
-            if (wlen > 0 && (size_t)wlen < sizeof p)
-                mw_surface_write_png(frame, mw_xlib_cstr(p));
+            if (wlen > 0 && (size_t)wlen < sizeof p) {
+                char *__null_terminated _Nullable path =
+                    mw_strdup_bounded(p, sizeof p);
+                if (path) {
+                    mw_surface_write_png(frame, path);
+                    free(path);
+                }
+            }
         }
+        free(dir_copy);
     }
     if (MW_TRACE())
         fprintf(stderr, "MW: render 0x%lx %dx%d buf=%d full=%d\n",

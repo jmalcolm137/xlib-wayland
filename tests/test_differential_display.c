@@ -1325,6 +1325,62 @@ static void check_display(Display *d)
     }
     if (wctp.value) XFree(wctp.value);
 
+
+    /* Text-property encoding selection across all XICCEncodingStyle values. */
+    {
+        static const char *style_names[5] = {
+            "String", "Compound", "Text", "StdICC", "UTF8"
+        };
+        for (int st = 0; st < 5; st++) {
+            char *alist[2] = { (char *)"one", (char *)"two" };
+            XTextProperty tp;
+            memset(&tp, 0, sizeof tp);
+            int rmb = XmbTextListToTextProperty(d, alist, 2,
+                                                (XICCEncodingStyle)st, &tp);
+            const char *enc = tp.encoding != None
+                ? XGetAtomName(d, tp.encoding) : NULL;
+            printf("textstyles.mb.%s=%d,%d,%lu,%s\n", style_names[st],
+                   rmb, tp.format, (unsigned long)tp.nitems,
+                   enc ? enc : "(null)");
+            if (enc) XFree((char *)enc);
+            if (tp.value) XFree(tp.value);
+
+            memset(&tp, 0, sizeof tp);
+            int ru8 = Xutf8TextListToTextProperty(d, alist, 2,
+                                                  (XICCEncodingStyle)st, &tp);
+            enc = tp.encoding != None ? XGetAtomName(d, tp.encoding) : NULL;
+            printf("textstyles.utf8.%s=%d,%d,%lu,%s\n", style_names[st],
+                   ru8, tp.format, (unsigned long)tp.nitems,
+                   enc ? enc : "(null)");
+            if (enc) XFree((char *)enc);
+            if (tp.value) XFree(tp.value);
+
+            wchar_t wa[8] = L"one";
+            wchar_t wb[8] = L"two";
+            wchar_t *wlist[2] = { wa, wb };
+            memset(&tp, 0, sizeof tp);
+            int rwc = XwcTextListToTextProperty(d, wlist, 2,
+                                                (XICCEncodingStyle)st, &tp);
+            enc = tp.encoding != None ? XGetAtomName(d, tp.encoding) : NULL;
+            printf("textstyles.wc.%s=%d,%d,%lu,%s\n", style_names[st],
+                   rwc, tp.format, (unsigned long)tp.nitems,
+                   enc ? enc : "(null)");
+            if (enc) XFree((char *)enc);
+            if (tp.value) XFree(tp.value);
+        }
+
+        /* XAllocColor quantisation preserves caller flags. */
+        XColor qc;
+        memset(&qc, 0, sizeof qc);
+        qc.red = 0x1234; qc.green = 0x5678; qc.blue = 0x9abc;
+        qc.flags = 0x5a;
+        qc.pixel = 77;
+        int qa = XAllocColor(d, DefaultColormap(d, s), &qc);
+        printf("colour.quantise=%d,%u,%u,%u,%lu,%lu\n", qa,
+               qc.red, qc.green, qc.blue, (unsigned long)qc.flags,
+               (unsigned long)qc.pixel);
+    }
+
     /* XTextPropertyToStringList rejects non-STRING without touching outputs. */
     {
         XTextProperty ntp;

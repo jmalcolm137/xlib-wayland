@@ -744,7 +744,7 @@ void drag_leave(struct mw_compositor *comp);
 void drag_drop(struct mw_compositor *comp);
 
 /* Scripted input & waits (hc_script.c) */
-int parse_script(struct mw_compositor *comp, const char *path);
+int parse_script(struct mw_compositor *comp, const char *__null_terminated path);
 void execute_action(struct mw_compositor *comp, struct mw_action *a);
 int script_timer_func(void *data);
 int script_gate_func(struct mw_compositor *comp);
