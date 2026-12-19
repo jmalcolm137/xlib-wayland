@@ -49,32 +49,6 @@ static size_t img_buffer_bytes(const XImage *img)
     return rowbytes * planes;
  }
 
-/* Checked view of a raster surface's 32-bit pixel storage. */
-static uint32_t *__bidi_indexable _Nullable surface_px_mut(MwSurface *s)
-{
-    if (!s) return NULL;
-    int stride = mw_surface_stride(s);
-    int h = mw_surface_height(s), scale = mw_surface_scale(s);
-    if (stride <= 0 || (stride % 4) != 0 || h <= 0 || scale <= 0) return NULL;
-    size_t row_px = (size_t)stride / 4;
-    size_t rows = (size_t)h * (size_t)scale;
-    if (rows > SIZE_MAX / row_px) return NULL;
-    void *__single _Nullable p = mw_surface_data(s);
-    return p ? mw_xlib_u32_mut(p, rows * row_px) : NULL;
-}
-static const uint32_t *__bidi_indexable _Nullable surface_px_view(const MwSurface *s)
-{
-    if (!s) return NULL;
-    int stride = mw_surface_stride(s);
-    int h = mw_surface_height(s), scale = mw_surface_scale(s);
-    if (stride <= 0 || (stride % 4) != 0 || h <= 0 || scale <= 0) return NULL;
-    size_t row_px = (size_t)stride / 4;
-    size_t rows = (size_t)h * (size_t)scale;
-    if (rows > SIZE_MAX / row_px) return NULL;
-    void *__single _Nullable p = mw_surface_data(s);
-    return p ? mw_xlib_u32_view(p, rows * row_px) : NULL;
-}
-
 /* Reads raw XImage pixel/planar memory at byte/word offsets. */
 static unsigned long img_get_pixel(XImage *img, int x, int y)
 {
@@ -417,7 +391,7 @@ int XPutImage(Display *d, Drawable dr, GC gc, XImage *img,
         if (cx + cw > dw) cw = dw - cx;
         if (cy + ch > dh) ch = dh - cy;
         if (cw > 0 && ch > 0) {
-            uint32_t *__bidi_indexable dst = surface_px_mut(dsurf);
+            uint32_t *__bidi_indexable dst = mw_surface_px_mut(dsurf);
             size_t nbytes = img_buffer_bytes(img);
             const unsigned char *__bidi_indexable srcb =
                 nbytes ? mw_xlib_text_bytes(img->data, nbytes) : NULL;
@@ -457,7 +431,7 @@ int XPutImage(Display *d, Drawable dr, GC gc, XImage *img,
 
     MwSurface *__single tmp = ((MwSurface *__single)(mw_surface_create((int)width, (int)height)));
     if (!tmp) return 0;
-    uint32_t *__bidi_indexable td = surface_px_mut(tmp);
+    uint32_t *__bidi_indexable td = mw_surface_px_mut(tmp);
     if (!td) { mw_surface_destroy(tmp); return 0; }
     int tstride = mw_surface_stride(tmp) / 4;
     for (unsigned int j = 0; j < height; j++)
@@ -525,7 +499,7 @@ Pixmap XCreateBitmapFromData(Display *d, Drawable dr, _Xconst char *data,
     Pixmap p = XCreatePixmap(d, dr, width, height, 1);
     MwPixmap *__single pm = ((MwPixmap *__single)(mw_pixmap(d, p)));
     if (!pm || !pm->surface) return None;
-    uint32_t *__bidi_indexable dst = surface_px_mut(pm->surface);
+    uint32_t *__bidi_indexable dst = mw_surface_px_mut(pm->surface);
     int dstride = mw_surface_stride(pm->surface) / 4;
     if (!dst || !data) return p;
     size_t stride = ((size_t)width + 7) / 8;
@@ -552,7 +526,7 @@ Pixmap XCreatePixmapFromBitmapData(Display *d, Drawable dr, char *data,
     Pixmap p = XCreatePixmap(d, dr, width, height, depth);
     MwPixmap *__single pm = ((MwPixmap *__single)(mw_pixmap(d, p)));
     if (!pm || !pm->surface) return None;
-    uint32_t *__bidi_indexable dst = surface_px_mut(pm->surface);
+    uint32_t *__bidi_indexable dst = mw_surface_px_mut(pm->surface);
     int dstride = mw_surface_stride(pm->surface) / 4;
     if (!dst || !data) return p;
     uint32_t fgpx = 0xff000000u | (uint32_t)(fg & 0xffffffu);
@@ -734,7 +708,7 @@ int XWriteBitmapFile(Display *d, _Xconst char *filename, Pixmap bitmap,
         calloc(stride ? (size_t)stride : 1u, 1);
     if (!row) { fclose(f); return BitmapNoMemory; }
     const uint32_t *__bidi_indexable surf_px = pm && pm->surface
-        ? surface_px_view(pm->surface) : NULL;
+        ? mw_surface_px_view(pm->surface) : NULL;
     int ss = pm && pm->surface ? mw_surface_stride(pm->surface) / 4 : 0;
     for (unsigned int y = 0; y < height; y++) {
         for (int z = 0; z < stride; z++) row[(size_t)z] = 0;

@@ -1567,6 +1567,46 @@ static inline void *mw_wl_cb_data_display(Display *d)
 int mw_region_rect_count(Region r);
 bool mw_region_rect_at(Region r, int index, XRectangle *out);
 
+/* Checked view of a raster surface's 32-bit pixel storage. */
+static inline uint32_t *__bidi_indexable _Nullable
+mw_surface_px_mut(MwSurface *s)
+{
+    if (!s) return NULL;
+    int stride = mw_surface_stride(s);
+    int h = mw_surface_height(s), scale = mw_surface_scale(s);
+    if (stride <= 0 || (stride % 4) != 0 || h <= 0 || scale <= 0) return NULL;
+    size_t row_px = (size_t)stride / 4;
+    size_t rows = (size_t)h * (size_t)scale;
+    if (rows > SIZE_MAX / row_px) return NULL;
+    void *__single _Nullable p = mw_surface_data(s);
+    return p ? mw_xlib_u32_mut(p, rows * row_px) : NULL;
+}
+static inline const uint32_t *__bidi_indexable _Nullable
+mw_surface_px_view(const MwSurface *s)
+{
+    if (!s) return NULL;
+    int stride = mw_surface_stride(s);
+    int h = mw_surface_height(s), scale = mw_surface_scale(s);
+    if (stride <= 0 || (stride % 4) != 0 || h <= 0 || scale <= 0) return NULL;
+    size_t row_px = (size_t)stride / 4;
+    size_t rows = (size_t)h * (size_t)scale;
+    if (rows > SIZE_MAX / row_px) return NULL;
+    void *__single _Nullable p = mw_surface_data(s);
+    return p ? mw_xlib_u32_view(p, rows * row_px) : NULL;
+}
+/* pixman region rectangle arrays are raw pointer+count pairs from the
+ * library ABI; recover a checked view for the region's live rectangle count. */
+static inline const pixman_box32_t *__bidi_indexable _Nullable
+mw_pixman_boxes_view(const pixman_region32_t *region, int *n_out)
+{
+    int n = 0;
+    pixman_box32_t *p = pixman_region32_rectangles(region, &n);
+    if (n_out) *n_out = n;
+    if (!p || n <= 0) return NULL;
+    __unsafe {
+        return __unsafe_forge_bidi_indexable(const pixman_box32_t *, p, (size_t)n);
+    }
+}
 /* Raw Xlib ABI byte buffers (XTextProperty.value, XGetWindowProperty data)
  * arrive as a pointer paired with an item count; this single documented cast
  * recovers Safe C bounds for callers that keep the count alongside. */

@@ -73,28 +73,37 @@ void mw_shape_combine_mask(Display *d, Window dest, int kind, int x_off, int y_o
     mw_surface_flush(pm->surface);
     int pw = mw_surface_width(pm->surface);
     int ph = mw_surface_height(pm->surface);
-    const uint32_t *__single px = MW_FORGE_PTR(const uint32_t *, mw_surface_data(pm->surface));
+    const uint32_t *__bidi_indexable px = mw_surface_px_view(pm->surface);
     int stride = mw_surface_stride(pm->surface) / 4;
     if (!px || pw <= 0 || ph <= 0 || stride <= 0) return;
 
-    XRectangle *__single rects = NULL;
-    size_t nrects = 0, cap = 0;
+    XRectangle *__bidi_indexable rects = malloc(16 * sizeof *rects);
+    if (!rects) return;
+    size_t nrects = 0, cap = 16;
     for (int y = 0; y < ph; y++) {
-        const uint32_t *__single row = MW_AT(const uint32_t, px, (size_t)y * (size_t)stride);
         int x = 0;
         while (x < pw) {
-            if (*MW_AT(const uint32_t, row, (size_t)x) & 1u) {
+            if (px[(size_t)y * (size_t)stride + (size_t)x] & 1u) {
                 int x0 = x;
-                while (x < pw && (*MW_AT(const uint32_t, row, (size_t)x) & 1u)) x++;
-                if (!MW_GROW(rects, cap, nrects + 1)) {
+                while (x < pw && (px[(size_t)y * (size_t)stride + (size_t)x] & 1u)) x++;
+                if (nrects == cap) {
+                    size_t ncap = cap ? cap * 2 : 16;
+                    if (ncap <= cap || ncap > SIZE_MAX / sizeof *rects) {
+                        free(rects);
+                        return;
+                    }
+                    XRectangle *__bidi_indexable nr =
+                        malloc(ncap * sizeof *nr);
+                    if (!nr) { free(rects); return; }
+                    for (size_t k = 0; k < nrects; k++) nr[k] = rects[k];
                     free(rects);
-                    return;
+                    rects = nr;
+                    cap = ncap;
                 }
-                XRectangle *ri = MW_AT(XRectangle, rects, nrects);
-                ri->x = (short)x0;
-                ri->y = (short)y;
-                ri->width = (unsigned short)(x - x0);
-                ri->height = 1;
+                rects[nrects].x = (short)x0;
+                rects[nrects].y = (short)y;
+                rects[nrects].width = (unsigned short)(x - x0);
+                rects[nrects].height = 1;
                 nrects++;
             } else {
                 x++;
@@ -113,13 +122,14 @@ void mw_shape_combine_shape(Display *d, Window dest, int kind, int x_off, int y_
     MwWindow *s = mw_window(d, src);
     if (s && s->has_shape) {
         int n = 0;
-        pixman_box32_t *__single boxes = ((pixman_box32_t *__single)(pixman_region32_rectangles(&s->shape, &n)));
+        const pixman_box32_t *__bidi_indexable boxes =
+            mw_pixman_boxes_view(&s->shape, &n);
         XRectangle *__bidi_indexable rects = NULL;
-        if (n > 0) {
+        if (n > 0 && boxes) {
             rects = malloc((size_t)n * sizeof *rects);
             if (!rects) return;
             for (int i = 0; i < n; i++) {
-                const pixman_box32_t *box = MW_AT(const pixman_box32_t, boxes, (size_t)i);
+                const pixman_box32_t *box = &boxes[(size_t)i];
                 rects[i].x = (short)box->x1;
                 rects[i].y = (short)box->y1;
                 rects[i].width = (unsigned short)(box->x2 - box->x1);
@@ -188,15 +198,16 @@ XRectangle *_Nullable mw_shape_get_rectangles(Display *d, Window w, int kind, in
     if (win->has_shape) { pixman_region32_init(&reg); pixman_region32_copy(&reg, &win->shape); }
     else pixman_region32_init_rect(&reg, 0, 0, (unsigned)win->w, (unsigned)win->h);
     int n = 0;
-    pixman_box32_t *__single boxes = ((pixman_box32_t *__single)(pixman_region32_rectangles(&reg, &n)));
+    const pixman_box32_t *__bidi_indexable boxes =
+        mw_pixman_boxes_view(&reg, &n);
     XRectangle *__bidi_indexable out = NULL;
     if (n) {
         out = malloc(sizeof(XRectangle) * n);
         if (!out) n = 0;
     }
-    if (n && out) {
+    if (n && out && boxes) {
         for (int i = 0; i < n; i++) {
-            const pixman_box32_t *box = MW_AT(const pixman_box32_t, boxes, (size_t)i);
+            const pixman_box32_t *box = &boxes[(size_t)i];
             out[i].x = (short)box->x1;
             out[i].y = (short)box->y1;
             out[i].width = (unsigned short)(box->x2 - box->x1);
