@@ -42,8 +42,7 @@ int XParseGeometry(_Xconst char *__null_terminated _Nullable string,
     if (!string || !*string) return NoValue;
     const char *__bidi_indexable p = __null_terminated_to_indexable(string);
     if (*p == '=') p++;
-    if (*p != '+' && *p != '-' && *p != 'x' && *p != 'X') {
-        if (!isdigit((unsigned char)*p)) return 0;
+    if (*p != '+' && *p != '-' && *p != 'x') {
         const char *__bidi_indexable next = read_integer(p, &tx);
         if (p == next) return 0;
         tw = (unsigned int)tx;
@@ -52,7 +51,6 @@ int XParseGeometry(_Xconst char *__null_terminated _Nullable string,
     }
     if (*p == 'x' || *p == 'X') {
         p++;
-        if (!isdigit((unsigned char)*p)) return 0;
         const char *__bidi_indexable next = read_integer(p, &ty);
         if (p == next) return 0;
         th = (unsigned int)ty;
@@ -63,7 +61,6 @@ int XParseGeometry(_Xconst char *__null_terminated _Nullable string,
         if (*p == '-') mask |= XNegative;
         bool neg = *p == '-';
         p++;
-        if (!isdigit((unsigned char)*p)) return 0;
         const char *__bidi_indexable next = read_integer(p, &tx);
         if (p == next) return 0;
         if (neg) tx = -tx;
@@ -73,7 +70,6 @@ int XParseGeometry(_Xconst char *__null_terminated _Nullable string,
             if (*p == '-') mask |= YNegative;
             neg = *p == '-';
             p++;
-            if (!isdigit((unsigned char)*p)) return 0;
             next = read_integer(p, &ty);
             if (p == next) return 0;
             if (neg) ty = -ty;

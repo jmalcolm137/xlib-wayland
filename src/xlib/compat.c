@@ -85,7 +85,6 @@ Status XTextPropertyToStringList(XTextProperty *tp, char **_Nullable *list_rtrn,
     unsigned long start = 0;
     for (unsigned long i = 0; i <= tp->nitems; i++) {
         if (i < tp->nitems && *MW_AT(const unsigned char, tp->value, i) != 0) continue;
-        if (i == tp->nitems && start == i && i != 0) break;   /* ended in NUL */
         size_t len = i - start;
         char *__single _Nullable s = malloc(len + 1);
         if (!s) {
@@ -110,10 +109,10 @@ Status XTextPropertyToStringList(XTextProperty *tp, char **_Nullable *list_rtrn,
 Status XStringListToTextProperty(char *__null_terminated _Nullable *__counted_by(count) list,
                                  int count, XTextProperty *tp)
 {
-    size_t total = 0;
+    size_t total = count > 0 ? (size_t)count - 1 : 0;
     for (int i = 0; i < count; i++) {
         const char *__null_terminated _Nullable s = list[i];
-        total += (s ? strlen(s) : 0) + 1;
+        if (s) total += strlen(s);
     }
     unsigned char *__bidi_indexable buf = calloc(total + 1, 1);
     if (!buf) return 0;
@@ -125,7 +124,7 @@ Status XStringListToTextProperty(char *__null_terminated _Nullable *__counted_by
             if (n) memcpy(&buf[o], __null_terminated_to_indexable(s), n);
             o += n;
         }
-        buf[o++] = 0;
+        if (i + 1 < count) buf[o++] = 0;
     }
     tp->value = buf;
     tp->encoding = XA_STRING;

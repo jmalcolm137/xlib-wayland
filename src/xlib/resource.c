@@ -686,12 +686,10 @@ read_logical_line(const char *__null_terminated *pp)
         if (c == '\\') {
             if (p[i + 1] == '\n') {
                 i += 2;
-                while (p[i] == ' ' || p[i] == '\t') i++;
                 continue;
             }
             if (p[i + 1] == '\r' && p[i + 2] == '\n') {
                 i += 3;
-                while (p[i] == ' ' || p[i] == '\t') i++;
                 continue;
             }
         }
@@ -1777,12 +1775,12 @@ XrmParseCommand(XrmDatabase _Nullable *pdb, XrmOptionDescList options, int num_o
                 break;
 
             case XrmoptionSkipArg:
+                ai = argv_save(argv, ai, ri);
                 if (myargc > 1) {
                     --myargc;
                     ++ri;
                     ai = argv_save(argv, ai, ri);
                 }
-                ai = argv_save(argv, ai, ri);
                 break;
 
             case XrmoptionSkipLine:

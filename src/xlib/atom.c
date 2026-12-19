@@ -1141,7 +1141,10 @@ Status XGetWMNormalHints(Display *d, Window w, XSizeHints *hints,
     if (!hints) { free(data); return 0; }
     const long *p = prop_long_view(data, ni);
     longs_to_size_hints(p, ni, hints);
-    if (supplied) *supplied = hints->flags;
+    long available = USPosition | USSize | PAllHints;
+    if (ni >= 18) available |= PBaseSize | PWinGravity;
+    if (supplied) *supplied = available;
+    hints->flags &= (int)available;
     free(data);
     return 1;
  }

@@ -1407,9 +1407,14 @@ Bool XTranslateCoordinates(Display *d, Window src, Window dest,
     int sx, sy, tx, ty;
     mw_window_origin(s, &sx, &sy);
     mw_window_origin(t, &tx, &ty);
-    int rx = src_x + sx, ry = src_y + sy;
-    if (dest_x) *dest_x = rx - tx;
-    if (dest_y) *dest_y = ry - ty;
+    /* Coordinates are relative to each window's inside-the-border origin,
+     * matching the X protocol's TranslateCoords reply. */
+    int rx = src_x + sx + s->border_width;
+    int ry = src_y + sy + s->border_width;
+    int dx = rx - (tx + t->border_width);
+    int dy = ry - (ty + t->border_width);
+    if (dest_x) *dest_x = dx;
+    if (dest_y) *dest_y = dy;
     if (child_return) {
         /* The mapped child of dest containing the point (how clients find
          * the window under the pointer). */
