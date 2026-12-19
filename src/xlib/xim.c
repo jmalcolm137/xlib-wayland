@@ -1518,7 +1518,7 @@ void mw_xim_overlay(Display *d, MwToplevel *tl)
 
     MwFont *__single f = ((MwFont *__single)(NULL));
     if (ic->preedit_font) {
-        MwXFont *__single _Nullable xf = MW_FONTSET_XFONT(ic->preedit_font);
+        MwXFont *__single _Nullable xf = mw_fontset_xfont(ic->preedit_font);
         if (xf) f = xf->rfont;
     }
     if (!f) {

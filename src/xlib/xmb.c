@@ -50,7 +50,7 @@ static unsigned int utf8_next(const char *__bidi_indexable s, size_t *pos,
 
 static int utf8_width_n(XFontSet fs, const char *__sized_by_or_null(n) s, int n)
 {
-    MwXFont *f = MW_FONTSET_XFONT(fs);
+    MwXFont *f = mw_fontset_xfont(fs);
     MwFont *rf = f ? f->rfont : NULL;
     if (!rf) return n * 6;
     if (n <= 0) return 0;
@@ -66,7 +66,7 @@ static int utf8_text_width(XFontSet fs, const char *__null_terminated s, int n)
 
 static int wc_text_width(XFontSet fs, const wchar_t *__counted_by_or_null(n) s, int n)
 {
-    MwXFont *f = MW_FONTSET_XFONT(fs);
+    MwXFont *f = mw_fontset_xfont(fs);
     MwFont *rf = f ? f->rfont : NULL;
     if (!rf) return n * 6;
     if (!s || n <= 0) return 0;
@@ -88,7 +88,7 @@ static void mb_draw(Display *d, Drawable dr, XFontSet fs, GC gc,
      * the tail of every line that ran longer than the (too small) measurement.
      * Borrow the fontset's font for the duration of the draw so the pixels and
      * the metrics always describe the same font. */
-    MwXFont *ff = gc ? MW_FONTSET_XFONT(fs) : NULL;
+    MwXFont *ff = gc ? mw_fontset_xfont(fs) : NULL;
     Font     of = 0;
     MwXFont *ox = NULL;
     if (ff && ff->rfont) {
@@ -116,7 +116,7 @@ int XmbTextExtents(XFontSet fs, _Xconst char *__null_terminated s, int n,
                    XRectangle *_Nullable ink, XRectangle *_Nullable logical)
 {
     int w = utf8_text_width(fs, s, n);
-    MwXFont *f = MW_FONTSET_XFONT(fs);
+    MwXFont *f = mw_fontset_xfont(fs);
     int asc = f ? f->ascent : 10, desc = f ? f->descent : 3;
     /* ink and logical are both optional; CDE's DtTerm calls this with a NULL
      * ink and a non-NULL logical, so they must be filled independently. */
@@ -160,7 +160,7 @@ int XmbTextPerCharExtents(XFontSet fs, _Xconst char *__null_terminated s, int n,
                           XRectangle *_Nullable ink_ret,
                           XRectangle *_Nullable logical_ret)
 {
-    MwXFont *f = MW_FONTSET_XFONT(fs);
+    MwXFont *f = mw_fontset_xfont(fs);
     int asc = f ? f->ascent : 10, desc = f ? f->descent : 3;
     int count = 0, xoff = 0;
     int len = n < 0 ? (int)strlen(s) : n;
@@ -209,7 +209,7 @@ int XwcTextExtents(XFontSet fs, _Xconst wchar_t *__counted_by_or_null(n) s, int 
                    XRectangle *_Nullable ink, XRectangle *_Nullable logical)
 {
     int w = wc_text_width(fs, s, n);
-    MwXFont *f = MW_FONTSET_XFONT(fs);
+    MwXFont *f = mw_fontset_xfont(fs);
     int asc = f ? f->ascent : 10, desc = f ? f->descent : 3;
     XRectangle e = { 0, (short)-asc, (unsigned short)w,
                      (unsigned short)(asc+desc) };
@@ -226,7 +226,7 @@ int XwcTextPerCharExtents(XFontSet fs, _Xconst wchar_t *__counted_by_or_null(n) 
                           XRectangle *_Nullable ink_ret,
                           XRectangle *_Nullable logical_ret)
 {
-    MwXFont *f = MW_FONTSET_XFONT(fs);
+    MwXFont *f = mw_fontset_xfont(fs);
     int asc = f ? f->ascent : 10, desc = f ? f->descent : 3, xoff = 0;
     if (s && n > 0)
         for (int i = 0; i < n; i++) {

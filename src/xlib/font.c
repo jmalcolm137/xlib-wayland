@@ -655,21 +655,21 @@ XFontSet _Nullable XCreateFontSet(Display *d, _Xconst char *base_font_name_list,
                      (unsigned short)(xf->ascent + xf->descent) };
     xf->fs_extents.max_logical_extent = r;
     xf->fs_extents.max_ink_extent = r;
-    return MW_FORGE_PTR(XFontSet, xf);
+    return mw_xfont_fontset(xf);
 }
 
 /* The set's font goes like any other: when nothing (no GC borrowing it in
  * the middle of a draw) refers to it any more. */
 void XFreeFontSet(Display *d, XFontSet fs)
 {
-    MwXFont *__single xf = MW_FONTSET_XFONT(fs);
+    MwXFont *__single xf = mw_fontset_xfont(fs);
     if (xf) release_font_id(d, xf->id);
  }
 
 int XFontsOfFontSet(XFontSet fs, XFontStruct **_Nullable *font_struct_list,
                     char **_Nullable *font_name_list)
 {
-    MwXFont *__single xf = MW_FONTSET_XFONT(fs);
+    MwXFont *__single xf = mw_fontset_xfont(fs);
     if (!xf) {
         if (font_struct_list) *font_struct_list = NULL;
         if (font_name_list) *font_name_list = NULL;
@@ -682,12 +682,12 @@ int XFontsOfFontSet(XFontSet fs, XFontStruct **_Nullable *font_struct_list,
 
 char *_Nullable XBaseFontNameListOfFontSet(XFontSet fs)
 {
-    MwXFont *__single xf = MW_FONTSET_XFONT(fs);
+    MwXFont *__single xf = mw_fontset_xfont(fs);
     return xf ? xf->fs_base_name : NULL;
  }
 
 XFontSetExtents *_Nullable XExtentsOfFontSet(XFontSet fs)
 {
-    MwXFont *__single xf = MW_FONTSET_XFONT(fs);
+    MwXFont *__single xf = mw_fontset_xfont(fs);
     return xf ? &xf->fs_extents : NULL;
  }

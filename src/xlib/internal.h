@@ -1097,11 +1097,19 @@ void  mw_init_atoms(Display *d);
            __mw_lookup_r = MW_FORGE_PTR(type *, __mw_lookup_p); \
        __mw_lookup_r; })
 
-/* XFontSet is ABI-identical to the internal MwXFont pointer in this shim. */
-#define MW_FONTSET_XFONT(fs) \
-    ({ MwXFont *__single _Nullable __mw_fs_font = NULL; \
-       if (fs) __mw_fs_font = MW_FORGE_PTR(MwXFont *, fs); \
-       __mw_fs_font; })
+/* XFontSet is the public opaque XOC pointer type, while this shim's font
+ * sets are internal MwXFont objects handed out only by XCreateFontSet.  The
+ * public header cannot express that internal type, so these two documented
+ * casts are the ABI boundary between the opaque handle and the object. */
+static inline MwXFont *_Nullable mw_fontset_xfont(XFontSet fs)
+{
+    if (!fs) return NULL;
+    __unsafe { return (MwXFont *)fs; }
+}
+static inline XFontSet mw_xfont_fontset(MwXFont *xf)
+{
+    __unsafe { return (XFontSet)xf; }
+}
 
 /* Typed view of a live display object-table slot at scan index i. */
 #define MW_TABLE_TYPED(type, d, i, kindp, idp) \
