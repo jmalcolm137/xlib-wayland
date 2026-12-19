@@ -16,6 +16,16 @@ static struct _XGC *font_gc_for_id(Display *d, XID id)
     return MW_LOOKUP_TYPED(struct _XGC, d, id, MW_OBJ_GC);
 }
 
+/* XListFonts returns a NULL-terminated array of string pointers with a count
+ * beside it; this single documented view exposes its n+1 slots safely. */
+static char **__bidi_indexable font_string_list(char **names, int n)
+{
+    (void)n;
+    __unsafe {
+        return __unsafe_forge_bidi_indexable(char **, names, (size_t)n + 1);
+    }
+}
+
 
 /* Font loading creates the XFontStruct emulation and registers the font in
  * the display's type-erased object table; keep those raw ABI allocations here. */
@@ -237,15 +247,17 @@ char **XListFontsWithInfo(Display *d, _Xconst char *pattern, int maxnames,
         return names;
     }
     XFontStruct *__bidi_indexable arr = calloc((size_t)n, sizeof(XFontStruct));
+    char **__bidi_indexable names_v = font_string_list(names, n);
     if (!arr) {
-        XFreeFontNames(MW_FORGE_PTR(char **__null_terminated, names));
+        for (int i = 0; i < n; i++) free(names_v[i]);
+        free(names);
         if (count) *count = 0;
         if (info) *info = NULL;
         return NULL;
     }
     for (int i = 0; i < n; i++) {
-        char *__null_terminated _Nullable nm =
-            MW_FORGE_PTR(char *__null_terminated, *MW_AT(char *, names, i));
+        char *__null_terminated _Nullable nm = names_v[i]
+            ? mw_xlib_cstr(names_v[i]) : NULL;
         XFontStruct *__single _Nullable fs = XLoadQueryFont(d, nm);
         if (fs) {
             XFontStruct *dst = &arr[i];
@@ -278,10 +290,18 @@ Bool XGetFontProperty(XFontStruct *fs, Atom atom, unsigned long *value)
 {
     if (!fs) return False;
     if (fs->properties && fs->n_properties > 0) {
-        for (int i = 0; i < fs->n_properties; i++) {
-            XFontProp *p = MW_AT(XFontProp, fs->properties, i);
-            if (p->name == atom) {
-                if (value) *value = p->card32;
+        size_t nprop = (size_t)fs->n_properties;
+        if (nprop > SIZE_MAX / sizeof(XFontProp)) return False;
+        const unsigned char *__bidi_indexable raw =
+            mw_xlib_text_bytes(fs->properties, nprop * sizeof(XFontProp));
+        for (size_t i = 0; i < nprop; i++) {
+            _Slice(const unsigned char, pp, raw,
+                   i * sizeof(XFontProp), sizeof(XFontProp));
+            (void)pp_n;
+            XFontProp p;
+            memcpy(&p, pp, sizeof p);
+            if (p.name == atom) {
+                if (value) *value = p.card32;
                 return True;
             }
         }
@@ -292,7 +312,7 @@ Bool XGetFontProperty(XFontStruct *fs, Atom atom, unsigned long *value)
 
 /* --------------------------------------------------------------- metrics */
 
-static XCharStruct *char_info(XFontStruct *fs, unsigned int c);
+static void char_info(XFontStruct *fs, unsigned int c, XCharStruct *out);
 
 /* Core text metrics index XFontStruct.per_char directly through the legacy
  * Xlib array pointer. */
@@ -302,7 +322,13 @@ int XTextWidth(XFontStruct *fs, _Xconst char *__counted_by_or_null(n) s, int n)
     int total = 0;
     for (int i = 0; i < n; i++) {
         unsigned char c = (unsigned char)s[i];
-        total += fs->per_char ? char_info(fs, c)->width : fs->max_bounds.width;
+        if (fs->per_char) {
+            XCharStruct ci;
+            char_info(fs, c, &ci);
+            total += ci.width;
+        } else {
+            total += fs->max_bounds.width;
+        }
     }
     return total;
  }
@@ -315,8 +341,13 @@ int XTextWidth16(XFontStruct *fs, _Xconst XChar2b *__counted_by_or_null(n) s,
     int total = 0;
     for (int i = 0; i < n; i++) {
         unsigned int c = ((unsigned)s[i].byte1 << 8) | s[i].byte2;
-        total += (c < 256 && fs->per_char) ? char_info(fs, c)->width
-                                           : fs->max_bounds.width;
+        if (c < 256 && fs->per_char) {
+            XCharStruct ci;
+            char_info(fs, c, &ci);
+            total += ci.width;
+        } else {
+            total += fs->max_bounds.width;
+        }
     }
     return total;
  }
@@ -325,11 +356,24 @@ int XTextWidth16(XFontStruct *fs, _Xconst XChar2b *__counted_by_or_null(n) s,
  * sits at its pen position, so lbearing/rbearing are the extreme ink edges
  * over the run, width the sum of the advances. */
 /* Per-character bounds lookup into the legacy per_char array. */
-static XCharStruct *char_info(XFontStruct *fs, unsigned int c)
+static void char_info(XFontStruct *fs, unsigned int c, XCharStruct *out)
 {
-    if (fs->per_char && c >= fs->min_char_or_byte2 && c <= fs->max_char_or_byte2)
-        return MW_AT(XCharStruct, fs->per_char, c - fs->min_char_or_byte2);
-    return &fs->max_bounds;
+    if (fs->per_char && c >= fs->min_char_or_byte2 && c <= fs->max_char_or_byte2) {
+        size_t count = (size_t)(fs->max_char_or_byte2 - fs->min_char_or_byte2 + 1);
+        if (count > SIZE_MAX / sizeof(XCharStruct)) {
+            *out = fs->max_bounds;
+            return;
+        }
+        const unsigned char *__bidi_indexable raw =
+            mw_xlib_text_bytes(fs->per_char, count * sizeof(XCharStruct));
+        size_t idx = (size_t)(c - fs->min_char_or_byte2);
+        _Slice(const unsigned char, cp, raw, idx * sizeof(XCharStruct),
+               sizeof(XCharStruct));
+        (void)cp_n;
+        memcpy(out, cp, sizeof *out);
+        return;
+    }
+    *out = fs->max_bounds;
 }
 
 /* Computes aggregate extents over a character run using per_char cells. */
@@ -341,14 +385,15 @@ static void run_extents(XFontStruct *fs,
     if (!cs || n <= 0) { overall->width = 0; return; }
     int x = 0;
     for (int i = 0; i < n; i++) {
-        XCharStruct *pc = char_info(fs, cs[i]);
-        if (i == 0 || x + pc->lbearing < overall->lbearing)
-            overall->lbearing = (short)(x + pc->lbearing);
-        if (i == 0 || x + pc->rbearing > overall->rbearing)
-            overall->rbearing = (short)(x + pc->rbearing);
-        if (i == 0 || pc->ascent > overall->ascent) overall->ascent = pc->ascent;
-        if (i == 0 || pc->descent > overall->descent) overall->descent = pc->descent;
-        x += pc->width;
+        XCharStruct pc;
+        char_info(fs, cs[i], &pc);
+        if (i == 0 || x + pc.lbearing < overall->lbearing)
+            overall->lbearing = (short)(x + pc.lbearing);
+        if (i == 0 || x + pc.rbearing > overall->rbearing)
+            overall->rbearing = (short)(x + pc.rbearing);
+        if (i == 0 || pc.ascent > overall->ascent) overall->ascent = pc.ascent;
+        if (i == 0 || pc.descent > overall->descent) overall->descent = pc.descent;
+        x += pc.width;
     }
     overall->width = (short)x;
  }
@@ -447,10 +492,15 @@ static int draw_glyphs(Display *d, Drawable dr, GC gc, int x, int y,
         int tw = 0;
         if (gc->xfont && gc->xfont->fs) {
             XFontStruct *__single fs = gc->xfont->fs;
-            for (int i = 0; i < len; i++)
-                tw += fs->per_char
-                    ? char_info(fs, (unsigned char)utf8[i])->width
-                    : fs->max_bounds.width;
+            for (int i = 0; i < len; i++) {
+                if (fs->per_char) {
+                    XCharStruct ci;
+                    char_info(fs, (unsigned char)utf8[i], &ci);
+                    tw += ci.width;
+                } else {
+                    tw += fs->max_bounds.width;
+                }
+            }
         }
         mw_set_source_argb(c, 0xff000000u | (uint32_t)(gc->background & 0xffffff));
         mw_rect(c, x, y - (gc->xfont ? gc->xfont->ascent : 0),

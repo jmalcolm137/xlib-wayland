@@ -225,5 +225,5 @@ bool mw_peer_is_self(int fd)
 const char *__null_terminated _Nullable mw_secure_getenv(const char *__null_terminated name)
 {
     char *_Nullable s = secure_getenv(name);
-    return s ? MW_FORGE_PTR(const char *__null_terminated, s) : NULL;
+    return s ? mw_xlib_cstr(s) : NULL;
 }

@@ -581,8 +581,8 @@ void mw_xi2_event(Display *d, Window win, int evtype, int detail,
     ev->valuators.mask = e->valuator_mask;
     e->valuator_mask[0] = 0x3;
     ev->valuators.values = e->valuator_values;
-    *MW_AT(double, e->valuator_values, 0) = x;
-    *MW_AT(double, e->valuator_values, 1) = y;
+    e->valuator_values[0] = x;
+    e->valuator_values[1] = y;
     memset(&ev->mods, 0, sizeof ev->mods);
     memset(&ev->group, 0, sizeof ev->group);
 

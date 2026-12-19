@@ -1,5 +1,9 @@
    1 src/wayland/surface.c
+   1 src/xcursor/xcursor.c
+   2 src/xext/xext.c
    1 src/xfixes/xfixes.c
+   1 src/xlib/context.c
+   1 src/xlib/font.c
   12 src/xlib/internal.h
   25 src/xlib/mw_event.h
   10 src/xlib/mw_safe.h

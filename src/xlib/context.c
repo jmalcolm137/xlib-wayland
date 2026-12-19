@@ -15,7 +15,11 @@ int XSaveContext(Display *d, XID rid, XContext context,
                  _Xconst char *_Nullable data)
 {
     XDisplayImpl *dp = MWD(d);
-    XPointer ptr = data ? MW_FORGE_PTR(XPointer, data) : NULL;
+    XPointer ptr = NULL;
+    /* XSaveContext takes _Xconst char* while the legacy XPointer returned by
+     * XFindContext is char*; this const cast is the Xlib public API contract. */
+    if (data)
+        __unsafe { ptr = __unsafe_forge_single(XPointer, (void *)data); }
     for (struct MwContext *c = dp->contexts; c; c = c->next)
         if (c->rid == rid && c->ctx == context) {
             c->data = ptr;

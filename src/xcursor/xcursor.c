@@ -84,9 +84,12 @@ void XcursorImagesSetName(XcursorImages *images, const char *__null_terminated _
 static char *__null_terminated comment_tail(XcursorComment *comment)
 {
     /* The public API defines comment->comment as text allocated immediately
-     * after the XcursorComment object; forging that interior offset is ABI. */
-    return MW_FORGE_PTR(char *__null_terminated,
-                        (uintptr_t)comment + sizeof *comment);
+     * after the XcursorComment object; this interior-tail pointer is the
+     * required public Xcursor ABI, so the single offset cast is documented. */
+    __unsafe {
+        return __unsafe_forge_single(char *__null_terminated,
+            (void *)((uintptr_t)comment + sizeof *comment));
+    }
 }
 
 static int xcur_comment_read(XcursorFile *file, char *__null_terminated comment,

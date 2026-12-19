@@ -239,9 +239,14 @@ XImage *_Nullable XShmCreateImage(Display *dpy, Visual *visual, unsigned int dep
     XImage *__single image = ((XImage *__single)(XCreateImage(dpy, visual, depth, format, 0, data,
                                  width, height, 32, 0)));
     if (!image) return NULL;
-    /* XImage.obdata is an opaque char* in Xlib's ABI; libXext stores the
-     * caller's XShmSegmentInfo pointer in it. */
-    image->obdata = shminfo ? MW_FORGE_PTR(char *, shminfo) : NULL;
+    /* XImage.obdata is an opaque char* in the Xlib ABI; libXext stores the
+     * caller's XShmSegmentInfo pointer there, so this single opaque-pointer
+     * conversion is required by the public XShm API. */
+    image->obdata = NULL;
+    if (shminfo)
+        __unsafe {
+            image->obdata = __unsafe_forge_single(char *, (void *)shminfo);
+        }
     image->f.destroy_image = xshm_destroy_image;
     return image;
 }
@@ -274,8 +279,12 @@ Bool XShmPutImage(Display *dpy, Drawable d, GC gc, XImage *image,
         ce.drawable = d;
         ce.major_code = 143;                /* MIT-SHM major opcode */
         ce.minor_code = 3;                  /* X_ShmPutImage */
-        XShmSegmentInfo *__single _Nullable si = image ?
-            MW_FORGE_PTR(XShmSegmentInfo *, image->obdata) : NULL;
+        XShmSegmentInfo *__single _Nullable si = NULL;
+        if (image && image->obdata)
+            __unsafe {
+                si = __unsafe_forge_single(XShmSegmentInfo *,
+                                           (void *)image->obdata);
+            }
         ce.shmseg = si ? si->shmseg : 0;
         ce.offset = 0;
         mw_queue_event(dpy, mw_event_from_member(&ce));
