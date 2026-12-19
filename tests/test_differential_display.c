@@ -1755,6 +1755,42 @@ static void check_display(Display *d)
         printf("colour.alloccells=%d\n", acell);
     }
 
+
+    /* SelectionClear when ownership moves to another window. */
+    {
+        Atom sclr = XInternAtom(d, "MW_DIFF_SEL_CLEAR", False);
+        XSetSelectionOwner(d, sclr, top, CurrentTime);
+        XSync(d, False);
+        XSetSelectionOwner(d, sclr, c1, CurrentTime);
+        XSync(d, False);
+        XEvent sev;
+        memset(&sev, 0, sizeof sev);
+        int got_sc = XCheckTypedWindowEvent(d, top, SelectionClear, &sev);
+        printf("sel.clear=%d,%d,%d,%d,%d\n", got_sc, sev.type,
+               sev.xselectionclear.window == top,
+               sev.xselectionclear.selection == sclr,
+               sev.xselectionclear.serial != 0);
+        XSetSelectionOwner(d, sclr, None, CurrentTime);
+        XSync(d, False);
+    }
+
+    /* Pixmap cursor creation/removal. */
+    {
+        static const char cb[8] = { 0x0f, 0x0f, 0x0f, 0x0f,
+                                    0x0f, 0x0f, 0x0f, 0x0f };
+        Pixmap csrc = XCreateBitmapFromData(d, top, cb, 8, 8);
+        Pixmap cmask = XCreateBitmapFromData(d, top, cb, 8, 8);
+        XColor cfg, cbg;
+        memset(&cfg, 0, sizeof cfg);
+        memset(&cbg, 0, sizeof cbg);
+        cfg.red = 65535; cfg.flags = DoRed | DoGreen | DoBlue;
+        Cursor pc = XCreatePixmapCursor(d, csrc, cmask, &cfg, &cbg, 4, 4);
+        printf("cursor.pixmap=%d,%d\n", pc != None,
+               pc != None ? XFreeCursor(d, pc) : 0);
+        XFreePixmap(d, csrc);
+        XFreePixmap(d, cmask);
+    }
+
     /* Error codes for bad window operations. */
     XSetErrorHandler(error_handler);
     last_error = 0;
@@ -1792,6 +1828,48 @@ static void check_display(Display *d)
                                   CurrentTime);
         XSync(d, False);
         printf("error.focus=%d,%d\n", fres, last_error);
+    }
+    last_error = 0;
+    {
+        XWindowChanges wc;
+        memset(&wc, 0, sizeof wc);
+        wc.sibling = (Window)0x0badc0de;
+        wc.stack_mode = Above;
+        int cres = XConfigureWindow(d, c1, CWSibling | CWStackMode, &wc);
+        XSync(d, False);
+        printf("error.configure-sibling=%d,%d\n", cres, last_error);
+    }
+    last_error = 0;
+    {
+        int cres = XConfigureWindow(d, (Window)0x0badc0de, 0, NULL);
+        XSync(d, False);
+        printf("error.configure-window=%d,%d\n", cres, last_error);
+    }
+    last_error = 0;
+    {
+        Atom eprop = XInternAtom(d, "MW_DIFF_ERR_CHANGE", False);
+        int cres = XChangeProperty(d, (Window)0x0badc0de, eprop, XA_STRING, 8,
+                                   PropModeReplace,
+                                   (const unsigned char *)"x", 1);
+        XSync(d, False);
+        printf("error.changeprop-window=%d,%d\n", cres, last_error);
+        XChangeProperty(d, top, eprop, XA_STRING, 8, PropModeReplace,
+                        (const unsigned char *)"ab", 2);
+        long badv = 1;
+        last_error = 0;
+        cres = XChangeProperty(d, top, eprop, XA_CARDINAL, 32,
+                               PropModeAppend, (const unsigned char *)&badv, 1);
+        XSync(d, False);
+        printf("error.changeprop-mismatch=%d,%d\n", cres, last_error);
+    }
+    last_error = 0;
+    {
+        Window rr3 = None, pr3 = None, *kids3 = NULL;
+        unsigned int nk3 = 0;
+        int qres = XQueryTree(d, (Window)0x0badc0de, &rr3, &pr3, &kids3, &nk3);
+        XSync(d, False);
+        printf("error.querytree=%d,%d\n", qres, last_error);
+        if (kids3) XFree(kids3);
     }
     XSetErrorHandler(NULL);
 

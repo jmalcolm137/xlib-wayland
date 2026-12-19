@@ -260,15 +260,15 @@ static void xlfd_checks(void)
                                 False, False)));
     CHECK(p != NULL);
     if (p) {
-        FcChar8 *__single s = ((FcChar8 *__single)(NULL));
+        FcChar8 *__null_terminated _Nullable s = NULL;
         int i = -1;
         double dv = 0;
         FcResult fr = FcPatternGetString(p, FC_FAMILY, 0, &s);
         CHECK(fr == FcResultMatch);
-        CHECK(s && !strcmp(mw_xlib_cstr((char *)s), "fixed"));
+        CHECK(s && !strcmp((const char *)s, "fixed"));
         fr = FcPatternGetString(p, FC_FOUNDRY, 0, &s);
         CHECK(fr == FcResultMatch);
-        CHECK(s && !strcmp(mw_xlib_cstr((char *)s), "misc"));
+        CHECK(s && !strcmp((const char *)s, "misc"));
         CHECK(FcPatternGetInteger(p, FC_WEIGHT, 0, &i) == FcResultMatch &&
               i == FC_WEIGHT_MEDIUM);
         CHECK(FcPatternGetInteger(p, FC_SLANT, 0, &i) == FcResultMatch &&
@@ -284,7 +284,7 @@ static void xlfd_checks(void)
     p = XftXlfdParse("-*-helvetica-bold-o-*-*-*-140-*-*-p-*-*-*", False, False);
     CHECK(p != NULL);
     if (p) {
-        FcChar8 *__single s = ((FcChar8 *__single)(NULL));
+        FcChar8 *__null_terminated _Nullable s = NULL;
         int i = -1;
         FcResult fr = FcPatternGetString(p, FC_FOUNDRY, 0, &s);
         CHECK(fr == FcResultNoMatch);

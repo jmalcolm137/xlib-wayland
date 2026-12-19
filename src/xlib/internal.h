@@ -511,8 +511,9 @@ struct MwWindow {
 typedef struct MwBuf {
     struct wl_buffer   *_Unchecked _Nullable buffer;
     struct wl_shm_pool *_Unchecked _Nullable pool;
-    void               *_Unchecked _Nullable data;
-    unsigned char      *__sized_by(size) _Nullable pixels;
+    uint32_t           *__counted_by_or_null(words) _Nullable px;
+    size_t              words;
+    unsigned char      *__sized_by_or_null(size) _Nullable pixels;
     size_t              size;
     int                 fd;       /* shm memfd kept open for pwrite sync, -1 */
     int                 stride;
@@ -1680,33 +1681,6 @@ MwPrimOffer *mw_wl_cb_prim_offer(void *data);
 int mw_region_rect_count(Region r);
 bool mw_region_rect_at(Region r, int index, XRectangle *out);
 
-/* Checked view of a raster surface's 32-bit pixel storage. */
-static inline uint32_t *__bidi_indexable _Nullable
-mw_surface_px_mut(MwSurface *s)
-{
-    if (!s) return NULL;
-    int stride = mw_surface_stride(s);
-    int h = mw_surface_height(s), scale = mw_surface_scale(s);
-    if (stride <= 0 || (stride % 4) != 0 || h <= 0 || scale <= 0) return NULL;
-    size_t row_px = (size_t)stride / 4;
-    size_t rows = (size_t)h * (size_t)scale;
-    if (rows > SIZE_MAX / row_px) return NULL;
-    void *__single _Nullable p = mw_surface_data(s);
-    return p ? mw_xlib_u32_mut(p, rows * row_px) : NULL;
-}
-static inline const uint32_t *__bidi_indexable _Nullable
-mw_surface_px_view(const MwSurface *s)
-{
-    if (!s) return NULL;
-    int stride = mw_surface_stride(s);
-    int h = mw_surface_height(s), scale = mw_surface_scale(s);
-    if (stride <= 0 || (stride % 4) != 0 || h <= 0 || scale <= 0) return NULL;
-    size_t row_px = (size_t)stride / 4;
-    size_t rows = (size_t)h * (size_t)scale;
-    if (rows > SIZE_MAX / row_px) return NULL;
-    void *__single _Nullable p = mw_surface_data(s);
-    return p ? mw_xlib_u32_view(p, rows * row_px) : NULL;
-}
 /* pixman region rectangle arrays are raw pointer+count pairs from the
  * library ABI; recover a checked view for the region's live rectangle count. */
 static inline const pixman_box32_t *__bidi_indexable _Nullable

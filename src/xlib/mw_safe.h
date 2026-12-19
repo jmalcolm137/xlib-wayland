@@ -146,13 +146,13 @@ mw_xlib_text_bytes(const void *_Unchecked p, unsigned long n)
     (void)n;
     __unsafe { return __unsafe_forge_bidi_indexable(const unsigned char *, p, n); }
 }
-/* Public Xlib/XFixes/XRandR/Xft pixel buffers and Cairo/FreeType image-data
- * handoffs arrive as plain typed pointers paired with an external
- * stride/count validated by the caller.  Safe C cannot derive pointer bounds
- * from a separate argument or an opaque third-party getter, and the real
- * Xorg and Cairo API declarations cannot carry a bounds attribute.  These two
- * views restore checked bounds at that boundary; they add no runtime work and
- * leave all index checks on the resulting bidi pointer active. */
+/* Public Xlib/XFixes/XRandR/Xft/pixman/XCB pixel buffers arrive as plain
+ * typed pointers paired with an external stride/count validated by the
+ * caller.  Safe C cannot derive pointer bounds from a separate argument, and
+ * the installed Xorg declarations cannot carry a bounds attribute.  These two
+ * views restore checked bounds at that public API boundary; they add no
+ * runtime work and leave all index checks on the resulting bidi pointer
+ * active. */
 static inline const uint32_t *__bidi_indexable
 mw_xlib_u32_view(const void *_Unchecked p, size_t n)
 {

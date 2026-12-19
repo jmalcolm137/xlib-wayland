@@ -379,7 +379,7 @@ XftFont *_Nullable XftFontOpenPattern(Display *dpy, FcPattern *pattern)
 { 
     (void)dpy;
     if (getenv("MW_TRACE")) {
-        FcChar8 *__single fam = ((FcChar8 *__single)(NULL)); double px = 0;
+        FcChar8 *__null_terminated _Nullable fam = NULL; double px = 0;
         if (pattern) {
             FcPatternGetString(pattern, FC_FAMILY, 0, &fam);
             FcPatternGetDouble(pattern, FC_PIXEL_SIZE, 0, &px);

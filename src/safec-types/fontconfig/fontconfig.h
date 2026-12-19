@@ -37,7 +37,7 @@ FcResult FcPatternGetInteger(const FcPattern *p,
                              int *i);
 FcResult FcPatternGetString(const FcPattern *p,
                             const char *__null_terminated object, int n,
-                            FcChar8 *_Nullable *s);
+                            FcChar8 *__null_terminated _Nullable *s);
 FcChar32 FcPatternHash(const FcPattern *p);
 FcPattern *_Nullable FcPatternVaBuild(FcPattern *_Nullable orig, va_list va);
 int FcUtf8ToUcs4(const FcChar8 *__sized_by(len) src, FcChar32 *dst, int len);

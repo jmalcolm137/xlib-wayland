@@ -134,9 +134,9 @@ static void buf_free(MwBuf *b)
     if (b->pool)   { wl_shm_pool_destroy(b->pool);   b->pool = NULL; }
     if (b->frame)  { mw_surface_destroy(b->frame);   b->frame = NULL; }
     if (b->fd >= 0) { close(b->fd); b->fd = -1; }
-    free(b->pixels);
+    if (b->pixels) free(b->pixels);
     _Set(b->pixels, b->size, NULL, 0);
-    b->data = NULL;
+    _Set(b->px, b->words, NULL, 0);
     b->frame_w = b->frame_h = b->frame_scale = 0;
     b->busy = false;
 }
@@ -146,7 +146,7 @@ static void buf_free(MwBuf *b)
  * pwrite sync publishes it before attach/commit. */
 static int buf_sync(MwBuf *b)
 {
-    if (!b || b->fd < 0 || !b->data || b->size == 0) return -1;
+    if (!b || b->fd < 0 || !b->pixels || b->size == 0) return -1;
     size_t off = 0;
     while (off < b->size) {
         ssize_t n = pwrite(b->fd, b->pixels + off, b->size - off, (off_t)off);
@@ -183,12 +183,17 @@ static int buf_alloc(MwBuf *b, MwToplevel *tl, int idx,
     int fd = memfd_create("motif-wl-shm", MFD_CLOEXEC);
     if (fd < 0) return -1;
     if (ftruncate(fd, (off_t)size) < 0) { close(fd); return -1; }
-    _Set(b->pixels, b->size, calloc(1, size), size);
-    if (!b->pixels) { close(fd); return -1; }
+    if ((size % 4) != 0) { close(fd); return -1; }
+    uint32_t *pmem = aligned_alloc(4, size);
+    if (!pmem) { close(fd); return -1; }
+    _Set(b->px, b->words, pmem, size / 4);
+    _Set(b->pixels, b->size, (unsigned char *)pmem, size);
+    memset(b->pixels, 0, b->size);
     struct wl_shm_pool *__single pool = ((struct wl_shm_pool *__single)(wl_shm_create_pool(dp->wl_shm, fd, (int32_t)size)));
     if (!pool) {
         free(b->pixels);
         _Set(b->pixels, b->size, NULL, 0);
+        _Set(b->px, b->words, NULL, 0);
         close(fd);
         return -1;
     }
@@ -198,12 +203,12 @@ static int buf_alloc(MwBuf *b, MwToplevel *tl, int idx,
         wl_shm_pool_destroy(pool);
         free(b->pixels);
         _Set(b->pixels, b->size, NULL, 0);
+        _Set(b->px, b->words, NULL, 0);
         close(fd);
         return -1;
     }
     b->buffer = buf;
     b->pool = pool;
-    b->data = b->pixels;
     b->fd = fd;
     b->stride = stride;
     b->frame = NULL;
@@ -1154,9 +1159,9 @@ static void toplevel_render_one(MwToplevel *tl)
     if (!buf->frame || buf->frame_w != w || buf->frame_h != h ||
         buf->frame_scale != sc) {
         if (buf->frame) mw_surface_destroy(buf->frame);
-        if (!buf->data) return;
+        if (!buf->pixels) return;
         buf->frame = mw_surface_create_for_data_scaled(
-            buf->pixels, buf->size, w, h, buf->stride, sc);
+            buf->px, buf->words, w, h, buf->stride, sc);
         buf->frame_w = w;
         buf->frame_h = h;
         buf->frame_scale = sc;

@@ -27,34 +27,96 @@
 
 struct MwSurface {
     cairo_surface_t *_Unchecked _Nullable cs;
-    bool             owned;   /* cs was created with _create (owns memory) */
-    void            *_Unchecked _Nullable data;    /* for create_for_data */
+    bool             owns_pixels;
+    uint32_t        *__counted_by_or_null(words) _Nullable px;
+    size_t           words;
+    unsigned char   *__sized_by_or_null(bytes) _Nullable raw;
+    size_t           bytes;
     int              w, h;    /* LOGICAL size (device-independent units) */
     int              stride;  /* PHYSICAL row pitch in bytes */
     int              scale;   /* device scale, >= 1 */
 };
 
-/* Raw static-buffer accessor used by checked raster paths after explicit
- * index/bounds checks. */
-static uint32_t *__bidi_indexable _Nullable image_px(cairo_surface_t *cs)
+static void surface_pixels_clear(MwSurface *s)
 {
-    unsigned char *data = cairo_image_surface_get_data(cs);
-    int stride = cairo_image_surface_get_stride(cs);
-    int h = cairo_image_surface_get_height(cs);
-    if (!data || stride <= 0 || (stride % 4) != 0 || h <= 0) return NULL;
-    size_t row_px = (size_t)stride / 4;
-    if ((size_t)h > SIZE_MAX / row_px) return NULL;
-    return mw_xlib_u32_mut(data, row_px * (size_t)h);
+    _Set(s->px, s->words, NULL, 0);
+    _Set(s->raw, s->bytes, NULL, 0);
 }
-static unsigned char *__bidi_indexable _Nullable image_bytes(cairo_surface_t *cs)
+
+static bool surface_pixels_alloc(MwSurface *s, size_t words)
 {
-    unsigned char *data = cairo_image_surface_get_data(cs);
-    int stride = cairo_image_surface_get_stride(cs);
-    int h = cairo_image_surface_get_height(cs);
-    if (!data || stride <= 0 || h <= 0) return NULL;
-    if ((size_t)stride > SIZE_MAX / (size_t)h) return NULL;
-    return mw_xlib_bytes_mut(data, (size_t)stride * (size_t)h);
+    if (words == 0 || words > SIZE_MAX / 4) return false;
+    size_t bytes = words * 4;
+    uint32_t *p = aligned_alloc(4, bytes);
+    if (!p) return false;
+    _Set(s->px, s->words, p, words);
+    _Set(s->raw, s->bytes, (unsigned char *)p, bytes);
+    memset(s->raw, 0, s->bytes);
+    s->owns_pixels = true;
+    return true;
 }
+
+static bool surface_pixels_external(
+    MwSurface *s, uint32_t *__counted_by_or_null(words) _Nullable px, size_t words)
+{
+    if (!px || words == 0 || words > SIZE_MAX / 4) return false;
+    _Set(s->px, s->words, px, words);
+    _Set(s->raw, s->bytes, (unsigned char *)px, words * 4);
+    s->owns_pixels = false;
+    return true;
+}
+
+static void surface_pixels_free(MwSurface *s)
+{
+    if (!s) return;
+    if (s->owns_pixels && s->px) free(s->px);
+    surface_pixels_clear(s);
+    s->owns_pixels = false;
+}
+
+/* Typed temporary A8 mask owning its backing store, so mask reads never go
+ * through a forged Cairo getter pointer. */
+typedef struct MwMask {
+    cairo_surface_t *_Unchecked _Nullable cs;
+    unsigned char   *__sized_by_or_null(bytes) _Nullable raw;
+    size_t           bytes;
+    int              w, h, stride;
+} MwMask;
+
+static MwMask *_Nullable mask_new(int w, int h)
+{
+    if (w <= 0 || h <= 0) return NULL;
+    int stride = cairo_format_stride_for_width(CAIRO_FORMAT_A8, w);
+    if (stride <= 0 || (size_t)stride > SIZE_MAX / (size_t)h) return NULL;
+    size_t bytes = (size_t)stride * (size_t)h;
+    size_t alloc_bytes = (bytes + 3u) & ~(size_t)3u;
+    unsigned char *p = aligned_alloc(4, alloc_bytes ? alloc_bytes : 4);
+    if (!p) return NULL;
+    MwMask *m = calloc(1, sizeof *m);
+    if (!m) { free(p); return NULL; }
+    _Set(m->raw, m->bytes, p, bytes);
+    memset(m->raw, 0, m->bytes);
+    m->w = w; m->h = h; m->stride = stride;
+    _Slice(unsigned char, dv, m->raw, 0, m->bytes);
+    (void)dv_n;
+    m->cs = cairo_image_surface_create_for_data(dv, CAIRO_FORMAT_A8, w, h, stride);
+    if (!m->cs || cairo_surface_status(m->cs) != CAIRO_STATUS_SUCCESS) {
+        if (m->cs) cairo_surface_destroy(m->cs);
+        free(m->raw);
+        free(m);
+        return NULL;
+    }
+    return m;
+}
+
+static void mask_destroy(MwMask *m)
+{
+    if (!m) return;
+    if (m->cs) cairo_surface_destroy(m->cs);
+    free(m->raw);
+    free(m);
+}
+
 /* Legacy cairo glyph-array and FreeType metric calls have unsized C ABI
  * pointers; keep those calls at documented audited boundaries. */
 static void cairo_draw_glyphs(cairo_t *_Nullable cr, const cairo_glyph_t *g, int n, bool outline)
@@ -77,27 +139,49 @@ static int ft_load_glyph(FT_Face face, FT_UInt gi, int flags)
 }
 static uint32_t *__bidi_indexable _Nullable surface_px(MwSurface *s)
 {
-    if (!s || !s->data || s->stride <= 0 || (s->stride % 4) != 0 ||
+    if (!s || !s->px || s->stride <= 0 || (s->stride % 4) != 0 ||
         s->h <= 0 || s->scale <= 0)
         return NULL;
     size_t row_px = (size_t)s->stride / 4;
     size_t rows = (size_t)s->h * (size_t)s->scale;
     if (rows > SIZE_MAX / row_px) return NULL;
-    return mw_xlib_u32_mut(s->data, row_px * rows);
+    size_t need = row_px * rows;
+    if (need > s->words) return NULL;
+    return s->px;
 }
+static const uint32_t *__bidi_indexable _Nullable surface_px_const(const MwSurface *s)
+{
+    if (!s || !s->px || s->stride <= 0 || (s->stride % 4) != 0 ||
+        s->h <= 0 || s->scale <= 0)
+        return NULL;
+    size_t row_px = (size_t)s->stride / 4;
+    size_t rows = (size_t)s->h * (size_t)s->scale;
+    if (rows > SIZE_MAX / row_px) return NULL;
+    size_t need = row_px * rows;
+    if (need > s->words) return NULL;
+    return s->px;
+}
+
+uint32_t *__bidi_indexable _Nullable mw_surface_px_mut(MwSurface *s)
+{
+    return surface_px(s);
+}
+const uint32_t *__bidi_indexable _Nullable mw_surface_px_view(const MwSurface *s)
+{
+    return surface_px_const(s);
+}
+
 static cairo_surface_t *_Nullable surface_cs(MwSurface *s)
 {
     return s ? (cairo_surface_t *)s->cs : NULL;
 }
 
-/* Shared constructor.  `data` is NULL for an owned surface; `scale` is the
- * HiDPI device scale.  The backing store is always w*scale x h*scale physical
- * pixels, while MwSurface.w/h stay logical -- cairo's device scale does the
- * mapping, so every caller keeps working in application coordinates. */
-/* Allocates a Cairo image surface over raw pixel memory/scale; backend raw
- * pointer and surface-creation boundary. */
+/* Shared constructor.  `data` is non-null only for an external backing store;
+ * owned surfaces allocate aligned typed storage themselves and give it to
+ * Cairo through create_for_data so both the pixel and byte views stay
+ * checked. */
 static MwSurface *_Nullable surface_new(
-    unsigned char *__sized_by_or_null(bytes) _Nullable data, size_t bytes,
+    uint32_t *__counted_by_or_null(words) _Nullable data, size_t words,
     int w, int h, int stride, int scale, bool owned)
 {
     if (w < 1) w = 1;
@@ -112,41 +196,37 @@ static MwSurface *_Nullable surface_new(
     s->w = w;
     s->h = h;
     s->scale = scale;
-    s->owned = owned;
     int pw = w * scale, ph = h * scale;
     if (owned) {
-        s->cs = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, pw, ph);
+        if (pw <= 0 || ph <= 0 ||
+            (size_t)pw > SIZE_MAX / (size_t)ph) { free(s); return NULL; }
+        size_t wordsn = (size_t)pw * (size_t)ph;
+        if (!surface_pixels_alloc(s, wordsn)) { free(s); return NULL; }
+        stride = pw * 4;
     } else {
-        if (stride <= 0) stride = pw * 4;
-        if (data) {
-            if (ph <= 0 || stride <= 0 || (size_t)stride > SIZE_MAX / (size_t)ph) {
-                free(s);
-                return NULL;
-            }
-            size_t need = (size_t)stride * (size_t)ph;
-            if (bytes < need) { free(s); return NULL; }
-            _Slice(unsigned char, dv, data, 0, need);
-            (void)dv_n;
-            s->cs = cairo_image_surface_create_for_data(dv, CAIRO_FORMAT_ARGB32,
-                                                        pw, ph, stride);
-        } else {
-            s->cs = cairo_image_surface_create_for_data(NULL, CAIRO_FORMAT_ARGB32,
-                                                        pw, ph, stride);
+        if (ph <= 0 || stride <= 0 || (stride % 4) != 0 ||
+            (size_t)stride > SIZE_MAX / (size_t)ph) { free(s); return NULL; }
+        size_t need_bytes = (size_t)stride * (size_t)ph;
+        size_t need_words = need_bytes / 4;
+        if (words < need_words || !surface_pixels_external(s, data, words)) {
+            free(s);
+            return NULL;
         }
-        s->data = data;
     }
-    if (!s->cs) { free(s); return NULL; }
-    if (cairo_surface_status(s->cs) != CAIRO_STATUS_SUCCESS ||
-        (owned && !cairo_image_surface_get_data(s->cs))) {
-        cairo_surface_destroy(s->cs);
+    if (!s->raw) { surface_pixels_free(s); free(s); return NULL; }
+    _Slice(unsigned char, dv, s->raw, 0, (size_t)stride * (size_t)ph);
+    (void)dv_n;
+    s->cs = cairo_image_surface_create_for_data(dv, CAIRO_FORMAT_ARGB32,
+                                                pw, ph, stride);
+    if (!s->cs || cairo_surface_status(s->cs) != CAIRO_STATUS_SUCCESS) {
+        if (s->cs) cairo_surface_destroy(s->cs);
+        surface_pixels_free(s);
         free(s);
         return NULL;
     }
     if (scale > 1) cairo_surface_set_device_scale(s->cs, scale, scale);
     s->stride = cairo_image_surface_get_stride(s->cs);
-    if (owned) s->data = cairo_image_surface_get_data(s->cs);
     return s;
-
 }
 MwSurface *_Nullable mw_surface_create(int w, int h)
 {
@@ -159,29 +239,29 @@ MwSurface *_Nullable mw_surface_create_scaled(int w, int h, int scale)
  }
 
 MwSurface *_Nullable mw_surface_create_for_data_scaled(
-    unsigned char *__sized_by_or_null(bytes) _Nullable data, size_t bytes,
+    uint32_t *__counted_by_or_null(words) _Nullable data, size_t words,
     int w, int h, int stride, int scale)
 {
-    return surface_new(data, bytes, w, h, stride, scale, false);
+    return surface_new(data, words, w, h, stride, scale, false);
  }
 
 void mw_surface_destroy(MwSurface *s)
 {
     if (!s) return;
     if (s->cs) cairo_surface_destroy(s->cs);
+    surface_pixels_free(s);
     free(s);
  }
 
 int  mw_surface_width(const MwSurface *s)  {  return s ? s->w : 0;  }
 int  mw_surface_height(const MwSurface *s) {  return s ? s->h : 0;  }
 int  mw_surface_stride(const MwSurface *s) {  return s ? s->stride : 0;  }
-void *_Nullable mw_surface_data(const MwSurface *s)  {  return s ? s->data : NULL;  }
 int  mw_surface_scale(const MwSurface *s)  {  return s ? s->scale : 1;  }
 
 /* Fills the raw pixel backing store through direct row/word indexing. */
 void mw_surface_clear(MwSurface *s, uint32_t argb)
 {
-    if (!s || !s->data) return;
+    if (!s || !s->px) return;
     cairo_surface_flush(s->cs);
     int pw = s->w * s->scale;
     int ph = s->h * s->scale;
@@ -364,6 +444,7 @@ static void path_coverage_bands(MwCanvas *c, bool stroke, rop_band_fn fn, RopBan
     if (!c) return;
     MwSurface *__single surf = c->surface;
     if (!surf) return;
+    MwMask *m = NULL;
     double x1, y1, x2, y2;
     int px0, py0, px1, py1;
     if (stroke) cairo_stroke_extents(c->cr, &x1, &y1, &x2, &y2);
@@ -381,21 +462,22 @@ static void path_coverage_bands(MwCanvas *c, bool stroke, rop_band_fn fn, RopBan
     if (nd > 0) dash = calloc((size_t)nd, sizeof *dash);
     if (dash) cairo_get_dash(c->cr, dash, &dash_off);
     int bh_max = py1 - py0 < ROP_BAND_ROWS ? py1 - py0 : ROP_BAND_ROWS;
-    cairo_surface_t *__single m = ((cairo_surface_t *__single)(cairo_image_surface_create(CAIRO_FORMAT_A8, px1 - px0, bh_max)));
-    if (cairo_surface_status(m) != CAIRO_STATUS_SUCCESS) goto out;
+    m = mask_new(px1 - px0, bh_max);
+    if (!m) goto out;
+    cairo_surface_t *__single mcs = ((cairo_surface_t *__single)(m->cs));
     {
-        size_t bytes = (size_t)cairo_image_surface_get_stride(m) * (size_t)bh_max;
+        size_t bytes = m->bytes;
         size_t cur = atomic_load_explicit(&mw_rop_mask_peak, memory_order_relaxed);
         while (bytes > cur &&
                !atomic_compare_exchange_weak_explicit(&mw_rop_mask_peak, &cur, bytes,
                                                       memory_order_relaxed, memory_order_relaxed))
             ;
     }
-    cairo_surface_set_device_scale(m, sc, sc);
+    cairo_surface_set_device_scale(mcs, sc, sc);
     for (int by = py0; by < py1; by += bh_max) {
         int bh = py1 - by < bh_max ? py1 - by : bh_max;
-        cairo_surface_set_device_offset(m, -px0, -by);
-        cairo_t *__single mc = ((cairo_t *__single)(cairo_create(m)));
+        cairo_surface_set_device_offset(mcs, -px0, -by);
+        cairo_t *__single mc = ((cairo_t *__single)(cairo_create(mcs)));
         cairo_set_operator(mc, CAIRO_OPERATOR_CLEAR);
         cairo_paint(mc);
         cairo_set_antialias(mc, CAIRO_ANTIALIAS_NONE);
@@ -415,31 +497,30 @@ static void path_coverage_bands(MwCanvas *c, bool stroke, rop_band_fn fn, RopBan
             cairo_fill(mc);
         }
         cairo_destroy(mc);
-        cairo_surface_flush(m);
-        const unsigned char *__bidi_indexable md = image_bytes(m);
-        if (md)
-            fn(c, ctx, md, cairo_image_surface_get_stride(m),
-               px0, by, px1, by + bh);
+        cairo_surface_flush(mcs);
+        if (m->raw) {
+            const unsigned char *__bidi_indexable md = m->raw;
+            fn(c, ctx, md, m->stride, px0, by, px1, by + bh);
+        }
     }
 out:
-    cairo_surface_destroy(m);
+    if (m) mask_destroy(m);
     cairo_path_destroy(path);
     free(dash);
 }
 
 /* The destination pixels, ready to be changed in place (NULL if there are
  * none to change). */
-/* Returns the raw Cairo image-surface pixel pointer and stride. */
+/* Returns the checked surface pixel view and physical stride. */
 static uint32_t *__bidi_indexable _Nullable rop_target(MwCanvas *c, int *stride)
 {
     MwSurface *__single s = c->surface;
-    if (!s) return NULL;
+    if (!s || !s->px) return NULL;
     cairo_surface_t *_Nullable cs = surface_cs(s);
     if (!cs) return NULL;
-    if (!s->data && !cairo_image_surface_get_data(cs)) return NULL;
     cairo_surface_flush(cs);
-    *stride = cairo_image_surface_get_stride(cs) / 4;
-    return image_px(cs);
+    *stride = s->stride / 4;
+    return surface_px(s);
  }
 
 /* Applies the raster op over a raw mask/pixel stride band. */
@@ -729,15 +810,14 @@ static void rop_pattern_band(MwCanvas *c, RopBandCtx *ctx, const unsigned char *
     RopPattern *_Nullable r = ctx->pattern;
     if (!r || !r->pat || !r->px) return;
     MwSurface *__single pat = r->pat;
-    cairo_surface_t *_Nullable pcs = surface_cs(pat);
-    if (!pcs) return;
+    if (!pat->px) return;
     MwSurface *__single csurf = c->surface;
     if (!csurf) return;
     uint32_t *__bidi_indexable px = r->px;
-    uint32_t *__bidi_indexable sp = image_px(pcs);
+    uint32_t *__bidi_indexable sp = surface_px(pat);
     if (!px || !sp) return;
     int pw = pat->w, ph = pat->h, psc = pat->scale, sc = csurf->scale;
-    int ss = cairo_image_surface_get_stride(pcs) / 4;
+    int ss = pat->stride / 4;
     for (int y = y0; y < y1; y++) {
         int py = ((y / sc - r->y_origin) % ph + ph) % ph;
         for (int x = x0; x < x1; x++) {
@@ -792,21 +872,22 @@ void mw_fill_pattern(MwCanvas *c, MwSurface *pat, int x_origin, int y_origin,
         if (dcs) cairo_surface_mark_dirty(dcs);
         return;
     }
-    cairo_surface_t *__single tmp = ((cairo_surface_t *__single)(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, pw, ph)));
-    uint32_t *__bidi_indexable td = image_px(tmp);
-    if (cairo_surface_status(tmp) != CAIRO_STATUS_SUCCESS || !td) {
-        cairo_surface_destroy(tmp);
+    MwSurface *__single tmp = mw_surface_create(pw, ph);
+    cairo_surface_t *__single tcs = tmp ? surface_cs(tmp) : NULL;
+    uint32_t *__bidi_indexable td = surface_px(tmp);
+    if (!tmp || !tcs || cairo_surface_status(tcs) != CAIRO_STATUS_SUCCESS || !td) {
+        if (tmp) mw_surface_destroy(tmp);
         cairo_new_path(c->cr);
         return;
     }
-    int ts = cairo_image_surface_get_stride(tmp) / 4;
+    int ts = tmp->stride / 4;
     cairo_surface_flush(pcs);
-    uint32_t *__bidi_indexable sp = image_px(pcs);
+    uint32_t *__bidi_indexable sp = surface_px(pat);
     if (!sp) {
-        cairo_surface_destroy(tmp);
+        mw_surface_destroy(tmp);
         return;
     }
-    int ss = cairo_image_surface_get_stride(pcs) / 4;
+    int ss = pat->stride / 4;
     for (int y = 0; y < ph; y++)
         for (int x = 0; x < pw; x++) {
             uint32_t v = sp[(size_t)(y * psc) * ss + (size_t)(x * psc)];
@@ -820,8 +901,8 @@ void mw_fill_pattern(MwCanvas *c, MwSurface *pat, int x_origin, int y_origin,
                       ? 0xff000000u | (bg & 0xffffff) : 0;
             td[(size_t)y * ts + x] = out;
         }
-    cairo_surface_mark_dirty(tmp);
-    cairo_pattern_t *__single p = ((cairo_pattern_t *__single)(cairo_pattern_create_for_surface(tmp)));
+    cairo_surface_mark_dirty(tcs);
+    cairo_pattern_t *__single p = ((cairo_pattern_t *__single)(cairo_pattern_create_for_surface(tcs)));
     cairo_pattern_set_extend(p, CAIRO_EXTEND_REPEAT);
     cairo_pattern_set_filter(p, CAIRO_FILTER_NEAREST);
     cairo_matrix_t m;
@@ -834,7 +915,7 @@ void mw_fill_pattern(MwCanvas *c, MwSurface *pat, int x_origin, int y_origin,
     cairo_fill(c->cr);
     cairo_restore(c->cr);
     cairo_pattern_destroy(p);
-    cairo_surface_destroy(tmp);
+    mw_surface_destroy(tmp);
  }
 
 /* ------------------------------------------------------------- paths */
@@ -1042,11 +1123,11 @@ static void copy_rop(MwCanvas *dst, MwSurface *src, int sx, int sy,
     if (!snap) return;
     cairo_surface_flush(scs);
     cairo_surface_flush(dcs);
-    uint32_t *__bidi_indexable _Nullable sp = image_px(scs);
-    int sstr = cairo_image_surface_get_stride(scs) / 4;
+    uint32_t *__bidi_indexable _Nullable sp = surface_px(src);
+    int sstr = src->stride / 4;
     int spw = src->w * ssc, sph = src->h * ssc;
-    uint32_t *__bidi_indexable _Nullable dp = image_px(dcs);
-    int dstr = cairo_image_surface_get_stride(dcs) / 4;
+    uint32_t *__bidi_indexable _Nullable dp = surface_px(ds);
+    int dstr = ds->stride / 4;
     if (!sp || !dp) { free(snap); return; }
 
     for (int by = 0; by < bh; by += band) {
@@ -1059,29 +1140,27 @@ static void copy_rop(MwCanvas *dst, MwSurface *src, int sx, int sy,
                     (qx >= 0 && qy >= 0 && qx < spw && qy < sph)
                     ? sp[(size_t)qy * sstr + qx] : 0;
             }
-        cairo_surface_t *__single m = ((cairo_surface_t *__single)(cairo_image_surface_create(CAIRO_FORMAT_A8, bw, cur_h)));
-        if (!m || cairo_surface_status(m) != CAIRO_STATUS_SUCCESS) {
-            if (m) cairo_surface_destroy(m);
-            break;
-        }
-        cairo_surface_set_device_scale(m, dsc, dsc);
-        cairo_surface_set_device_offset(m, -x0, -(y0 + by));
-        cairo_t *__single mc = ((cairo_t *__single)(cairo_create(m)));
+        MwMask *m = mask_new(bw, cur_h);
+        if (!m) break;
+        cairo_surface_t *__single mcs = ((cairo_surface_t *__single)(m->cs));
+        cairo_surface_set_device_scale(mcs, dsc, dsc);
+        cairo_surface_set_device_offset(mcs, -x0, -(y0 + by));
+        cairo_t *__single mc = ((cairo_t *__single)(cairo_create(mcs)));
         copy_clip(dst, mc);
         cairo_set_source_rgba(mc, 0, 0, 0, 1);
         cairo_paint(mc);
         cairo_destroy(mc);
-        cairo_surface_flush(m);
-        const unsigned char *__bidi_indexable _Nullable md = image_bytes(m);
-        int ms = cairo_image_surface_get_stride(m);
-        if (!md) { cairo_surface_destroy(m); break; }
+        cairo_surface_flush(mcs);
+        if (!m->raw) { mask_destroy(m); break; }
+        const unsigned char *__bidi_indexable md = m->raw;
+        int ms = m->stride;
         for (int y = 0; y < cur_h; y++)
             for (int x = 0; x < bw; x++) {
                 if (md[(size_t)y * ms + x] < 0x80) continue;
                 size_t pidx = (size_t)(y0 + by + y) * (size_t)dstr + (x0 + x);
                 dp[pidx] = rop_apply_px(dst, snap[(size_t)y * bw + x], dp[pidx]);
             }
-        cairo_surface_destroy(m);
+        mask_destroy(m);
     }
     cairo_surface_mark_dirty(dcs);
     free(snap);
@@ -1106,7 +1185,7 @@ void mw_canvas_copy(MwCanvas *dst, MwSurface *src, int sx, int sy,
             sx <= -w || sy <= -h || dx <= -w || dy <= -h ||
             w > 65535 || h > 65535)
             return;
-        if (!dst->has_clip && src->data) {
+        if (!dst->has_clip && src->raw) {
             int x0 = dx < 0 ? -dx : 0;
             int y0 = dy < 0 ? -dy : 0;
             if (sx + x0 < 0) x0 = -sx;
@@ -1126,8 +1205,8 @@ void mw_canvas_copy(MwCanvas *dst, MwSurface *src, int sx, int sy,
                 size_t rows = (size_t)src->h * (size_t)ssc;
                 if (stride <= 0 || rows > SIZE_MAX / (size_t)stride) return;
                 size_t total = (size_t)stride * rows;
-                unsigned char *__bidi_indexable base =
-                    mw_xlib_bytes_mut(src->data, total);
+                if (total > src->bytes) return;
+                unsigned char *__bidi_indexable base = src->raw;
                 if (!base) return;
                 bool backward = pdy > psy;
                 int row = backward ? pch - 1 : 0;
@@ -1203,14 +1282,13 @@ void mw_canvas_copy_plane(MwCanvas *c, MwSurface *src, int sx, int sy,
     if (!c || !src || w <= 0 || h <= 0 || bit < 0 || bit > 31) return;
     MwSurface *__single tmp = ((MwSurface *__single)(mw_surface_create(w, h)));
     if (!tmp) return;
-    cairo_surface_t *_Nullable tcs = surface_cs(tmp);
     cairo_surface_t *_Nullable scs = surface_cs(src);
-    if (!tcs || !scs) { mw_surface_destroy(tmp); return; }
-    uint32_t *__bidi_indexable _Nullable td = image_px(tcs);
-    int ts = cairo_image_surface_get_stride(tcs) / 4;
+    if (!scs) { mw_surface_destroy(tmp); return; }
+    uint32_t *__bidi_indexable _Nullable td = surface_px(tmp);
+    int ts = tmp->stride / 4;
     cairo_surface_flush(scs);
     uint32_t *__bidi_indexable _Nullable sp = surface_px(src);
-    int sstride = cairo_image_surface_get_stride(scs) / 4;
+    int sstride = src->stride / 4;
     int ssc = src->scale > 0 ? src->scale : 1;
     if (!td || !sp) { mw_surface_destroy(tmp); return; }
     for (int y = 0; y < h; y++)
@@ -1408,23 +1486,20 @@ static MwFont *_Nullable font_from_match(FcPattern *match, int px_hint, int anti
     if (!match) return NULL;
     int px = px_hint > 0 ? px_hint : 14;
 
-    FcChar8 *__single file = ((FcChar8 *__single)(NULL));
+    FcChar8 *__null_terminated _Nullable file = NULL;
     int index = 0;
     FcPatternGetString(match, FC_FILE, 0, &file);
     FcPatternGetInteger(match, FC_INDEX, 0, &index);
     double mpx = px;
     FcPatternGetDouble(match, FC_PIXEL_SIZE, 0, &mpx);
-    char *__null_terminated _Nullable fpath = file ?
-        mw_strdup(mw_xlib_cstr((char *)file)) : NULL;
-
     MwFont *__single _Nullable f = ((MwFont *__single _Nullable)(calloc(1, sizeof *f)));
-    if (!f) { free(fpath); FcPatternDestroy(match); return NULL; }
+    if (!f) { FcPatternDestroy(match); return NULL; }
     f->cache = calloc(1, sizeof *f->cache);
-    if (!f->cache) { free(f); free(fpath); FcPatternDestroy(match); return NULL; }
+    if (!f->cache) { free(f); FcPatternDestroy(match); return NULL; }
     for (int i = 0; i < 256; i++) f->cache->wcache[i] = -1;
     f->pixel_size = (int)(mpx + 0.5);
     pthread_mutex_lock(&g_ft_lock);
-    if (!fpath || FT_New_Face(g_ft, fpath, index, &f->ft) != 0) {
+    if (file == NULL || FT_New_Face(g_ft, (const char *)file, index, &f->ft) != 0) {
         /* fallback: default sans */
         if (FT_New_Face(g_ft, "/usr/share/fonts/TTF/DejaVuSans.ttf", 0, &f->ft) != 0) {
             /* last resort: whatever fontconfig has, else give up */
@@ -1449,13 +1524,12 @@ static MwFont *_Nullable font_from_match(FcPattern *match, int px_hint, int anti
     }
     /* A private face at exactly pixel_size, never handed to cairo, so wl_ and
      * XTextWidth metrics are stable and correct. */
-    if (fpath) {
+    if (file) {
         pthread_mutex_lock(&g_ft_lock);
-        if (FT_New_Face(g_ft, fpath, index, &f->ft_m) != 0)
+        if (FT_New_Face(g_ft, (const char *)file, index, &f->ft_m) != 0)
             f->ft_m = NULL;
         pthread_mutex_unlock(&g_ft_lock);
     }
-    free(fpath);
     if (!f->ft_m) f->ft_m = f->ft;   /* fallback: shared face */
     if (f->ft_m) FT_Set_Pixel_Sizes(f->ft_m, 0, f->pixel_size);
     FcPatternDestroy(match);
@@ -1520,7 +1594,7 @@ MwFont *_Nullable mw_font_create(const char *__null_terminated _Nullable pattern
         }
     } else if (family[0]) {
         char *__null_terminated _Nullable fam =
-            mw_strdup(mw_xlib_cstr(family));
+            mw_strdup_bounded(family, sizeof family);
         if (fam) {
             FcPatternAddString(pat, FC_FAMILY, (const FcChar8 *)fam);
             free(fam);

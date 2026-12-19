@@ -381,7 +381,7 @@ int XPutImage(Display *d, Drawable dr, GC gc, XImage *img,
     if (!onebit && !alpha_only && img->format == ZPixmap &&
         img->bits_per_pixel == 32 && img->data &&
         img->bytes_per_line >= img->width * 4 &&
-        mw_surface_scale(dsurf) == 1 && mw_surface_data(dsurf) &&
+        mw_surface_scale(dsurf) == 1 && mw_surface_px_mut(dsurf) &&
         (!gc || (gc->function == GXcopy &&
                  (gc->plane_mask & 0xfffffful) == 0xfffffful &&
                  !gc->has_clip_rects && gc->clip_mask == None))) {

@@ -36,7 +36,7 @@ MwSurface *_Nullable mw_surface_create(int w, int h);
  * in bytes. */
 MwSurface *_Nullable mw_surface_create_scaled(int w, int h, int scale);
 MwSurface *_Nullable mw_surface_create_for_data_scaled(
-    unsigned char *__sized_by_or_null(bytes) _Nullable data, size_t bytes,
+    uint32_t *__counted_by_or_null(words) _Nullable data, size_t words,
     int w, int h, int stride, int scale);
 
 void mw_surface_destroy(MwSurface *s);
@@ -44,8 +44,11 @@ void mw_surface_destroy(MwSurface *s);
 int  mw_surface_width(const MwSurface *s);   /* logical */
 int  mw_surface_height(const MwSurface *s);  /* logical */
 int  mw_surface_stride(const MwSurface *s);  /* physical row pitch, bytes */
-void *_Nullable mw_surface_data(const MwSurface *s);   /* physical pixels */
 int  mw_surface_scale(const MwSurface *s);   /* device scale, >= 1 */
+
+/* Checked pixel views of the surface's backing storage. */
+uint32_t *__bidi_indexable _Nullable mw_surface_px_mut(MwSurface *s);
+const uint32_t *__bidi_indexable _Nullable mw_surface_px_view(const MwSurface *s);
 
 /* Fill the whole surface with a pixel. */
 void mw_surface_clear(MwSurface *s, uint32_t argb);
@@ -53,9 +56,9 @@ void mw_surface_clear(MwSurface *s, uint32_t argb);
 /* Write the surface to a PNG (debugging). */
 void mw_surface_write_png(MwSurface *s, const char *path);
 
-/* Signal that mw_surface_data() was written to directly. */
+/* Signal that the pixel backing store was written to directly. */
 void mw_surface_mark_dirty(MwSurface *s);
-/* Flush any pending backend drawing before reading mw_surface_data(). */
+/* Flush any pending backend drawing before reading the pixel backing store. */
 void mw_surface_flush(MwSurface *s);
 
 /* ---------------------------------------------------------------- canvases */
