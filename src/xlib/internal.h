@@ -1551,4 +1551,13 @@ static inline void *mw_wl_cb_data(const void *p)
 int mw_region_rect_count(Region r);
 bool mw_region_rect_at(Region r, int index, XRectangle *out);
 
+/* XTextProperty.value is a public Xorg Xlib ABI raw byte pointer paired with
+ * nitems; this single documented cast recovers its Safe C bounds. */
+static inline const unsigned char *__bidi_indexable
+mw_xlib_text_bytes(const unsigned char *p, unsigned long n)
+{
+    (void)n;
+    __unsafe { return __unsafe_forge_bidi_indexable(const unsigned char *, p, n); }
+}
+
 #endif /* MW_XLIB_INTERNAL_H */

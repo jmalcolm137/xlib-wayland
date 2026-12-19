@@ -359,20 +359,20 @@ int XwcTextPropertyToTextList(Display *d, _Xconst XTextProperty *tp,
 {
     if (!tp || !list || !count) return XConverterNotFound;
     if (tp->format != 8 && tp->nitems) return XConverterNotFound;
+    const unsigned char *__bidi_indexable val = mw_xlib_text_bytes(tp->value, tp->nitems);
     bool utf8 = d && tp->encoding == XInternAtom(d, "UTF8_STRING", True);
     /* NUL-separated, and the last string need not end in a NUL (WM_NAME as
      * XStoreName writes it). */
     int n = 1;
     for (unsigned long i = 0; i < tp->nitems; i++)
-        if (*MW_AT(const unsigned char, tp->value, i) == 0) n++;
+        if (val[i] == 0) n++;
     wchar_t *_Nullable *__bidi_indexable v =
         calloc((size_t)n + 1, sizeof(wchar_t *));
     if (!v) return XNoMemory;
     int i = 0;
     unsigned long start = 0;
     for (unsigned long k = 0; k <= tp->nitems; k++) {
-        if (k < tp->nitems &&
-            *MW_AT(const unsigned char, tp->value, k) != 0) continue;
+        if (k < tp->nitems && val[k] != 0) continue;
         if (k == tp->nitems && start == k && k != 0) break;   /* ended in NUL */
         wchar_t *__bidi_indexable w =
             calloc((size_t)(k - start) + 1, sizeof(wchar_t));
@@ -398,8 +398,7 @@ int XwcTextPropertyToTextList(Display *d, _Xconst XTextProperty *tp,
                 w[j++] = (wchar_t)cp;
                 off = next;
             } else {
-                w[j++] = (wchar_t)(unsigned char)
-                    *MW_AT(const unsigned char, tp->value, off++);
+                w[j++] = (wchar_t)(unsigned char)val[off++];
             }
         }
         v[i++] = w;
@@ -593,6 +592,7 @@ static int text_property_to_list(Display *d, _Xconst XTextProperty *tp,
     *list = NULL;
     *count = 0;
     if (tp->nitems && (tp->format != 8 || !tp->value)) return XConverterNotFound;
+    const unsigned char *__bidi_indexable val = mw_xlib_text_bytes(tp->value, tp->nitems);
     Atom utf8_atom = d ? XInternAtom(d, "UTF8_STRING", True) : None;
     Atom ct_atom = d ? XInternAtom(d, "COMPOUND_TEXT", True) : None;
     bool utf8_in;
@@ -610,15 +610,14 @@ static int text_property_to_list(Display *d, _Xconst XTextProperty *tp,
      * exactly the served bytes). */
     int n = 1;
     for (unsigned long i = 0; i < tp->nitems; i++)
-        if (*MW_AT(const unsigned char, tp->value, i) == 0) n++;
+        if (val[i] == 0) n++;
     char *_Nullable *__bidi_indexable v =
         calloc((size_t)n + 1, sizeof(char *));
     if (!v) return XNoMemory;
     int i = 0, unconvertible = 0;
     unsigned long start = 0;
     for (unsigned long k = 0; k <= tp->nitems; k++) {
-        if (k < tp->nitems &&
-            *MW_AT(const unsigned char, tp->value, k) != 0) continue;
+        if (k < tp->nitems && val[k] != 0) continue;
         if (k == tp->nitems && start == k && k != 0) break;   /* ended in NUL */
         char *__bidi_indexable s = malloc((size_t)(k - start) * 4 + 1);
         if (!s) {
@@ -629,8 +628,7 @@ static int text_property_to_list(Display *d, _Xconst XTextProperty *tp,
         }
         size_t o = 0;
         size_t off = start;
-        const unsigned char *__single base =
-            MW_FORGE_PTR(const unsigned char *, tp->value);
+        const unsigned char *__single base = &val[0];
         while (off < k) {
             unsigned int c = text_next_at(base, k, &off, utf8_in);
             if (utf8_out) {
