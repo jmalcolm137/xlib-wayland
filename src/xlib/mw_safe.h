@@ -105,6 +105,12 @@ mw_xlib_u32_mut(void *_Unchecked p, size_t n)
     (void)n;
     __unsafe { return __unsafe_forge_bidi_indexable(uint32_t *, p, n); }
 }
+static inline const long *__bidi_indexable
+mw_xlib_long_view(const void *_Unchecked p, size_t n)
+{
+    (void)n;
+    __unsafe { return __unsafe_forge_bidi_indexable(const long *, p, n); }
+}
 static inline unsigned char *__bidi_indexable
 mw_xlib_bytes_mut(void *_Unchecked p, size_t n)
 {

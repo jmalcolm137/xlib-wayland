@@ -29,8 +29,11 @@ int XSetNormalHints(Display *d, Window w, XSizeHints *hints)
 void XSetRGBColormaps(Display *d, Window w, XStandardColormap *__counted_by_or_null(count) cmaps, int count,
                       Atom property)
 {
+    if (count < 0 || !cmaps) return;
+    const unsigned char *__bidi_indexable bytes =
+        mw_xlib_text_bytes(cmaps, (size_t)count * sizeof(XStandardColormap));
     XChangeProperty(d, w, property, XA_RGB_COLOR_MAP, 32, PropModeReplace,
-                    MW_FORGE_PTR(const unsigned char *, cmaps),
+                    bytes,
                     count * (int)(sizeof(XStandardColormap) / sizeof(long)));
 }
 
@@ -45,8 +48,23 @@ Status XGetRGBColormaps(Display *d, Window w, XStandardColormap *_Nullable *cmap
         free(data);
         *cmaps = NULL; *count = 0; return 0;
     }
-    *cmaps = MW_FORGE_PTR(XStandardColormap *, data);
-    *count = (int)(ni / (sizeof(XStandardColormap) / sizeof(long)));
+    size_t unit = sizeof(XStandardColormap) / sizeof(long);
+    size_t n = (size_t)ni / unit;
+    size_t nbytes = n * sizeof(XStandardColormap);
+    if (n > SIZE_MAX / sizeof(XStandardColormap)) {
+        free(data); *cmaps = NULL; *count = 0; return 0;
+    }
+    XStandardColormap *__single out = calloc(1, nbytes ? nbytes : 1);
+    if (!out) { free(data); *cmaps = NULL; *count = 0; return 0; }
+    if (nbytes) {
+        const unsigned char *__bidi_indexable src =
+            mw_xlib_text_bytes(data, nbytes);
+        unsigned char *__bidi_indexable dst = mw_xlib_bytes_mut(out, nbytes);
+        memcpy(dst, src, nbytes);
+    }
+    free(data);
+    *cmaps = out;
+    *count = (int)n;
     return 1;
 }
 
@@ -76,30 +94,34 @@ Status XTextPropertyToStringList(XTextProperty *tp, char **_Nullable *list_rtrn,
     }
     /* NUL-separated; the last string need not end in a NUL (libX11 counts
      * NULs + 1, so "foo" from XStoreName is one string, not none). */
+    const unsigned char *__bidi_indexable val =
+        mw_xlib_text_bytes(tp->value, tp->nitems);
     int count = 1;
     for (unsigned long i = 0; i < tp->nitems; i++)
-        if (*MW_AT(const unsigned char, tp->value, i) == 0) count++;
-    char **__single v = ((char **__single)(calloc((size_t)count + 1, sizeof(char *))));
+        if (val[i] == 0) count++;
+    char *_Nullable *__bidi_indexable v = calloc((size_t)count + 1, sizeof(char *));
     if (!v) return 0;
     int n = 0;
     unsigned long start = 0;
     for (unsigned long i = 0; i <= tp->nitems; i++) {
-        if (i < tp->nitems && *MW_AT(const unsigned char, tp->value, i) != 0) continue;
+        if (i < tp->nitems && val[i] != 0) continue;
         size_t len = i - start;
         char *__single _Nullable s = malloc(len + 1);
         if (!s) {
-            for (int j = 0; j < n; j++) free(*MW_AT(char *, v, j));
+            for (int j = 0; j < n; j++) free(v[j]);
             free(v);
             return 0;
         }
-        *MW_AT(char *, v, n) = s;
-        for (size_t k = 0; k < len; k++)
-            *MW_AT(char, s, k) = (char)*MW_AT(const unsigned char, tp->value, start + k);
-        *MW_AT(char, s, len) = 0;
+        unsigned char *__bidi_indexable sv = mw_xlib_bytes_mut(s, len + 1);
+        _Slice(const unsigned char, src, val, start, len);
+        (void)src_n;
+        if (len) memcpy(sv, src, len);
+        sv[len] = 0;
+        v[n] = s;
         n++;
         start = i + 1;
     }
-    *MW_AT(char *__null_terminated _Nullable, v, n) = NULL;
+    v[n] = NULL;
     *list_rtrn = v;
     *count_rtrn = n;
     /* Non-zero on success, as the reference implementation. */
@@ -207,7 +229,7 @@ char *XGetDefault(Display *d, _Xconst char *prog, _Xconst char *name)
     XrmRepresentation type;
     XrmValue v;
     if (XrmQGetResource(dp->defaults_db, names, classes, &type, &v) && v.addr)
-        return MW_FORGE_PTR(char *, v.addr);
+        return v.addr;
     return NULL;
 }
 
@@ -337,8 +359,11 @@ int XSetIconSizes(Display *d, Window w, XIconSize *__counted_by_or_null(count) s
         prop[(size_t)i * 6 + 4] = sz->width_inc;
         prop[(size_t)i * 6 + 5] = sz->height_inc;
     }
+    const unsigned char *__bidi_indexable bytes = NULL;
+    if (count && prop)
+        bytes = mw_xlib_text_bytes(prop, (size_t)count * 6 * sizeof(long));
     int r = XChangeProperty(d, w, XA_WM_ICON_SIZE, XA_WM_ICON_SIZE, 32,
-                            PropModeReplace, MW_FORGE_PTR(const unsigned char *, prop), count * 6);
+                            PropModeReplace, bytes, count * 6);
     free(prop);
     return r;
 }
@@ -351,21 +376,27 @@ int XGetIconSizes(Display *d, Window w, XIconSize *_Nullable *size_list, int *co
     if (!data) { *size_list = NULL; *count = 0; return 0; }
     /* Property data comes back as a long array; XIconSize holds ints. */
     int n = (int)(ni / 6);
-    XIconSize *__single out = NULL;
+    if ((size_t)n > SIZE_MAX / sizeof(XIconSize)) {
+        free(data); *size_list = NULL; *count = 0; return 0;
+    }
+    XIconSize *__bidi_indexable out = NULL;
     if (n) {
         out = malloc((size_t)n * sizeof(XIconSize));
         if (!out) { free(data); *size_list = NULL; *count = 0; return 0; }
     }
-    const long *__single p = MW_FORGE_PTR(const long *, data);
-    for (int i = 0; i < n; i++) {
-        XIconSize *sz = MW_AT(XIconSize, out, i);
-        const long *src = MW_AT(const long, p, (size_t)i * 6);
-        sz->min_width  = (int)src[0];
-        sz->min_height = (int)src[1];
-        sz->max_width  = (int)src[2];
-        sz->max_height = (int)src[3];
-        sz->width_inc  = (int)src[4];
-        sz->height_inc = (int)src[5];
+    if (ni && (size_t)ni > SIZE_MAX / sizeof(long)) {
+        free(out); free(data); *size_list = NULL; *count = 0; return 0;
+    }
+    const long *__bidi_indexable p =
+        ni ? mw_xlib_long_view(data, (size_t)ni) : NULL;
+    for (int i = 0; i < n && p && out; i++) {
+        const long *src = &p[(size_t)i * 6];
+        out[i].min_width  = (int)src[0];
+        out[i].min_height = (int)src[1];
+        out[i].max_width  = (int)src[2];
+        out[i].max_height = (int)src[3];
+        out[i].width_inc  = (int)src[4];
+        out[i].height_inc = (int)src[5];
     }
     free(data);
     *size_list = out;
