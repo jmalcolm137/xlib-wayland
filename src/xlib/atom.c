@@ -406,7 +406,7 @@ Status XInternAtoms(Display *d,
 char *_Nullable XGetAtomName(Display *d, Atom a)
 {
     char *__null_terminated _Nullable n = mw_atom_name(d, a);
-    return n ? mw_strdup(n) : NULL;
+    return n ? mw_abi_str(mw_strdup(n)) : NULL;
  }
 
 /* Builds a caller-owned raw char** name list from an Atom array. */

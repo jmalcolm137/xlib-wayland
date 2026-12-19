@@ -268,7 +268,7 @@ static void broker_sync_wake(MwBroker *b)
 void mw_broker_init(Display *d)
 {
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
-    const char *env = mw_getenv("XLIB_WAYLAND_SHARE_SELECTIONS");
+    const char *env = getenv("XLIB_WAYLAND_SHARE_SELECTIONS");
     if (!env || !*env) return;              /* sharing off by default */
     const char *__null_terminated envs =
         MW_FORGE_PTR(const char *__null_terminated, env);

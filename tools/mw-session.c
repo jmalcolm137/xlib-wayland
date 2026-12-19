@@ -31,9 +31,7 @@ int main(int argc, const char *__null_terminated _Static const *__counted_by(arg
     }
     const char *__null_terminated cmd = arg;
     /* The same directory the shim uses (see mw_runtime_dir). */
-    const char *__single _Nullable rt_raw = mw_getenv("XDG_RUNTIME_DIR");
-    const char *__null_terminated _Nullable rt =
-        rt_raw ? MW_FORGE_PTR(const char *__null_terminated, rt_raw) : NULL;
+    const char *__null_terminated _Nullable rt = getenv("XDG_RUNTIME_DIR");
     char base[220], dir[256];
     if (rt && *rt) snprintf(base, sizeof base, "%s/xlib-wayland", rt);
     else snprintf(base, sizeof base, "/tmp/xlib-wayland-%u", (unsigned)getuid());

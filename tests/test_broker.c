@@ -105,9 +105,8 @@ static int slow_peer(pid_t owner_pid, int result_fd)
 {
 
     char dir[256], path[300];
-    const char *__single _Nullable rtraw = mw_getenv("XDG_RUNTIME_DIR");
-    const char *__null_terminated _Nullable rt = (rtraw && *rtraw) ?
-        MW_FORGE_PTR(const char *__null_terminated, rtraw) : NULL;
+    const char *__null_terminated _Nullable rtraw = getenv("XDG_RUNTIME_DIR");
+    const char *__null_terminated _Nullable rt = (rtraw && *rtraw) ? rtraw : NULL;
     if (rt) snprintf(dir, sizeof dir, "%s/xlib-wayland", rt);
     else snprintf(dir, sizeof dir, "/tmp/xlib-wayland-%u", (unsigned)getuid());
     snprintf(path, sizeof path, "%s/sel-%d.sock", dir, (int)owner_pid);
@@ -222,7 +221,7 @@ int main(void)
         kill(child, SIGTERM);
         waitpid(child, NULL, 0);
         mw_env_restore(&env_saved);
-        return mw_getenv("MW_TEST_REQUIRE_DISPLAY") ? 1 : 77;
+        return getenv("MW_TEST_REQUIRE_DISPLAY") ? 1 : 77;
     }
     Window w = XCreateSimpleWindow(d, XDefaultRootWindow(d), 0, 0, 10, 10, 0, 0, 0);
     Atom sel = XInternAtom(d, SEL, False);

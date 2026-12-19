@@ -1723,11 +1723,8 @@ int main(int argc, const char *__null_terminated _Static const *__counted_by(arg
 	}
 	comp.input_path = input_path;
 
-	if (!socket_name || !*socket_name) {
-		const char *__single _Nullable env_raw = mw_getenv("WAYLAND_DISPLAY");
-		socket_name = env_raw ?
-			MW_FORGE_PTR(const char *__null_terminated, env_raw) : NULL;
-	}
+	if (!socket_name || !*socket_name)
+		socket_name = getenv("WAYLAND_DISPLAY");
 	if (!socket_name || !*socket_name)
 		socket_name = DEFAULT_SOCKET;
 	comp.socket_name = mw_strdup(MW_FORGE_PTR(const char *, socket_name));

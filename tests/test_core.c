@@ -68,7 +68,7 @@ static void check_xrm(void)
     XrmDestroyDatabase(db);
 
     /* #include "file", relative to the including file's directory. */
-    const char *raw_tmp = mw_getenv("TMPDIR");
+    const char *raw_tmp = getenv("TMPDIR");
     const char *__null_terminated tmp = (raw_tmp && *raw_tmp) ?
         MW_FORGE_PTR(const char *__null_terminated, raw_tmp) : "/tmp";
     char dir[256];

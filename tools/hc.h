@@ -244,8 +244,8 @@ struct mw_xdg_toplevel {
 	struct wl_resource *_Unchecked _Nullable resource;
 	struct mw_compositor *_Unchecked _Nullable comp;
 	struct mw_xdg_surface *_Unchecked _Nullable xdg_surface;
-	char *_Unchecked _Nullable title;
-	char *_Unchecked _Nullable app_id;
+	char *__null_terminated _Nullable title;
+	char *__null_terminated _Nullable app_id;
 	int configured;
 	struct wl_resource *_Unchecked _Nullable deco;
 };
@@ -331,7 +331,7 @@ struct mw_compositor {
 	struct wl_display *_Unchecked _Nullable display;
 	struct wl_event_loop *_Unchecked _Nullable loop;
 
-	char *_Unchecked _Nullable socket_name;
+	char *__null_terminated _Nullable socket_name;
 	int width;
 	int height;
 	int scale;                 /* wl_output scale advertised to clients */

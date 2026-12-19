@@ -205,7 +205,7 @@ char **_Nullable XListFonts(Display *d, _Xconst char *pattern, int maxnames, int
     if (!out) { if (count) *count = 0; return NULL; }
     int actual = 0;
     for (int i = 0; i < n; i++) {
-        char *copy = mw_strdup(names[i]);
+        char *copy = mw_abi_str(mw_strdup(names[i]));
         if (!copy) break;
         out[actual++] = copy;
     }
@@ -648,7 +648,7 @@ XFontSet _Nullable XCreateFontSet(Display *d, _Xconst char *base_font_name_list,
     if (!xf) return NULL;
     /* One font serves the whole set; its accessors return storage kept here,
      * as libX11's do (the caller must not free them). */
-    xf->fs_base_name = mw_strdup(base_font_name_list ? base_font_name_list : "fixed");
+    xf->fs_base_name = mw_abi_str(mw_strdup(base_font_name_list ? base_font_name_list : "fixed"));
     xf->fs_names[0] = xf->fs_base_name;
     xf->fs_structs[0] = xf->fs;
     XRectangle r = { 0, (short)-xf->ascent, (unsigned short)xf->max_width,

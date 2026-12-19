@@ -59,8 +59,8 @@ static void mw_compose_init(Display *d)
     /* An application that never called setlocale() reports "C", which has no
      * compose sequences; fall back to the environment's locale. */
     if (!*loc || strcmp(loc, "C") == 0 || strcmp(loc, "POSIX") == 0) {
-        const char *e = mw_getenv("LC_CTYPE");
-        if (!e || !*e) e = mw_getenv("LANG");
+        const char *e = getenv("LC_CTYPE");
+        if (!e || !*e) e = getenv("LANG");
         if (e && *e)
             loc = MW_FORGE_PTR(const char *__null_terminated, e);
     }
@@ -589,7 +589,7 @@ char *_Nullable XSetLocaleModifiers(_Xconst char *__null_terminated _Nullable mo
     }
     const char *__null_terminated want = mods;
     if (!*mods) {
-        const char *e = mw_getenv("XMODIFIERS");
+        const char *e = getenv("XMODIFIERS");
         if (e)
             want = MW_FORGE_PTR(const char *__null_terminated, e);
         else

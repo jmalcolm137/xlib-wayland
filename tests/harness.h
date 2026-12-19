@@ -97,7 +97,7 @@ static int SKIP_ALL(const char *fmt, ...)
     va_start(ap, fmt);
     vsnprintf(why, sizeof why, fmt, ap);
     va_end(ap);
-    if (mw_getenv("MW_TEST_REQUIRE_DISPLAY")) {
+    if (getenv("MW_TEST_REQUIRE_DISPLAY")) {
         fprintf(stderr, "FAIL: %s\n", why);
         printf("1..1\nnot ok 1 - %s\n", why);
         exit(1);
@@ -120,7 +120,7 @@ static int mw_test_done(void)
 static inline int mw_no_display(void)
 {
 
-    if (mw_getenv("MW_TEST_REQUIRE_DISPLAY"))
+    if (getenv("MW_TEST_REQUIRE_DISPLAY"))
         mw_test_point(0, "a display is available", __FILE__, __LINE__);
     else if (mw_test_count == 0)
         SKIP_ALL("no display");

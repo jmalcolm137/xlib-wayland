@@ -1,7 +1,7 @@
   71 src/raster/raster_cairo.c
   28 src/wayland/clipboard.c
    1 src/wayland/decor.c
-  65 src/wayland/surface.c
+  63 src/wayland/surface.c
   22 src/wayland/wl.c
    4 src/xcursor/xcursor.c
    8 src/xext/xext.c
@@ -9,11 +9,11 @@
   28 src/xft/xft.c
   48 src/xlib/atom.c
   90 src/xlib/broker.c
-  23 src/xlib/cde.c
+  21 src/xlib/cde.c
   18 src/xlib/compat.c
    1 src/xlib/context.c
    5 src/xlib/cursor.c
-  27 src/xlib/display.c
+  26 src/xlib/display.c
   36 src/xlib/dnd.c
    2 src/xlib/drawing.c
   41 src/xlib/event.c
@@ -25,7 +25,7 @@
    9 src/xlib/keyboard.c
   25 src/xlib/keymap.c
    1 src/xlib/mw_poll.h
-  44 src/xlib/mw_safe.h
+  42 src/xlib/mw_safe.h
   17 src/xlib/region.c
  114 src/xlib/render.c
  149 src/xlib/resource.c
@@ -45,7 +45,7 @@
    4 src/xlib/xkb.c
   38 src/xlib/xlibint.c
   46 src/xlib/xmb.c
-  22 src/xlib/xresources.c
+  20 src/xlib/xresources.c
   12 src/xlib/xshape.c
    6 src/xlib/xtcompat.c
    5 src/xrandr/xrandr.c
@@ -54,7 +54,7 @@
    8 tests/dnd_target_wl.c
    1 tests/fuzz/fuzz_xrm.c
    3 tests/harness.h
-  19 tests/test_broker.c
+  18 tests/test_broker.c
    6 tests/test_composite.c
   65 tests/test_conformance_core.c
    3 tests/test_conformance_ext.c
@@ -93,5 +93,5 @@
   68 tools/hc_data_device.c
   57 tools/hc_extras.c
   23 tools/hc_script.c
- 186 tools/headless-compositor.c
-   9 tools/mw-session.c
+ 185 tools/headless-compositor.c
+   8 tools/mw-session.c

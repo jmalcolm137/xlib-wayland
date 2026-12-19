@@ -512,7 +512,7 @@ typedef struct _XDisplay {
     int             private2;
     int             proto_major_version;
     int             proto_minor_version;
-    char           *_Unchecked _Nullable vendor;
+    char           *__null_terminated _Nullable vendor;
     XID             private3, private4, private5;
     int             private6;
     XID           (*resource_alloc)(Display *);
@@ -535,7 +535,7 @@ typedef struct _XDisplay {
     unsigned        max_request_size;
     struct _XrmHashBucketRec *_Unchecked _Nullable db;
     int           (*synchandler)(Display *);   /* must stay NULL: SyncHandle() */
-    char           *_Unchecked _Nullable display_name;
+    char           *__null_terminated _Nullable display_name;
     int             default_screen;
     int             nscreens;
     Screen         *__counted_by(nscreens) _Nullable screens;

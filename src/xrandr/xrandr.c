@@ -118,7 +118,7 @@ XRROutputInfo * _Nullable XRRGetOutputInfo(Display *d, XRRScreenResources *res, 
     (void)res;
     XRROutputInfo *o = calloc(1, sizeof *o);
     if (!o) return NULL;
-    char *name = mw_strdup("WAYLAND-1");
+    char *name = mw_abi_str(mw_strdup("WAYLAND-1"));
     RRCrtc *crtcs = malloc(sizeof(RRCrtc));
     RRMode *modes = malloc(sizeof(RRMode));
     if (!name || !crtcs || !modes) {

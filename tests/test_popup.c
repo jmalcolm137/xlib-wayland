@@ -201,7 +201,7 @@ int main(int argc, const char *__null_terminated _Static const *__counted_by(arg
     const char *__null_terminated arg1 =
         argc > 1 ? *MW_AT(const char *__null_terminated, argv, 1) : "5";
     double seconds = atof(arg1);
-    verbose = mw_getenv("POPUP_VERBOSE") != NULL;
+    verbose = getenv("POPUP_VERBOSE") != NULL;
     /* Number of times the menu must be posted, selected from and dismissed.
      * More than one exercises the re-map path: after a NULL-buffer commit the
      * surface is "newly unmapped" and needs a fresh commit + configure + ack

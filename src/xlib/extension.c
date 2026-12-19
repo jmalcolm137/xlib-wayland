@@ -182,7 +182,7 @@ char **_Nullable XListExtensions(Display *d, int *nextensions)
     for (size_t i = 0; i < MW_EXT_COUNT; i++) {
         const MwExtOps *ops = &mw_ext_table[i];
         if (ops->enabled && !ops->enabled()) continue;
-        e[n] = mw_strdup(ops->name);
+        e[n] = mw_abi_str(mw_strdup(ops->name));
         if (e[n]) n++;
     }
     e[n] = NULL;

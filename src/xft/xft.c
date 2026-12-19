@@ -368,7 +368,7 @@ FcPattern *_Nullable XftFontMatch(Display *dpy, int screen, _Xconst FcPattern *p
 XftFont *_Nullable XftFontOpenPattern(Display *dpy, FcPattern *pattern)
 { 
     (void)dpy;
-    if (mw_getenv("MW_TRACE")) {
+    if (getenv("MW_TRACE")) {
         FcChar8 *__single fam = ((FcChar8 *__single)(NULL)); double px = 0;
         if (pattern) {
             FcPatternGetString(pattern, FC_FAMILY, 0, &fam);

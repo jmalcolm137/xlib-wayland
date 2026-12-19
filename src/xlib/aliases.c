@@ -30,8 +30,8 @@ int XConnectionNumber(Display *d)
 int XProtocolVersion(Display *d) { return MWD(d)->proto_major_version; }
 int XProtocolRevision(Display *d) { return MWD(d)->proto_minor_version; }
 int XVendorRelease(Display *d) { return MWD(d)->release; }
-char *_Nullable XServerVendor(Display *d) { return MWD(d)->vendor; }
-char *_Nullable XDisplayString(Display *d) { return MWD(d)->display_name; }
+char *_Nullable XServerVendor(Display *d) { return mw_abi_str(MWD(d)->vendor); }
+char *_Nullable XDisplayString(Display *d) { return mw_abi_str(MWD(d)->display_name); }
 int XQLength(Display *d) { return MWD(d)->qlen; }
 int XImageByteOrder(Display *d) { return MWD(d)->byte_order; }
 int XBitmapPad(Display *d) { return MWD(d)->bitmap_pad; }

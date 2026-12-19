@@ -24,7 +24,7 @@ static struct zwp_primary_selection_device_manager_v1 *_Nullable pmgr;
 static struct zwp_primary_selection_device_v1 *_Nullable pdev;
 
 static struct wl_data_offer *_Nullable cur_offer;
-static char *_Nullable offer_mime;
+static char *__null_terminated _Nullable offer_mime;
 static const char *_Nullable want_mime;   /* receive-mime: which MIME to look for */
 static int selected;
 

@@ -217,7 +217,7 @@ static int buffer_create(MwToplevel *tl, int w, int h)
     if (w > 32767 / sc || h > 32767 / sc) return -1;
     int pw = w * sc, ph = h * sc;
 
-    bool want_crop = dp->viewporter && !mw_getenv("MW_NOVIEWPORT");
+    bool want_crop = dp->viewporter && !getenv("MW_NOVIEWPORT");
     if (!tl->viewport && want_crop && tl->surface)
         tl->viewport = wp_viewporter_get_viewport(dp->viewporter, tl->surface);
     bool crop = tl->viewport != NULL;
@@ -508,7 +508,7 @@ void mw_toplevel_create(MwWindow *win)
         mw_wl_string(wl_str, sizeof wl_str, app_id, false);
         xdg_toplevel_set_app_id(tl->xdg_toplevel, wl_str);
         free(tl->app_id);
-        tl->app_id = MW_FORGE_PTR(char *__null_terminated, mw_strdup(wl_str));
+        tl->app_id = mw_strdup_bounded(wl_str, sizeof wl_str);
         XFree(ch.res_name);
         XFree(ch.res_class);
 
@@ -519,7 +519,7 @@ void mw_toplevel_create(MwWindow *win)
         mw_wl_string(wl_str, sizeof wl_str, tname, false);
         xdg_toplevel_set_title(tl->xdg_toplevel, wl_str);
         free(tl->title);
-        tl->title = MW_FORGE_PTR(char *__null_terminated, mw_strdup(wl_str));
+        tl->title = mw_strdup_bounded(wl_str, sizeof wl_str);
         if (name) XFree(name);
     }
 

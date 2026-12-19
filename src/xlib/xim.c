@@ -390,7 +390,8 @@ static void call_preedit_draw(struct _XIC *ic,
             xt.length = (unsigned short)chars;
             xt.feedback = fb;
             xt.encoding_is_wchar = False;
-            *MW_FORGE_PTR(char **, &xt.string) = mw_cstr(text);
+            char *copy = mw_cstr(text);
+            if (copy) *MW_FORGE_PTR(char **, &xt.string) = copy;
         } else {
             chars = 0;
         }
@@ -427,7 +428,7 @@ static void ti_commit_event(Display *d, struct _XIC *ic,
                             const char *__null_terminated text)
 {
     if (!text || !*text) return;
-    char *__single copy = mw_strdup(text);
+    char *__single copy = mw_abi_str(mw_strdup(text));
     if (!copy) return;
     if (ic->ncommits == ic->commit_cap) {
         size_t cap = (size_t)ic->commit_cap + 1;
@@ -1445,10 +1446,10 @@ int XwcLookupString(XIC ic, XKeyEvent *event, wchar_t *buffer, int nchars,
 char *XmbResetIC(XIC xic)
 {
     struct _XIC *__single ic = ((struct _XIC *__single)(xic));
-    if (!ic) return mw_strdup("");
+    if (!ic) return mw_abi_str(mw_strdup(""));
     char *__single out = NULL;
     if (ic->preedit_active && ic->preedit && ic->preedit[0])
-        out = mw_strdup(ic->preedit);
+        out = mw_abi_str(mw_strdup(ic->preedit));
     ic_clear_preedit(ic);
     if (ic->im && ic->im->display) {
         Display *__single d = ((Display *__single)(ic->im->display));
@@ -1458,7 +1459,7 @@ char *XmbResetIC(XIC xic)
             ti_enable(d);
         }
     }
-    return out ? out : mw_strdup("");
+    return out ? out : mw_abi_str(mw_strdup(""));
  }
 
 char *Xutf8ResetIC(XIC ic) { return XmbResetIC(ic); }

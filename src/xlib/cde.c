@@ -93,9 +93,8 @@ static void mw_read_workspace_state(char *__counted_by(namesz) names, size_t nam
         }
     }
 
-    const char *__single _Nullable env_raw = mw_getenv("CDE_WS_NAMES");
-    const char *__null_terminated _Nullable env = env_raw ?
-        MW_FORGE_PTR(const char *__null_terminated, env_raw) : NULL;
+    const char *__null_terminated _Nullable env_raw = getenv("CDE_WS_NAMES");
+    const char *__null_terminated _Nullable env = env_raw;
     if (env && *env) {
         const char *__bidi_indexable ev = __null_terminated_to_indexable(env);
         size_t n = strlen(env);
@@ -104,9 +103,8 @@ static void mw_read_workspace_state(char *__counted_by(namesz) names, size_t nam
             *MW_AT(char, names, i) = ev[i];
         *MW_AT(char, names, n) = 0;
     }
-    env_raw = mw_getenv("CDE_WS_CURRENT");
-    env = env_raw ?
-        MW_FORGE_PTR(const char *__null_terminated, env_raw) : NULL;
+    env_raw = getenv("CDE_WS_CURRENT");
+    env = env_raw;
     if (env && *env) *current = mw_parse_int(env);
 }
 /* Publish the workspace list and current workspace onto a synthetic WM
@@ -304,7 +302,7 @@ static pthread_once_t g_wm_info_once = PTHREAD_ONCE_INIT;
 static void check_no_wm_info(void)
 {
     /* Read once without calling unsetenv() (which races with concurrent
-     * mw_getenv() calls in multi-threaded processes). */
+     * getenv() calls in multi-threaded processes). */
     const char *__null_terminated _Nullable e = mw_secure_getenv("CDE_NO_WM_INFO");
     atomic_store_explicit(&g_no_wm_info, (e && e[0]) ? 1 : 0,
                           memory_order_relaxed);

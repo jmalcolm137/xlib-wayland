@@ -58,20 +58,30 @@
 
 /* String-returning libc calls whose results are plain char pointers (the
  * Safe C string qualifiers stay at this boundary). */
-static inline char *mw_cstr(const char *s)
+/* Real Xorg Xlib public headers declare string returns/parameters as plain
+ * char * without Safe C's __null_terminated qualifier.  This is the single
+ * audited ABI boundary that drops that qualifier; the pointer still addresses
+ * the same NUL-terminated bytes, and no bounds are relaxed.  Keeping the real
+ * header ABI is the only reason this unchecked conversion remains. */
+static inline char *_Nullable mw_abi_str(const char *__null_terminated _Nullable s)
 {
-    return MW_UNSAFE_EXPR(char *__single,
-                          __unsafe_forge_single(char *, s));
+    if (!s) return NULL;
+    __unsafe { return __unsafe_forge_single(char *, (const void *)(uintptr_t)s); }
 }
-static inline char *mw_strdup(const char *s _Noescape)
+static inline char *_Nullable mw_cstr(const char *s)
 {
-    return MW_UNSAFE_EXPR(char *__single,
-                          __unsafe_forge_single(char *, strdup(s)));
+    return mw_abi_str(MW_FORGE_PTR(const char *__null_terminated, s));
 }
-static inline char *_Nullable mw_getenv(const char *s)
+static inline char *__null_terminated _Nullable
+mw_strdup(const char *__null_terminated _Nullable s _Noescape)
 {
-    return MW_UNSAFE_EXPR(char *__single _Nullable,
-                          __unsafe_forge_single(char *, getenv(s)));
+    if (!s) return NULL;
+    return strdup(s);
+}
+static inline char *__null_terminated _Nullable
+mw_strdup_bounded(const char *__counted_by(n) s, size_t n)
+{
+    return strndup(s, n);
 }
 
 /* setlocale changes process-global thread state; keep eager setup calls in
@@ -89,7 +99,7 @@ mw_env_update(const char *name _Noescape, const char *val _Noescape, int save)
 {
     char *copy = NULL;
     if (save) {
-        const char *__single _Nullable old = mw_getenv(name);
+        const char *__null_terminated _Nullable old = getenv(name);
         if (old) copy = MW_UNSAFE_EXPR(char *__single,
             __unsafe_forge_single(char *, strdup(old)));
     }

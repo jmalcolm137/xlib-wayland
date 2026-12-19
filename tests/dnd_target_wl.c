@@ -68,7 +68,7 @@ static const struct wl_pointer_listener ptr_listener = {
 };
 
 static struct wl_data_offer *_Nullable offer;
-static char *_Nullable offer_mime;
+static char *__null_terminated _Nullable offer_mime;
 static int drop_read_fd = -1;
 
 static struct wl_surface *_Nullable g_surf;

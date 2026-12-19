@@ -3,9 +3,9 @@
 #include "hc.h"
 
 /* wl_array_add returns type-erased storage for one MIME pointer slot. */
-static char **_Nullable hc_mime_slot(struct wl_array *array)
+static char *__null_terminated _Nullable *__single hc_mime_slot(struct wl_array *array)
 {
-    return HC_FORGE_PTR(char **, wl_array_add(array, sizeof(char *)));
+    return HC_FORGE_PTR(char *__null_terminated _Nullable *, wl_array_add(array, sizeof(char *)));
 }
 
 /* ------------------------------------------------------------------ */
@@ -92,9 +92,11 @@ static void data_source_offer(struct wl_client *client,
 	(void)client;
 	if (!src)
 		return;
-	char **slot = hc_mime_slot(&src->mimes);
-	if (slot)
-		*slot = mw_strdup(mime);
+	char *__null_terminated _Nullable *__single slot = hc_mime_slot(&src->mimes);
+	if (slot) {
+		char *__null_terminated _Nullable copy = mw_strdup(mime);
+		if (copy) *slot = copy;
+	}
  }
 
 static void data_source_destroy(struct wl_client *client,

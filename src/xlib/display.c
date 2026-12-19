@@ -222,9 +222,7 @@ Display *_Nullable XOpenDisplay(_Xconst char *__null_terminated _Nullable displa
      * Derive the name from XOpenDisplay's argument, then $DISPLAY, then a
      * local ":0", and use it as the open-display key so repeated opens of the
      * same display still return the same Display. */
-    const char *__single _Nullable env_raw = mw_getenv("DISPLAY");
-    const char *__null_terminated _Nullable env = env_raw ?
-        MW_FORGE_PTR(const char *__null_terminated, env_raw) : NULL;
+    const char *__null_terminated _Nullable env = getenv("DISPLAY");
     const char *__null_terminated resolved;
     if (display_name && *display_name) resolved = display_name;
     else if (env && *env) resolved = env;
