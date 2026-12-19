@@ -758,18 +758,18 @@ static void dnd_src_send(void *data, struct wl_data_source *src,
                          const char *__null_terminated mime, int32_t fd)
 {
     (void)src;
-    Display *__single d = MW_FORGE_PTR(Display *, data);
+    Display *__single d = mw_wl_cb_display(data);
     if (!mw_dnd_source_send(d, mime, fd)) close(fd);
  }
 
 static void dnd_src_cancelled(void *data, struct wl_data_source *src)
-{  (void)src; TR("source cancelled\n"); mw_dnd_source_done(MW_FORGE_PTR(Display *, data));  }
+{  (void)src; TR("source cancelled\n"); mw_dnd_source_done(mw_wl_cb_display(data));  }
 
 static void dnd_src_drop(void *data, struct wl_data_source *src)
 {  (void)data; (void)src;  }
 
 static void dnd_src_finished(void *data, struct wl_data_source *src)
-{  (void)src; TR("source finished\n"); mw_dnd_source_done(MW_FORGE_PTR(Display *, data));  }
+{  (void)src; TR("source finished\n"); mw_dnd_source_done(mw_wl_cb_display(data));  }
 
 static void dnd_src_action(void *data, struct wl_data_source *src, uint32_t a)
 {  (void)data; (void)src; (void)a;  }

@@ -573,7 +573,7 @@ static void ti_disable(Display *d)
 static void ti_enter(void *data, struct zwp_text_input_v3 *ti, struct wl_surface *s)
 {
     (void)ti; (void)s;
-    Display *__single d = MW_FORGE_PTR(Display *, data);
+    Display *__single d = mw_wl_cb_display(data);
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     dp->text_input_entered = true;
     if (MW_TRACE()) fprintf(stderr, "MW: XIM ti_enter\n");
@@ -589,7 +589,7 @@ static void ti_enter(void *data, struct zwp_text_input_v3 *ti, struct wl_surface
 static void ti_leave(void *data, struct zwp_text_input_v3 *ti, struct wl_surface *s)
 {
     (void)ti; (void)s;
-    Display *__single d = MW_FORGE_PTR(Display *, data);
+    Display *__single d = mw_wl_cb_display(data);
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     dp->text_input_entered = false;
     struct _XIC *__single ic = xim_display_ic(d);
@@ -605,7 +605,7 @@ static void ti_preedit_string(void *data, struct zwp_text_input_v3 *ti,
                               int32_t cursor_end)
 {
     (void)ti;
-    Display *__single d = MW_FORGE_PTR(Display *, data);
+    Display *__single d = mw_wl_cb_display(data);
     struct _XIC *__single ic = xim_display_ic(d);
     if (!ic) return;
     free(ic->pend.preedit);
@@ -619,7 +619,7 @@ static void ti_commit_string(void *data, struct zwp_text_input_v3 *ti,
                              const char *text)
 {
     (void)ti;
-    Display *__single d = MW_FORGE_PTR(Display *, data);
+    Display *__single d = mw_wl_cb_display(data);
     struct _XIC *__single ic = xim_display_ic(d);
     if (!ic) return;
     free(ic->pend.commit);
@@ -631,7 +631,7 @@ static void ti_delete_surrounding_text(void *data, struct zwp_text_input_v3 *ti,
 {
 #define MW_XIM_DELETE_MAX 4096u
     (void)ti;
-    Display *__single d = MW_FORGE_PTR(Display *, data);
+    Display *__single d = mw_wl_cb_display(data);
     struct _XIC *__single ic = xim_display_ic(d);
     if (!ic) return;
     if (before_length > MW_XIM_DELETE_MAX) before_length = MW_XIM_DELETE_MAX;
@@ -696,7 +696,7 @@ static void send_keys(Display *d, KeySym ks, uint32_t count)
 static void ti_done(void *data, struct zwp_text_input_v3 *ti, uint32_t serial)
 {
     (void)ti; (void)serial;
-    Display *__single d = MW_FORGE_PTR(Display *, data);
+    Display *__single d = mw_wl_cb_display(data);
     struct _XIC *__single ic = xim_display_ic(d);
     if (!ic) return;
     if (ic->pend.before || ic->pend.after || ic->pend.commit)

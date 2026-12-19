@@ -22,7 +22,7 @@
 static void registry_global(void *data, struct wl_registry *reg, uint32_t name,
                             const char *interface, uint32_t version)
 {
-    Display *__single d = MW_FORGE_PTR(Display *, data);
+    Display *__single d = mw_wl_cb_display(data);
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
 
     if (strcmp(interface, wl_compositor_interface.name) == 0 &&
@@ -76,7 +76,7 @@ static void registry_global(void *data, struct wl_registry *reg, uint32_t name,
 static void registry_global_remove(void *data, struct wl_registry *reg, uint32_t name)
 {
     (void)reg;
-    Display *__single d = MW_FORGE_PTR(Display *, data);
+    Display *__single d = mw_wl_cb_display(data);
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (dp->wl_output && name == dp->wl_output_name) {
         wl_output_destroy(dp->wl_output);
@@ -112,7 +112,7 @@ static void output_geometry(void *data, struct wl_output *o, int32_t x, int32_t 
 {
     (void)o; (void)x; (void)y; (void)subpixel;
     (void)make; (void)model; (void)transform;
-    Display *__single d = MW_FORGE_PTR(Display *, data);
+    Display *__single d = mw_wl_cb_display(data);
     MWD(d)->output_pw = pw;
     MWD(d)->output_ph = ph;
  }
@@ -121,7 +121,7 @@ static void output_mode(void *data, struct wl_output *o, uint32_t flags,
                         int32_t width, int32_t height, int32_t refresh)
 {
     (void)o;
-    Display *__single d = MW_FORGE_PTR(Display *, data);
+    Display *__single d = mw_wl_cb_display(data);
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if ((flags & WL_OUTPUT_MODE_CURRENT) && width > 0 && height > 0 &&
         width <= 65535 && height <= 65535) {
@@ -143,13 +143,13 @@ static void output_scale(void *data, struct wl_output *o, int32_t f)
     const char *__null_terminated _Nullable force =
         mw_secure_getenv("MW_FORCE_SCALE");
     if (force && mw_parse_int(force) > 0) f = mw_parse_int(force);
-    if (f > 0) MWD(MW_FORGE_PTR(Display *, data))->output_scale = f;
+    if (f > 0) MWD(mw_wl_cb_display(data))->output_scale = f;
  }
 
 static void output_done(void *data, struct wl_output *o)
 {
     (void)o;
-    Display *__single d = MW_FORGE_PTR(Display *, data);
+    Display *__single d = mw_wl_cb_display(data);
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     int scale = dp->output_scale > 0 ? dp->output_scale : 1;
     int w = dp->output_mode_w > 0 ? dp->output_mode_w / scale : dp->output_w;

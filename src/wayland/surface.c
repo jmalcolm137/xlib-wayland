@@ -49,7 +49,7 @@ static const struct xdg_toplevel_listener toplevel_listener = {
 
 static void xs_configure(void *data, struct xdg_surface *xs, uint32_t serial)
 {
-    MwToplevel *__single tl = MW_FORGE_PTR(MwToplevel *, data);
+    MwToplevel *__single tl = mw_wl_cb_toplevel(data);
     MwWindow *__single win = ((MwWindow *__single)(tl->win));
     if (!win) return;
     if (tl->is_popup)
@@ -89,7 +89,7 @@ static const struct xdg_surface_listener xdg_surface_listener = {
 static void buf_release(void *data, struct wl_buffer *b)
 {
     (void)b;
-    MwBuf *__single buf = MW_FORGE_PTR(MwBuf *, data);
+    MwBuf *__single buf = mw_wl_cb_buf(data);
     buf->busy = false;
     if (MW_TRACE()) fprintf(stderr, "MW: buffer release idx=%d\n", buf->idx);
     MwToplevel *__single tl = ((MwToplevel *__single)(buf->tl));
@@ -112,7 +112,7 @@ static void mw_toplevel_request_frame(MwToplevel *tl);
 static void frame_done(void *data, struct wl_callback *cb, uint32_t t)
 {
     (void)t;
-    MwToplevel *__single tl = MW_FORGE_PTR(MwToplevel *, data);
+    MwToplevel *__single tl = mw_wl_cb_toplevel(data);
     wl_callback_destroy(cb);
     tl->frame_cb = NULL;
     MwWindow *__single win = ((MwWindow *__single)(tl->win));
@@ -265,7 +265,7 @@ static void popup_configure(void *data, struct xdg_popup *p, int32_t x, int32_t 
                             int32_t w, int32_t h)
 {
     (void)p;
-    MwToplevel *__single tl = MW_FORGE_PTR(MwToplevel *, data);
+    MwToplevel *__single tl = mw_wl_cb_toplevel(data);
     if (MW_TRACE())
         fprintf(stderr, "MW: popup configure placed x=%d y=%d %dx%d\n", x, y, w, h);
     if (w > 0) tl->req_w = w > 32767 ? 32767 : w;
@@ -276,7 +276,7 @@ static void popup_configure(void *data, struct xdg_popup *p, int32_t x, int32_t 
 static void popup_done(void *data, struct xdg_popup *p)
 {
     (void)p;
-    MwToplevel *__single tl = MW_FORGE_PTR(MwToplevel *, data);
+    MwToplevel *__single tl = mw_wl_cb_toplevel(data);
     MwWindow *__single win = ((MwWindow *__single)(tl->win));
     if (!win) return;
     if (MW_TRACE())
@@ -1346,7 +1346,7 @@ static void tl_configure(void *data, struct xdg_toplevel *t, int32_t w, int32_t 
 {
 
     (void)t;
-    MwToplevel *__single tl = MW_FORGE_PTR(MwToplevel *, data);
+    MwToplevel *__single tl = mw_wl_cb_toplevel(data);
     if (!tl) return;
     /* Track the states the compositor reports (a maximize from the window
      * chrome does not go through the client's X request) and mirror them into
@@ -1379,7 +1379,7 @@ static void tl_configure(void *data, struct xdg_toplevel *t, int32_t w, int32_t 
 static void tl_close(void *data, struct xdg_toplevel *t)
 {
     (void)t;
-    MwToplevel *__single tl = MW_FORGE_PTR(MwToplevel *, data);
+    MwToplevel *__single tl = mw_wl_cb_toplevel(data);
     MwWindow *__single win = ((MwWindow *__single)(tl->win));
     Display *__single d = win ? win->d : NULL;
     if (tl && win && d && mw_motif_no_close(d, win->id))

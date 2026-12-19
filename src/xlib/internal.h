@@ -1508,4 +1508,34 @@ void          mw_dispatch_errors(Display *d);
 #include "input_internal.h"
 #include "render_internal.h"
 
+/* libwayland protocol listener callbacks pass client data through the fixed
+ * C ABI `void *data` argument.  The callback signatures cannot be changed
+ * without breaking libwayland's public ABI, so recovering the typed object is
+ * the only ABI-compatible way to bridge X11 and Wayland; each cast below is
+ * that single audited boundary. */
+static inline Display *mw_wl_cb_display(void *data)
+{
+    __unsafe { return (Display *)data; }
+}
+static inline MwWlOffer *mw_wl_cb_offer(void *data)
+{
+    __unsafe { return (MwWlOffer *)data; }
+}
+static inline MwPrimOffer *mw_wl_cb_prim_offer(void *data)
+{
+    __unsafe { return (MwPrimOffer *)data; }
+}
+static inline MwWlSource *mw_wl_cb_source(void *data)
+{
+    __unsafe { return (MwWlSource *)data; }
+}
+static inline MwBuf *mw_wl_cb_buf(void *data)
+{
+    __unsafe { return (MwBuf *)data; }
+}
+static inline MwToplevel *mw_wl_cb_toplevel(void *data)
+{
+    __unsafe { return (MwToplevel *)data; }
+}
+
 #endif /* MW_XLIB_INTERNAL_H */

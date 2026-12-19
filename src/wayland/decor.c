@@ -168,7 +168,7 @@ static void deco_configure(void *data, struct zxdg_toplevel_decoration_v1 *d,
                            uint32_t mode)
 {
     (void)d;
-    MwToplevel *tl = MW_FORGE_PTR(MwToplevel *, data);
+    MwToplevel *tl = mw_wl_cb_toplevel(data);
     if (!tl->win) return;
     if (MW_TRACE())
         fprintf(stderr, "MW: deco configure 0x%lx mode=%u (undecorated=%d)\n",
