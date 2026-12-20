@@ -806,6 +806,73 @@ static void probe_extensions(Display *d, Window top)
                gsc && ng > 0 && gsc[0].green_max == 255);
         if (gsc) XFree(gsc);
     }
+    {
+        XSetWindowAttributes hswa;
+        memset(&hswa, 0, sizeof hswa);
+        hswa.override_redirect = True;
+        Window hw = XCreateWindow(d, DefaultRootWindow(d), 0, 0, 50, 50, 0,
+                                  CopyFromParent, InputOutput,
+                                  CopyFromParent, CWOverrideRedirect, &hswa);
+        char hname[] = "DifferentialName";
+        XTextProperty htp;
+        memset(&htp, 0, sizeof htp);
+        htp.value = (unsigned char *)hname;
+        htp.encoding = XA_STRING;
+        htp.format = 8;
+        htp.nitems = 16;
+        XSetWMName(d, hw, &htp);
+        XSync(d, False);
+        XTextProperty hgot;
+        memset(&hgot, 0, sizeof hgot);
+        int hgn = XGetWMName(d, hw, &hgot);
+        printf("ext.name.wm=%d,%d,%lu,%d\n", hgn != 0, hgot.value != NULL,
+               (unsigned long)hgot.nitems,
+               hgot.value && strncmp((char *)hgot.value,
+                                     "DifferentialName", 16) == 0);
+        if (hgot.value) XFree(hgot.value);
+        char iname[] = "DiffIcon";
+        XTextProperty hitp;
+        memset(&hitp, 0, sizeof hitp);
+        hitp.value = (unsigned char *)iname;
+        hitp.encoding = XA_STRING;
+        hitp.format = 8;
+        hitp.nitems = 8;
+        XSetWMIconName(d, hw, &hitp);
+        XSync(d, False);
+        memset(&hgot, 0, sizeof hgot);
+        int hig = XGetWMIconName(d, hw, &hgot);
+        printf("ext.name.icon=%d,%d,%lu,%d\n", hig != 0, hgot.value != NULL,
+               (unsigned long)hgot.nitems,
+               hgot.value && strncmp((char *)hgot.value, "DiffIcon", 8) == 0);
+        if (hgot.value) XFree(hgot.value);
+        XSizeHints nh;
+        memset(&nh, 0, sizeof nh);
+        nh.flags = PSize | PPosition;
+        nh.width = 140; nh.height = 80;
+        nh.x = 11; nh.y = 12;
+        int snh = XSetNormalHints(d, hw, &nh);
+        XSync(d, False);
+        XSizeHints ngh;
+        memset(&ngh, 0, sizeof ngh);
+        int gngh = XGetNormalHints(d, hw, &ngh);
+        printf("ext.hints.normal=%d,%d,%ld,%d,%d,%d,%d\n", snh != 0,
+               gngh != 0, (long)ngh.flags, ngh.width, ngh.height,
+               ngh.x, ngh.y);
+        XSizeHints szh;
+        memset(&szh, 0, sizeof szh);
+        szh.flags = PMinSize | PMaxSize;
+        szh.min_width = 20; szh.min_height = 21;
+        szh.max_width = 300; szh.max_height = 301;
+        int ssz = XSetSizeHints(d, hw, &szh, XA_WM_SIZE_HINTS);
+        XSync(d, False);
+        XSizeHints gsz;
+        memset(&gsz, 0, sizeof gsz);
+        int gszok = XGetSizeHints(d, hw, &gsz, XA_WM_SIZE_HINTS);
+        printf("ext.hints.size=%d,%d,%ld,%d,%d,%d,%d\n", ssz != 0,
+               gszok != 0, (long)gsz.flags, gsz.min_width, gsz.min_height,
+               gsz.max_width, gsz.max_height);
+        XDestroyWindow(d, hw);
+    }
 }
 
 static void probe_drawing(Display *d, Window top)
