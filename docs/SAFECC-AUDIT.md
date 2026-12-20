@@ -161,7 +161,7 @@ macro uses.  Each remaining token is a single consolidated ABI boundary:
 
 | File | Tokens | Reason removal would violate ABI / Safe C limits |
 | --- | ---: | --- |
-| `src/xlib/mw_safe.h` | 1 | Single audited view/scan builder for public Xorg plain `char *`/`void *`/`wchar_t *` strings, lists and byte buffers, plus Xrm raw pointer typedefs (`XrmQuarkList`, `XrmBindingList`, `XrmHashTable`, argv), packed handles, closure slots and NULLQUARK lists; installed signatures/layouts cannot change. `mw_xlib_cstr` and `mw_xlib_wcsstr` add same-type terminator contracts through checked pointer-value `memcpy`; inside the audited builder the terminated string/list views attach directly with no forge builtin, duplicate Xrm quark/binding views share one int view, leaving forges only for raw/opaque single pointers and bounded bidi views. |
+| `src/xlib/mw_safe.h` | 1 | Single audited view/scan builder for public Xorg plain `char *`/`void *`/`wchar_t *` strings, lists and byte buffers, plus Xrm raw pointer typedefs (`XrmQuarkList`, `XrmBindingList`, `XrmHashTable`, argv), packed handles, closure slots and NULLQUARK lists; installed signatures/layouts cannot change. `mw_xlib_cstr` and `mw_xlib_wcsstr` add same-type terminator contracts through checked pointer-value `memcpy`; inside the audited builder the terminated string/list views attach directly with no forge builtin, duplicate Xrm quark/binding views share one int view, and mutable buffer/const views share one bidi forge per element type, leaving forges only for raw/opaque single pointers and bounded bidi views. |
 | `src/xlib/xim.c` | 1 | Single audited XIM ABI operation covers long/opaque pointer slots and the public varargs reader (`va_arg` itself requires `__unsafe`; the fixed string slot is read directly, while opaque pointer slots restore their declared types inside the block); XIMText is restated as an equivalently laid-out wrapper struct. |
 | `src/xlib/mw_event.h` | 1 | Single audited XEvent ABI operation covers the mutable untagged pointer-holding public union member casts (const accessors reuse them), the plain `void *` cookie erasure and the required arm-sized union byte copy (Safe C rejects partial copies of pointer-holding unions); the redundant const union views and cookie forge builtin were removed. |
 
@@ -231,5 +231,5 @@ retagged through the shared string view builder.
 
 Current verification: `build-safec`, host build, GCC/Clang `-Werror`, unit
 20/20, ABI 20/20, integration 31/31, offline differential 238 identical lines,
-display differential 508 identical lines, `check-unsafe.sh` 3 direct / 0
+display differential 509 identical lines, `check-unsafe.sh` 3 direct / 0
 macro uses.

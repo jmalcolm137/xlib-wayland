@@ -386,9 +386,12 @@ int XAllocColorPlanes(Display *d, Colormap cmap, Bool contig,
 
 int XStoreNamedColor(Display *d, Colormap cmap, _Xconst char *color,
                      unsigned long pixel, int flags)
-{ 
-    (void)d; (void)cmap; (void)color; (void)pixel; (void)flags;
-    return 1;
+{
+    (void)color; (void)pixel; (void)flags;
+    /* Read-only TrueColor colormap: real libX11 returns 0 and the server
+     * reports BadAccess for StoreNamedColor. */
+    mw_deliver_error(d, BadAccess, 90 /* X_StoreNamedColor */, 0, cmap, 0);
+    return 0;
  }
 
 XIconSize *XAllocIconSize(void) {  return calloc(1, sizeof(XIconSize));  }

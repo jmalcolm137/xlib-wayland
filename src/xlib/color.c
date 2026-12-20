@@ -81,8 +81,20 @@ int XQueryColors(Display *d, Colormap cmap,
     return 1;
  }
 
-int XStoreColor(Display *d, Colormap cmap, XColor *c) {  (void)d; (void)cmap; (void)c; return 1;  }
-int XStoreColors(Display *d, Colormap cmap, XColor *c, int n) {  (void)d; (void)cmap; (void)c; (void)n; return 1;  }
+int XStoreColor(Display *d, Colormap cmap, XColor *c)
+{
+    (void)c;
+    /* TrueColor colormaps are read-only; the real server reports BadAccess
+     * for StoreColors (which XStoreColor emits as a one-entry request). */
+    mw_deliver_error(d, BadAccess, 89 /* X_StoreColors */, 0, cmap, 0);
+    return 1;
+ }
+int XStoreColors(Display *d, Colormap cmap, XColor *c, int n)
+{
+    (void)c; (void)n;
+    mw_deliver_error(d, BadAccess, 89, 0, cmap, 0);
+    return 1;
+ }
 
 int XAllocColor(Display *d, Colormap cmap, XColor *def)
 { 

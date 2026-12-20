@@ -48,7 +48,7 @@
 static const XrmQuark *__bidi_indexable
 xrm_quark_view(XrmQuarkList q, size_t n)
 {
-    return mw_abi_views((uintptr_t)q, n, false).xrm_int_const;
+    return mw_abi_views((uintptr_t)q, n, false).xrm_int;
 }
 static XrmQuark *__bidi_indexable
 xrm_quark_mut(XrmQuarkList q, size_t n)
@@ -59,7 +59,7 @@ static const XrmBinding *__bidi_indexable
 xrm_binding_view(XrmBindingList b, size_t n)
 {
     return (const XrmBinding *__bidi_indexable)
-        mw_abi_views((uintptr_t)b, n, false).xrm_int_const;
+        mw_abi_views((uintptr_t)b, n, false).xrm_int;
 }
 static XrmBinding *__bidi_indexable
 xrm_binding_mut(XrmBindingList b, size_t n)
@@ -1589,7 +1589,7 @@ static FILE *__single xrm_closure_file(XPointer closure)
 }
 static XPointer xrm_file_xpointer(FILE *f)
 {
-    return mw_abi_views((uintptr_t)f, 0, false).xrm_closure;
+    return mw_abi_views((uintptr_t)f, 0, false).plain_str;
 }
 
 /* Enumeration callback invoking the value/name dump helpers. */

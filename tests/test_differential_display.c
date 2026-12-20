@@ -3051,6 +3051,25 @@ static void check_display(Display *d)
         if (qiv) XFree(qiv);
     }
     last_error = 0;
+    XColor scol;
+    memset(&scol, 0, sizeof scol);
+    scol.pixel = 0x123456;
+    scol.flags = DoRed | DoGreen | DoBlue;
+    int sc1 = XStoreColor(d, DefaultColormap(d, s), &scol);
+    XSync(d, False);
+    int se1 = last_error;
+    last_error = 0;
+    int sc2 = XStoreNamedColor(d, DefaultColormap(d, s), "red",
+                               scol.pixel, DoRed | DoGreen | DoBlue);
+    XSync(d, False);
+    int se2 = last_error;
+    last_error = 0;
+    int sc3 = XStoreColors(d, DefaultColormap(d, s), &scol, 1);
+    XSync(d, False);
+    int se3 = last_error;
+    printf("error.storeColor=%d,%d,%d,%d,%d,%d\n",
+           sc1, se1, sc2, se2, sc3, se3);
+    last_error = 0;
     XDeleteProperty(d, 0x0badc0de, a1);
     XSync(d, False);
     printf("error.deleteProp=%d\n", last_error);

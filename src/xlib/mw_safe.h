@@ -57,20 +57,15 @@ struct MwAbiViews {
     char *__null_terminated term_str;
     char **__null_terminated strlist;
     wchar_t *__null_terminated *__null_terminated wcslist;
-    const unsigned char *__bidi_indexable text;
-    const uint32_t *__bidi_indexable u32_const;
     uint32_t *__bidi_indexable u32;
-    const long *__bidi_indexable lng_const;
     long *__bidi_indexable lng;
     unsigned char *__bidi_indexable bytes;
-    const int *__bidi_indexable xrm_int_const;
     int *__bidi_indexable xrm_int;
     MwXrmHashTable *__bidi_indexable xrm_hash_list;
     char *__null_terminated _Nullable *__bidi_indexable xrm_argv;
     MwXrmHashTable xrm_hash;
     struct _XrmHashBucketRec *xrm_db;
     FILE *xrm_file;
-    char *xrm_closure;
     int xrm_element_count;
 };
 static inline struct MwAbiViews
@@ -86,18 +81,10 @@ mw_abi_views(uintptr_t bits, size_t n, bool scan_terminated)
         v.term_str = (char *__null_terminated)(void *)bits;
         v.strlist = (char **__null_terminated)(void *)bits;
         v.wcslist = (wchar_t *__null_terminated *__null_terminated)(void *)bits;
-        v.text = __unsafe_forge_bidi_indexable(
-            const unsigned char *, (void *)bits, n);
-        v.u32_const = __unsafe_forge_bidi_indexable(
-            const uint32_t *, (void *)bits, n);
         v.u32 = __unsafe_forge_bidi_indexable(uint32_t *, (void *)bits, n);
-        v.lng_const = __unsafe_forge_bidi_indexable(
-            const long *, (void *)bits, n);
         v.lng = __unsafe_forge_bidi_indexable(long *, (void *)bits, n);
         v.bytes = __unsafe_forge_bidi_indexable(
             unsigned char *, (void *)bits, n);
-        v.xrm_int_const = __unsafe_forge_bidi_indexable(
-            const int *, (void *)bits, n);
         v.xrm_int = __unsafe_forge_bidi_indexable(int *, (void *)bits, n);
         v.xrm_hash_list = __unsafe_forge_bidi_indexable(
             MwXrmHashTable *, (void *)bits, n);
@@ -107,7 +94,6 @@ mw_abi_views(uintptr_t bits, size_t n, bool scan_terminated)
         v.xrm_db = __unsafe_forge_single(
             struct _XrmHashBucketRec *, (void *)bits);
         v.xrm_file = __unsafe_forge_single(FILE *, (void *)bits);
-        v.xrm_closure = __unsafe_forge_single(char *, (void *)bits);
         if (scan_terminated) {
             const int *__unsafe_indexable q =
                 (const int *)(void *)bits;
@@ -185,7 +171,7 @@ mw_xlib_wcslist(const void *_Unchecked p)
 static inline const unsigned char *__bidi_indexable
 mw_xlib_text_bytes(const void *_Unchecked p, unsigned long n)
 {
-    return mw_abi_views((uintptr_t)p, (size_t)n, false).text;
+    return mw_abi_views((uintptr_t)p, (size_t)n, false).bytes;
 }
 /* Public Xlib/XFixes/XRandR/Xft/pixman/XCB pixel buffers arrive as plain
  * typed pointers paired with an external stride/count validated by the
@@ -197,7 +183,7 @@ mw_xlib_text_bytes(const void *_Unchecked p, unsigned long n)
 static inline const uint32_t *__bidi_indexable
 mw_xlib_u32_view(const void *_Unchecked p, size_t n)
 {
-    return mw_abi_views((uintptr_t)p, n, false).u32_const;
+    return mw_abi_views((uintptr_t)p, n, false).u32;
 }
 static inline uint32_t *__bidi_indexable
 mw_xlib_u32_mut(void *_Unchecked p, size_t n)
@@ -223,7 +209,7 @@ static inline wchar_t *__null_terminated mw_xlib_wcsstr(wchar_t *w)
 static inline const long *__bidi_indexable
 mw_xlib_long_view(const void *_Unchecked p, size_t n)
 {
-    return mw_abi_views((uintptr_t)p, n, false).lng_const;
+    return mw_abi_views((uintptr_t)p, n, false).lng;
 }
 static inline long *__bidi_indexable
 mw_xlib_long_mut(void *_Unchecked p, size_t n)
