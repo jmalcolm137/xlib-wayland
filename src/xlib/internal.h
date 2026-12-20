@@ -607,6 +607,7 @@ struct _XOM { Display *_Unchecked _Nullable display; };
 struct _XOC {
     struct _XOM *_Unchecked _Nullable om;
     struct MwXFont *_Nullable font;   /* XFontSet handle payload */
+    char *__null_terminated _Nullable base_font;
 };
 
 struct _XIC;
@@ -1391,6 +1392,7 @@ enum MwVaKind {
     MW_VA_CB,
     MW_VA_STYLES_OUT,
     MW_VA_VALUES_OUT,
+    MW_VA_CSTR_OUT,
     MW_VA_DISCARD,
     MW_VA_LONG
 };
@@ -1400,6 +1402,7 @@ struct MwVaArg {
     XIMCallback *__single _Nullable cb;
     XIMStyles *_Nullable *__single _Nullable styles_out;
     XIMValuesList *_Nullable *__single _Nullable values_out;
+    char *__null_terminated _Nullable *__single _Nullable cstr_out;
     long l;
 };
 struct MwVaArg mw_va_read(va_list *ap, enum MwVaKind kind);

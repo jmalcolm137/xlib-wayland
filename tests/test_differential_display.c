@@ -692,6 +692,24 @@ static void probe_extensions(Display *d, Window top)
         XOC oc = om ? XCreateOC(om, XNBaseFontName, "fixed", NULL) : NULL;
         int ocok = oc != NULL;
         int ocom = oc && XOMOfOC(oc) == om;
+        int dummy = 0;
+        char *base_out = NULL;
+        char *omgerr = om ? XGetOMValues(om, "bogus", &dummy, NULL) : NULL;
+        char *omserr = om ? XSetOMValues(om, "bogus", "v", NULL) : NULL;
+        char *ocgerr = oc ? XGetOCValues(oc, "bogus", &dummy, NULL) : NULL;
+        char *ocserr = oc ? XSetOCValues(oc, "bogus", "v", NULL) : NULL;
+        char *ocbgerr = oc ? XGetOCValues(oc, XNBaseFontName, &base_out, NULL)
+                           : NULL;
+        char *ocbserr = oc ? XSetOCValues(oc, XNBaseFontName, "other", NULL)
+                           : NULL;
+        printf("ext.xoc.values=%d,%d,%d,%d,%d,%d\n",
+               omgerr && strcmp(omgerr, "bogus") == 0,
+               omserr && strcmp(omserr, "bogus") == 0,
+               ocgerr && strcmp(ocgerr, "bogus") == 0,
+               ocserr && strcmp(ocserr, "bogus") == 0,
+               ocbgerr == NULL && base_out &&
+                   strcmp(base_out, "fixed") == 0,
+               ocbserr && strcmp(ocbserr, "baseFontName") == 0);
         if (oc) XDestroyOC(oc);
         if (om) XCloseOM(om);
         printf("ext.xom=%d,%d,%d,%d,%d,%d\n",

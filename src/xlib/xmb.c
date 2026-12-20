@@ -456,8 +456,24 @@ XOM _Nullable XOpenOM(Display *d, struct _XrmHashBucketRec *db,
 Status XCloseOM(XOM om) {  free(om); return 1;  }
 Display *_Nullable XDisplayOfOM(XOM om) {  return om ? om->display : NULL;  }
 char *_Nullable XLocaleOfOM(XOM om) {  (void)om; static _Thread_local char loc[] = "C"; return loc;  }
-char *_Nullable XGetOMValues(XOM om, ...) {  (void)om; return NULL;  }
-char *_Nullable XSetOMValues(XOM om, ...) {  (void)om; return NULL;  }
+char *_Nullable XGetOMValues(XOM om, ...)
+{
+    (void)om;
+    va_list ap;
+    va_start(ap, om);
+    const char *__null_terminated key = mw_va_read(&ap, MW_VA_KEY).key;
+    va_end(ap);
+    return key ? mw_abi_str(key) : NULL;
+ }
+char *_Nullable XSetOMValues(XOM om, ...)
+{
+    (void)om;
+    va_list ap;
+    va_start(ap, om);
+    const char *__null_terminated key = mw_va_read(&ap, MW_VA_KEY).key;
+    va_end(ap);
+    return key ? mw_abi_str(key) : NULL;
+ }
 
 XOC _Nullable XCreateOC(XOM om, ...)
 {
@@ -467,29 +483,61 @@ XOC _Nullable XCreateOC(XOM om, ...)
     if (!om) return NULL;
     va_list ap;
     va_start(ap, om);
-    Bool have_base = False;
+    const char *__null_terminated base_name = NULL;
     const char *__null_terminated key;
     while ((key = mw_va_read(&ap, MW_VA_KEY).key) != NULL) {
         if (strcmp(key, XNBaseFontName) == 0) {
             const char *__null_terminated base =
                 mw_va_read(&ap, MW_VA_KEY).key;
             if (!base) break;
-            have_base = True;
+            base_name = base;
         } else {
             break;
         }
     }
     va_end(ap);
-    if (!have_base) return NULL;
+    if (!base_name) return NULL;
     struct _XOC *__single oc = calloc(1, sizeof *oc);
     if (!oc) return NULL;
     oc->om = om;
+    char *__null_terminated saved = mw_strdup(base_name);
+    if (!saved) { free(oc); return NULL; }
+    oc->base_font = saved;
     return oc;
 }
-void XDestroyOC(XOC oc) {  free(oc);  }
+void XDestroyOC(XOC oc)
+{
+    if (!oc) return;
+    free(oc->base_font);
+    free(oc);
+ }
 XOM _Nullable XOMOfOC(XOC oc) {  return oc ? oc->om : NULL;  }
-char *_Nullable XGetOCValues(XOC oc, ...) {  (void)oc; return NULL;  }
-char *_Nullable XSetOCValues(XOC oc, ...) {  (void)oc; return NULL;  }
+char *_Nullable XGetOCValues(XOC oc, ...)
+{
+    va_list ap;
+    va_start(ap, oc);
+    const char *__null_terminated key = mw_va_read(&ap, MW_VA_KEY).key;
+    if (key && strcmp(key, XNBaseFontName) == 0) {
+        char *__null_terminated _Nullable *__single out =
+            mw_va_read(&ap, MW_VA_CSTR_OUT).cstr_out;
+        if (out && oc) *out = oc->base_font;
+        va_end(ap);
+        return NULL;
+    }
+    va_end(ap);
+    return key ? mw_abi_str(key) : NULL;
+ }
+char *_Nullable XSetOCValues(XOC oc, ...)
+{
+    (void)oc;
+    va_list ap;
+    va_start(ap, oc);
+    const char *__null_terminated key = mw_va_read(&ap, MW_VA_KEY).key;
+    /* Both XNBaseFontName (read-only) and unknown attributes report the
+     * attribute name as the error result in real Xlib. */
+    va_end(ap);
+    return key ? mw_abi_str(key) : NULL;
+ }
 
 /* --------------------------------------------------- wc text properties */
 

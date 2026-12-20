@@ -141,6 +141,11 @@ static struct XimAbiViews xim_abi_views(uintptr_t bits, size_t off,
                     XIMValuesList *_Nullable *,
                     (void *)va_arg(*ap, XIMValuesList **));
                 break;
+            case MW_VA_CSTR_OUT:
+                r.va.cstr_out = __unsafe_forge_single(
+                    char *__null_terminated _Nullable *,
+                    (void *)va_arg(*ap, char **));
+                break;
             case MW_VA_DISCARD:
                 (void)va_arg(*ap, XPointer);
                 break;
