@@ -461,6 +461,28 @@ static void probe_extensions(Display *d, Window top)
         printf("ext.keys.kbdctrl=%d,%d,%d,%d,%d,%u\n", kcok,
                ks.bell_percent, ks.bell_pitch, ks.bell_duration,
                ks.global_auto_repeat, (unsigned char)ks.auto_repeats[0]);
+        int sat = -1, sai = -1, sap = -1, saa = -1;
+        XGetScreenSaver(d, &sat, &sai, &sap, &saa);
+        int ssr = XSetScreenSaver(d, 300, 60, PreferBlanking, AllowExposures);
+        XSync(d, False);
+        XGetScreenSaver(d, &sat, &sai, &sap, &saa);
+        printf("ext.saver.set=%d,%d,%d,%d,%d\n", ssr, sat, sai, sap, saa);
+        XSetScreenSaver(d, 0, 0, PreferBlanking, AllowExposures);
+        int pctrl_a = -1, pctrl_d = -1, pctrl_t = -1;
+        int pctrl = XGetPointerControl(d, &pctrl_a, &pctrl_d, &pctrl_t);
+        int nev = -1;
+        XTimeCoord *mev = XGetMotionEvents(d, top, 0, CurrentTime, &nev);
+        printf("ext.pointer.ctrl=%d,%d,%d,%d,motion=%d,%d\n", pctrl,
+               pctrl_a, pctrl_d, pctrl_t, mev != NULL, nev);
+        if (mev) XFree(mev);
+        XEvent cev;
+        memset(&cev, 0, sizeof cev);
+        cev.type = ClientMessage;
+        int ed_non = XGetEventData(d, (XGenericEventCookie *)&cev);
+        memset(&cev, 0, sizeof cev);
+        cev.type = GenericEvent;
+        int ed_empty = XGetEventData(d, (XGenericEventCookie *)&cev);
+        printf("ext.event.data=%d,%d\n", ed_non, ed_empty);
     }
     {
         setlocale(LC_ALL, "C");

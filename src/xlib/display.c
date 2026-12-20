@@ -350,6 +350,8 @@ Display *_Nullable XOpenDisplay(_Xconst char *__null_terminated _Nullable displa
     /* -1, not 0: the wake thread must not poll stdin before the session socket
      * is set up. */
     dp->session_fd = -1;
+    dp->saver_prefer = PreferBlanking;
+    dp->saver_allow = AllowExposures;
 
     dp->proto_major_version = 11;
     dp->proto_minor_version = 0;

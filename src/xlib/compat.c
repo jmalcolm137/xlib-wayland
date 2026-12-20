@@ -309,16 +309,27 @@ int XQueryBestStipple(Display *d, Drawable dr, unsigned int width,
 
 int XSetScreenSaver(Display *d, int timeout, int interval, int prefer_blank,
                     int allow_exposures)
-{  (void)d; (void)timeout; (void)interval; (void)prefer_blank; (void)allow_exposures; return 1;  }
+{
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
+    if (dp) {
+        dp->saver_timeout = timeout;
+        dp->saver_interval = interval;
+        dp->saver_prefer = prefer_blank;
+        dp->saver_allow = allow_exposures;
+    }
+    return 1;
+}
 
 int XGetScreenSaver(Display *d, int *timeout, int *interval, int *prefer_blank,
                     int *allow_exposures)
-{ 
-    (void)d;
-    if (timeout) *timeout = 600;
-    if (interval) *interval = 600;
-    if (prefer_blank) *prefer_blank = PreferBlanking;
-    if (allow_exposures) *allow_exposures = AllowExposures;
+{
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
+    if (timeout) *timeout = dp ? dp->saver_timeout : 0;
+    if (interval) *interval = dp ? dp->saver_interval : 0;
+    if (prefer_blank)
+        *prefer_blank = dp ? dp->saver_prefer : PreferBlanking;
+    if (allow_exposures)
+        *allow_exposures = dp ? dp->saver_allow : AllowExposures;
     return 1;
  }
 

@@ -1025,6 +1025,11 @@ typedef struct _XDisplay {
     /* server state */
     bool                        syncing;
     int                       (*_Nullable after_fn)(Display *);
+    /* XSetScreenSaver/XGetScreenSaver state; defaults match Xorg. */
+    int                         saver_timeout;
+    int                         saver_interval;
+    int                         saver_prefer;
+    int                         saver_allow;
     bool                        closed;
     bool                        event_loop_dispatched;
     unsigned long               serial;
