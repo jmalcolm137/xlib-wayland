@@ -120,7 +120,9 @@ static const XkbSymMapRec *__bidi_indexable
 xkb_sym_map_view(const XkbSymMapRec *map, size_t n)
 {
     (void)n;
-    /* XkbGetKeyboardByName: required public Xorg ABI representation boundary; Safe C cannot express it, zero-cost. */
+    /* XkbMapRec.key_sym_map/device_key_sym_map point to XkbSymMapRec arrays
+     * sized by the separate size_syms field in real XKBstr.h; the public XKB
+     * ABI cannot carry that count, so this zero-cost view restores bounds. */
     __unsafe {
         return __unsafe_forge_bidi_indexable(const XkbSymMapRec *, map, n);
     }

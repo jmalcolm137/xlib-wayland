@@ -180,15 +180,16 @@ void XFreeStringList(char **__null_terminated _Nullable list)
     free(list);
  }
 
-void XmbSetWMProperties(Display *d, Window w, _Xconst char *window_name,
-                          _Xconst char *icon_name,
+void XmbSetWMProperties(Display *d, Window w,
+                          _Xconst char *__null_terminated _Nullable window_name,
+                          _Xconst char *__null_terminated _Nullable icon_name,
                           char *__null_terminated _Nullable *__counted_by_or_null(argc) argv,
                           int argc, XSizeHints *normal_hints, XWMHints *wm_hints,
                           XClassHint *class_hints)
 { 
     if (window_name) {
         XTextProperty tp;
-        tp.value = (unsigned char *)mw_cstr(window_name);
+        tp.value = (unsigned char *)mw_abi_str(window_name);
         tp.encoding = XA_STRING; tp.format = 8;
         tp.nitems = strlen(window_name);
         XSetWMName(d, w, &tp);
@@ -197,8 +198,9 @@ void XmbSetWMProperties(Display *d, Window w, _Xconst char *window_name,
     if (icon_name) XSetIconName(d, w, icon_name);
  }
 
-void Xutf8SetWMProperties(Display *d, Window w, _Xconst char *wn,
-                            _Xconst char *in,
+void Xutf8SetWMProperties(Display *d, Window w,
+                            _Xconst char *__null_terminated _Nullable wn,
+                            _Xconst char *__null_terminated _Nullable in,
                             char *__null_terminated _Nullable *__counted_by_or_null(argc) argv,
                             int argc, XSizeHints *nh, XWMHints *wh, XClassHint *ch)
 {  XmbSetWMProperties(d, w, wn, in, argv, argc, nh, wh, ch);  }

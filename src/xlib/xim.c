@@ -211,16 +211,6 @@ bool mw_xim_preedit_text(XPointer call, char *__counted_by(cap) out, size_t cap)
     return true;
 }
 
-/* XSetICValues passes preedit/status text through the public XIMText union;
- * its string members are char*, wchar_t* and XChar2b* with no active-member
- * tag in
- * real Xlib.h.  Storing the selected multi_byte arm requires this one
- * zero-cost union-member boundary; Safe C cannot prove the live arm otherwise
- * and changing the public union layout would break XIM ABI. */
-static void xim_text_set_multibyte(XIMText *xt, char *s)
-{
-    __unsafe { xt->string.multi_byte = s; }
-}
 /* Legacy XGetIMValues/XSetICValues/XCreateIC varargs ABI: real Xlib.h
  * declares "..." with attribute names that determine each argument type and
  * terminating NULL, but Safe C cannot inspect va_arg types or counts.  These
@@ -550,17 +540,22 @@ static void call_preedit_draw(struct _XIC *ic,
 {
     if (!ic->preedit_draw || !ic->preedit_draw->callback) return;
     int chars = text ? utf8_count(text) : 0;
-    XIMText xt;
+    XIMText xt = {0};
     XIMFeedback *__single _Nullable fb = NULL;
-    memset(&xt, 0, sizeof xt);
     if (text && chars > 0) {
         fb = calloc((size_t)chars, sizeof *fb);
         if (fb) {
-            xt.length = (unsigned short)chars;
-            xt.feedback = fb;
-            xt.encoding_is_wchar = False;
-            char *copy = mw_cstr(text);
-            if (copy) xim_text_set_multibyte(&xt, copy);
+            char *copy = mw_abi_str(text);
+            if (copy) {
+                /* Initializing the untagged public XIMText union member is
+                 * checked Safe C when done through a designated initializer. */
+                xt = (XIMText){
+                    .length = (unsigned short)chars,
+                    .feedback = fb,
+                    .encoding_is_wchar = False,
+                    .string = { .multi_byte = copy },
+                };
+            }
         } else {
             chars = 0;
         }

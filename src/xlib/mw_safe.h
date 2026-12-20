@@ -93,21 +93,6 @@ static inline wchar_t **__null_terminated mw_xlib_wcslist(const void *_Unchecked
                                      (void *)(uintptr_t)p);
     }
 }
-/* Legacy Xlib struct fields (XrmValue.addr, XTextProperty, XClassHint, ...)
- * store NUL-terminated strings through plain char*; this single audited
- * boundary restores the terminated-string contract for callers that read such
- * a field without changing the public struct layout.  It is a zero-cost
- * retag and callers still check every access through the returned view. */
-static inline char *_Nullable mw_cstr(const char *s)
-{
-    const char *__null_terminated t;
-    __unsafe {
-        t = __unsafe_forge_single(const char *__null_terminated,
-                                  (void *)(uintptr_t)s);
-    }
-    return mw_abi_str(t);
-}
-
 /* Raw Xlib/Xorg ABI byte buffers (XTextProperty.value, XGetWindowProperty
  * data, XChangeProperty payloads, selection bytes, XFixes regions) arrive as
  * a plain pointer paired with an external item/byte count.  The installed

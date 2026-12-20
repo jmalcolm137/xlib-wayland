@@ -725,11 +725,11 @@ int XCloseDisplay(Display *d)
 
 char *XDisplayName(_Xconst char *__null_terminated _Nullable string)
 {
-    if (string && *string) return mw_cstr(string);
+    if (string && *string) return mw_abi_str(string);
     const char *__null_terminated _Nullable w = mw_getenv("WAYLAND_DISPLAY");
-    if (w) return mw_cstr(w);
+    if (w) return mw_abi_str(w);
     const char *__null_terminated _Nullable d = mw_getenv("DISPLAY");
-    return d ? mw_cstr(d) : NULL;
+    return d ? mw_abi_str(d) : NULL;
  }
 
 int XSetCloseDownMode(Display *d, int mode)

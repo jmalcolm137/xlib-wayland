@@ -1125,7 +1125,7 @@ int XSetStandardProperties(Display *d, Window w,
     XTextProperty tp;
     const char *__null_terminated title = "";
     if (window_name) title = window_name;
-    tp.value = (unsigned char *)mw_cstr(title);
+    tp.value = (unsigned char *)mw_abi_str(title);
     tp.encoding = XA_STRING; tp.format = 8;
     tp.nitems = strlen(title);
     if (window_name) XSetWMName(d, w, &tp);

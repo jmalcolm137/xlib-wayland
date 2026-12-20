@@ -420,7 +420,7 @@ static int ti_commit_timer_cb(void *data)
 	struct mw_compositor *__single comp =
 		((struct mw_compositor *__single)(ti->comp));
 	const char *__single text =
-		(comp && comp->ime_commit) ? mw_cstr(comp->ime_commit) : NULL;
+		(comp && comp->ime_commit) ? mw_abi_str(comp->ime_commit) : NULL;
 	/* --ime-commit "" holds the preedit (no commit), so a Position-style
 	 * overlay can be captured; otherwise send the commit. */
 	if (ti->resource && comp && text && text[0]) {
@@ -441,7 +441,7 @@ static void ti_send_preedit(struct hc_text_input *ti)
 		((struct mw_compositor *__single)(ti->comp));
 	if (!comp || !ti->resource) return;
 	const char *__single pre =
-		comp->ime_preedit ? mw_cstr(comp->ime_preedit) : "";
+		comp->ime_preedit ? mw_abi_str(comp->ime_preedit) : "";
 	zwp_text_input_v3_send_preedit_string(ti->resource, pre, -1, -1);
 	zwp_text_input_v3_send_done(ti->resource,
 		wl_display_next_serial(comp->display));

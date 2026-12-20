@@ -258,13 +258,8 @@ static void add_touch(struct xibuf *b, int devid, int ntouch)
 bool mw_xi2_device_has_class(const XIDeviceInfo *device, int class_type)
 {
     if (!device || !device->classes || device->num_classes <= 0) return false;
-    XIAnyClassInfo *__single *__bidi_indexable classes = NULL;
-    __unsafe {
-        classes = __unsafe_forge_bidi_indexable(XIAnyClassInfo *__single *,
-            device->classes, (size_t)device->num_classes);
-    }
     for (int i = 0; i < device->num_classes; i++) {
-        XIAnyClassInfo *ci = classes[i];
+        XIAnyClassInfo *ci = device->classes[i];
         if (ci && ci->type == class_type) return true;
     }
     return false;

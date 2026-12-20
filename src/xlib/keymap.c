@@ -177,11 +177,11 @@ char *_Nullable XKeysymToString(KeySym ks)
 {
     /* Xorg libX11 and xkbcommon report the canonical alias for the one
      * duplicated keysym name whose first keysymdef.h spelling differs. */
-    if (ks == (KeySym)0xff7e) return mw_cstr("ISO_Group_Shift");
+    if (ks == (KeySym)0xff7e) return mw_abi_str("ISO_Group_Shift");
     for (size_t i = 0; i < sizeof(ks_table) / sizeof(ks_table[0]); i++)
-        if (ks_table[i].ks == ks) return mw_cstr(ks_table[i].name);
+        if (ks_table[i].ks == ks) return mw_abi_str(ks_table[i].name);
     for (size_t i = 0; i < sizeof(vendor_table) / sizeof(vendor_table[0]); i++)
-        if (vendor_table[i].ks == ks) return mw_cstr(vendor_table[i].name);
+        if (vendor_table[i].ks == ks) return mw_abi_str(vendor_table[i].name);
     /* An unnamed Unicode keysym prints as "U20AC", as in libX11.  Each name
      * is made once and kept for the life of the process, so the string stays
      * valid (libX11 instead leaks a fresh copy per call). */

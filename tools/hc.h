@@ -663,8 +663,8 @@ struct mw_compositor {
 	int opt_capture_smallest;    /* screenshot the smallest toplevel */
 	int opt_hold_buffers;        /* never release a replaced buffer (KWin-like) */
 	int opt_kwin_remap;          /* no fresh configure for a re-mapped popup */
-	const char *_Unchecked _Nullable ime_preedit;     /* text-input: the canned preedit */
-	const char *_Unchecked _Nullable ime_commit;      /* text-input: the canned commit ("" = none) */
+	const char *__null_terminated _Nullable ime_preedit; /* text-input: the canned preedit */
+	const char *__null_terminated _Nullable ime_commit;  /* text-input: the canned commit ("" = none) */
 };
 
 

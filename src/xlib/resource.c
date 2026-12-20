@@ -131,6 +131,9 @@ xrm_db_from_hash(XrmHashTable v)
 static char *__null_terminated
 xrm_cstr_at(char *__null_terminated s, size_t off)
 {
+    /* Returns a suffix pointer into an existing NUL-terminated Xrm line at a
+     * caller-validated offset; Safe C only permits +1 on a terminated pointer,
+     * so this zero-cost retag preserves the Xrm ABI's substring pointers. */
     __unsafe {
         return __unsafe_forge_null_terminated(char *,
             (void *)((uintptr_t)s + off));
@@ -139,7 +142,9 @@ xrm_cstr_at(char *__null_terminated s, size_t off)
 static const char *__null_terminated
 xrm_cstr_at_const(const char *__null_terminated s, size_t off)
 {
-    /* Public Xrm raw array/handle ABI view; installed Xresource.h cannot carry Safe C bounds, zero-cost. */
+    /* Const suffix pointer into an existing NUL-terminated Xrm line at a
+     * caller-validated offset; Safe C only allows +1 on terminated pointers,
+     * so this zero-cost ABI retag keeps the Xrm substring contract. */
     __unsafe {
         return __unsafe_forge_null_terminated(const char *,
             (void *)((uintptr_t)s + off));
@@ -760,7 +765,7 @@ XrmQPutStringResource(XrmDatabase _Nullable *pdb, XrmBindingList bindings,
     XrmValue value;
 
     xrm_init_once();
-    value.addr = (XPointer)mw_cstr(str);
+    value.addr = (XPointer)mw_abi_str(str);
     value.size = (unsigned int)(strlen(str) + 1);
     XrmQPutResource(pdb, bindings, quarks, quark_String, &value);
  }
