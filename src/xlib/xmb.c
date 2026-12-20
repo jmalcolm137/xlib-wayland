@@ -216,7 +216,8 @@ static int wc_text_width(XFontSet fs, const wchar_t *__counted_by_or_null(n) s, 
 }
 
 static void mb_draw(Display *d, Drawable dr, XFontSet fs, GC gc,
-                    int x, int y, const char *__sized_by(n) str, int n, int image)
+                    int x, int y, const char *__sized_by(n) str, int n,
+                    enum MwMetricMode mode, int image)
 {
     /* The fontset names the font, and XDrawString derives everything -- the
      * advance, XTextWidth, the caller's layout -- from the GC's font.  Motif
@@ -227,6 +228,24 @@ static void mb_draw(Display *d, Drawable dr, XFontSet fs, GC gc,
      * the tail of every line that ran longer than the (too small) measurement.
      * Borrow the fontset's font for the duration of the draw so the pixels and
      * the metrics always describe the same font. */
+    if (!str || n <= 0) return;
+    if (!fs) {
+        mw_draw_utf8(d, dr, gc, x, y, str, n, image);
+        return;
+    }
+    unsigned char stack[256];
+    unsigned char *__bidi_indexable filtered = stack;
+    if ((size_t)n > sizeof stack) {
+        filtered = malloc((size_t)n);
+        if (!filtered) return;
+    }
+    const char *__bidi_indexable p = str;
+    size_t pos = 0;
+    int o = 0;
+    unsigned int cp = 0;
+    while (metric_next(p, &pos, (size_t)n, mode, &cp))
+        filtered[o++] = (unsigned char)cp;
+
     MwXFont *ff = gc ? mw_fontset_xfont(fs) : NULL;
     Font     of = 0;
     MwXFont *ox = NULL;
@@ -234,19 +253,23 @@ static void mb_draw(Display *d, Drawable dr, XFontSet fs, GC gc,
         of = gc->font; ox = gc->xfont;
         gc->font = ff->id; gc->xfont = ff;
     }
-    mw_draw_utf8(d, dr, gc, x, y, str, n, image);
+    if (o > 0)
+        mw_draw_utf8(d, dr, gc, x, y, (const char *)filtered, o, image);
     if (ff && ff->rfont) { gc->font = of; gc->xfont = ox; }
+    if (filtered != stack) free(filtered);
 }
 
 /* ------------------------------------------------------------------ Xmb */
 
 void XmbDrawString(Display *d, Drawable dr, XFontSet fs, GC gc, int x, int y,
                    _Xconst char *__null_terminated s, int n)
-{  mb_draw(d, dr, fs, gc, x, y, __null_terminated_to_indexable(s), n, 0);  }
+{  mb_draw(d, dr, fs, gc, x, y, __null_terminated_to_indexable(s), n,
+          MW_METRIC_MB, 0);  }
 
 void XmbDrawImageString(Display *d, Drawable dr, XFontSet fs, GC gc, int x, int y,
                         _Xconst char *__null_terminated s, int n)
-{  mb_draw(d, dr, fs, gc, x, y, __null_terminated_to_indexable(s), n, 1);  }
+{  mb_draw(d, dr, fs, gc, x, y, __null_terminated_to_indexable(s), n,
+          MW_METRIC_MB, 1);  }
 
 int XmbTextEscapement(XFontSet fs, _Xconst char *__null_terminated s, int n)
 {  return mb_text_width(fs, s, n);  }
@@ -342,13 +365,16 @@ static void wc_draw(Display *d, Drawable dr, XFontSet fs, GC gc, int x, int y,
                     _Xconst wchar_t *__counted_by_or_null(n) s, int n, int image)
 {
     if (n <= 0 || !s) return;
-    unsigned char *__bidi_indexable buf = malloc((size_t)n * 4 + 1);
+    unsigned char *__bidi_indexable buf = malloc((size_t)n + 1);
     if (!buf) return;
     size_t o = 0;
-    for (int i = 0; i < n; i++)
-        o += mw_utf8_put(buf + o, (uint32_t)s[i]);
+    for (int i = 0; i < n; i++) {
+        unsigned int cp = (unsigned int)s[i];
+        if (cp < 0x80) buf[o++] = (unsigned char)cp;
+    }
     buf[o] = 0;
-    mb_draw(d, dr, fs, gc, x, y, (const char *)buf, (int)o, image);
+    mb_draw(d, dr, fs, gc, x, y, (const char *)buf, (int)o,
+            MW_METRIC_MB, image);
     free(buf);
 }
 
@@ -410,11 +436,13 @@ int XwcTextPerCharExtents(XFontSet fs, _Xconst wchar_t *__counted_by_or_null(n) 
 
 void Xutf8DrawString(Display *d, Drawable dr, XFontSet fs, GC gc, int x, int y,
                      _Xconst char *__null_terminated s, int n)
-{  mb_draw(d, dr, fs, gc, x, y, __null_terminated_to_indexable(s), n, 0);  }
+{  mb_draw(d, dr, fs, gc, x, y, __null_terminated_to_indexable(s), n,
+          MW_METRIC_UTF8, 0);  }
 
 void Xutf8DrawImageString(Display *d, Drawable dr, XFontSet fs, GC gc,
                           int x, int y, _Xconst char *__null_terminated s, int n)
-{  mb_draw(d, dr, fs, gc, x, y, __null_terminated_to_indexable(s), n, 1);  }
+{  mb_draw(d, dr, fs, gc, x, y, __null_terminated_to_indexable(s), n,
+          MW_METRIC_UTF8, 1);  }
 
 int Xutf8TextEscapement(XFontSet fs, _Xconst char *__null_terminated s, int n)
 {  return utf8_text_width(fs, s, n);  }
@@ -697,7 +725,7 @@ void XmbDrawText(Display *d, Drawable dr, GC gc, int x, int y,
         x += items[i].delta;
         if (items[i].font_set && items[i].chars && items[i].nchars > 0) {
             mb_draw(d, dr, items[i].font_set, gc, x, y,
-                    items[i].chars, items[i].nchars, 0);
+                    items[i].chars, items[i].nchars, MW_METRIC_MB, 0);
             x += metric_width_n(mw_fontset_xfont(items[i].font_set),
                                 items[i].chars, items[i].nchars,
                                 MW_METRIC_MB);
@@ -728,7 +756,7 @@ void Xutf8DrawText(Display *d, Drawable dr, GC gc, int x, int y,
         x += items[i].delta;
         if (items[i].font_set && items[i].chars && items[i].nchars > 0) {
             mb_draw(d, dr, items[i].font_set, gc, x, y,
-                    items[i].chars, items[i].nchars, 0);
+                    items[i].chars, items[i].nchars, MW_METRIC_UTF8, 0);
             x += metric_width_n(mw_fontset_xfont(items[i].font_set),
                                 items[i].chars, items[i].nchars,
                                 MW_METRIC_UTF8);

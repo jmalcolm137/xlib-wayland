@@ -1192,6 +1192,52 @@ static void probe_drawing(Display *d, Window top)
         XDrawImageString(d, pm, gc, 2, 28, "Ag@i", 4);
         XSync(d, False);
         fingerprint_image(d, pm, 64, 36, "draw.text");
+        static const XChar2b s16[6] = {
+            { 0, 'H' }, { 0, 'e' }, { 0, 'l' }, { 0, 'l' },
+            { 0, 'o' }, { 0, 0xe9 }
+        };
+        XSetForeground(d, gc, 0UL);
+        XFillRectangle(d, pm, gc, 0, 0, 64, 36);
+        XSetForeground(d, gc, 0xffffffUL);
+        XDrawString16(d, pm, gc, 2, 14, s16, 6);
+        XSync(d, False);
+        fingerprint_image(d, pm, 64, 36, "draw.text16");
+        XSetForeground(d, gc, 0UL);
+        XFillRectangle(d, pm, gc, 0, 0, 64, 36);
+        XSetForeground(d, gc, 0xffffffUL);
+        XDrawImageString16(d, pm, gc, 2, 30, s16, 6);
+        XSync(d, False);
+        fingerprint_image(d, pm, 64, 36, "draw.imgtext16");
+        setlocale(LC_ALL, "C");
+        char **fmiss = NULL;
+        int fnmiss = 0;
+        char *fdefs = NULL;
+        XFontSet dfs = XCreateFontSet(d, "fixed", &fmiss, &fnmiss, &fdefs);
+        if (dfs) {
+            XSetForeground(d, gc, 0UL);
+            XFillRectangle(d, pm, gc, 0, 0, 64, 36);
+            XSetForeground(d, gc, 0xffffffUL);
+            XmbDrawString(d, pm, dfs, gc, 2, 14, "Hello", 5);
+            XSync(d, False);
+            fingerprint_image(d, pm, 64, 36, "draw.fs.mb");
+            XSetForeground(d, gc, 0UL);
+            XFillRectangle(d, pm, gc, 0, 0, 64, 36);
+            XSetForeground(d, gc, 0xffffffUL);
+            Xutf8DrawString(d, pm, dfs, gc, 2, 14, "Ag\xc3\xa9", 4);
+            XSync(d, False);
+            fingerprint_image(d, pm, 64, 36, "draw.fs.u8");
+            XSetForeground(d, gc, 0UL);
+            XFillRectangle(d, pm, gc, 0, 0, 64, 36);
+            XSetForeground(d, gc, 0xffffffUL);
+            wchar_t ws[4] = { L'W', L'i', L'd', L'e' };
+            XwcDrawString(d, pm, dfs, gc, 2, 14, ws, 4);
+            XSync(d, False);
+            fingerprint_image(d, pm, 64, 36, "draw.fs.wc");
+            XFreeFontSet(d, dfs);
+        } else {
+            printf("draw.fs=none\n");
+        }
+        if (fmiss) XFreeStringList(fmiss);
         XFreeFont(d, dfont);
     } else {
         printf("draw.text=no-font\n");
