@@ -154,9 +154,9 @@ needs the span/array types described above.
   full default configuration builds with zero errors, including the headless
   compositor and every test executable.
 
-## Remaining escape inventory (5 bare tokens, 0 macro uses)
+## Remaining escape inventory (4 bare tokens, 0 macro uses)
 
-`scripts/check-unsafe.sh` now reports 5 direct `__unsafe` tokens and no
+`scripts/check-unsafe.sh` now reports 4 direct `__unsafe` tokens and no
 macro uses.  Each remaining token is a single consolidated ABI boundary:
 
 | File | Tokens | Reason removal would violate ABI / Safe C limits |
@@ -165,7 +165,6 @@ macro uses.  Each remaining token is a single consolidated ABI boundary:
 | `src/xlib/resource.c` | 1 | Single audited Xrm view builder covers raw pointer typedefs (`XrmQuarkList`, `XrmBindingList`, `XrmHashTable`, argv), opaque packed handles/closure slots, and the NULLQUARK-terminated list scan; installed headers lack counts/terminators. |
 | `src/xlib/xim.c` | 1 | Single audited XIM ABI operation covers long/opaque pointer slots and the public varargs reader (`va_arg` itself requires `__unsafe`); XIMText is restated as an equivalently laid-out wrapper struct. |
 | `src/xlib/mw_event.h` | 1 | Single audited XEvent ABI operation covers untagged pointer-holding public union member casts/cookie payload and the required arm-sized union byte copy (Safe C rejects partial copies of pointer-holding unions). |
-| `src/xlib/mw_locale.c` | 1 | `XLocaleOfIM` must observe an application's `setlocale`; Safe C rejects all `setlocale` types-file contracts, and no other libc API returns the current locale name. |
 
 ### Why each remaining operation is unavoidable
 
@@ -189,10 +188,15 @@ Compiler evidence gathered with `safecc 0.5.11` and `-fbounds-safety-relaxed-sys
 - public-list terminators: adding `__terminated_by` to installed Xlib
   declarations reports `conflicting '__terminated_by' attribute with the
   previous function declaration`;
-- `setlocale`: its Safe C types-file contract is rejected; compiler guidance
-  requires a function marked with the Safe C escape attribute.
+
+The rejected alternatives are reproduced by
+`scripts/check-unsafe-necessity.sh` (run with `SAFECC=safecc` in an
+environment with the Safe C compiler); every snippet must fail with the
+listed diagnostic.  The read-only `setlocale(category, NULL)` query used by
+`mw_locale.c` is accepted by Safe C and now needs no escape block; its
+returned static name is retagged through the shared string view builder.
 
 Current verification: `build-safec`, host build, GCC/Clang `-Werror`, unit
 20/20, ABI 20/20, integration 31/31, offline differential 238 identical lines,
-display differential 339 identical lines, `check-unsafe.sh` 5 direct / 0
+display differential 339 identical lines, `check-unsafe.sh` 4 direct / 0
 macro uses.
