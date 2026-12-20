@@ -182,6 +182,53 @@ static void probe_extensions(Display *d, Window top)
     ok = XkbQueryExtension(d, &op, &ev, &err, &maj, &min);
     printf("ext.xkb=%d,%d.%d,%d,%d\n", ok != 0, maj, min, op != 0,
            ev != 0);
+    {
+        int scr = DefaultScreen(d);
+        Screen *ds = DefaultScreenOfDisplay(d);
+        printf("core.accessors.screen=%d,%d\n", ds != NULL,
+               XDefaultScreen(d) == scr);
+        printf("core.accessors.dims=%d,%d,%d,%d,%d,%d\n",
+               XDisplayWidth(d, scr) > 0 &&
+                   XWidthOfScreen(ds) == XDisplayWidth(d, scr),
+               XDisplayHeight(d, scr) > 0 &&
+                   XHeightOfScreen(ds) == XDisplayHeight(d, scr),
+               XDisplayWidthMM(d, scr) > 0,
+               XDisplayHeightMM(d, scr) > 0,
+               XWidthMMOfScreen(ds) == XDisplayWidthMM(d, scr),
+               XHeightMMOfScreen(ds) == XDisplayHeightMM(d, scr));
+        printf("core.accessors.root=%d,%d,%d\n",
+               XRootWindow(d, scr) == XDefaultRootWindow(d),
+               XRootWindowOfScreen(ds) == XDefaultRootWindow(d),
+               XDefaultRootWindow(d) != None);
+        printf("core.accessors.pixels=%d,%d,%d\n",
+               XWhitePixel(d, scr) == XWhitePixelOfScreen(ds),
+               XWhitePixel(d, scr) != XBlackPixel(d, scr),
+               XBlackPixel(d, scr) == XBlackPixelOfScreen(ds));
+        printf("core.accessors.screen2=%d,%d,%d,%d,%d,%d\n",
+               XDisplayCells(d, scr) > 0,
+               XCellsOfScreen(ds) == XDisplayCells(d, scr),
+               XDisplayPlanes(d, scr) > 0,
+               XPlanesOfScreen(ds) == XDisplayPlanes(d, scr),
+               XDefaultDepth(d, scr) == XDefaultDepthOfScreen(ds),
+               XDefaultVisual(d, scr) == XDefaultVisualOfScreen(ds));
+        printf("core.accessors.order=%d,%d,%d,%d,%d\n",
+               XBitmapUnit(d) > 0, XBitmapPad(d) > 0,
+               (XBitmapBitOrder(d) == LSBFirst ||
+                XBitmapBitOrder(d) == MSBFirst),
+               (XImageByteOrder(d) == LSBFirst ||
+                XImageByteOrder(d) == MSBFirst),
+               XConnectionNumber(d) >= 0);
+        printf("core.accessors.server=%d,%d,%d,%d\n",
+               XProtocolVersion(d) == 11 && XProtocolRevision(d) >= 0,
+               XVendorRelease(d) > 0,
+               XServerVendor(d) != NULL && XServerVendor(d)[0] != 0,
+               XMaxRequestSize(d) > 0 &&
+                   (XExtendedMaxRequestSize(d) == 0 ||
+                    XExtendedMaxRequestSize(d) >= XMaxRequestSize(d)));
+        printf("core.accessors.gc=%d,%d\n",
+               XDefaultGCOfScreen(ds) == XDefaultGC(d, scr),
+               XDefaultColormapOfScreen(ds) == XDefaultColormap(d, scr));
+    }
 
     Visual *vis = DefaultVisual(d, DefaultScreen(d));
     XRenderPictFormat *pf = XRenderFindVisualFormat(d, vis);
