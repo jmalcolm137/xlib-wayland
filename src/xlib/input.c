@@ -1303,11 +1303,28 @@ int XWarpPointer(Display *d, Window src, Window dest, int sx, int sy,
 
 int XChangePointerControl(Display *d, Bool do_accel, Bool do_thresh,
                           int accel_num, int accel_denom, int threshold)
-{ (void)d;(void)do_accel;(void)do_thresh;(void)accel_num;(void)accel_denom;(void)threshold; return 1; }
+{
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
+    if (!dp) return 0;
+    if (do_accel) {
+        dp->ptr_accel_num = accel_num;
+        dp->ptr_accel_denom = accel_denom;
+    }
+    if (do_thresh)
+        dp->ptr_threshold = threshold;
+    return 1;
+}
 
 int XGetPointerControl(Display *d, int *_Nullable accel_num,
                        int *_Nullable accel_denom, int *_Nullable threshold)
-{ (void)d; if (accel_num)*accel_num=2; if (accel_denom)*accel_denom=1; if (threshold)*threshold=4; return 1; }
+{
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
+    if (!dp) return 0;
+    if (accel_num) *accel_num = dp->ptr_accel_num;
+    if (accel_denom) *accel_denom = dp->ptr_accel_denom;
+    if (threshold) *threshold = dp->ptr_threshold;
+    return 1;
+}
 
 int XGetPointerMapping(Display *d,
                        unsigned char *__counted_by_or_null(nmap) map, int nmap)

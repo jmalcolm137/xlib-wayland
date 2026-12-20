@@ -174,6 +174,35 @@ static void set_funcs(XImage *img)
     img->f.add_pixel = img_add_pixel;
  }
 
+/* Validates a caller-built XImage and installs this shim's pixel callbacks;
+ * the accepted field ranges match libX11's XInitImage (format/depth relation,
+ * 0..32 bits_per_pixel/bitmap_unit, byte pad 8/16/32).  Invalid images leave
+ * the existing function pointers untouched and report Failure. */
+Status XInitImage(XImage *image)
+{
+    if (!image) return 0;
+    switch (image->format) {
+    case XYBitmap:
+        if (image->depth != 1) return 0;
+        break;
+    case XYPixmap:
+    case ZPixmap:
+        if (image->depth == 0 || image->depth > 32) return 0;
+        break;
+    default:
+        return 0;
+    }
+    if (image->bitmap_pad != 8 && image->bitmap_pad != 16 &&
+        image->bitmap_pad != 32)
+        return 0;
+    if (image->bits_per_pixel < 0 || image->bits_per_pixel > 32)
+        return 0;
+    if (image->bitmap_unit < 0 || image->bitmap_unit > 32)
+        return 0;
+    set_funcs(image);
+    return 1;
+ }
+
 /* Allocates/fills the legacy XImage struct and installs raw callbacks. */
 XImage *XCreateImage(Display *d, Visual *visual, unsigned int depth, int format,
                      int offset, char *data, unsigned int width,
@@ -693,17 +722,24 @@ int XReadBitmapFile(Display *d, Drawable dr, _Xconst char *filename,
     return BitmapSuccess;
  }
 
-/* Writes raw bitmap pixels as legacy XBM text. */
+/* Writes raw bitmap pixels as legacy XBM text.  Real libX11 derives every
+ * identifier from the file basename (including any extension), writes all
+ * bytes on one indented line and omits the hotspot defines when either
+ * coordinate is negative; keep the generated file byte-compatible. */
 int XWriteBitmapFile(Display *d, _Xconst char *filename, Pixmap bitmap,
                      unsigned int width, unsigned int height, int x_hot, int y_hot)
 {
     FILE *__single f = fopen(filename, "w");
     if (!f) return BitmapOpenFailed;
-    fprintf(f, "#define image_width %u\n#define image_height %u\n", width, height);
+    const char *__null_terminated base = strrchr(filename, '/');
+    base = base ? base + 1 : filename;
+    fprintf(f, "#define %s_width %u\n#define %s_height %u\n",
+            base, width, base, height);
     /* As libX11: the hotspot as defines the reader (any XBM reader) parses. */
     if (x_hot >= 0 && y_hot >= 0)
-        fprintf(f, "#define image_x_hot %d\n#define image_y_hot %d\n", x_hot, y_hot);
-    fprintf(f, "static unsigned char image_bits[] = {\n");
+        fprintf(f, "#define %s_x_hot %d\n#define %s_y_hot %d\n",
+                base, x_hot, base, y_hot);
+    fprintf(f, "static unsigned char %s_bits[] = {\n", base);
     MwPixmap *__single pm = ((MwPixmap *__single)(mw_pixmap(d, bitmap)));
     int stride = (int)((width + 7) / 8);
     unsigned char *__bidi_indexable row =
@@ -712,6 +748,10 @@ int XWriteBitmapFile(Display *d, _Xconst char *filename, Pixmap bitmap,
     const uint32_t *__bidi_indexable surf_px = pm && pm->surface
         ? mw_surface_px_view(pm->surface) : NULL;
     int ss = pm && pm->surface ? mw_surface_stride(pm->surface) / 4 : 0;
+    size_t total = (size_t)stride * (size_t)height;
+    size_t written = 0;
+    if (total > 0)
+        fputs("   ", f);
     for (unsigned int y = 0; y < height; y++) {
         for (int z = 0; z < stride; z++) row[(size_t)z] = 0;
         for (unsigned int x = 0; x < width; x++) {
@@ -721,15 +761,19 @@ int XWriteBitmapFile(Display *d, _Xconst char *filename, Pixmap bitmap,
             if (px & 0xffffff)
                 row[(size_t)(x >> 3)] |= (unsigned char)(1u << (x & 7));
         }
-        for (int i = 0; i < stride; i++)
-            fprintf(f, "0x%02x, ", (unsigned int)row[(size_t)i]);
-        fprintf(f, "\n");
+        for (int i = 0; i < stride; i++) {
+            written++;
+            fprintf(f, "0x%02x%s", (unsigned int)row[(size_t)i],
+                    written < total ? ", " : "};");
+        }
     }
+    if (total == 0)
+        fputs("};", f);
+    fputc('\n', f);
     free(row);
-    fprintf(f, "};\n");
     fclose(f);
     return BitmapSuccess;
-}
+ }
 
 /* Function entry points for the XImage macros in <X11/Xutil.h>.  Real libX11
  * exports both the macros and these functions; binaries built with -z now or

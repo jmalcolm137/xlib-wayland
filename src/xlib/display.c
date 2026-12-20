@@ -352,6 +352,9 @@ Display *_Nullable XOpenDisplay(_Xconst char *__null_terminated _Nullable displa
     dp->session_fd = -1;
     dp->saver_prefer = PreferBlanking;
     dp->saver_allow = AllowExposures;
+    dp->ptr_accel_num = 2;
+    dp->ptr_accel_denom = 1;
+    dp->ptr_threshold = 4;
 
     dp->proto_major_version = 11;
     dp->proto_minor_version = 0;

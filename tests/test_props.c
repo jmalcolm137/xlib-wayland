@@ -78,7 +78,8 @@ int main(void)
     XFlush(d);
     XEvent ev;
     memset(&ev, 0, sizeof ev);
-    CHECK(XWindowEvent(d, root, PropertyChangeMask, &ev) == 1);
+    /* Real libX11's XWindowEvent returns 0 after delivering the event. */
+    CHECK(XWindowEvent(d, root, PropertyChangeMask, &ev) == 0);
     CHECK(ev.type == PropertyNotify);
     XPropertyEvent *pe = mw_event_property(&ev);
     CHECK(pe->window == root);

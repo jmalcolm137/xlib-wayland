@@ -1027,6 +1027,10 @@ typedef struct _XDisplay {
     int                         saver_interval;
     int                         saver_prefer;
     int                         saver_allow;
+    /* XChangePointerControl/XGetPointerControl state; defaults match Xorg. */
+    int                         ptr_accel_num;
+    int                         ptr_accel_denom;
+    int                         ptr_threshold;
     bool                        closed;
     bool                        event_loop_dispatched;
     unsigned long               serial;

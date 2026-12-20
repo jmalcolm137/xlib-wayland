@@ -16,7 +16,16 @@
 /* ------------------------------------------------------------ error handlers */
 
 static _Atomic(XErrorHandler)   g_error_handler;
-static _Atomic(XIOErrorHandler) g_io_handler;
+static int mw_default_io_error(Display *d);
+static _Atomic(XIOErrorHandler) g_io_handler = mw_default_io_error;
+
+static int mw_default_io_error(Display *d)
+{
+    (void)d;
+    fprintf(stderr, "XIO: fatal IO error (Motif/Wayland)\n");
+    exit(1);
+    return 1;
+}
 
 /* XEvent is an untagged union; these accessors view the common header arm
  * through the audited union conversion so callsites stay checked. */
@@ -46,7 +55,7 @@ int mw_io_error(Display *d, const char *__null_terminated _Nullable reason)
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     dp->closed = true;
     XIOErrorHandler h = mw_io_error_handler_get();
-    if (h) return h(d);
+    if (h && h != mw_default_io_error) return h(d);
     /* Match Xlib's default IO error behaviour: the connection is gone, so
      * continuing is not meaningful. */
     fprintf(stderr, "XIO: fatal IO error: %s (Motif/Wayland)\n",
@@ -563,7 +572,9 @@ int XMaskEvent(Display *d, long mask, XEvent *event)
             XEvent *e = queue_at(dp, i);
             if (matches_mask(e, mask)) {
                 queue_take(dp, i, event);
-                return 1;
+                /* Real libX11 returns 0 from XMaskEvent after delivering the
+                 * matching event; callers test the event, not the return. */
+                return 0;
             }
         }
         XErrorEvent *__single ee = ((XErrorEvent *__single)(pop_error(d)));
@@ -645,7 +656,9 @@ int XWindowEvent(Display *d, Window w, long mask, XEvent *event)
 {
     for (;;) {
         ensure_event(d);
-        if (take_first(d, w, mask, 0, event)) return 1;
+        /* Like XMaskEvent/XIfEvent, real libX11 returns 0 after delivering
+         * the matching event. */
+        if (take_first(d, w, mask, 0, event)) return 0;
         XErrorEvent *__single ee = ((XErrorEvent *__single)(pop_error(d)));
         if (ee) {
             XErrorEvent copy = *ee;

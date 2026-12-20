@@ -564,6 +564,4 @@ int XStoreName(Display *d, Window w, _Xconst char *name)
                            name ? (int)strlen(name) : 0);
 }
 
-int XInitImage(XImage *image) { (void)image; return 1; }
-
 #pragma GCC visibility pop

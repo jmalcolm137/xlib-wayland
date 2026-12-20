@@ -167,7 +167,7 @@ macro uses.  Each remaining token is a single consolidated ABI boundary:
 
 ### Why each remaining operation is unavoidable
 
-The remaining five tokens are not un-reviewed wrappers: each corresponds to a
+The remaining three tokens are not un-reviewed wrappers: each corresponds to a
 Safe C rule that rejects the checked alternative for a public Xorg ABI type.
 Compiler evidence gathered with `safecc 0.5.11` and `-fbounds-safety-relaxed-system-headers`:
 
@@ -187,6 +187,9 @@ Compiler evidence gathered with `safecc 0.5.11` and `-fbounds-safety-relaxed-sys
 - public-list terminators: adding `__terminated_by` to installed Xlib
   declarations reports `conflicting '__terminated_by' attribute with the
   previous function declaration`;
+- bounded raw-buffer views: replacing the single-pointer public ABI with
+  `__bidi_indexable` changes `sizeof(char *__bidi_indexable)` from 8 to 24
+  bytes (a checked `_Static_assert` fails, proving the fat-pointer ABI break);
 
 The rejected alternatives are reproduced by
 `scripts/check-unsafe-necessity.sh` (run with `SAFECC=safecc` in an
@@ -197,5 +200,5 @@ returned static name is retagged through the shared string view builder.
 
 Current verification: `build-safec`, host build, GCC/Clang `-Werror`, unit
 20/20, ABI 20/20, integration 31/31, offline differential 238 identical lines,
-display differential 341 identical lines, `check-unsafe.sh` 3 direct / 0
+display differential 356 identical lines, `check-unsafe.sh` 3 direct / 0
 macro uses.

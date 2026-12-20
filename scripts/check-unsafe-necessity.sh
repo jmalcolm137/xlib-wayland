@@ -3,7 +3,8 @@
 # remaining three ABI-boundary escapes.  Each snippet is an alternate checked
 # implementation that Safe C rejects with a specific diagnostic; this records
 # why the corresponding audited operation in the source cannot be replaced by
-# a checked cast/copy/varargs/setlocale call without breaking the public ABI.
+# a checked cast/copy/varargs/pointer-retag call without breaking the public
+# ABI.
 #
 # Run with a Safe C compiler in PATH (or set SAFECC): e.g.
 #   SAFECC=safecc scripts/check-unsafe-necessity.sh
@@ -63,5 +64,9 @@ expect_fail integer-pointer-forge \
 expect_fail terminated-redeclaration \
     "conflicting '__terminated_by' attribute with the previous function declaration" \
     $'char **f(void);\nchar **__null_terminated f(void);'
+
+expect_fail bidi-pointer-fat-abi \
+    "static assertion failed" \
+    $'_Static_assert(sizeof(char *__bidi_indexable) == sizeof(char *), "bidi pointer is not an ABI-compatible single pointer");'
 
 echo "check-unsafe-necessity: all rejected alternatives reproduced"
