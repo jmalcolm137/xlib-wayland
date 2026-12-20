@@ -516,17 +516,40 @@ void mw_update_modmap(Display *d)
     int used[8] = {0};
 
     for (xkb_keycode_t kc = 8; kc <= 255; kc++) {
-        KeySym syms[8];
-        int n = keymap_get_syms(dp->xkb_keymap, kc, 0, 0, syms, 8);
         int idx = -1;
-        for (int k = 0; k < n && idx < 0; k++) {
-            switch (syms[k]) {
-            case XK_Shift_L: case XK_Shift_R:   idx = ShiftMapIndex;   break;
-            case XK_Caps_Lock:                  idx = LockMapIndex;    break;
-            case XK_Control_L: case XK_Control_R: idx = ControlMapIndex; break;
-            case XK_Alt_L: case XK_Alt_R:       idx = Mod1MapIndex;    break;
-            case XK_Super_L: case XK_Super_R:   idx = Mod4MapIndex;    break;
-            default: break;
+        xkb_layout_index_t layouts =
+            xkb_keymap_num_layouts_for_key(dp->xkb_keymap, kc);
+        for (xkb_layout_index_t g = 0; g < layouts && idx < 0; g++) {
+            xkb_level_index_t levels =
+                xkb_keymap_num_levels_for_key(dp->xkb_keymap, kc, g);
+            for (xkb_level_index_t lvl = 0; lvl < levels && idx < 0; lvl++) {
+                KeySym syms[8];
+                int n = keymap_get_syms(dp->xkb_keymap, kc, g, lvl, syms, 8);
+                for (int k = 0; k < n && idx < 0; k++) {
+                    switch (syms[k]) {
+                    case XK_Shift_L: case XK_Shift_R:
+                        idx = ShiftMapIndex; break;
+                    case XK_Caps_Lock:
+                        idx = LockMapIndex; break;
+                    case XK_Control_L: case XK_Control_R:
+                        idx = ControlMapIndex; break;
+                    case XK_Alt_L: case XK_Alt_R:
+                    case XK_Meta_L: case XK_Meta_R:
+                        idx = Mod1MapIndex; break;
+                    case XK_Num_Lock:
+                        idx = Mod2MapIndex; break;
+                    case XK_ISO_Level5_Shift:
+                    case XK_ISO_Level5_Latch:
+                    case XK_ISO_Level5_Lock:
+                        idx = Mod3MapIndex; break;
+                    case XK_Super_L: case XK_Super_R:
+                        idx = Mod4MapIndex; break;
+                    case XK_ISO_Level3_Shift:
+                    case XK_Mode_switch:
+                        idx = Mod5MapIndex; break;
+                    default: break;
+                    }
+                }
             }
         }
         if (idx >= 0 && used[idx] < per)

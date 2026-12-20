@@ -403,7 +403,18 @@ static void probe_extensions(Display *d, Window top)
     XModifierKeymap *modmap = XGetModifierMapping(d);
     printf("ext.keys.modmap=%d,%d\n", modmap != NULL,
            modmap ? modmap->max_keypermod : -1);
-    if (modmap) XFreeModifiermap(modmap);
+    if (modmap) {
+        printf("ext.keys.modrows=");
+        for (int r = 0; r < 8; r++) {
+            int nz = 0;
+            for (int j = 0; j < modmap->max_keypermod; j++)
+                if (modmap->modifiermap[r * modmap->max_keypermod + j] != 0)
+                    nz++;
+            printf("%s%d", r ? "," : "", nz);
+        }
+        putchar('\n');
+        XFreeModifiermap(modmap);
+    }
 
     XFontStruct *fs = XLoadQueryFont(d, "fixed");
     printf("ext.font.load=%d", fs != NULL);
@@ -641,6 +652,16 @@ static void probe_extensions(Display *d, Window top)
                cim && (XGetPixel(cim, 6, 6) & 0xffffffUL) == 0x0000ffUL,
                cim && (XGetPixel(cim, 7, 7) & 0xffffffUL) == 0xff0000UL);
         if (cim) XDestroyImage(cim);
+        Picture solidpic = XRenderCreateSolidFill(d, &bcol);
+        XRenderComposite(d, PictOpSrc, solidpic, None, cpic,
+                         0, 0, 0, 0, 16, 16, 3, 3);
+        XSync(d, False);
+        cim = XGetImage(d, cpm, 0, 0, 20, 20, AllPlanes, ZPixmap);
+        printf("ext.render.solid=%d,%d,%d\n", solidpic != None,
+               cim && (XGetPixel(cim, 16, 16) & 0xffffffUL) == 0x0000ffUL,
+               cim && (XGetPixel(cim, 19, 19) & 0xffffffUL) != 0x0000ffUL);
+        if (cim) XDestroyImage(cim);
+        if (solidpic != None) XRenderFreePicture(d, solidpic);
         XRenderFreePicture(d, cspic);
         XFreePixmap(d, cspm);
         XRenderFreePicture(d, cpic);
