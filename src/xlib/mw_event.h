@@ -82,7 +82,7 @@ mw_event_abi_op(const void *_Nullable p, XEvent *_Nullable copy_dst,
             v.shm_completion = (XShmCompletionEvent *)e;
             v.xi_enter = (XIEnterEvent *)e;
             v.xi_device = (XIDeviceEvent *)e;
-            v.cookie_data = __unsafe_forge_single(void *, p);
+            v.cookie_data = (void *)p;
         }
         if (copy_dst && copy_src && n)
             __builtin_memcpy(copy_dst, copy_src, n);

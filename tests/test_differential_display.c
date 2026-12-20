@@ -246,6 +246,12 @@ static void probe_extensions(Display *d, Window top)
         printf("core.accessors.gc=%d,%d\n",
                XDefaultGCOfScreen(ds) == XDefaultGC(d, scr),
                XDefaultColormapOfScreen(ds) == XDefaultColormap(d, scr));
+        int qop = -1, qev = -1, qer = -1;
+        int qm = XQueryExtension(d, "NO_SUCH_EXTENSION", &qop, &qev, &qer);
+        printf("core.accessors.extmissing=%d,%d,%d,%d\n", qm, qop, qev, qer);
+        const char *dflt = XDefaultString();
+        printf("core.accessors.misc=%d,%d\n",
+               XAllPlanes() == ~0UL, dflt != NULL && dflt[0] == '\0');
     }
 
     Visual *vis = DefaultVisual(d, DefaultScreen(d));
@@ -566,6 +572,19 @@ static void probe_extensions(Display *d, Window top)
                pctrl, pctrl_a, pctrl_d, pctrl_t, best, bw, bh,
                mev != NULL, nev);
         if (mev) XFree(mev);
+        unsigned char pmap[12];
+        memset(pmap, 0, sizeof pmap);
+        int npmap = XGetPointerMapping(d, pmap, (int)sizeof pmap);
+        printf("ext.pointer.mapping=%d", npmap);
+        for (int i = 0; i < npmap && i < 12; i++) printf(",%u", pmap[i]);
+        putchar('\n');
+        printf("ext.pointer.motionbuf=%lu\n",
+               (unsigned long)XDisplayMotionBufferSize(d));
+        unsigned int tw = 0, th = 0, sw = 0, sh = 0;
+        int bt = XQueryBestSize(d, TileShape, top, 17, 23, &tw, &th);
+        int bs = XQueryBestSize(d, StippleShape, top, 3, 5, &sw, &sh);
+        printf("ext.pointer.bestmore=%d,%u,%u,%d,%u,%u\n",
+               bt, tw, th, bs, sw, sh);
         {
             int save_a = pctrl_a, save_d = pctrl_d, save_t = pctrl_t;
             int ga = -1, gd = -1, gt = -1;

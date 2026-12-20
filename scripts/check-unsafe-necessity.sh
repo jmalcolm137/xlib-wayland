@@ -101,4 +101,20 @@ expect_fail pointer-bits-memcpy \
     "holds pointers, can forge a pointer" \
     $'#include <stdint.h>\n#include <string.h>\nvoid *f(uintptr_t v) { void *p; memcpy(&p, &v, sizeof p); return p; }'
 
+expect_fail real-xevent-member-access \
+    "accessing 'xany' of a union whose members have different types" \
+    $'#include <X11/Xlib.h>\nint f(XEvent *e) { return e->xany.type; }'
+
+expect_fail const-removal-for-string-result \
+    "removes 'const'" \
+    $'char *f(const char *__null_terminated s) { return (char *)s; }'
+
+expect_fail pointer-struct-to-void \
+    "holds pointers, and as a 'void \\*'.*forg" \
+    $'#include <X11/Xlib.h>\n#include <X11/extensions/XInput2.h>\nvoid f(XGenericEventCookie *c, XIDeviceEvent *e) { c->data = e; }'
+
+expect_fail terminated-list-calloc \
+    "returning 'void \\*.*' from a function with incompatible result type 'char \\*.*__terminated_by" \
+    $'#include <stdlib.h>\nchar **__null_terminated f(void) { return calloc(2, sizeof(char *)); }'
+
 echo "check-unsafe-necessity: all rejected alternatives reproduced"

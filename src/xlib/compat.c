@@ -305,15 +305,29 @@ XTimeCoord *XGetMotionEvents(Display *d, Window w, Time start, Time stop,
 
 int XQueryBestSize(Display *d, int class, Drawable dr, unsigned int width,
                    unsigned int height, unsigned int *w, unsigned int *h)
-{  (void)d; (void)class; (void)dr; if (w) *w = width; if (h) *h = height; return 1;  }
+{
+    (void)d; (void)dr;
+    /* Xwayland's screen QueryBestSize rounds tile/stipple widths up to the
+     * next power of two while at most 32 (observed fb/xwl sizing); larger
+     * widths, all heights and cursor sizes are returned unchanged. */
+    if ((class == TileShape || class == StippleShape) && width > 1 &&
+        width <= 32) {
+        unsigned int p = 1;
+        while (p < width) p <<= 1;
+        width = p;
+    }
+    if (w) *w = width;
+    if (h) *h = height;
+    return 1;
+}
 
 int XQueryBestTile(Display *d, Drawable dr, unsigned int width,
                    unsigned int height, unsigned int *w, unsigned int *h)
-{  return XQueryBestSize(d, 0, dr, width, height, w, h);  }
+{  return XQueryBestSize(d, TileShape, dr, width, height, w, h);  }
 
 int XQueryBestStipple(Display *d, Drawable dr, unsigned int width,
                       unsigned int height, unsigned int *w, unsigned int *h)
-{  return XQueryBestSize(d, 0, dr, width, height, w, h);  }
+{  return XQueryBestSize(d, StippleShape, dr, width, height, w, h);  }
 
 int XSetScreenSaver(Display *d, int timeout, int interval, int prefer_blank,
                     int allow_exposures)

@@ -83,11 +83,11 @@ mw_abi_views(uintptr_t bits, size_t n, bool scan_terminated)
     struct MwAbiViews v;
     __unsafe {
         v.plain_str = __unsafe_forge_single(char *, (const void *)bits);
-        v.term_str = __unsafe_forge_null_terminated(char *, (void *)bits);
-        v.strlist = __unsafe_forge_single(char **__null_terminated,
-            (void *)bits);
-        v.wcslist = __unsafe_forge_single(
-            wchar_t *__null_terminated *__null_terminated, (void *)bits);
+        /* Inside this audited block, terminated pointer annotations attach to
+         * the legacy raw pointers directly; no forge builtin is needed. */
+        v.term_str = (char *__null_terminated)(void *)bits;
+        v.strlist = (char **__null_terminated)(void *)bits;
+        v.wcslist = (wchar_t *__null_terminated *__null_terminated)(void *)bits;
         v.text = __unsafe_forge_bidi_indexable(
             const unsigned char *, (void *)bits, n);
         v.u32_const = __unsafe_forge_bidi_indexable(

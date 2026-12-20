@@ -121,9 +121,7 @@ static struct XimAbiViews xim_abi_views(uintptr_t bits, size_t off,
         if (ap) {
             switch (kind) {
             case MW_VA_KEY:
-                r.va.key = __unsafe_forge_single(
-                    const char *__null_terminated,
-                    (void *)va_arg(*ap, const char *));
+                r.va.key = va_arg(*ap, const char *);
                 break;
             case MW_VA_VALUE:
                 r.va.value = __unsafe_forge_single(void *,

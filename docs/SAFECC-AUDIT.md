@@ -161,9 +161,9 @@ macro uses.  Each remaining token is a single consolidated ABI boundary:
 
 | File | Tokens | Reason removal would violate ABI / Safe C limits |
 | --- | ---: | --- |
-| `src/xlib/mw_safe.h` | 1 | Single audited view/scan builder for public Xorg plain `char *`/`void *`/`wchar_t *` strings, lists and byte buffers, plus Xrm raw pointer typedefs (`XrmQuarkList`, `XrmBindingList`, `XrmHashTable`, argv), packed handles, closure slots and NULLQUARK lists; installed signatures/layouts cannot change. `mw_xlib_cstr` and `mw_xlib_wcsstr` now add same-type terminator contracts through checked pointer-value `memcpy` (removing the `wcs` forge field); the remaining view/scan builder covers only ops rejected by Safe C. |
-| `src/xlib/xim.c` | 1 | Single audited XIM ABI operation covers long/opaque pointer slots and the public varargs reader (`va_arg` itself requires `__unsafe`); XIMText is restated as an equivalently laid-out wrapper struct. |
-| `src/xlib/mw_event.h` | 1 | Single audited XEvent ABI operation covers the mutable untagged pointer-holding public union member casts (const accessors reuse them), cookie payload retag and the required arm-sized union byte copy (Safe C rejects partial copies of pointer-holding unions); the redundant const union views were removed. |
+| `src/xlib/mw_safe.h` | 1 | Single audited view/scan builder for public Xorg plain `char *`/`void *`/`wchar_t *` strings, lists and byte buffers, plus Xrm raw pointer typedefs (`XrmQuarkList`, `XrmBindingList`, `XrmHashTable`, argv), packed handles, closure slots and NULLQUARK lists; installed signatures/layouts cannot change. `mw_xlib_cstr` and `mw_xlib_wcsstr` add same-type terminator contracts through checked pointer-value `memcpy`; inside the audited builder the terminated string/list views attach directly with no forge builtin, leaving forges only for raw/opaque single pointers and bounded bidi views. |
+| `src/xlib/xim.c` | 1 | Single audited XIM ABI operation covers long/opaque pointer slots and the public varargs reader (`va_arg` itself requires `__unsafe`; the fixed string slot is read directly, while opaque pointer slots restore their declared types inside the block); XIMText is restated as an equivalently laid-out wrapper struct. |
+| `src/xlib/mw_event.h` | 1 | Single audited XEvent ABI operation covers the mutable untagged pointer-holding public union member casts (const accessors reuse them), the plain `void *` cookie erasure and the required arm-sized union byte copy (Safe C rejects partial copies of pointer-holding unions); the redundant const union views and cookie forge builtin were removed. |
 
 ### Why each remaining operation is unavoidable
 
@@ -179,6 +179,13 @@ Compiler evidence gathered with `safecc 0.5.11` and `-fbounds-safety-relaxed-sys
   layout);
 - partial union copies: `'XEvent' ... holds pointers, so it is copied or
   cleared only whole: the size must be 'n * sizeof' of it`;
+- public untagged union member access: `accessing 'xany' of a union whose
+  members have different types can read memory as a pointer it does not hold`;
+- legacy mutable string APIs: `casting ... to 'char *...' removes 'const' ...
+  could be written` and returning it requires a linear terminator search;
+- pointer-holding struct erasure into public `void *` payload fields:
+  `'XIDeviceEvent' holds pointers, and as a 'void *' kept here its bytes could
+  be overwritten ... forging them`;
 - varargs: `'va_arg' can switch off Safe C's checks; ... keep it only in code
   marked '__unsafe'`;
 - integer/pointer retags: `non-pointer to safe pointer conversion is not
@@ -198,17 +205,22 @@ listed diagnostic.  Per remaining file, the concrete blocking diagnostics are:
 
 - `mw_safe.h`: `real-xlib-terminated-conflict` and `terminated-redeclaration`
   show the stock public Xorg headers cannot be restated with Safe C string
-  terminators; `bidi-pointer-fat-abi` shows replacing raw public pointers with
-  `__bidi_indexable` changes pointer size from 8 to 24 bytes; `pointer-cast`,
-  `pointer-to-void-retag`, `pointer-bits-memcpy`, `integer-pointer-forge`, and
-  `unsafe-forge-*` show Xrm handle/raw-word and legacy buffer retags cannot be
-  expressed by checked casts or byte copies.
+  terminators; `terminated-list-calloc` shows `calloc` result arrays cannot
+  acquire the public list terminator contract; `const-removal-for-string-result`
+  shows legacy mutable string returns cannot drop const; `bidi-pointer-fat-abi`
+  shows replacing raw public pointers with `__bidi_indexable` changes pointer
+  size from 8 to 24 bytes; `pointer-cast`, `pointer-to-void-retag`,
+  `pointer-bits-memcpy`, `integer-pointer-forge`, and `unsafe-forge-*` show
+  Xrm handle/raw-word and legacy buffer retags cannot be expressed by checked
+  casts or byte copies.
 - `xim.c`: `va-arg` is rejected outside `__unsafe` by the compiler itself, and
   the public XIM/Xt variadic `long`/`XPointer` slots additionally require the
   `integer-pointer-forge`/`pointer-cast` retags documented above.
-- `mw_event.h`: `real-xevent-pointer-cast` shows casting the public untagged
-  `XEvent` union to its member structs is rejected; `real-xevent-partial-copy`
-  rejects arm-sized copies of the pointer-holding union; `tagged-pointer-union`
+- `mw_event.h`: `real-xevent-pointer-cast` and `real-xevent-member-access` show
+  casting or directly reading the public untagged `XEvent` union as a member
+  is rejected; `real-xevent-partial-copy` rejects arm-sized copies of the
+  pointer-holding union; `pointer-struct-to-void` rejects erasing the XI2
+  pointer-holding event struct into the public cookie `void *`; `tagged-pointer-union`
   rejects a tagged restatement (whose overlapping arms cannot preserve layout).
   The public `XEvent` union layout is fixed by the Xlib ABI.
 
@@ -218,5 +230,5 @@ retagged through the shared string view builder.
 
 Current verification: `build-safec`, host build, GCC/Clang `-Werror`, unit
 20/20, ABI 20/20, integration 31/31, offline differential 238 identical lines,
-display differential 480 identical lines, `check-unsafe.sh` 3 direct / 0
+display differential 485 identical lines, `check-unsafe.sh` 3 direct / 0
 macro uses.

@@ -394,7 +394,8 @@ Display *_Nullable XOpenDisplay(_Xconst char *__null_terminated _Nullable displa
     dp->min_keycode = 8;
     dp->max_keycode = 255;
     dp->next_id = MW_XID_BASE;
-    dp->motion_buffer = 0;
+    /* Xwayland reports the fixed 256-event motion buffer in its setup reply. */
+    dp->motion_buffer = 256;
     dp->fd = -1;
     dp->wl_fd = -1;
     dp->repeat.auto_mode = AutoRepeatModeOn;
