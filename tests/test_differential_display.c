@@ -3508,6 +3508,41 @@ static void check_display(Display *d)
         int kb_all = XkbGetKeyboard(d, XkbAllComponentsMask, XkbUseCoreKbd) != NULL;
         printf("ext.xkb.getkb=%d,%d,%d,%d,%d,%d\n", kb_client, kb_allclient,
                kb_controls, kb_names, kb_geom, kb_all);
+        unsigned int xpclient = 123;
+        Bool xpget = XkbGetPerClientControls(d, &xpclient);
+        printf("ext.xkb.controls=%d,%u,%u,%u\n", xpget, xpclient,
+               XkbGetXlibControls(d), XkbXlibControlsImplemented());
+        XkbDeviceInfoPtr xdi = XkbAllocDeviceInfo(XkbUseCoreKbd, 10, 2);
+        int xdinfo = xdi && xdi->device_spec == XkbUseCoreKbd &&
+                     xdi->num_btns == 10 && xdi->sz_leds == 2 &&
+                     xdi->btn_acts != NULL && xdi->leds != NULL;
+        if (xdi) XkbFreeDeviceInfo(xdi, 0, True);
+        XkbDeviceInfoPtr xgi = XkbGetDeviceInfo(d, 0, XkbUseCoreKbd, 0, 0);
+        int xginfo = xgi && xgi->device_spec == 3 && xgi->supported == 30 &&
+                     xgi->unsupported == 0 && xgi->num_btns == 0 &&
+                     xgi->name && strcmp(xgi->name, "Virtual core keyboard") == 0;
+        if (xgi) XkbFreeDeviceInfo(xgi, 0, True);
+        XkbComponentNamesRec xcn;
+        memset(&xcn, 0, sizeof xcn);
+        int xmax = 16;
+        XkbComponentListPtr xcl = XkbListComponents(d, XkbUseCoreKbd, &xcn,
+                                                    &xmax);
+        int xclinfo = xcl && xmax == 0 && xcl->num_keymaps == 0 &&
+                      xcl->num_keycodes == 0 && xcl->num_types == 0 &&
+                      xcl->num_compat == 0 && xcl->num_symbols == 0 &&
+                      xcl->num_geometry == 0;
+        if (xcl) XkbFreeComponentList(xcl);
+        printf("ext.xkb.device=%d,%d,%d\n", xdinfo, xginfo, xclinfo);
+        XkbDescPtr xmk = XkbGetMap(d, XkbAllClientInfoMask, XkbUseCoreKbd);
+        int xks = -1, xkt = -1, xka = -1, xvmods = -1;
+        if (xmk) {
+            xks = XkbGetKeySyms(d, 8, 1, xmk);
+            xkt = XkbGetKeyTypes(d, 0, 1, xmk);
+            xka = XkbGetKeyActions(d, 8, 1, xmk);
+            xvmods = XkbGetVirtualMods(d, XkbAllVirtualModsMask, xmk);
+        }
+        printf("ext.xkb.getkeys=%d,%d,%d,%d\n", xks, xkt, xka, xvmods);
+        if (xmk) XkbFreeKeyboard(xmk, XkbAllComponentsMask, True);
 
         int kmaj = -1, kmin = -1;
         int kver0 = XkbLibraryVersion(&kmaj, &kmin);

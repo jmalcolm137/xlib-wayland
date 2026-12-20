@@ -18,6 +18,12 @@
 #define _XkbDesc __mw_safe_system__XkbDesc
 #define XkbDescRec __mw_safe_system_XkbDescRec
 #define XkbDescPtr __mw_safe_system_XkbDescPtr
+#define _XkbDeviceLedInfo __mw_safe_system__XkbDeviceLedInfo
+#define XkbDeviceLedInfoRec __mw_safe_system_XkbDeviceLedInfoRec
+#define XkbDeviceLedInfoPtr __mw_safe_system_XkbDeviceLedInfoPtr
+#define _XkbDeviceInfo __mw_safe_system__XkbDeviceInfo
+#define XkbDeviceInfoRec __mw_safe_system_XkbDeviceInfoRec
+#define XkbDeviceInfoPtr __mw_safe_system_XkbDeviceInfoPtr
 #include_next <X11/extensions/XKBstr.h>
 #undef _XkbKeyType
 #undef XkbKeyTypeRec
@@ -28,6 +34,12 @@
 #undef _XkbDesc
 #undef XkbDescRec
 #undef XkbDescPtr
+#undef _XkbDeviceLedInfo
+#undef XkbDeviceLedInfoRec
+#undef XkbDeviceLedInfoPtr
+#undef _XkbDeviceInfo
+#undef XkbDeviceInfoRec
+#undef XkbDeviceInfoPtr
 
 typedef struct _XkbKeyType {
     XkbModsRec      mods;
@@ -67,6 +79,33 @@ typedef struct _XkbDesc {
     XkbCompatMapPtr compat;
     XkbGeometryPtr  geom;
 } XkbDescRec, *XkbDescPtr;
+
+typedef struct _XkbDeviceLedInfo {
+    unsigned short      led_class;
+    unsigned short      led_id;
+    unsigned int        phys_indicators;
+    unsigned int        maps_present;
+    unsigned int        names_present;
+    unsigned int        state;
+    Atom                names[XkbNumIndicators];
+    XkbIndicatorMapRec  maps[XkbNumIndicators];
+} XkbDeviceLedInfoRec, *XkbDeviceLedInfoPtr;
+
+typedef struct _XkbDeviceInfo {
+    char *__null_terminated _Nullable name;
+    Atom type;
+    unsigned short device_spec;
+    Bool has_own_state;
+    unsigned short supported;
+    unsigned short unsupported;
+    unsigned short num_btns;
+    XkbAction *__counted_by_or_null(num_btns) _Nullable btn_acts;
+    unsigned short sz_leds;
+    unsigned short num_leds;
+    unsigned short dflt_kbd_fb;
+    unsigned short dflt_led_fb;
+    XkbDeviceLedInfoPtr __counted_by_or_null(sz_leds) _Nullable leds;
+} XkbDeviceInfoRec, *XkbDeviceInfoPtr;
 #else
 #include_next <X11/extensions/XKBstr.h>
 #endif

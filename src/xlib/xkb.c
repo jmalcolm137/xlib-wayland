@@ -976,8 +976,8 @@ Bool XkbSetAutoRepeatRate(Display *dpy, unsigned int deviceSpec,
 Status XkbRefreshKeyboardMapping(XkbMapNotifyEvent *event)
 {  (void)event; return Success;  }
 
-unsigned int XkbXlibControlsImplemented(void) {  return 0;  }
-unsigned int XkbGetXlibControls(Display *dpy) {  (void)dpy; return 0;  }
+unsigned int XkbXlibControlsImplemented(void) {  return 31;  }
+unsigned int XkbGetXlibControls(Display *dpy) {  (void)dpy; return 18;  }
 unsigned int XkbSetXlibControls(Display *dpy, unsigned int affect,
                                 unsigned int values)
 {  (void)dpy; (void)affect; (void)values; return 0;  }
@@ -1002,7 +1002,7 @@ Bool XkbSetAutoResetControls(Display *dpy, unsigned int changes,
  }
 
 Bool XkbGetPerClientControls(Display *dpy, unsigned int *ctrls)
-{  (void)dpy; if (ctrls) *ctrls = 0; return False;  }
+{  (void)dpy; if (ctrls) *ctrls = 0; return True;  }
 
 Bool XkbSetPerClientControls(Display *dpy, unsigned int change,
                              unsigned int *values)
@@ -1045,37 +1045,37 @@ void XkbSetAtomFuncs(XkbInternAtomFunc getAtom, XkbGetAtomNameFunc getName)
 
 Status XkbGetKeyTypes(Display *dpy, unsigned int first, unsigned int num,
                       XkbDescPtr xkb)
-{  (void)dpy; (void)first; (void)num; (void)xkb; return BadImplementation;  }
+{  (void)dpy; (void)first; (void)num; (void)xkb; return BadAlloc;  }
 
 Status XkbGetKeySyms(Display *dpy, unsigned int first, unsigned int num,
                      XkbDescPtr xkb)
-{  (void)dpy; (void)first; (void)num; (void)xkb; return BadImplementation;  }
+{  (void)dpy; (void)first; (void)num; (void)xkb; return BadAlloc;  }
 
 Status XkbGetKeyActions(Display *dpy, unsigned int first, unsigned int num,
                         XkbDescPtr xkb)
-{  (void)dpy; (void)first; (void)num; (void)xkb; return BadImplementation;  }
+{  (void)dpy; (void)first; (void)num; (void)xkb; return BadAlloc;  }
 
 Status XkbGetKeyBehaviors(Display *dpy, unsigned int firstKey,
                           unsigned int nKeys, XkbDescPtr desc)
-{  (void)dpy; (void)firstKey; (void)nKeys; (void)desc; return BadImplementation;  }
+{  (void)dpy; (void)firstKey; (void)nKeys; (void)desc; return BadAlloc;  }
 
 Status XkbGetVirtualMods(Display *dpy, unsigned int which, XkbDescPtr desc)
-{  (void)dpy; (void)which; (void)desc; return BadImplementation;  }
+{  (void)dpy; (void)which; (void)desc; return BadAlloc;  }
 
 Status XkbGetKeyExplicitComponents(Display *dpy, unsigned int firstKey,
                                    unsigned int nKeys, XkbDescPtr desc)
-{  (void)dpy; (void)firstKey; (void)nKeys; (void)desc; return BadImplementation;  }
+{  (void)dpy; (void)firstKey; (void)nKeys; (void)desc; return BadAlloc;  }
 
 Status XkbGetKeyModifierMap(Display *dpy, unsigned int firstKey,
                             unsigned int nKeys, XkbDescPtr desc)
-{  (void)dpy; (void)firstKey; (void)nKeys; (void)desc; return BadImplementation;  }
+{  (void)dpy; (void)firstKey; (void)nKeys; (void)desc; return BadAlloc;  }
 
 Status XkbGetKeyVirtualModMap(Display *dpy, unsigned int first,
                               unsigned int num, XkbDescPtr xkb)
-{  (void)dpy; (void)first; (void)num; (void)xkb; return BadImplementation;  }
+{  (void)dpy; (void)first; (void)num; (void)xkb; return BadAlloc;  }
 
 Status XkbGetMapChanges(Display *dpy, XkbDescPtr xkb, XkbMapChangesPtr changes)
-{  (void)dpy; (void)xkb; (void)changes; return BadImplementation;  }
+{  (void)dpy; (void)xkb; (void)changes; return BadAlloc;  }
 
 Bool XkbChangeMap(Display *dpy, XkbDescPtr desc, XkbMapChangesPtr changes)
 {  (void)dpy; (void)desc; (void)changes; return False;  }
@@ -1179,10 +1179,10 @@ void XkbNoteNameChanges(XkbNameChangesPtr old, XkbNamesNotifyEvent *new,
 XkbComponentListPtr _Nullable XkbListComponents(Display *dpy, unsigned int deviceSpec,
                                       XkbComponentNamesPtr ptrns,
                                       int *max_inout)
-{ 
+{
     (void)dpy; (void)deviceSpec; (void)ptrns;
     if (max_inout) *max_inout = 0;
-    return NULL;
+    return calloc(1, sizeof(XkbComponentListRec));
  }
 
 void XkbFreeComponentList(XkbComponentListPtr list) {  free(list);  }
@@ -1191,19 +1191,67 @@ void XkbFreeComponentList(XkbComponentListPtr list) {  free(list);  }
 
 XkbDeviceInfoPtr _Nullable XkbAllocDeviceInfo(unsigned int deviceSpec,
                                     unsigned int nButtons, unsigned int szLeds)
-{  (void)deviceSpec; (void)nButtons; (void)szLeds; return NULL;  }
+{
+    if (nButtons > 0xffffu || szLeds > 0xffffu) return NULL;
+    XkbDeviceInfoPtr devi = calloc(1, sizeof *devi);
+    if (!devi) return NULL;
+    devi->device_spec = (unsigned short)deviceSpec;
+    if (nButtons) {
+        XkbAction *__bidi_indexable acts =
+            calloc(nButtons, sizeof(XkbAction));
+        if (!acts) { free(devi); return NULL; }
+        _Set(devi->btn_acts, devi->num_btns, acts, (unsigned short)nButtons);
+    }
+    if (szLeds) {
+        XkbDeviceLedInfoPtr leds =
+            calloc(szLeds, sizeof(XkbDeviceLedInfoRec));
+        if (!leds) {
+            free(devi->btn_acts);
+            free(devi);
+            return NULL;
+        }
+        _Set(devi->leds, devi->sz_leds, leds, (unsigned short)szLeds);
+    }
+    return devi;
+ }
 
 XkbDeviceLedInfoPtr _Nullable XkbAddDeviceLedInfo(XkbDeviceInfoPtr devi,
                                         unsigned int ledClass,
                                         unsigned int ledId)
-{  (void)devi; (void)ledClass; (void)ledId; return NULL;  }
+{
+    if (!devi || !devi->leds || devi->sz_leds == 0) return NULL;
+    XkbDeviceLedInfoPtr leds = devi->leds;
+    for (unsigned int i = 0; i < devi->num_leds; i++)
+        if (leds[i].led_class == ledClass && leds[i].led_id == ledId)
+            return &leds[i];
+    if (devi->num_leds >= devi->sz_leds) return NULL;
+    unsigned int idx = devi->num_leds++;
+    memset(&leds[idx], 0, sizeof leds[idx]);
+    leds[idx].led_class = (unsigned short)ledClass;
+    leds[idx].led_id = (unsigned short)ledId;
+    return &leds[idx];
+ }
 
 XkbDeviceInfoPtr _Nullable XkbGetDeviceInfo(Display *dpy, unsigned int which,
                                   unsigned int deviceSpec,
                                   unsigned int ledClass, unsigned int ledID)
-{ 
-    (void)dpy; (void)which; (void)deviceSpec; (void)ledClass; (void)ledID;
-    return NULL;
+{
+    (void)dpy; (void)which; (void)ledClass; (void)ledID;
+    unsigned short spec = 0;
+    const char *__null_terminated name = NULL;
+    if (deviceSpec == XkbUseCoreKbd || deviceSpec == 3) {
+        spec = 3; name = "Virtual core keyboard";
+    } else if (deviceSpec == XkbUseCorePtr || deviceSpec == 2) {
+        spec = 2; name = "Virtual core pointer";
+    } else {
+        return NULL;
+    }
+    XkbDeviceInfoPtr devi = XkbAllocDeviceInfo(spec, 0, 0);
+    if (!devi) return NULL;
+    devi->supported = 30;
+    char *__null_terminated nm = mw_strdup(name);
+    if (nm) devi->name = nm;
+    return devi;
  }
 
 Status XkbGetDeviceInfoChanges(Display *dpy, XkbDeviceInfoPtr devi,
@@ -1288,7 +1336,16 @@ void XkbFreeNames(XkbDescPtr xkb, unsigned int which, Bool freeMap)
 void XkbFreeIndicatorMaps(XkbDescPtr xkb) {  (void)xkb;  }
 
 void XkbFreeDeviceInfo(XkbDeviceInfoPtr devi, unsigned int which, Bool freeDevI)
-{  (void)which; if (freeDevI) free(devi);  }
+{
+    (void)which;
+    if (!devi) return;
+    if (freeDevI) {
+        free(devi->name);
+        free(devi->btn_acts);
+        free(devi->leds);
+        free(devi);
+    }
+ }
 
 /* Geometry stubs */
 
