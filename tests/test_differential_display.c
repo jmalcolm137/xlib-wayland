@@ -3003,6 +3003,18 @@ static void check_display(Display *d)
     XSync(d, False);
     printf("error.getString=%d,%d\n", bad_attrs, last_error);
     last_error = 0;
+    {
+        XRenderPictFormat *qaf =
+            XRenderFindStandardFormat(d, PictStandardARGB32);
+        int qn = -1;
+        XIndexValue *qiv = qaf
+            ? XRenderQueryPictIndexValues(d, qaf, &qn) : NULL;
+        XSync(d, False);
+        printf("error.renderIndex=%d,%d,%d\n", qiv != NULL, qn,
+               last_error);
+        if (qiv) XFree(qiv);
+    }
+    last_error = 0;
     XDeleteProperty(d, 0x0badc0de, a1);
     XSync(d, False);
     printf("error.deleteProp=%d\n", last_error);

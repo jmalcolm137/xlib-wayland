@@ -2510,7 +2510,6 @@ static void handle_request(Display *d, const unsigned char *__counted_by(len) b,
     case X_RenderQueryVersion:
     case X_RenderQueryPictFormats:
     case X_RenderQueryFilters:
-    case X_RenderQueryPictIndexValues:
         /* Queue, don't overwrite: several queries can be drained before their
          * replies are read, and _XReply must answer them in request order. */
         if (dp->render_npending < (int)(sizeof dp->render_pending / sizeof dp->render_pending[0])) {
@@ -2522,6 +2521,14 @@ static void handle_request(Display *d, const unsigned char *__counted_by(len) b,
             fprintf(stderr, "MW: query queued minor=%d seq=%lu (npending=%d)\n",
                     minor, req_seq, dp->render_npending);
         break;
+    case X_RenderQueryPictIndexValues: {
+        /* All Xwayland formats are Direct; QueryPictIndexValues on a Direct
+         * format is a BadMatch error in the real server. */
+        unsigned fid = len >= 8 ? req_u32_at(b, len, 4) : 0;
+        mw_deliver_error(d, BadMatch, mw_render_opcode(),
+                         X_RenderQueryPictIndexValues, (XID)fid, 0);
+        break;
+    }
     case X_RenderCreatePicture:       req_create_picture(d, b, len); break;
     case X_RenderChangePicture:       req_change_picture(d, b, len); break;
     case X_RenderSetPictureClipRectangles: req_clip_rectangles(d, b, len); break;
