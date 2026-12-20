@@ -3331,10 +3331,30 @@ static void check_display(Display *d)
         int xisel = XISelectEvents(d, xiwin, &xiem, 1);
         XSync(d, False);
         printf("ext.xi.select=%d,%d\n", xisel, last_error);
+        int xsn = -1;
+        XIEventMask *xsm = XIGetSelectedEvents(d, xiwin, &xsn);
+        printf("ext.xi.selected1=%d,%d", xsm != NULL, xsn);
+        if (xsm && xsn > 0)
+            printf(",%d,%d,%d", xsm[0].deviceid, xsm[0].mask_len,
+                   xsm[0].mask ? XIMaskIsSet(xsm[0].mask, XI_Motion) : -1);
+        putchar('\n');
+        if (xsm) XFree(xsm);
+        XIEventMask xiem2 = xiem;
+        xiem2.deviceid = 2;
+        XISelectEvents(d, xiwin, &xiem2, 1);
+        XSync(d, False);
+        xsn = -1;
+        xsm = XIGetSelectedEvents(d, xiwin, &xsn);
+        printf("ext.xi.selected2=%d,%d", xsm != NULL, xsn);
+        if (xsm) {
+            for (int i = 0; i < xsn; i++)
+                printf(",%d:%d", xsm[i].deviceid, xsm[i].mask_len);
+            XFree(xsm);
+        }
+        putchar('\n');
         int xdev = -1;
         int xicp = XIGetClientPointer(d, None, &xdev);
         printf("ext.xi.clientptr=%d,%d,%d\n", xicp, xdev > 0, xdev);
-        XISelectEvents(d, xiwin, &xiem, 0);
         XDestroyWindow(d, xiwin);
         XSync(d, False);
 

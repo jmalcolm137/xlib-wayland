@@ -135,23 +135,6 @@ static void xi2_take_payload(XDisplayImpl *dp, struct xibuf *b)
     b->len = b->cap = 0;
  }
 
-/* Replaces the display's pending reply with a copy of the selected-event mask. */
-static void xi2_set_payload(XDisplayImpl *dp,
-                            const unsigned char *__counted_by(n) data,
-                            size_t n)
-{
-    free(dp->xi2_data);
-    dp->xi2_data = NULL;
-    dp->xi2_data_len = dp->xi2_data_off = 0;
-    if (!n) return;
-    unsigned char *p = malloc(n);
-    if (!p) return;
-    memcpy(p, data, n);
-    dp->xi2_data = p;
-    dp->xi2_data_len = n;
-    dp->xi2_data_off = 0;
- }
-
 /* Frees and forgets the display's pending raw reply payload. */
 static void xi2_clear_payload(XDisplayImpl *dp)
 {
@@ -341,6 +324,8 @@ int mw_xi2_reply(Display *d, void *__sized_by(32) repbuf)
     unsigned char rep_buf[32] = {0};
     unsigned char *__bidi_indexable rep = rep_buf;
     unsigned minor = xi_req_u8(dp, 1);
+    unsigned query_minor = req_len >= 8
+        ? (unsigned)(xi_req_u8(dp, 6) | (xi_req_u8(dp, 7) << 8)) : 0;
     int filter = req_len >= 8 ? (int)(xi_req_u8(dp, 4) |
                                       (xi_req_u8(dp, 5) << 8)) : 0;
     uint32_t sel_win = 0;
@@ -362,16 +347,13 @@ int mw_xi2_reply(Display *d, void *__sized_by(32) repbuf)
         put16(rep, 10, 4);           /* minor_version */
         rep[12] = 1;                 /* present */
         break;
-    case MW_XI_QUERY_VERSION: {
+    case MW_XI_QUERY_VERSION:
         /* xXIQueryVersionReq: reqType, ReqType, length, major@4, minor@6.
          * The server negotiates the highest supported version not above the
          * client's requested minor (server supports 2.4). */
-        unsigned req_minor = (unsigned)(xi_req_u8(dp, 6) |
-                                        (xi_req_u8(dp, 7) << 8));
         put16(rep, 8, 2);
-        put16(rep, 10, req_minor < 4 ? req_minor : 4);
+        put16(rep, 10, query_minor < 4 ? query_minor : 4);
         break;
-    }
     case MW_XI_GET_CLIENT_POINTER:
         rep[8] = 1;                 /* set */
         put16(rep, 10, 2);          /* Virtual core pointer */
@@ -397,25 +379,43 @@ int mw_xi2_reply(Display *d, void *__sized_by(32) repbuf)
     case MW_XI_GET_SELECTED_EVENTS: {
         Window win = sel_win;
         MwXiSelect *_Nullable s = xi_select_find(d, win, false);
-        int any = 0;
-        if (s) for (int i = 0; i < 4; i++) if (s->mask[i]) any = 1;
+        int count = 0;
+        struct xibuf b;
+        memset(&b, 0, sizeof b);
+        if (s) {
+            for (MwXiSelectMask *__single e =
+                     ((MwXiSelectMask *__single)(s->masks)); e;
+                 e = ((MwXiSelectMask *__single)(e->next))) {
+                if (e->mask_len == 0 || e->mask_len > 16) continue;
+                size_t used = 0;
+                for (size_t q = 0; q < e->mask_len; q++)
+                    if (e->mask[q]) used = q + 1;
+                if (used == 0) continue;
+                size_t bytes = ((used + 3) / 4) * 4;
+                if (bytes > 16) bytes = 16;
+                size_t words = bytes / 4;
+                unsigned char hdr[4];
+                hdr[0] = (unsigned char)(e->deviceid & 0xff);
+                hdr[1] = (unsigned char)((e->deviceid >> 8) & 0xff);
+                hdr[2] = (unsigned char)(words & 0xff);
+                hdr[3] = (unsigned char)((words >> 8) & 0xff);
+                xb_append(&b, hdr, sizeof hdr);
+                xb_append(&b, e->mask, bytes);
+                count++;
+                if (b.oom) break;
+            }
+        }
         xi2_clear_payload(dp);
-        if (!any || !s) {
+        if (b.oom || count == 0 || b.len % 4 != 0) {
+            xb_discard(&b);
             put16(rep, 8, 0);
             put32(rep, 4, 0);
             break;
         }
-        /* One mask over all devices (deviceid 0), 128 bits = 16 bytes.  The
-         * request layer merges XISelectEvents' per-device masks, so a single
-         * union is all we can report back. */
-        unsigned char buf[20];
-        memset(buf, 0, sizeof buf);
-        buf[2] = 4;                           /* mask_len, in 4-byte words (16 bytes) */
-        for (int i = 0; i < 16; i++)
-            buf[4 + i] = (unsigned char)(s->mask[i / 4] >> (8 * (i % 4)));
-        xi2_set_payload(dp, buf, sizeof buf);
-        put16(rep, 8, 1);                    /* num_masks */
-        put32(rep, 4, (unsigned)(sizeof buf / 4));
+        size_t plen = b.len;
+        xi2_take_payload(dp, &b);
+        put16(rep, 8, (unsigned)count);
+        put32(rep, 4, (unsigned)(plen / 4));
         break;
     }
     default:
@@ -465,6 +465,14 @@ void mw_xi2_window_gone(Display *d, Window w)
         if (s->win == w) {
             if (prev) prev->next = next;
             else dp->xi_selects = next;
+            MwXiSelectMask *__single m =
+                ((MwXiSelectMask *__single)(s->masks));
+            while (m) {
+                MwXiSelectMask *__single mn =
+                    ((MwXiSelectMask *__single)(m->next));
+                free(m);
+                m = mn;
+            }
             free(s);
             return;
         }
@@ -479,6 +487,14 @@ void mw_xi2_fini(Display *d)
     MwXiSelect *__single s = ((MwXiSelect *__single)(dp->xi_selects));
     while (s) {
         MwXiSelect *__single n = ((MwXiSelect *__single)(s->next));
+        MwXiSelectMask *__single m =
+            ((MwXiSelectMask *__single)(s->masks));
+        while (m) {
+            MwXiSelectMask *__single mn =
+                ((MwXiSelectMask *__single)(m->next));
+            free(m);
+            m = mn;
+        }
         free(s);
         s = n;
     }
@@ -499,14 +515,13 @@ static MwXiSelect *_Nullable xi_select_find(Display *d, Window win, bool create)
     return s;
 }
 
-/* XISelectEvents (minor 46): store the union of the requested event masks.  We
- * do not distinguish devices; touch is what matters here. */
+/* XISelectEvents (minor 46): store per-device event masks and recompute the
+ * per-window union used for event delivery. */
 void mw_xi2_request(Display *d, const unsigned char *__counted_by(len) req, size_t len)
 {
     if (len < 4 || xi_wire_u8(req, len, 0) != MW_XI_OPCODE) return;
     if (xi_wire_u8(req, len, 1) != 46 /* X_XISelectEvents */) return;
     if (len < 12) return;
-
     uint32_t w32 = 0;
     for (size_t i = 0; i < 4; i++)
         w32 |= (uint32_t)xi_wire_u8(req, len, 4 + i) << (8 * i);
@@ -516,24 +531,69 @@ void mw_xi2_request(Display *d, const unsigned char *__counted_by(len) req, size
 
     MwXiSelect *_Nullable s = xi_select_find(d, win, true);
     if (!s) return;
-    memset(s->mask, 0, sizeof s->mask);
-
     size_t off = 12;
     for (unsigned i = 0; i < num && off + 4 <= len; i++) {
-        unsigned short mwords = (unsigned short)(xi_wire_u8(req, len, off + 2) |
+        unsigned devid = (unsigned)(xi_wire_u8(req, len, off) |
+                                    (xi_wire_u8(req, len, off + 1) << 8));
+        unsigned short mwords = (unsigned short)(
+            xi_wire_u8(req, len, off + 2) |
             (xi_wire_u8(req, len, off + 3) << 8));
         off += 4;
         size_t bytes = (size_t)mwords * 4;
         if (off + bytes > len) break;
-        for (size_t b = 0; b < bytes; b++) {
-            unsigned char byte = (unsigned char)xi_wire_u8(req, len, off + b);
+        MwXiSelectMask *__single e = NULL;
+        for (MwXiSelectMask *__single q =
+                 ((MwXiSelectMask *__single)(s->masks)); q;
+             q = ((MwXiSelectMask *__single)(q->next)))
+            if (q->deviceid == (int)devid) { e = q; break; }
+        if (mwords == 0) {
+            if (e) {
+                /* Unselecting this device: drop its entry. */
+                MwXiSelectMask *__single prev = NULL;
+                for (MwXiSelectMask *__single q =
+                         ((MwXiSelectMask *__single)(s->masks)); q;
+                     q = ((MwXiSelectMask *__single)(q->next))) {
+                    if (q == e) {
+                        if (prev) prev->next = q->next;
+                        else s->masks = q->next;
+                        free(q);
+                        break;
+                    }
+                    prev = q;
+                }
+            }
+            off += bytes;
+            continue;
+        }
+        if (!e) {
+            e = calloc(1, sizeof *e);
+            if (!e) break;
+            e->deviceid = (int)devid;
+            MwXiSelectMask *__single tail = NULL;
+            for (MwXiSelectMask *__single q =
+                     ((MwXiSelectMask *__single)(s->masks)); q;
+                 q = ((MwXiSelectMask *__single)(q->next)))
+                tail = q;
+            if (tail) tail->next = e;
+            else s->masks = e;
+        }
+        e->mask_len = bytes > 16 ? 16 : bytes;
+        memset(e->mask, 0, sizeof e->mask);
+        for (size_t b = 0; b < e->mask_len; b++)
+            e->mask[b] = (unsigned char)xi_wire_u8(req, len, off + b);
+        off += bytes;
+    }
+    memset(s->mask, 0, sizeof s->mask);
+    for (MwXiSelectMask *__single e = ((MwXiSelectMask *__single)(s->masks));
+         e; e = ((MwXiSelectMask *__single)(e->next))) {
+        for (size_t b = 0; b < e->mask_len && b < 16; b++) {
+            unsigned char byte = e->mask[b];
             for (int k = 0; k < 8; k++) {
                 if (!(byte & (1 << k))) continue;
                 unsigned ev = (unsigned)b * 8 + (unsigned)k;
                 if (ev < 128) s->mask[ev / 32] |= 1u << (ev % 32);
             }
         }
-        off += bytes;
     }
     if (MW_TRACE())
         fprintf(stderr, "MW: XISelectEvents win=0x%lx masks=%u now=%08x\n",

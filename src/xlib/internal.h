@@ -282,10 +282,18 @@ typedef struct MwDamage {
     struct MwDamage        *_Nullable next;
 } MwDamage;
 
-/* One window's XI2 event mask (XISelectEvents), as a bit per XI event type. */
+/* One window's per-device XI2 event selection masks (XISelectEvents). */
+typedef struct MwXiSelectMask {
+    int                     deviceid;
+    unsigned char           mask[16];  /* up to 128 event types */
+    size_t                  mask_len;
+    struct MwXiSelectMask  *_Unchecked _Nullable next;
+} MwXiSelectMask;
+
 typedef struct MwXiSelect {
     Window                  win;
-    uint32_t                mask[4];   /* up to 128 event types */
+    uint32_t                mask[4];   /* union of active masks */
+    MwXiSelectMask         *_Unchecked _Nullable masks;
     struct MwXiSelect      *_Unchecked _Nullable next;
 } MwXiSelect;
 
