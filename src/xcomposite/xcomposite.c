@@ -13,6 +13,8 @@
 #pragma GCC visibility pop
 #include "mw_ext.h"
 
+#include <string.h>
+
 Bool XCompositeQueryExtension(Display *dpy, int *_Nullable event_base_return,
                               int *_Nullable error_base_return)
 {
@@ -32,7 +34,7 @@ Status XCompositeQueryVersion(Display *dpy, int *_Nullable major_version_return,
     return 1;
 }
 
-int XCompositeVersion(void) { return 0x00040000; }
+int XCompositeVersion(void) { return XCOMPOSITE_VERSION; }
 
 void XCompositeRedirectWindow(Display *dpy, Window window, int update)
 { (void)dpy; (void)window; (void)update; }
@@ -56,12 +58,54 @@ XserverRegion XCompositeCreateRegionFromBorderClip(Display *dpy, Window window)
 }
 
 Pixmap XCompositeNameWindowPixmap(Display *dpy, Window window)
-{ (void)dpy; (void)window; return None; }
+{
+    Window root = None;
+    int x = 0, y = 0;
+    unsigned int w = 0, h = 0, bw = 0, depth = 0;
+    if (!XGetGeometry(dpy, window, &root, &x, &y, &w, &h, &bw, &depth) ||
+        depth == 0)
+        return None;
+    Pixmap pm = XCreatePixmap(dpy, window, w, h, depth);
+    if (pm == None) return None;
+    GC gc = XCreateGC(dpy, window, 0, NULL);
+    if (!gc) { XFreePixmap(dpy, pm); return None; }
+    XSetGraphicsExposures(dpy, gc, False);
+    XCopyArea(dpy, window, pm, gc, 0, 0, w, h, 0, 0);
+    XFreeGC(dpy, gc);
+    return pm;
+}
 
 /* The overlay window is where a compositor draws; GDK uses it for the XDND
- * drag window when composited.  The root window stands in for it. */
+ * drag window when composited.  Match Xwayland's lazy per-root override
+ * redirect InputOutput overlay window (unmapped, screen sized). */
+static Display *_Nullable overlay_dpy;
+static Window overlay_root;
+static Window overlay_win;
+
 Window XCompositeGetOverlayWindow(Display *dpy, Window window)
-{ (void)dpy; return window; }
+{
+    Window root = None;
+    int x = 0, y = 0;
+    unsigned int w = 0, h = 0, bw = 0, depth = 0;
+    if (!XGetGeometry(dpy, window, &root, &x, &y, &w, &h, &bw, &depth))
+        return window;
+    if (overlay_win != None && overlay_dpy == dpy && overlay_root == root)
+        return overlay_win;
+    Window rr = None;
+    int rx = 0, ry = 0;
+    unsigned int rw = 0, rh = 0, rbw = 0, rd = 0;
+    if (!XGetGeometry(dpy, root, &rr, &rx, &ry, &rw, &rh, &rbw, &rd))
+        return window;
+    XSetWindowAttributes attr;
+    memset(&attr, 0, sizeof attr);
+    attr.override_redirect = True;
+    overlay_win = XCreateWindow(dpy, root, 0, 0, rw, rh,
+                                0, CopyFromParent, InputOutput, CopyFromParent,
+                                CWOverrideRedirect, &attr);
+    overlay_dpy = dpy;
+    overlay_root = root;
+    return overlay_win != None ? overlay_win : window;
+}
 
 void XCompositeReleaseOverlayWindow(Display *dpy, Window window)
 { (void)dpy; (void)window; }

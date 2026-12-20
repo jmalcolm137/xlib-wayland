@@ -176,6 +176,31 @@ static void probe_extensions(Display *d, Window top)
     ok = XCompositeQueryExtension(d, &ev, &err);
     q = XCompositeQueryVersion(d, &maj, &min);
     printf("ext.composite=%d,%d,%d.%d\n", ok != 0, q != 0, maj, min);
+    {
+        XSetWindowAttributes cwa;
+        memset(&cwa, 0, sizeof cwa);
+        cwa.override_redirect = True;
+        Window cw = XCreateWindow(d, DefaultRootWindow(d), 0, 0, 40, 30,
+                                  0, CopyFromParent, InputOutput,
+                                  CopyFromParent, CWOverrideRedirect, &cwa);
+        XMapWindow(d, cw);
+        XSync(d, False);
+        XCompositeRedirectWindow(d, cw, CompositeRedirectAutomatic);
+        XSync(d, False);
+        Pixmap cp = XCompositeNameWindowPixmap(d, cw);
+        Window cr = None;
+        int cx = 0, cy = 0;
+        unsigned int cww = 0, chh = 0, cbw = 0, cd = 0;
+        int cg = cp != None &&
+                 XGetGeometry(d, cp, &cr, &cx, &cy, &cww, &chh, &cbw, &cd);
+        printf("ext.composite.detail=%d,%d,%d,%d\n",
+               XCompositeVersion() == XCOMPOSITE_VERSION, cp != None, cg,
+               cg && cww == 40 && chh == 30);
+        if (cp != None) XFreePixmap(d, cp);
+        XCompositeUnredirectWindow(d, cw, CompositeRedirectAutomatic);
+        XDestroyWindow(d, cw);
+        XSync(d, False);
+    }
     ok = XRRQueryExtension(d, &ev, &err);
     q = XRRQueryVersion(d, &maj, &min);
     printf("ext.xrandr=%d,%d,%d,%d\n", ok != 0, q != 0, maj == 1,
