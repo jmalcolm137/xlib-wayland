@@ -69,4 +69,36 @@ expect_fail bidi-pointer-fat-abi \
     "static assertion failed" \
     $'_Static_assert(sizeof(char *__bidi_indexable) == sizeof(char *), "bidi pointer is not an ABI-compatible single pointer");'
 
+expect_fail real-xevent-pointer-cast \
+    "converting 'XEvent.*can treat memory as the wrong type" \
+    $'#include <X11/Xlib.h>\nXAnyEvent *f(XEvent *e) { return (XAnyEvent *)e; }'
+
+expect_fail real-xevent-partial-copy \
+    "XEvent.*holds pointers, so it is copied or cleared only whole" \
+    $'#include <X11/Xlib.h>\n#include <stddef.h>\nvoid g(XEvent *d, const XAnyEvent *s, size_t n) { __builtin_memcpy(d, s, n); }'
+
+expect_fail real-xlib-terminated-conflict \
+    "conflicting '__terminated_by' attribute with the previous function declaration" \
+    $'#include <X11/Xlib.h>\nchar *__null_terminated XGetAtomName(Display *d, Atom a);'
+
+expect_fail terminated-to-plain-loss \
+    "requires a linear search for the terminator|incompatible result type" \
+    $'char *f(char *__null_terminated s) { return s; }'
+
+expect_fail unsafe-forge-single-outside \
+    "'__unsafe_forge_single' can switch off Safe C's checks" \
+    $'#include <stddef.h>\nvoid *f(void *p) { return __unsafe_forge_single(void *, p); }'
+
+expect_fail unsafe-forge-bidi-outside \
+    "'__unsafe_forge_bidi_indexable' can switch off Safe C's checks" \
+    $'#include <stddef.h>\nchar *__bidi_indexable g(char *p, size_t n) { return __unsafe_forge_bidi_indexable(char *, p, n); }'
+
+expect_fail unsafe-forge-terminated-outside \
+    "'__unsafe_forge_terminated_by' can switch off Safe C's checks" \
+    $'#include <stddef.h>\nchar *__null_terminated h(char *p) { return __unsafe_forge_null_terminated(char *, p); }'
+
+expect_fail pointer-bits-memcpy \
+    "holds pointers, can forge a pointer" \
+    $'#include <stdint.h>\n#include <string.h>\nvoid *f(uintptr_t v) { void *p; memcpy(&p, &v, sizeof p); return p; }'
+
 echo "check-unsafe-necessity: all rejected alternatives reproduced"

@@ -1418,7 +1418,10 @@ int main(void)
             CHECK(XkbTranslateKeySym(d, &ks_a, ControlMask, kbuf, sizeof kbuf, &kextra) == 1
                   && kbuf[0] == 1);
             Bool dar_sup = False;
+            CHECK(!XkbGetDetectableAutoRepeat(d, &dar_sup) && dar_sup);
+            CHECK(XkbSetDetectableAutoRepeat(d, True, &dar_sup) && dar_sup);
             CHECK(XkbGetDetectableAutoRepeat(d, &dar_sup) && dar_sup);
+            CHECK(!XkbSetDetectableAutoRepeat(d, False, &dar_sup) && dar_sup);
             unsigned int rdel = 0, rint = 0;
             CHECK(XkbGetAutoRepeatRate(d, XkbUseCoreKbd, &rdel, &rint) && rdel > 0 && rint > 0);
         }

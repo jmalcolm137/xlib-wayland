@@ -694,8 +694,8 @@ Status XkbGetControls(Display *dpy, unsigned long which, XkbDescPtr desc)
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(dpy ? MWD(dpy) : NULL));
     bool rep_on = dp ? mw_autorepeat_enabled(dpy) : true;
     desc->ctrls->enabled_ctrls   = rep_on ? XkbRepeatKeysMask : 0;
-    desc->ctrls->repeat_delay    = (dp && dp->repeat.delay > 0) ? (unsigned short)dp->repeat.delay : 660;
-    desc->ctrls->repeat_interval = (dp && dp->repeat.rate > 0) ? (unsigned short)(1000 / dp->repeat.rate) : 25;
+    desc->ctrls->repeat_delay    = (dp && dp->repeat.report_delay > 0) ? (unsigned short)dp->repeat.report_delay : 600;
+    desc->ctrls->repeat_interval = (dp && dp->repeat.report_rate > 0) ? (unsigned short)(1000 / dp->repeat.report_rate) : 40;
     unsigned ng = (dp && dp->xkb_keymap) ? xkb_keymap_num_layouts(dp->xkb_keymap) : 1;
     desc->ctrls->num_groups      = (unsigned char)(ng > 0 ? ng : 1);
     return Success;
@@ -721,11 +721,11 @@ Bool XkbSelectEventDetails(Display *dpy, unsigned int deviceSpec,
 Bool XkbSetDetectableAutoRepeat(Display *dpy, Bool detectable,
                                 Bool *supported_rtrn)
 { 
-    (void)dpy; (void)detectable;
-    /* The shim already reports press/release pairs and do/do-not-repeat via
-     * the core protocol, so detectable autorepeat is supported. */
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(dpy ? MWD(dpy) : NULL));
     if (supported_rtrn) *supported_rtrn = True;
-    return True;
+    if (dp) dp->detectable_autorepeat = detectable != 0;
+    /* Real libX11 returns the new detectable-autorepeat state. */
+    return detectable ? True : False;
  }
 
 void XkbFreeKeyboard(XkbDescPtr xkb, unsigned int which, Bool freeDesc)
@@ -913,9 +913,9 @@ Bool XkbIgnoreExtension(Bool ignore) {  (void)ignore; return True;  }
 
 Bool XkbGetDetectableAutoRepeat(Display *dpy, Bool *supported)
 { 
-    (void)dpy;
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(dpy ? MWD(dpy) : NULL));
     if (supported) *supported = True;
-    return True;
+    return dp && dp->detectable_autorepeat ? True : False;
  }
 
 Bool XkbGetAutoRepeatRate(Display *dpy, unsigned int deviceSpec,
@@ -925,8 +925,8 @@ Bool XkbGetAutoRepeatRate(Display *dpy, unsigned int deviceSpec,
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(dpy ? MWD(dpy) : NULL));
     if (!dp) return False;
     /* wl_keyboard.repeat_info, as XkbGetControls reports it. */
-    if (delayRtrn) *delayRtrn = dp->repeat.delay > 0 ? (unsigned)dp->repeat.delay : 660;
-    if (intervalRtrn) *intervalRtrn = dp->repeat.rate > 0 ? 1000u / (unsigned)dp->repeat.rate : 25;
+    if (delayRtrn) *delayRtrn = dp->repeat.report_delay > 0 ? (unsigned)dp->repeat.report_delay : 600;
+    if (intervalRtrn) *intervalRtrn = dp->repeat.report_rate > 0 ? 1000u / (unsigned)dp->repeat.report_rate : 40;
     return True;
  }
 
@@ -938,9 +938,12 @@ Bool XkbSetAutoRepeatRate(Display *dpy, unsigned int deviceSpec,
     (void)deviceSpec;
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(dpy ? MWD(dpy) : NULL));
     if (!dp || interval == 0) return False;
+    int rate = (int)(1000u / interval);
+    if (rate < 1) rate = 1;
     dp->repeat.delay = (int)delay;
-    dp->repeat.rate = (int)(1000u / interval);
-    if (dp->repeat.rate < 1) dp->repeat.rate = 1;
+    dp->repeat.rate = rate;
+    dp->repeat.report_delay = (int)delay;
+    dp->repeat.report_rate = rate;
     return True;
  }
 

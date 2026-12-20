@@ -398,6 +398,8 @@ static void kbd_repeat(void *data, struct wl_keyboard *kbd, int32_t rate, int32_
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     int r  = rate  > 0 ? rate  : 0;
     int dl = delay > 0 ? delay : 0;
+    dp->repeat.report_rate = r;
+    dp->repeat.report_delay = dl;
     /* Compositors tend to pick a longish initial delay (400-660ms), tuned for
      * their own repeat implementation.  The repeat is synthesised here, so cap
      * the delay to keep the first repeat prompt while still honouring shorter

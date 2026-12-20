@@ -3183,7 +3183,13 @@ static void check_display(Display *d)
             "fixed,no-such-font",
             "-misc-fixed-medium-r-normal--13-120-75-75-c-70-iso8859-1",
             "-misc-fixed-medium-r-semicondensed--13-120-75-75-c-60-iso8859-1",
-            "-*-helvetica-*-r-*-*-20-*"
+            "-*-helvetica-*-r-*-*-20-*",
+            "*6x13", "*x13", "*6x1?", "*13", "*6x13,fixed", "*x13,fixed",
+            "-misc-fixed-medium-r-*-*-14-*-*-*-*",
+            "-misc-fixed-medium-r-*-*-14-*-*-*-*,*",
+            "-misc-fixed-medium-r-*-*-14-*-*-*-*,fixed",
+            "-misc-fixed-medium-r-*-*-13-*-*-*-*,*",
+            "-misc-fixed-medium-r-*-*-14-*-*-*-*-*-*-*,*"
         };
         for (size_t i = 0; i < sizeof sets / sizeof sets[0]; i++) {
             char **miss = NULL;
@@ -3264,6 +3270,90 @@ static void check_display(Display *d)
             XFreeFontSet(d, fs);
         }
         if (miss) XFreeStringList(miss);
+    }
+    {
+        /* Button/key grabs, allow-events, XKB detectable/repeat controls and
+         * XFixes region algebra. */
+        Window gw;
+        XSetWindowAttributes gwa;
+        memset(&gwa, 0, sizeof gwa);
+        gwa.override_redirect = True;
+        gw = XCreateWindow(d, DefaultRootWindow(d), 0, 0, 40, 40, 0,
+                           CopyFromParent, InputOutput, CopyFromParent,
+                           CWOverrideRedirect, &gwa);
+        XMapWindow(d, gw);
+        XSync(d, False);
+        int gb = XGrabButton(d, Button1, 0, gw, False, ButtonPressMask,
+                             GrabModeAsync, GrabModeAsync, None, None);
+        XSync(d, False);
+        int ub = XUngrabButton(d, Button1, 0, gw);
+        XSync(d, False);
+        int gkey = XGrabKey(d, 38, 0, gw, True, GrabModeAsync, GrabModeAsync);
+        XSync(d, False);
+        int ukey = XUngrabKey(d, 38, 0, gw);
+        XSync(d, False);
+        int allow = XAllowEvents(d, AsyncPointer, CurrentTime);
+        XSync(d, False);
+        printf("misc.grabs=%d,%d,%d,%d,%d\n", gb, ub, gkey, ukey, allow);
+
+        Bool det_sup = True;
+        int dget0 = XkbGetDetectableAutoRepeat(d, &det_sup);
+        Bool det_sup0 = det_sup;
+        int dset1 = XkbSetDetectableAutoRepeat(d, True, &det_sup);
+        Bool det_sup1 = det_sup;
+        int dget1 = XkbGetDetectableAutoRepeat(d, &det_sup);
+        int dset0 = XkbSetDetectableAutoRepeat(d, False, &det_sup);
+        int dget2 = XkbGetDetectableAutoRepeat(d, &det_sup);
+        printf("misc.detect=%d,%d,%d,%d,%d,%d,%d,%d,%d\n",
+               dget0, det_sup0, dset1, det_sup1, dget1, dset0, dget2,
+               det_sup, XkbSetDetectableAutoRepeat(d, False, NULL));
+        XSync(d, False);
+        unsigned int rdelay = 0, rinterval = 0;
+        int arr = XkbGetAutoRepeatRate(d, XkbUseCoreKbd, &rdelay, &rinterval);
+        printf("misc.repeat=%d,%u,%u\n", arr, rdelay, rinterval);
+
+        XRectangle fr1 = { 0, 0, 10, 10 };
+        XRectangle fr2 = { 5, 5, 10, 10 };
+        XserverRegion fa = XFixesCreateRegion(d, &fr1, 1);
+        XserverRegion fb = XFixesCreateRegion(d, &fr2, 1);
+        XserverRegion fc = XFixesCreateRegion(d, NULL, 0);
+        XFixesCopyRegion(d, fc, fa);
+        int nr = 0;
+        XRectangle *rr = XFixesFetchRegion(d, fc, &nr);
+        printf("misc.fixes.copy=%d,%d", fc != None, nr);
+        if (rr && nr > 0) printf(",%d,%d", rr[0].x, rr[0].y);
+        putchar('\n');
+        if (rr) XFree(rr);
+        rr = NULL; nr = 0;
+        XFixesUnionRegion(d, fa, fb, fc);
+        rr = XFixesFetchRegion(d, fc, &nr);
+        printf("misc.fixes.union=%d", nr);
+        if (rr && nr > 0) printf(",%d,%d", rr[0].x, rr[0].y);
+        putchar('\n');
+        if (rr) XFree(rr);
+        rr = NULL; nr = 0;
+        XFixesIntersectRegion(d, fa, fb, fc);
+        rr = XFixesFetchRegion(d, fc, &nr);
+        printf("misc.fixes.intersect=%d", nr);
+        if (rr && nr > 0)
+            printf(",%d,%d,%u,%u", rr[0].x, rr[0].y,
+                   rr[0].width, rr[0].height);
+        putchar('\n');
+        if (rr) XFree(rr);
+        rr = NULL; nr = 0;
+        XFixesSubtractRegion(d, fa, fb, fc);
+        rr = XFixesFetchRegion(d, fc, &nr);
+        printf("misc.fixes.subtract=%d", nr);
+        if (rr && nr > 0)
+            printf(",%d,%d,%u,%u", rr[0].x, rr[0].y,
+                   rr[0].width, rr[0].height);
+        putchar('\n');
+        if (rr) XFree(rr);
+        XFixesDestroyRegion(d, fa);
+        XFixesDestroyRegion(d, fb);
+        XFixesDestroyRegion(d, fc);
+        XDestroyWindow(d, gw);
+        XSync(d, False);
     }
     {
         const char *badpath = "/tmp/mw_diff_xbm_invalid.xbm";

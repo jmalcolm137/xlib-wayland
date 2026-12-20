@@ -139,6 +139,20 @@ static bool font_fixed_component(const char *__null_terminated comp _Noescape)
     return false;
 }
 
+static bool font_fixed_non6_component(const char *__null_terminated comp _Noescape)
+{
+    static const char *const aliases[] = {
+        "fixed",
+        "-misc-fixed-medium-r-semicondensed--13-100-100-100-c-60-iso8859-1",
+        "-misc-fixed-medium-r-semicondensed--13-120-75-75-c-60-iso8859-1",
+        "-misc-fixed-medium-r-semicondensed--0-0-75-75-c-0-iso8859-1",
+    };
+    for (size_t i = 0; i < sizeof aliases / sizeof aliases[0]; i++)
+        if (font_pattern_match(comp, aliases[i]))
+            return true;
+    return false;
+}
+
 /* Built-in Xorg font selected by a name or XFontSet base-list component:
  * the fixed 6x13 aliases (including patterns such as "*" resolving to the
  * first built-in match) and the cursor font. */
@@ -988,9 +1002,12 @@ int XQueryTextExtents16(Display *d, XID font_ID,
  * component may match a text (fixed) built-in alias, but patterns with a
  * trailing/local '*' not starting with '-' or '*' are rejected by the font
  * set parser, and cursor-only selections fail (missing ISO8859-1 charset). */
-static bool fontset_name_ok(const char *__null_terminated name _Noescape)
+/* Returns 1 when a component selects the fixed fontset, 0 to try the next
+ * comma component, and -1 for a long XLFD pattern that matches no real alias
+ * (libX11 aborts such a list instead of falling through to later entries). */
+static int fontset_name_result(const char *__null_terminated name _Noescape)
 {
-    if (!name || !*name) return false;
+    if (!name || !*name) return 0;
     const char *__bidi_indexable p = __null_terminated_to_indexable(name);
     char comp[512];
     size_t n = 0;
@@ -1003,8 +1020,27 @@ static bool fontset_name_ok(const char *__null_terminated name _Noescape)
                 for (size_t k = 0; k < n; k++)
                     if (comp[k] == '*') { has_star = true; break; }
                 bool star_ok = !has_star || comp[0] == '-' || comp[0] == '*';
-                if (star_ok && font_fixed_component(comp))
-                    return true;
+                bool matched = font_fixed_component(comp);
+                bool matches_other = font_fixed_non6_component(comp);
+                bool skip_only_6x13 = false;
+                if (has_star && comp[0] == '*' && matched && !matches_other) {
+                    /* Wildcards matching only the 6x13 alias are rejected by
+                     * libX11 unless the remainder is all digits (e.g. "*13"). */
+                    for (size_t k = 1; k < n; k++)
+                        if (!isdigit((unsigned char)comp[k])) {
+                            skip_only_6x13 = true;
+                            break;
+                        }
+                }
+                if (star_ok && matched && !skip_only_6x13)
+                    return 1;
+                if (comp[0] == '-' && !matched) {
+                    int fields = 0;
+                    for (size_t k = 0; k < n; k++)
+                        if (comp[k] == '-') fields++;
+                    if (fields >= 11)
+                        return -1;
+                }
             }
             n = 0;
             if (c == '\0')
@@ -1013,7 +1049,7 @@ static bool fontset_name_ok(const char *__null_terminated name _Noescape)
             comp[n++] = c;
         }
     }
-    return false;
+    return 0;
 }
 
 static XFontSet _Nullable fontset_missing(Display *d,
@@ -1050,7 +1086,7 @@ XFontSet _Nullable XCreateFontSet(Display *d, _Xconst char *base_font_name_list,
     if (missing_charset_count) *missing_charset_count = 0;
     const char *__null_terminated base =
         base_font_name_list ? base_font_name_list : "fixed";
-    if (!fontset_name_ok(base))
+    if (fontset_name_result(base) != 1)
         return fontset_missing(d, missing_charset_list, missing_charset_count);
     if (def_string) *def_string = mw_abi_str("");
     MwXFont *__single _Nullable xf = load_xfont(d, "fixed", true);

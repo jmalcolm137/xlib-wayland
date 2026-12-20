@@ -194,11 +194,29 @@ Compiler evidence gathered with `safecc 0.5.11` and `-fbounds-safety-relaxed-sys
 The rejected alternatives are reproduced by
 `scripts/check-unsafe-necessity.sh` (run with `SAFECC=safecc` in an
 environment with the Safe C compiler); every snippet must fail with the
-listed diagnostic.  The read-only `setlocale(category, NULL)` query used by
-`mw_locale.c` is accepted by Safe C and now needs no escape block; its
-returned static name is retagged through the shared string view builder.
+listed diagnostic.  Per remaining file, the concrete blocking diagnostics are:
+
+- `mw_safe.h`: `real-xlib-terminated-conflict` and `terminated-redeclaration`
+  show the stock public Xorg headers cannot be restated with Safe C string
+  terminators; `bidi-pointer-fat-abi` shows replacing raw public pointers with
+  `__bidi_indexable` changes pointer size from 8 to 24 bytes; `pointer-cast`,
+  `pointer-to-void-retag`, `pointer-bits-memcpy`, `integer-pointer-forge`, and
+  `unsafe-forge-*` show Xrm handle/raw-word and legacy buffer retags cannot be
+  expressed by checked casts or byte copies.
+- `xim.c`: `va-arg` is rejected outside `__unsafe` by the compiler itself, and
+  the public XIM/Xt variadic `long`/`XPointer` slots additionally require the
+  `integer-pointer-forge`/`pointer-cast` retags documented above.
+- `mw_event.h`: `real-xevent-pointer-cast` shows casting the public untagged
+  `XEvent` union to its member structs is rejected; `real-xevent-partial-copy`
+  rejects arm-sized copies of the pointer-holding union; `tagged-pointer-union`
+  rejects a tagged restatement (whose overlapping arms cannot preserve layout).
+  The public `XEvent` union layout is fixed by the Xlib ABI.
+
+The read-only `setlocale(category, NULL)` query used by `mw_locale.c` is
+accepted by Safe C and now needs no escape block; its returned static name is
+retagged through the shared string view builder.
 
 Current verification: `build-safec`, host build, GCC/Clang `-Werror`, unit
 20/20, ABI 20/20, integration 31/31, offline differential 238 identical lines,
-display differential 425 identical lines, `check-unsafe.sh` 3 direct / 0
+display differential 443 identical lines, `check-unsafe.sh` 3 direct / 0
 macro uses.

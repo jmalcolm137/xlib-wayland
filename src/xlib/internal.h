@@ -944,6 +944,7 @@ typedef struct _XDisplay {
     uint32_t                    kbd_mods;         /* xkb serialized mods */
     uint32_t                    kbd_group;
     bool                        ctrl_down;
+    bool                        detectable_autorepeat;
 
     MwWindow                   *_Unchecked _Nullable kbd_grab_window;
     bool                        kbd_grab_owner;
@@ -954,6 +955,8 @@ typedef struct _XDisplay {
     struct {
         int      rate;                  /* keys per second; 0 = off */
         int      delay;                 /* ms before the first repeat */
+        int      report_rate;           /* server/compositor setting for XKB */
+        int      report_delay;
         KeyCode  key;                   /* key currently held, or 0 */
         uint64_t next_ms;               /* when the next repeat is due */
         int      auto_mode;             /* AutoRepeatModeOn/Off, shared with dtstyle */

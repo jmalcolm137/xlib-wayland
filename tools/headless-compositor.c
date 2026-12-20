@@ -792,7 +792,7 @@ static void seat_get_keyboard(struct wl_client *client,
 
     if (dev->resource)
         send_keymap(comp, dev->resource);
-    wl_keyboard_send_repeat_info(dev->resource, 25, 400);
+    wl_keyboard_send_repeat_info(dev->resource, 25, 600);
  }
 
 static void seat_get_touch(struct wl_client *client,
