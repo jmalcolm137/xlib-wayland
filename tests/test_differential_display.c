@@ -3074,11 +3074,20 @@ static void check_display(Display *d)
             putchar('\n');
             XFreeFont(d, ff);
         }
-        const char *fpats[] = { "*", "fixed", "FIXED", "6*", "cursor" };
-        for (int fi = 0; fi < 5; fi++) {
+        const char *fpats[] = {
+            "*", "fixed", "FIXED", "6*", "cursor",
+            "-misc-fixed-medium-r-*-*-14-*-*-*-*-*-*-*",
+            "-misc-fixed-medium-r-*-*-13-*-*-*-*-*-*-*",
+            "-misc-fixed-medium-r-*-*-0-*-*-*-*-*-*-*",
+            "-misc-fixed-medium-r-*-*-*-*-*-*-*-*-*-*",
+            "-misc-fixed-medium-r-*-*-14-*-*-101-100-c-0-iso8859-1",
+            "-misc-fixed-bold-r-*-*-14-*-*-*-*-*-*-*",
+            "-misc-fixed-medium-r-normal--14-*-*-*-*-*-*-*"
+        };
+        for (size_t fi = 0; fi < sizeof fpats / sizeof fpats[0]; fi++) {
             int fn = -1;
             char **fl = XListFonts(d, fpats[fi], 100, &fn);
-            printf("font.list.%d=%d,%d", fi, fl != NULL, fn);
+            printf("font.list.%zu=%d,%d", fi, fl != NULL, fn);
             if (fl) {
                 for (int i = 0; i < fn; i++)
                     printf(",%s", fl[i] ? fl[i] : "(null)");

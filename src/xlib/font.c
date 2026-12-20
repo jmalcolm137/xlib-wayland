@@ -499,6 +499,172 @@ static bool font_pattern_match(const char *__null_terminated pat _Noescape,
     return *name == 0;
 }
 
+/* Xwayland/Xorg exposes a scalable built-in XLFD alias for full 14-field
+ * fixed-font patterns (for example pixel 14 -> the canonical
+ * "...semicondensed--14-101-100-100-c-0-iso8859-1" name).  Parse the full
+ * XLFD query, validate the accepted fixed fields, and format the returned
+ * canonical alias the server reports.  Patterns with fewer fields are plain
+ * XListFonts wildcard matches against the explicit built-in names. */
+static bool xlfd_slice_uint(const char *__bidi_indexable p, size_t off,
+                            size_t len, int *out)
+{
+    if (len == 0) return false;
+    long v = 0;
+    for (size_t i = 0; i < len; i++) {
+        char c = p[off + i];
+        if (c < '0' || c > '9') return false;
+        v = v * 10 + (c - '0');
+        if (v > 999999) return false;
+    }
+    *out = (int)v;
+    return true;
+}
+
+static bool xlfd_slice_has_wild(const char *__bidi_indexable p, size_t off,
+                                size_t len)
+{
+    for (size_t i = 0; i < len; i++) {
+        char c = p[off + i];
+        if (c == '*' || c == '?') return true;
+    }
+    return false;
+}
+
+static bool xlfd_glob_rec(const char *__bidi_indexable p, size_t off,
+                          size_t len, const char *__bidi_indexable d,
+                          size_t dlen, size_t pi, size_t di)
+{
+    if (pi == len) return di == dlen;
+    char pc = p[off + pi];
+    if (pc == '*') {
+        if (pi + 1 == len) return true;
+        for (size_t k = di; k <= dlen; k++)
+            if (xlfd_glob_rec(p, off, len, d, dlen, pi + 1, k))
+                return true;
+        return false;
+    }
+    if (di >= dlen) return false;
+    if (pc == '?' ||
+        tolower((unsigned char)pc) == tolower((unsigned char)d[di]))
+        return xlfd_glob_rec(p, off, len, d, dlen, pi + 1, di + 1);
+    return false;
+}
+
+static bool xlfd_slice_match(const char *__bidi_indexable p, size_t off,
+                             size_t len, const char *__null_terminated def)
+{
+    const char *__bidi_indexable d = __null_terminated_to_indexable(def);
+    size_t dlen = 0;
+    while (d[dlen]) dlen++;
+    return xlfd_glob_rec(p, off, len, d, dlen, 0, 0);
+}
+
+static const unsigned short mw_fixed_alias_points[61] = {
+120, 7, 14, 22, 29, 36, 43, 51, 58, 65, 72, 79,
+87, 94, 101, 108, 116, 123, 130, 137, 145, 152, 159, 166,
+173, 181, 188, 195, 202, 210, 217, 224, 231, 238, 246, 253,
+260, 267, 275, 282, 289, 296, 304, 311, 318, 326, 333, 341,
+348, 354, 361, 369, 376, 383, 391, 398, 406, 413, 419, 426,
+434,
+};
+
+static bool xlist_generated_alias(const char *__null_terminated pattern _Noescape,
+                                  char *__counted_by(cap) out, size_t cap,
+                                  int *pixel_out, size_t *len_out)
+{
+    if (!pattern || pattern[0] != '-') return false;
+    const char *__bidi_indexable p = __null_terminated_to_indexable(pattern);
+    size_t off[14], len[14];
+    int nf = 0;
+    size_t start = 1;
+    for (size_t i = 1; ; i++) {
+        if (p[i] == '-' || p[i] == '\0') {
+            if (nf >= 14) return false;
+            off[nf] = start;
+            len[nf] = i - start;
+            nf++;
+            if (p[i] == '\0') break;
+            start = i + 1;
+        }
+    }
+    if (nf != 14) return false;
+    if (!xlfd_slice_match(p, off[0], len[0], "misc") ||
+        !xlfd_slice_match(p, off[1], len[1], "fixed") ||
+        !xlfd_slice_match(p, off[2], len[2], "medium") ||
+        !xlfd_slice_match(p, off[3], len[3], "r") ||
+        !xlfd_slice_match(p, off[4], len[4], "semicondensed") ||
+        !xlfd_slice_match(p, off[5], len[5], "") ||
+        !xlfd_slice_match(p, off[10], len[10], "c") ||
+        !xlfd_slice_match(p, off[12], len[12], "iso8859") ||
+        !xlfd_slice_match(p, off[13], len[13], "1"))
+        return false;
+    int pixel = 0, resx = 100, resy = 100, avg = 0, point = 0;
+    bool pixel_wild = false;
+    if (!xlfd_slice_uint(p, off[6], len[6], &pixel)) {
+        if (!xlfd_slice_has_wild(p, off[6], len[6]) ||
+            !xlfd_slice_match(p, off[6], len[6], "17"))
+            return false;
+        pixel = 17;
+        pixel_wild = true;
+    }
+    if (!xlfd_slice_uint(p, off[8], len[8], &resx)) {
+        if (!xlfd_slice_has_wild(p, off[8], len[8]) ||
+            !xlfd_slice_match(p, off[8], len[8], "100"))
+            return false;
+        resx = 100;
+    }
+    if (!xlfd_slice_uint(p, off[9], len[9], &resy)) {
+        if (!xlfd_slice_has_wild(p, off[9], len[9]) ||
+            !xlfd_slice_match(p, off[9], len[9], "100"))
+            return false;
+        resy = 100;
+    }
+    if (!xlfd_slice_uint(p, off[7], len[7], &point)) {
+        if (!xlfd_slice_has_wild(p, off[7], len[7]) ||
+            !xlfd_slice_match(p, off[7], len[7], "120"))
+            return false;
+        if (pixel_wild)
+            point = 120;
+        else if (resy == 100 && pixel >= 0 && pixel <= 60)
+            point = mw_fixed_alias_points[pixel];
+        else if (resy > 0)
+            point = (int)(((long)pixel * 720 + resy / 2) / resy);
+        else
+            point = 0;
+    }
+    if (!xlfd_slice_uint(p, off[11], len[11], &avg)) {
+        if (!xlfd_slice_has_wild(p, off[11], len[11]) ||
+            !xlfd_slice_match(p, off[11], len[11], "0"))
+            return false;
+        avg = 0;
+    }
+    int n = snprintf(out, cap,
+                     "-misc-fixed-medium-r-semicondensed--%d-%d-%d-%d-c-%d-iso8859-1",
+                     pixel, point, resx, resy, avg);
+    if (n <= 0 || (size_t)n >= cap) return false;
+    if (pixel_out) *pixel_out = pixel;
+    if (len_out) *len_out = (size_t)n;
+    return true;
+}
+
+static int xlfd_name_pixel(const char *__null_terminated name _Noescape)
+{
+    const char *__bidi_indexable q = __null_terminated_to_indexable(name);
+    for (size_t i = 0; q[i]; i++) {
+        if (q[i] == '-' && q[i + 1] == '-') {
+            size_t j = i + 2;
+            if (q[j] < '0' || q[j] > '9') return -1;
+            int v = 0;
+            while (q[j] >= '0' && q[j] <= '9') {
+                v = v * 10 + (q[j] - '0');
+                j++;
+            }
+            return v;
+        }
+    }
+    return -1;
+}
+
 /* XListFonts returns a caller-owned NULL-terminated char** list; the raw
  * pointer-array allocation/ownership is the audited boundary. */
 char **__null_terminated _Nullable XListFonts(Display *d, _Xconst char *pattern,
@@ -518,21 +684,64 @@ char **__null_terminated _Nullable XListFonts(Display *d, _Xconst char *pattern,
         "-misc-fixed-medium-r-semicondensed--0-0-75-75-c-0-iso8859-1",
     };
     if (!pattern) pattern = "*";
-    int n = 0;
+    int matched[8];
+    int nbase = 0;
     for (size_t i = 0; i < sizeof names / sizeof names[0]; i++)
-        if (font_pattern_match(pattern, names[i])) n++;
+        if (font_pattern_match(pattern, names[i])) matched[nbase++] = (int)i;
+    char generated[256];
+    int gen_pixel = 0;
+    size_t gen_len = 0;
+    bool have_gen = xlist_generated_alias(pattern, generated,
+                                          sizeof generated, &gen_pixel,
+                                          &gen_len);
+    char *gen_copy = NULL;
+    if (have_gen) {
+        gen_copy = mw_abi_str(mw_strdup_bounded(generated, gen_len));
+        if (!gen_copy) {
+            have_gen = false;
+        } else {
+            for (int i = 0; i < nbase; i++)
+                if (strcmp(names[matched[i]], gen_copy) == 0) {
+                    have_gen = false;
+                    free(gen_copy);
+                    gen_copy = NULL;
+                    break;
+                }
+        }
+    }
+    int pos = 0;
+    if (have_gen) {
+        /* The server lists positive-pixel built-in aliases first, then the
+         * generated scalable alias, then the pixel-0 fallback alias. */
+        for (int i = 0; i < nbase; i++)
+            if (xlfd_name_pixel(names[matched[i]]) > 0) pos = i + 1;
+    }
+    int n = nbase + (have_gen ? 1 : 0);
     if (maxnames > 0 && n > maxnames) n = maxnames;
-    if (n == 0) { if (count) *count = 0; return NULL; }
+    if (n == 0) {
+        free(gen_copy);
+        if (count) *count = 0;
+        return NULL;
+    }
     /* NULL-terminated: XFreeFontNames walks the list to its NULL. */
     char **__bidi_indexable out = calloc((size_t)n + 1, sizeof(char *));
-    if (!out) { if (count) *count = 0; return NULL; }
+    if (!out) {
+        free(gen_copy);
+        if (count) *count = 0;
+        return NULL;
+    }
     int actual = 0;
-    for (size_t i = 0; i < sizeof names / sizeof names[0] && actual < n; i++) {
-        if (!font_pattern_match(pattern, names[i])) continue;
-        char *copy = mw_abi_str(mw_strdup(names[i]));
+    for (int i = 0; i <= nbase; i++) {
+        if (have_gen && gen_copy && i == pos && actual < n) {
+            out[actual++] = gen_copy;
+            gen_copy = NULL;
+        }
+        if (i == nbase || actual >= n) continue;
+        char *copy = mw_abi_str(mw_strdup(names[matched[i]]));
         if (!copy) break;
         out[actual++] = copy;
     }
+    free(gen_copy);
     if (count) *count = actual;
     return mw_xlib_strlist(out);
  }
