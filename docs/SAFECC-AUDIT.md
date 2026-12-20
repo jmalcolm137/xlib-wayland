@@ -163,7 +163,7 @@ macro uses.  Each remaining token is a single consolidated ABI boundary:
 | --- | ---: | --- |
 | `src/xlib/mw_safe.h` | 1 | Single audited view/scan builder for public Xorg plain `char *`/`void *`/`wchar_t *` strings, lists and byte buffers, plus Xrm raw pointer typedefs (`XrmQuarkList`, `XrmBindingList`, `XrmHashTable`, argv), packed handles, closure slots and NULLQUARK lists; installed signatures/layouts cannot change. `mw_xlib_cstr` and `mw_xlib_wcsstr` now add same-type terminator contracts through checked pointer-value `memcpy` (removing the `wcs` forge field); the remaining view/scan builder covers only ops rejected by Safe C. |
 | `src/xlib/xim.c` | 1 | Single audited XIM ABI operation covers long/opaque pointer slots and the public varargs reader (`va_arg` itself requires `__unsafe`); XIMText is restated as an equivalently laid-out wrapper struct. |
-| `src/xlib/mw_event.h` | 1 | Single audited XEvent ABI operation covers untagged pointer-holding public union member casts/cookie payload and the required arm-sized union byte copy (Safe C rejects partial copies of pointer-holding unions). |
+| `src/xlib/mw_event.h` | 1 | Single audited XEvent ABI operation covers the mutable untagged pointer-holding public union member casts (const accessors reuse them), cookie payload retag and the required arm-sized union byte copy (Safe C rejects partial copies of pointer-holding unions); the redundant const union views were removed. |
 
 ### Why each remaining operation is unavoidable
 

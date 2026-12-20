@@ -41,13 +41,6 @@ struct MwEventViews {
     XShmCompletionEvent *shm_completion;
     XIEnterEvent *xi_enter;
     XIDeviceEvent *xi_device;
-    const XEvent *cevent;
-    const XAnyEvent *cany;
-    const XClientMessageEvent *cclient;
-    const XExposeEvent *cexpose;
-    const XMotionEvent *cmotion;
-    const XSelectionRequestEvent *cselection_request;
-    const XKeyEvent *ckey;
     void *cookie_data;
 };
 
@@ -56,9 +49,10 @@ struct MwEventViews {
  * union that holds pointers into its member structs, rejects partial copies
  * of pointer-holding unions ("copied or cleared only whole"), and a tagged
  * union would change the public layout/ABI.  This one audited operation names
- * every exact member type (including const views and the opaque cookie
- * payload) and performs the arm-sized public event copy when requested; all
- * later field access remains typed and bounds-checked. */
+ * the mutable member view once (const accessors reuse the same views with an
+ * added const qualifier), retags the opaque cookie payload pointer, and
+ * performs the arm-sized public event copy when requested; all later field
+ * access remains typed and bounds-checked. */
 static inline struct MwEventViews
 mw_event_abi_op(const void *_Nullable p, XEvent *_Nullable copy_dst,
                 const void *_Nullable copy_src, size_t n)
@@ -66,7 +60,6 @@ mw_event_abi_op(const void *_Nullable p, XEvent *_Nullable copy_dst,
     struct MwEventViews v = {0};
     __unsafe {
         if (p) {
-            const XEvent *ce = (const XEvent *)p;
             XEvent *e = (XEvent *)p;
             v.event = e;
             v.any = (XAnyEvent *)e;
@@ -89,13 +82,6 @@ mw_event_abi_op(const void *_Nullable p, XEvent *_Nullable copy_dst,
             v.shm_completion = (XShmCompletionEvent *)e;
             v.xi_enter = (XIEnterEvent *)e;
             v.xi_device = (XIDeviceEvent *)e;
-            v.cevent = ce;
-            v.cany = (const XAnyEvent *)ce;
-            v.cclient = (const XClientMessageEvent *)ce;
-            v.cexpose = (const XExposeEvent *)ce;
-            v.cmotion = (const XMotionEvent *)ce;
-            v.cselection_request = (const XSelectionRequestEvent *)ce;
-            v.ckey = (const XKeyEvent *)ce;
             v.cookie_data = __unsafe_forge_single(void *, p);
         }
         if (copy_dst && copy_src && n)
@@ -124,7 +110,7 @@ static inline XAnyEvent *mw_event_any(XEvent *e)
 }
 static inline const XAnyEvent *mw_event_any_const(const XEvent *e)
 {
-    return mw_event_views(e).cany;
+    return mw_event_views(e).any;
 }
 static inline XGenericEventCookie *mw_event_cookie(XEvent *e)
 {
@@ -145,7 +131,7 @@ static inline XClientMessageEvent *mw_event_client(XEvent *e)
 }
 static inline const XClientMessageEvent *mw_event_client_const(const XEvent *e)
 {
-    return mw_event_views(e).cclient;
+    return mw_event_views(e).client;
 }
 /* XClientMessageEvent.data is a public Xorg ABI union of byte/short/long
  * views; returning the long-view array requires this documented cast. */
@@ -163,7 +149,7 @@ static inline XExposeEvent *mw_event_expose(XEvent *e)
 }
 static inline const XExposeEvent *mw_event_expose_const(const XEvent *e)
 {
-    return mw_event_views(e).cexpose;
+    return mw_event_views(e).expose;
 }
 static inline XButtonEvent *mw_event_button(XEvent *e)
 {
@@ -179,7 +165,7 @@ static inline XMotionEvent *mw_event_motion(XEvent *e)
 }
 static inline const XMotionEvent *mw_event_motion_const(const XEvent *e)
 {
-    return mw_event_views(e).cmotion;
+    return mw_event_views(e).motion;
 }
 static inline XPropertyEvent *mw_event_property(XEvent *e)
 {
@@ -195,7 +181,7 @@ static inline XSelectionClearEvent *mw_event_selection_clear(XEvent *e)
 }
 static inline const XSelectionRequestEvent *mw_event_selection_request_const(const XEvent *e)
 {
-    return mw_event_views(e).cselection_request;
+    return mw_event_views(e).selection_request;
 }
 static inline XSelectionRequestEvent *mw_event_selection_request(XEvent *e)
 {
@@ -207,7 +193,7 @@ static inline XKeyEvent *mw_event_key(XEvent *e)
 }
 static inline const XKeyEvent *mw_event_key_const(const XEvent *e)
 {
-    return mw_event_views(e).ckey;
+    return mw_event_views(e).key;
 }
 static inline XReparentEvent *mw_event_reparent(XEvent *e)
 {
