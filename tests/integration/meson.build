@@ -9,7 +9,7 @@ integration_env.set('MW_SRCROOT', meson.project_source_root())
 
 # [area script, suite, timeout in seconds, [test names]]
 integration_tests = [
-  ['differential', 'unit', 60, ['offline', 'display']],
+  ['differential', 'unit', 60, ['offline', 'display', 'extensions']],
   ['xlib', 'integration', 30, ['draw', 'session', 'xembed', 'csd']],
   ['clipboard', 'integration', 30, ['clip-x-to-wl', 'clip-incr', 'clip-wl-to-x',
    'clip-stale-owner', 'clip-png-wl-to-x', 'clip-png-x-to-wl',

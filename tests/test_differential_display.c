@@ -7,9 +7,11 @@
 #include <X11/Xutil.h>
 #include <X11/Xatom.h>
 #include <X11/Xresource.h>
+#include <X11/keysym.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <wchar.h>
 
 static void out_str(const char *name, const char *s)
 {
@@ -350,6 +352,184 @@ static void check_colors_visuals_fonts(Display *d, Window root, int s)
     if (exts) XFreeExtensionList(exts);
     XGrabServer(d);
     XUngrabServer(d);
+    XSync(d, False);
+}
+
+static void check_remaining_core(Display *d, Window root, int s)
+{
+    int depth = DefaultDepth(d, s);
+    Pixmap pm = XCreatePixmap(d, root, 48, 48, depth);
+    GC gc = XCreateGC(d, pm, 0, NULL);
+
+    /* FillStippled & FillOpaqueStippled */
+    unsigned char st_bits[] = { 0x55, 0xAA };
+    Pixmap stip = XCreateBitmapFromData(d, root, (const char *)st_bits, 8, 2);
+    XSetForeground(d, gc, 0x000000);
+    XFillRectangle(d, pm, gc, 0, 0, 48, 48);
+    XSetStipple(d, gc, stip);
+    XSetTSOrigin(d, gc, 0, 0);
+    XSetForeground(d, gc, 0xFF0000);
+    XSetBackground(d, gc, 0x0000FF);
+    XSetFillStyle(d, gc, FillOpaqueStippled);
+    XFillRectangle(d, pm, gc, 0, 0, 8, 4);
+    XSetForeground(d, gc, 0x00FF00);
+    XSetFillStyle(d, gc, FillStippled);
+    XFillRectangle(d, pm, gc, 10, 0, 8, 4);
+    XSetFillStyle(d, gc, FillSolid);
+
+    /* XDrawArc, XDrawArcs, XFillArcs */
+    XSetForeground(d, gc, 0xFFFFFF);
+    XDrawArc(d, pm, gc, 2, 10, 12, 12, 0, 360 * 64);
+    XArc arcs[2] = { { 20, 10, 8, 8, 0, 360 * 64 }, { 32, 10, 8, 8, 0, 360 * 64 } };
+    XDrawArcs(d, pm, gc, arcs, 2);
+    XSetForeground(d, gc, 0x00FFFF);
+    XFillArcs(d, pm, gc, arcs, 2);
+
+    /* XDrawString, XDrawImageString, XDrawText */
+    XFontStruct *fs = XLoadQueryFont(d, "fixed");
+    if (fs) {
+        XSetFont(d, gc, fs->fid);
+        XSetForeground(d, gc, 0xFFFFFF);
+        XSetBackground(d, gc, 0x223344);
+        XDrawImageString(d, pm, gc, 2, 36, "A", 1);
+        XDrawString(d, pm, gc, 16, 36, "B", 1);
+        XTextItem ti = { (char *)"C", 1, 0, None };
+        XDrawText(d, pm, gc, 30, 36, &ti, 1);
+
+        int dir = 0, asc = 0, desc = 0;
+        XCharStruct ov = {0};
+        XQueryTextExtents(d, fs->fid, "Hi", 2, &dir, &asc, &desc, &ov);
+        XFontStruct *qf = XQueryFont(d, fs->fid);
+        printf("font2.qext=%d,%d,qfont=%d\n", ov.width > 0, asc > 0, qf != NULL);
+        if (qf) XFreeFontInfo(NULL, qf, 1);
+        XFreeFont(d, fs);
+    }
+    int nfonts = 0;
+    char **flist = XListFonts(d, "*", 8, &nfonts);
+    printf("font2.list=%d\n", flist != NULL && nfonts > 0);
+    if (flist) XFreeFontNames(flist);
+
+    XSync(d, False);
+    XImage *img = XGetImage(d, pm, 0, 0, 48, 48, AllPlanes, ZPixmap);
+    if (img) {
+        printf("core2.stip=0x%06lx,0x%06lx,0x%06lx,0x%06lx\n",
+               XGetPixel(img, 0, 0) & 0xFFFFFFUL,
+               XGetPixel(img, 1, 0) & 0xFFFFFFUL,
+               XGetPixel(img, 10, 0) & 0xFFFFFFUL,
+               XGetPixel(img, 11, 0) & 0xFFFFFFUL);
+        printf("core2.arcs=%d,%d\n",
+               (XGetPixel(img, 24, 14) & 0xFFFFFFUL) == 0x00FFFF,
+               (XGetPixel(img, 36, 14) & 0xFFFFFFUL) == 0x00FFFF);
+        /* ImageString background box at (2, 36 - asc) should have bg or fg, not 0 */
+        int any_bg_or_fg = 0;
+        for (int yy = 24; yy < 38; yy++)
+            for (int xx = 2; xx < 10; xx++)
+                if ((XGetPixel(img, xx, yy) & 0xFFFFFFUL) == 0x223344) any_bg_or_fg = 1;
+        printf("core2.imgstr_bg=%d\n", any_bg_or_fg);
+        XDestroyImage(img);
+    }
+    XFreePixmap(d, stip);
+    XFreeGC(d, gc);
+    XFreePixmap(d, pm);
+
+    /* Keyboard mapping & keysym/keycode roundtrip */
+    int min_kc = 0, max_kc = 0;
+    XDisplayKeycodes(d, &min_kc, &max_kc);
+    int kpk = 0;
+    KeySym *km = XGetKeyboardMapping(d, (KeyCode)min_kc, max_kc - min_kc + 1, &kpk);
+    XModifierKeymap *mm = XGetModifierMapping(d);
+    KeyCode kc_a = XKeysymToKeycode(d, XK_a);
+    XKeyEvent kev = {0};
+    kev.type = KeyPress; kev.display = d; kev.keycode = kc_a;
+    KeySym back_a = XLookupKeysym(&kev, 0);
+    printf("kbd.map=%d,%d,%d,%d\n",
+           min_kc >= 8 && max_kc <= 255, km != NULL && kpk > 0,
+           mm != NULL && mm->max_keypermod > 0, kc_a != 0 && back_a == XK_a);
+    if (km) XFree(km);
+    if (mm) XFreeModifiermap(mm);
+
+    /* Xmb & Xwc text properties */
+    char *mblist[2] = { (char *)"one", (char *)"two" };
+    XTextProperty mbtp = {0};
+    int mbr = XmbTextListToTextProperty(d, mblist, 2, XStringStyle, &mbtp);
+    char **mbback = NULL; int mbcnt = 0;
+    int mbbr = XmbTextPropertyToTextList(d, &mbtp, &mbback, &mbcnt);
+    printf("mb.tp=%d,%d,%d,%d\n", mbr, mbbr, mbcnt,
+           mbcnt == 2 && mbback && strcmp(mbback[0], "one") == 0 && strcmp(mbback[1], "two") == 0);
+    if (mbback) XFreeStringList(mbback);
+    if (mbtp.value) XFree(mbtp.value);
+
+    wchar_t *wclist[2] = { (wchar_t *)L"alpha", (wchar_t *)L"beta" };
+    XTextProperty wctp = {0};
+    int wcr = XwcTextListToTextProperty(d, wclist, 2, XStringStyle, &wctp);
+    wchar_t **wcback = NULL; int wccnt = 0;
+    int wcbr = XwcTextPropertyToTextList(d, &wctp, &wcback, &wccnt);
+    printf("wc.tp=%d,%d,%d,%d\n", wcr, wcbr, wccnt,
+           wccnt == 2 && wcback && wcscmp(wcback[0], L"alpha") == 0 && wcscmp(wcback[1], L"beta") == 0);
+    if (wcback) XwcFreeStringList(wcback);
+    if (wctp.value) XFree(wctp.value);
+
+    /* Window lifecycle: XMapRaised, XRestackWindows, XRaiseWindow, XLowerWindow,
+     * XCirculateSubwindowsUp/Down, XUnmapSubwindows, XDestroySubwindows,
+     * XSetWindowBackgroundPixmap(ParentRelative), XCheckMaskEvent, XCheckWindowEvent,
+     * property error & nonexistent delete. */
+    XSetWindowAttributes swa = {0};
+    swa.override_redirect = True;
+    swa.event_mask = StructureNotifyMask | SubstructureNotifyMask | PropertyChangeMask;
+    Window par = XCreateWindow(d, root, 0, 0, 60, 60, 0, CopyFromParent, InputOutput,
+                               CopyFromParent, CWOverrideRedirect | CWEventMask, &swa);
+    Window w1 = XCreateSimpleWindow(d, par, 0, 0, 30, 30, 0, 0, 0);
+    Window w2 = XCreateSimpleWindow(d, par, 10, 10, 30, 30, 0, 0, 0);
+    XSetWindowBackgroundPixmap(d, w1, ParentRelative);
+    XMapWindow(d, par);
+    XMapRaised(d, w1);
+    XMapRaised(d, w2);
+    Window restack[2] = { w1, w2 };
+    XRestackWindows(d, restack, 2);
+    XLowerWindow(d, w1);
+    XRaiseWindow(d, w1);
+    XCirculateSubwindowsDown(d, par);
+    XCirculateSubwindowsUp(d, par);
+    XSync(d, True);
+
+    /* XCheckMaskEvent & XCheckWindowEvent */
+    Atom dummy = XInternAtom(d, "MW_DIFF_DUMMY", False);
+    XChangeProperty(d, par, dummy, XA_STRING, 8, PropModeReplace, (unsigned char *)"x", 1);
+    XSync(d, False);
+    XEvent ev;
+    int got_we = XCheckWindowEvent(d, par, PropertyChangeMask, &ev);
+    XDeleteProperty(d, par, dummy);
+    XSync(d, False);
+    int got_me = XCheckMaskEvent(d, PropertyChangeMask, &ev);
+    /* Deleting again must not emit PropertyNotify */
+    XDeleteProperty(d, par, dummy);
+    XSync(d, False);
+    int got_dup_del = XCheckWindowEvent(d, par, PropertyChangeMask, &ev);
+    printf("ev2.mask_win=%d,%d,%d\n", got_we, got_me, got_dup_del);
+
+    /* Property validation errors: bad format (BadValue) & rotate missing (BadMatch) */
+    XSetErrorHandler(error_handler);
+    last_error = 0;
+    XChangeProperty(d, par, dummy, XA_STRING, 24, PropModeReplace, (unsigned char *)"x", 1);
+    XSync(d, False);
+    printf("err2.badfmt=%d\n", last_error);
+    Atom a_ok = XInternAtom(d, "MW_DIFF_ROTOK", False);
+    XChangeProperty(d, par, a_ok, XA_STRING, 8, PropModeReplace, (unsigned char *)"y", 1);
+    Atom rot2[2] = { a_ok, dummy };
+    last_error = 0;
+    XRotateWindowProperties(d, par, rot2, 2, 1);
+    XSync(d, False);
+    printf("err2.rotmiss=%d\n", last_error);
+    XSetErrorHandler(NULL);
+
+    XUnmapSubwindows(d, par);
+    XDestroySubwindows(d, par);
+    XSync(d, False);
+    Window qr = 0, qp = 0, *qkids = NULL; unsigned int qn = 0;
+    XQueryTree(d, par, &qr, &qp, &qkids, &qn);
+    printf("win2.destroysub=%u\n", qn);
+    if (qkids) XFree(qkids);
+    XDestroyWindow(d, par);
     XSync(d, False);
 }
 
@@ -778,6 +958,7 @@ static void check_display(Display *d)
      * ICCCM/properties/event predicates. */
     check_drawing_and_gc(d, root, s);
     check_colors_visuals_fonts(d, root, s);
+    check_remaining_core(d, root, s);
 
     /* Event queue predicates (XEventsQueued, XCheckIfEvent, XPeekIfEvent, XPutBackEvent). */
     XSetWindowAttributes qswa = {0};

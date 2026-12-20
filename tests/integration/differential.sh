@@ -129,8 +129,43 @@ display)
     fi
     echo "display differential: identical ($(wc -l < "$WORK/display.real") lines)"
     ;;
+extensions)
+    need_cc
+    XORG_ORACLE_PID=""
+    XORG_ORACLE_HC_PID=""
+    if [ -z "$XORG_DISPLAY" ]; then
+        start_xorg_oracle || skip "no Xorg server available (set MW_XORG_DISPLAY or install Xvfb/Xwayland)"
+    fi
+    xft_cflags="$(pkg-config --cflags xft 2>/dev/null || true)"
+    ext_libs="-lXft -lXrender -lXfixes -lXext -lXrandr -lXinerama -lXcomposite -lXdamage -lX11"
+    real="$WORK/diff-ext-real"
+    shim="$WORK/diff-ext-shim"
+    # shellcheck disable=SC2086
+    cc -O2 -Wall -Wextra $xft_cflags "$ROOT/tests/test_differential_extensions.c" \
+        $ext_libs -o "$real"
+    # shellcheck disable=SC2086
+    cc -O2 -Wall -Wextra $xft_cflags "$ROOT/tests/test_differential_extensions.c" \
+        -L"$BUILD" -Wl,-rpath,"$BUILD" $ext_libs -o "$shim"
+    if ! env -u LD_LIBRARY_PATH -u WAYLAND_DISPLAY DISPLAY="$XORG_DISPLAY" \
+        "$real" >"$WORK/ext.real" 2>"$WORK/ext.real.err"; then
+        sed 's/^/  real: /' "$WORK/ext.real.err" >&2
+        stop_xorg_oracle
+        fail "real Xorg extensions probe failed"
+    fi
+    stop_xorg_oracle
+    if ! "$ROOT/tests/with-compositor.sh" "$BUILD/headless-compositor" \
+        env LD_LIBRARY_PATH="$LIBPATH" "$shim" \
+        >"$WORK/ext.shim" 2>"$WORK/ext.shim.err"; then
+        sed 's/^/  shim: /' "$WORK/ext.shim.err" >&2
+        fail "xlib-wayland extensions probe failed"
+    fi
+    if ! diff -u "$WORK/ext.real" "$WORK/ext.shim"; then
+        fail "xlib-wayland differs from Xorg (extensions)"
+    fi
+    echo "extensions differential: identical ($(wc -l < "$WORK/ext.real") lines)"
+    ;;
 *)
-    echo "usage: differential.sh {offline|display}" >&2
+    echo "usage: differential.sh {offline|display|extensions}" >&2
     exit 2
     ;;
 esac
