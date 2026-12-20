@@ -250,6 +250,13 @@ static void probe_extensions(Display *d, Window top)
     printf("ext.fixes.cursor.renamed=%d", cname != NULL);
     if (cname) printf(",%s", cname);
     putchar('\n');
+    XColor rfg, rbg;
+    memset(&rfg, 0, sizeof rfg);
+    memset(&rbg, 0, sizeof rbg);
+    rfg.red = 65535; rbg.blue = 65535;
+    rfg.flags = rbg.flags = DoRed | DoGreen | DoBlue;
+    int recolo = XRecolorCursor(d, cur, &rfg, &rbg);
+    printf("ext.cursor.recolor=%d\n", recolo != 0);
     XFreeCursor(d, cur);
 
     XSetWindowAttributes swa;
@@ -303,6 +310,20 @@ static void probe_extensions(Display *d, Window top)
     }
     putchar('\n');
     XFreePixmap(d, sm);
+    Region xreg = XCreateRegion();
+    XRectangle xr = { 3, 4, 10, 12 };
+    XUnionRectWithRegion(&xr, xreg, xreg);
+    XShapeCombineRegion(d, sw, ShapeBounding, 5, 6, xreg, ShapeSet);
+    XSync(d, False);
+    nsh = 0; ord = 0;
+    srects = XShapeGetRectangles(d, sw, ShapeBounding, &nsh, &ord);
+    printf("ext.shape.region=%d,%d,%d", srects != NULL, nsh, ord);
+    if (srects && nsh > 0)
+        printf(",%d:%d,%u,%u", srects[0].x, srects[0].y,
+               srects[0].width, srects[0].height);
+    putchar('\n');
+    if (srects) XFree(srects);
+    XDestroyRegion(xreg);
     XDestroyWindow(d, sw);
 
     XRectangle ra_a[1] = { { 0, 0, 10, 10 } };
@@ -428,6 +449,19 @@ static void probe_extensions(Display *d, Window top)
     int sret = XkbGetState(d, XkbUseCoreKbd, &xst);
     printf("ext.keys.state=%d,%d,%u,%u,%u\n", sret, xst.group,
            xst.locked_mods, xst.base_mods, xst.latched_mods);
+    XkbDescPtr xmap = XkbGetMap(d, XkbAllClientInfoMask, XkbUseCoreKbd);
+    if (xmap) {
+        int cok = XkbGetControls(d, XkbAllControlsMask, xmap);
+        int nok = XkbGetNames(d, XkbAllNamesMask, xmap);
+        int iok = XkbGetIndicatorMap(d, XkbAllIndicatorsMask, xmap);
+        unsigned int ist = 0;
+        int sok = XkbGetIndicatorState(d, XkbUseCoreKbd, &ist);
+        printf("ext.keys.xkbcontrols=%d,%d,%d,%d,%d\n",
+               cok == Success, nok == Success, iok == Success,
+               sok == Success,
+               xmap->ctrls ? xmap->ctrls->num_groups : -1);
+        XkbFreeKeyboard(xmap, XkbAllComponentsMask, True);
+    }
     KeySym lks = 0;
     unsigned int lconsumed = 0;
     int lok = XkbLookupKeySym(d, kc, ShiftMask, &lconsumed, &lks);
