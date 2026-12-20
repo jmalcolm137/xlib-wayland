@@ -3358,6 +3358,45 @@ static void check_display(Display *d)
         XDestroyWindow(d, xiwin);
         XSync(d, False);
 
+        const char *ind_names[] = {
+            "Caps Lock", "Num Lock", "Scroll Lock", "Shift Lock", "Group 2"
+        };
+        for (int ii = 0; ii < 5; ii++) {
+            Atom ia = XInternAtom(d, ind_names[ii], False);
+            int idx = -9;
+            Bool st = True, rl = True;
+            XkbIndicatorMapRec imap;
+            memset(&imap, 0, sizeof imap);
+            imap.flags = 7;
+            int ir = XkbGetNamedIndicator(d, ia, &idx, &st, &imap, &rl);
+            printf("ext.xkb.ind.%d=%d,%d,%d,%d,%d\n", ii, ir, idx,
+                   st, rl, imap.flags);
+        }
+        Atom caps_atom = XInternAtom(d, "Caps Lock", False);
+        int cidx = -9;
+        Bool cst = False, crl = False;
+        int set_true = XkbSetNamedIndicator(d, caps_atom, True, True,
+                                            False, NULL);
+        XSync(d, False);
+        XkbGetNamedIndicator(d, caps_atom, &cidx, &cst, NULL, &crl);
+        unsigned int istate = 0;
+        XkbGetIndicatorState(d, XkbUseCoreKbd, &istate);
+        printf("ext.xkb.indset=%d,%d,%d,%d,%u\n", set_true, cidx, cst,
+               crl, istate & 1u);
+        XkbSetNamedIndicator(d, caps_atom, True, False, False, NULL);
+        XSync(d, False);
+        XkbGetNamedIndicator(d, caps_atom, &cidx, &cst, NULL, &crl);
+        printf("ext.xkb.indclear=%d,%d\n", cst, crl);
+
+        int kb_client = XkbGetKeyboard(d, XkbClientMapMask, XkbUseCoreKbd) != NULL;
+        int kb_allclient = XkbGetKeyboard(d, XkbAllClientInfoMask, XkbUseCoreKbd) != NULL;
+        int kb_controls = XkbGetKeyboard(d, XkbControlsMask, XkbUseCoreKbd) != NULL;
+        int kb_names = XkbGetKeyboard(d, XkbNamesMask, XkbUseCoreKbd) != NULL;
+        int kb_geom = XkbGetKeyboard(d, XkbGeometryMask, XkbUseCoreKbd) != NULL;
+        int kb_all = XkbGetKeyboard(d, XkbAllComponentsMask, XkbUseCoreKbd) != NULL;
+        printf("ext.xkb.getkb=%d,%d,%d,%d,%d,%d\n", kb_client, kb_allclient,
+               kb_controls, kb_names, kb_geom, kb_all);
+
         int kmaj = -1, kmin = -1;
         int kver0 = XkbLibraryVersion(&kmaj, &kmin);
         int kmaj2 = XkbMajorVersion, kmin2 = XkbMinorVersion;

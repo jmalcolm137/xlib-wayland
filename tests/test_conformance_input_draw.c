@@ -31,7 +31,7 @@ static void check_xkb(Display *d, Window w)
     CHECK(XkbQueryExtension(d, &op, &ev, &err, &maj, &min));
     CHECK(XkbUseExtension(d, &maj, &min));
 
-    XkbDescPtr desc = XkbGetKeyboard(d, XkbAllComponentsMask, XkbUseCoreKbd);
+    XkbDescPtr desc = XkbGetKeyboard(d, XkbAllClientInfoMask, XkbUseCoreKbd);
     CHECK(desc != NULL);
     if (desc) {
         CHECK(XkbGetNames(d, XkbAllNamesMask, desc) == Success);

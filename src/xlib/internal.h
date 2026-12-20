@@ -953,6 +953,7 @@ typedef struct _XDisplay {
     uint32_t                    kbd_group;
     bool                        ctrl_down;
     bool                        detectable_autorepeat;
+    unsigned int                xkb_indicator_state;
 
     MwWindow                   *_Unchecked _Nullable kbd_grab_window;
     bool                        kbd_grab_owner;

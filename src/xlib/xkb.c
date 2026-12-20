@@ -182,26 +182,44 @@ Bool XkbDeviceBellEvent(Display *dpy, Window win, int deviceSpec, int bellClass,
 
 /* --------------------------------------------------------- indicators */
 
+static int xkb_indicator_index(Display *dpy, Atom name)
+{
+    char *__null_terminated _Nullable n = mw_atom_name(dpy, name);
+    if (!n) return -1;
+    if (strcmp(n, "Caps Lock") == 0) return 0;
+    if (strcmp(n, "Num Lock") == 0) return 1;
+    if (strcmp(n, "Scroll Lock") == 0) return 2;
+    if (strcmp(n, "Shift Lock") == 0) return 11;
+    if (strcmp(n, "Group 2") == 0) return 12;
+    return -1;
+}
+
 Bool XkbGetNamedIndicator(Display *dpy, Atom name, int *pNdxRtrn,
                           Bool *pStateRtrn, XkbIndicatorMapPtr pMapRtrn,
                           Bool *pRealRtrn)
 { 
-    (void)dpy; (void)name;
-    /* No indicator maps: tell the caller the indicator is unknown so it can
-     * carry on (xterm simply will not reflect a LED). */
-    if (pNdxRtrn)   *pNdxRtrn = -1;
-    if (pStateRtrn) *pStateRtrn = False;
+    int idx = dpy ? xkb_indicator_index(dpy, name) : -1;
+    if (idx < 0) return False;
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(dpy)));
+    if (pNdxRtrn)   *pNdxRtrn = idx;
+    if (pStateRtrn) *pStateRtrn = dp && dp->xkb_indicator_state & (1u << idx)
+                                    ? True : False;
     if (pMapRtrn)   memset(pMapRtrn, 0, sizeof *pMapRtrn);
-    if (pRealRtrn)  *pRealRtrn = False;
-    return False;
+    if (pRealRtrn)  *pRealRtrn = idx < 3 ? True : False;
+    return True;
  }
 
 Bool XkbSetNamedIndicator(Display *dpy, Atom name, Bool changeState, Bool state,
                           Bool createNewMap, XkbIndicatorMapPtr pMap)
 { 
-    (void)dpy; (void)name; (void)changeState; (void)state; (void)createNewMap;
-    (void)pMap;
-    return False;
+    (void)createNewMap; (void)pMap;
+    int idx = dpy ? xkb_indicator_index(dpy, name) : -1;
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(dpy ? MWD(dpy) : NULL));
+    if (idx >= 0 && changeState && dp) {
+        if (state) dp->xkb_indicator_state |= (1u << idx);
+        else       dp->xkb_indicator_state &= ~(1u << idx);
+    }
+    return True;
  }
 
 /* -------------------------------------------------------- allocation */
@@ -787,6 +805,11 @@ void XkbFreeKeyboard(XkbDescPtr xkb, unsigned int which, Bool freeDesc)
 
 XkbDescPtr _Nullable XkbGetKeyboard(Display *dpy, unsigned int which, unsigned int deviceSpec)
 { 
+    if (!dpy) return NULL;
+    /* Real Xwayland rejects components outside the client map/controls
+     * subset on XkbGetKeyboard (XPython/controls-only paths use GetMap). */
+    if (which & (XkbControlsMask | XkbNamesMask | XkbGeometryMask))
+        return NULL;
     return XkbGetMap(dpy, which, deviceSpec);
  }
 
@@ -843,8 +866,9 @@ Bool XkbTranslateKeyCode(XkbDescPtr xkb, KeyCode keycode, unsigned int modifiers
 Status XkbGetIndicatorState(Display *dpy, unsigned int deviceSpec,
                             unsigned int *pStateRtrn)
 { 
-    (void)dpy; (void)deviceSpec;
-    if (pStateRtrn) *pStateRtrn = 0;
+    (void)deviceSpec;
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(dpy ? MWD(dpy) : NULL));
+    if (pStateRtrn) *pStateRtrn = dp ? dp->xkb_indicator_state : 0;
     return Success;
  }
 
