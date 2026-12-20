@@ -481,7 +481,11 @@ Display *_Nullable XOpenDisplay(_Xconst char *__null_terminated _Nullable displa
     /* Xwayland reports WhenMapped as its screen backing-store capability. */
     scr->backing_store = WhenMapped;
     scr->save_unders = False;
-    scr->root_input_mask = 0;
+    /* Xwayland's initial root window input mask (server setup field). */
+    scr->root_input_mask = EnterWindowMask | LeaveWindowMask |
+                           StructureNotifyMask | SubstructureNotifyMask |
+                           SubstructureRedirectMask | FocusChangeMask |
+                           PropertyChangeMask;
 
     mw_init_atoms(d);
 

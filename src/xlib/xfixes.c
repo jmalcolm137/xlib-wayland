@@ -225,7 +225,7 @@ Atom mw_xfixes_cursor_name(Display *d, Cursor cursor)
 {
     MwCursor *c = mw_cursor(d, cursor);
     if (!c) return None;
-    if (c->xfixes_name == None && c->wl_name)
+    if (c->xfixes_name == None && c->wl_name && !c->no_xfixes_name)
         c->xfixes_name = XInternAtom(d, c->wl_name, False);
     return c->xfixes_name;
  }
@@ -233,7 +233,7 @@ Atom mw_xfixes_cursor_name(Display *d, Cursor cursor)
 void mw_xfixes_set_cursor_name(Display *d, Cursor cursor, Atom name)
 {
     MwCursor *c = mw_cursor(d, cursor);
-    if (c) c->xfixes_name = name;
+    if (c) { c->xfixes_name = name; c->no_xfixes_name = false; }
  }
 
 void mw_xfixes_change_cursor_by_name(Display *d, Cursor image, Atom name)

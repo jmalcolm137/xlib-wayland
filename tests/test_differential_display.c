@@ -254,6 +254,7 @@ static void probe_extensions(Display *d, Window top)
                XAllPlanes() == ~0UL, dflt != NULL && dflt[0] == '\0');
         printf("core.accessors.backing=%d,%d\n",
                XDoesBackingStore(ds), XDoesSaveUnders(ds));
+        printf("core.accessors.eventmask=%ld\n", XEventMaskOfScreen(ds));
         int ndepths = -1;
         int *depths = XListDepths(d, scr, &ndepths);
         printf("core.accessors.depths=%d", ndepths);
@@ -351,6 +352,18 @@ static void probe_extensions(Display *d, Window top)
     int recolo = XRecolorCursor(d, cur, &rfg, &rbg);
     printf("ext.cursor.recolor=%d\n", recolo != 0);
     XFreeCursor(d, cur);
+    Font gfont = XLoadFont(d, "cursor");
+    Cursor gcur = gfont != None
+        ? XCreateGlyphCursor(d, gfont, gfont, 68, 68, &rfg, &rbg) : None;
+    cname = XFixesGetCursorName(d, gcur, &catom);
+    int gempty = cname != NULL && cname[0] == '\0';
+    XFixesSetCursorName(d, gcur, "diff-glyph-cursor");
+    XSync(d, False);
+    cname = XFixesGetCursorName(d, gcur, &catom);
+    printf("ext.cursor.glyph=%d,%d,%d\n", gcur != None, gempty,
+           cname != NULL && strcmp(cname, "diff-glyph-cursor") == 0);
+    if (gcur != None) XFreeCursor(d, gcur);
+    if (gfont != None) XUnloadFont(d, gfont);
 
     XSetWindowAttributes swa;
     memset(&swa, 0, sizeof swa);

@@ -123,6 +123,9 @@ Cursor XCreateGlyphCursor(Display *d, Font source_font, Font mask_font,
         c->wl = wc;
     }
     c->wl_name = strdup(cursor_name_for(source_char));
+    /* Real XFixesGetCursorName returns "" for a glyph cursor until a name is
+     * explicitly set, even though the glyph maps to a theme cursor name. */
+    c->no_xfixes_name = true;
     mw_register_cursor(d, c->id, c);
     return c->id;
  }

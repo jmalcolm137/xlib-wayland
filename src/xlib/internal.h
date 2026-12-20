@@ -244,6 +244,7 @@ struct MwCursor {
     /* XFixesChangeCursor support: a cursor whose image was replaced. */
     Cursor                    alias_to;
     Atom                      xfixes_name;   /* XFixesSetCursorName */
+    bool                      no_xfixes_name; /* glyph/pixmap cursor has none */
     /* An ARGB cursor built from an XcursorImage (libXcursor), if any. */
     uint32_t                 *_Unchecked _Nullable img_pixels;
     int                       img_w, img_h, img_hx, img_hy;
