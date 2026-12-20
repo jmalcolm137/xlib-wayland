@@ -107,25 +107,33 @@ XkbDescPtr _Nullable XkbGetKeyboardByName(Display *dpy, unsigned int deviceSpec,
 
 /* Public XKB map structs (XkbKeyTypeRec/XkbSymMapRec) carry plain arrays with
  * separate size/count fields in real <X11/extensions/XKBstr.h>; Safe C cannot
- * attach those counts in the installed header.  These views restore bounded
- * typed indexing after callers validate the counts, preserving the XKB ABI at
- * zero runtime cost. */
+ * attach those counts in the installed header.  This single audited view
+ * builder restores bounded typed indexing after callers validate the counts,
+ * preserving the XKB ABI at zero runtime cost. */
+struct XkbArrayViews {
+    XkbKeyTypeRec *__bidi_indexable types;
+    const XkbSymMapRec *__bidi_indexable sym_map;
+};
+static struct XkbArrayViews xkb_array_views(const void *_Unchecked p,
+                                            size_t n)
+{
+    (void)n;
+    struct XkbArrayViews v;
+    __unsafe {
+        v.types = __unsafe_forge_bidi_indexable(XkbKeyTypeRec *, p, n);
+        v.sym_map = __unsafe_forge_bidi_indexable(const XkbSymMapRec *, p, n);
+    }
+    return v;
+}
 XkbKeyTypeRec *__bidi_indexable
 xkb_types_view(XkbKeyTypeRec *types, size_t n)
 {
-    (void)n;
-    __unsafe { return __unsafe_forge_bidi_indexable(XkbKeyTypeRec *, types, n); }
+    return xkb_array_views(types, n).types;
 }
 static const XkbSymMapRec *__bidi_indexable
 xkb_sym_map_view(const XkbSymMapRec *map, size_t n)
 {
-    (void)n;
-    /* XkbMapRec.key_sym_map/device_key_sym_map point to XkbSymMapRec arrays
-     * sized by the separate size_syms field in real XKBstr.h; the public XKB
-     * ABI cannot carry that count, so this zero-cost view restores bounds. */
-    __unsafe {
-        return __unsafe_forge_bidi_indexable(const XkbSymMapRec *, map, n);
-    }
+    return xkb_array_views(map, n).sym_map;
 }
 
 /* xkbcommon returns a pointer into the keymap plus a count; the pointed-to

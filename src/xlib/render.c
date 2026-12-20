@@ -176,6 +176,10 @@ int mw_render_picture_solid(Display *d, XID picture, unsigned short rgba[4])
 void mw_xfixes_set_picture_clip(Display *d, unsigned long picture, int x_origin,
                                 int y_origin, Region _Nullable region)
 {
+    /* XFixes calls are synchronous library entry points while Render requests
+     * are buffered; drain earlier Render requests so the picture exists before
+     * the clip is installed in wire order. */
+    mw_render_drain(d);
     MwRenderPicture *__single p = ((MwRenderPicture *__single)(pic(d, picture)));
     if (!p) return;
     if (p->has_clip) { pixman_region32_fini(&p->clip); p->has_clip = 0; }
@@ -198,6 +202,7 @@ void mw_xfixes_set_picture_clip(Display *d, unsigned long picture, int x_origin,
 /* Reads pixman clip boxes through the raw box-array accessor. */
 int mw_xfixes_picture_clip(Display *d, unsigned long picture, Region out)
 {
+    mw_render_drain(d);
     MwRenderPicture *__single p = ((MwRenderPicture *__single)(pic(d, picture)));
     if (!p) return 0;
     if (!p->has_clip) return 1;

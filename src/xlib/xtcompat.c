@@ -25,18 +25,16 @@ XVaNestedList _Nullable XVaCreateNestedList(int dummy, ...)
     size_t cap = 8, n = 0;
     MwArg *__bidi_indexable list = malloc(cap * sizeof *list);
     for (;;) {
-        char *__single _Nullable name;
-        long value = 0;
         /* Xt's ArgList and this public XVaCreateNestedList entry point are an
          * untyped C varargs ABI: real <X11/Intrinsic.h> passes alternating
-         * char* names and long XtArgVal values terminated by a NULL name, and
-         * Safe C cannot inspect va_arg types or counts.  These two raw reads
-         * are the minimal required ABI boundary; the copied entries are used
-         * through checked MwArg indexing afterward, with no runtime cost. */
-        __unsafe {
-            name = __unsafe_forge_single(char *, va_arg(ap, char *));
-            if (name) value = va_arg(ap, long);
-        }
+         * char* names and long XtArgVal values terminated by a NULL name.
+         * Reuse the single audited varargs reader shared with the XIM
+         * attribute ABI; the entries are indexed through checked MwArg views. */
+        const char *__null_terminated _Nullable key =
+            mw_va_read(&ap, MW_VA_KEY).key;
+        char *__single _Nullable name = mw_abi_str(key);
+        long value = 0;
+        if (name) value = mw_va_read(&ap, MW_VA_LONG).l;
         if (!name) break;
         if (!list) continue;               /* drain the varargs, then fail */
         if (n + 2 > cap) {

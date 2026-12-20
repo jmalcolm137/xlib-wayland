@@ -41,24 +41,25 @@ struct MwEventViews {
     XShmCompletionEvent *shm_completion;
     XIEnterEvent *xi_enter;
     XIDeviceEvent *xi_device;
-};
-struct MwEventConstViews {
-    const XEvent *event;
-    const XAnyEvent *any;
-    const XClientMessageEvent *client;
-    const XExposeEvent *expose;
-    const XMotionEvent *motion;
-    const XSelectionRequestEvent *selection_request;
-    const XKeyEvent *key;
+    const XEvent *cevent;
+    const XAnyEvent *cany;
+    const XClientMessageEvent *cclient;
+    const XExposeEvent *cexpose;
+    const XMotionEvent *cmotion;
+    const XSelectionRequestEvent *cselection_request;
+    const XKeyEvent *ckey;
+    void *cookie_data;
 };
 
 /* XEvent is the live arm of the untagged public XEvent union; real Xlib ABI
  * supplies only the union object, so one audited helper names each exact
- * member type once.  All later field access remains typed and bounds-checked. */
-static inline struct MwEventViews mw_event_views_mut(const void *p)
+ * member type once (including const views and the opaque cookie payload).
+ * All later field access remains typed and bounds-checked. */
+static inline struct MwEventViews mw_event_views(const void *p)
 {
     struct MwEventViews v;
     __unsafe {
+        const XEvent *ce = (const XEvent *)p;
         XEvent *e = (XEvent *)p;
         v.event = e;
         v.any = (XAnyEvent *)e;
@@ -81,27 +82,20 @@ static inline struct MwEventViews mw_event_views_mut(const void *p)
         v.shm_completion = (XShmCompletionEvent *)e;
         v.xi_enter = (XIEnterEvent *)e;
         v.xi_device = (XIDeviceEvent *)e;
-    }
-    return v;
-}
-static inline struct MwEventConstViews mw_event_views_const(const void *p)
-{
-    struct MwEventConstViews v;
-    __unsafe {
-        const XEvent *e = (const XEvent *)p;
-        v.event = e;
-        v.any = (const XAnyEvent *)e;
-        v.client = (const XClientMessageEvent *)e;
-        v.expose = (const XExposeEvent *)e;
-        v.motion = (const XMotionEvent *)e;
-        v.selection_request = (const XSelectionRequestEvent *)e;
-        v.key = (const XKeyEvent *)e;
+        v.cevent = ce;
+        v.cany = (const XAnyEvent *)ce;
+        v.cclient = (const XClientMessageEvent *)ce;
+        v.cexpose = (const XExposeEvent *)ce;
+        v.cmotion = (const XMotionEvent *)ce;
+        v.cselection_request = (const XSelectionRequestEvent *)ce;
+        v.ckey = (const XKeyEvent *)ce;
+        v.cookie_data = __unsafe_forge_single(void *, p);
     }
     return v;
 }
 static inline XEvent *mw_event_from_member(const void *p)
 {
-    return mw_event_views_mut(p).event;
+    return mw_event_views(p).event;
 }
 /* XEvent's untagged public union members differ in size; assembling a
  * delivered event copies exactly mw_event_size(type) bytes from the member
@@ -116,15 +110,15 @@ static inline void mw_event_copy_bytes(XEvent *dst, const void *src, size_t n)
 }
 static inline XAnyEvent *mw_event_any(XEvent *e)
 {
-    return mw_event_views_mut(e).any;
+    return mw_event_views(e).any;
 }
 static inline const XAnyEvent *mw_event_any_const(const XEvent *e)
 {
-    return mw_event_views_const(e).any;
+    return mw_event_views(e).cany;
 }
 static inline XGenericEventCookie *mw_event_cookie(XEvent *e)
 {
-    return mw_event_views_mut(e).cookie;
+    return mw_event_views(e).cookie;
 }
 /* XGenericEventCookie.data is a public Xlib ABI void * carrying an owned
  * extension event payload; this single-cast helper preserves that ABI. */
@@ -132,17 +126,16 @@ static inline void *mw_event_cookie_data(const void *p)
 {
     /* XGenericEventCookie.data is declared as plain void * by real Xorg
      * Xlib.h while XGetEventData returns an owned extension payload; the
-     * public ABI cannot carry Safe C ownership/bounds, so restore the opaque
-     * pointer contract at this single zero-cost boundary. */
-    __unsafe { return __unsafe_forge_single(void *, p); }
+     * shared XEvent ABI view restores the opaque pointer contract. */
+    return mw_event_views(p).cookie_data;
 }
 static inline XClientMessageEvent *mw_event_client(XEvent *e)
 {
-    return mw_event_views_mut(e).client;
+    return mw_event_views(e).client;
 }
 static inline const XClientMessageEvent *mw_event_client_const(const XEvent *e)
 {
-    return mw_event_views_const(e).client;
+    return mw_event_views(e).cclient;
 }
 /* XClientMessageEvent.data is a public Xorg ABI union of byte/short/long
  * views; returning the long-view array requires this documented cast. */
@@ -152,88 +145,88 @@ static inline long *__counted_by(5) mw_event_client_data_l(XClientMessageEvent *
 }
 static inline XConfigureEvent *mw_event_configure(XEvent *e)
 {
-    return mw_event_views_mut(e).configure;
+    return mw_event_views(e).configure;
 }
 static inline XExposeEvent *mw_event_expose(XEvent *e)
 {
-    return mw_event_views_mut(e).expose;
+    return mw_event_views(e).expose;
 }
 static inline const XExposeEvent *mw_event_expose_const(const XEvent *e)
 {
-    return mw_event_views_const(e).expose;
+    return mw_event_views(e).cexpose;
 }
 static inline XButtonEvent *mw_event_button(XEvent *e)
 {
-    return mw_event_views_mut(e).button;
+    return mw_event_views(e).button;
 }
 static inline XCrossingEvent *mw_event_crossing(XEvent *e)
 {
-    return mw_event_views_mut(e).crossing;
+    return mw_event_views(e).crossing;
 }
 static inline XMotionEvent *mw_event_motion(XEvent *e)
 {
-    return mw_event_views_mut(e).motion;
+    return mw_event_views(e).motion;
 }
 static inline const XMotionEvent *mw_event_motion_const(const XEvent *e)
 {
-    return mw_event_views_const(e).motion;
+    return mw_event_views(e).cmotion;
 }
 static inline XPropertyEvent *mw_event_property(XEvent *e)
 {
-    return mw_event_views_mut(e).property;
+    return mw_event_views(e).property;
 }
 static inline XSelectionEvent *mw_event_selection(XEvent *e)
 {
-    return mw_event_views_mut(e).selection;
+    return mw_event_views(e).selection;
 }
 static inline XSelectionClearEvent *mw_event_selection_clear(XEvent *e)
 {
-    return mw_event_views_mut(e).selection_clear;
+    return mw_event_views(e).selection_clear;
 }
 static inline const XSelectionRequestEvent *mw_event_selection_request_const(const XEvent *e)
 {
-    return mw_event_views_const(e).selection_request;
+    return mw_event_views(e).cselection_request;
 }
 static inline XSelectionRequestEvent *mw_event_selection_request(XEvent *e)
 {
-    return mw_event_views_mut(e).selection_request;
+    return mw_event_views(e).selection_request;
 }
 static inline XKeyEvent *mw_event_key(XEvent *e)
 {
-    return mw_event_views_mut(e).key;
+    return mw_event_views(e).key;
 }
 static inline const XKeyEvent *mw_event_key_const(const XEvent *e)
 {
-    return mw_event_views_const(e).key;
+    return mw_event_views(e).ckey;
 }
 static inline XReparentEvent *mw_event_reparent(XEvent *e)
 {
-    return mw_event_views_mut(e).reparent;
+    return mw_event_views(e).reparent;
 }
 static inline XUnmapEvent *mw_event_unmap(XEvent *e)
 {
-    return mw_event_views_mut(e).unmap;
+    return mw_event_views(e).unmap;
 }
 static inline XDamageNotifyEvent *mw_event_damage(XEvent *e)
 {
-    return mw_event_views_mut(e).damage;
+    return mw_event_views(e).damage;
 }
 static inline XFixesSelectionNotifyEvent *mw_event_fixes_selection(XEvent *e)
 {
-    return mw_event_views_mut(e).fixes_selection;
+    return mw_event_views(e).fixes_selection;
 }
 static inline XShmCompletionEvent *mw_event_shm_completion(XEvent *e)
 {
-    return mw_event_views_mut(e).shm_completion;
+    return mw_event_views(e).shm_completion;
 }
 /* XI2 event cookie payloads are public XGenericEventCookie.data pointers;
  * recover the concrete XI2 event types at the same Xlib ABI boundary. */
 static inline XIEnterEvent *mw_event_xi_enter(void *p)
 {
-    return mw_event_views_mut(p).xi_enter;
+    return mw_event_views(p).xi_enter;
 }
 static inline XIDeviceEvent *mw_event_xi_device(void *p)
 {
-    return mw_event_views_mut(p).xi_device;
+    return mw_event_views(p).xi_device;
 }
 #endif /* MW_EVENT_H */

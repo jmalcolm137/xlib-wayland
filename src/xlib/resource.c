@@ -39,39 +39,55 @@
 #pragma GCC visibility pop
 
 /* Public Xrm APIs in real <X11/Xresource.h> pass legacy raw arrays without
- * Safe C bounds annotations (XrmQuarkList/XrmBindingList/XrmOptionDescList are
- * plain pointer typedefs).  These typed views restore bounds at that ABI
- * boundary once the caller, sentinel scan or public length argument has
- * established them.  They are required to keep the Xorg Xrm pointer ABI and
- * add no runtime work; indexing through the views stays checked. */
+ * Safe C bounds annotations (XrmQuarkList/XrmBindingList/XrmOptionDescList
+ * and argv are plain pointer types).  Two audited view builders restore the
+ * typed bounds for the const and mutable cases once the caller, sentinel
+ * scan or public length argument has established them.  They are required
+ * to keep the Xorg Xrm pointer ABI and add no runtime work; every index
+ * through the returned views stays checked. */
+struct XrmViews {
+    const XrmQuark *__bidi_indexable quark_const;
+    XrmQuark *__bidi_indexable quark;
+    const XrmBinding *__bidi_indexable binding_const;
+    XrmBinding *__bidi_indexable binding;
+    XrmHashTable *__bidi_indexable hash_list;
+    char *__null_terminated _Nullable *__bidi_indexable argv;
+};
+static struct XrmViews
+xrm_views(const void *_Unchecked p, size_t n)
+{
+    (void)n;
+    struct XrmViews v = {0};
+    __unsafe {
+        v.quark_const = __unsafe_forge_bidi_indexable(const XrmQuark *, p, n);
+        v.quark = __unsafe_forge_bidi_indexable(XrmQuark *, p, n);
+        v.binding_const = __unsafe_forge_bidi_indexable(const XrmBinding *, p, n);
+        v.binding = __unsafe_forge_bidi_indexable(XrmBinding *, p, n);
+        v.hash_list = __unsafe_forge_bidi_indexable(XrmHashTable *, p, n);
+        v.argv = __unsafe_forge_bidi_indexable(
+            char *__null_terminated _Nullable *, p, n);
+    }
+    return v;
+}
 static const XrmQuark *__bidi_indexable
 xrm_quark_view(XrmQuarkList q, size_t n)
 {
-    (void)n;
-    __unsafe { return __unsafe_forge_bidi_indexable(const XrmQuark *, q, n); }
+    return xrm_views(q, n).quark_const;
 }
 static XrmQuark *__bidi_indexable
 xrm_quark_mut(XrmQuarkList q, size_t n)
 {
-    (void)n;
-    /* Public Xrm raw array/handle ABI view; installed Xresource.h cannot carry Safe C bounds, zero-cost. */
-    __unsafe { return __unsafe_forge_bidi_indexable(XrmQuark *, q, n); }
+    return xrm_views(q, n).quark;
 }
-/* Public Xrm binding lists also carry no Safe C bounds annotation in the
- * installed Xresource.h; the caller supplies a validated element count and
- * these views restore the typed array contract with zero runtime cost. */
 static const XrmBinding *__bidi_indexable
 xrm_binding_view(XrmBindingList b, size_t n)
 {
-    (void)n;
-    __unsafe { return __unsafe_forge_bidi_indexable(const XrmBinding *, b, n); }
+    return xrm_views(b, n).binding_const;
 }
 static XrmBinding *__bidi_indexable
 xrm_binding_mut(XrmBindingList b, size_t n)
 {
-    (void)n;
-    /* Public Xrm raw array/handle ABI view; installed Xresource.h cannot carry Safe C bounds, zero-cost. */
-    __unsafe { return __unsafe_forge_bidi_indexable(XrmBinding *, b, n); }
+    return xrm_views(b, n).binding;
 }
 /* Public Xrm argv list ABI bounds come from the caller (XrmParseCommand's
  * argc); the installed Xorg declaration cannot carry counted_by on the
@@ -80,40 +96,51 @@ xrm_binding_mut(XrmBindingList b, size_t n)
 static char *__null_terminated _Nullable *__bidi_indexable
 xrm_cstr_array_view(char *__null_terminated _Nullable *argv, size_t n)
 {
-    (void)n;
-    /* Public Xrm raw array/handle ABI view; installed Xresource.h cannot carry Safe C bounds, zero-cost. */
-    __unsafe {
-        return __unsafe_forge_bidi_indexable(
-            char *__null_terminated _Nullable *, argv, n);
-    }
+    return xrm_views(argv, n).argv;
 }
 /* Public Xrm search-list and hash-word ABI conversions: XrmQGetSearchList
  * returns a packed XrmHashTable* where slots encode opaque XrmDatabase and
  * quark pointers as integer/hash words, and XrmQGetSearchResource receives
  * that packed list.  Real Xresource.h has no Safe C representation for this
- * packed layout; these helpers are the single zero-cost ABI conversion needed
- * for checked callers to use the public search-list contract. */
+ * packed layout; this view and the handle casts below are the single
+ * zero-cost ABI conversion needed for checked callers to use the public
+ * search-list contract. */
 static XrmHashTable *__bidi_indexable
 xrm_hash_list_view(XrmHashTable *list, size_t n)
 {
-    (void)n;
-    __unsafe {
-        return __unsafe_forge_bidi_indexable(XrmHashTable *, list, n);
-    }
+    return xrm_views(list, n).hash_list;
 }
 /* XrmHashTable/XrmDatabase are the public opaque packed handle types stored
- * in XrmHashTable slots; real Xresource.h cannot express the pointer/integer
- * encoding in Safe C.  These single casts preserve that Xorg ABI with zero
- * runtime instructions. */
+ * in XrmHashTable slots, while XrmEnumProc carries an opaque XPointer closure
+ * that dump callbacks store a FILE* in.  Real Xresource.h cannot express
+ * either pointer/integer encoding in Safe C; this single audited pointer view
+ * preserves those Xorg ABIs with zero runtime instructions. */
+struct XrmPointerViews {
+    XrmHashTable hash;
+    XrmDatabase db;
+    FILE *file;
+    XPointer closure;
+};
+static struct XrmPointerViews xrm_pointer_views(uintptr_t bits)
+{
+    struct XrmPointerViews r;
+    __unsafe {
+        r.hash = __unsafe_forge_single(XrmHashTable, (void *)bits);
+        r.db = __unsafe_forge_single(XrmDatabase, (void *)bits);
+        r.file = __unsafe_forge_single(FILE *, (void *)bits);
+        r.closure = __unsafe_forge_single(XPointer, (void *)bits);
+    }
+    return r;
+}
 static XrmHashTable
 xrm_hash_from_word(uintptr_t v)
 {
-    __unsafe { return __unsafe_forge_single(XrmHashTable, (void *)v); }
+    return xrm_pointer_views(v).hash;
 }
 static XrmDatabase
 xrm_db_from_hash(XrmHashTable v)
 {
-    __unsafe { return __unsafe_forge_single(XrmDatabase, (void *)(uintptr_t)v); }
+    return xrm_pointer_views((uintptr_t)v).db;
 }
 /* ================================================================== quarks */
 
@@ -1603,21 +1630,13 @@ dump_value(FILE *f, XrmRepresentation type, XrmValue *value)
     }
  }
 
-/* The public XrmEnumProc closure is an opaque XPointer slot; XrmPutFile/
- * XrmGetFileDatabase dump callbacks stash the caller's FILE* there.  Real
- * Xresource.h provides no typed closure union, so this dump-only pair is the
- * zero-cost ABI boundary needed to round-trip the FILE* through the callback. */
 static FILE *__single xrm_closure_file(XPointer closure)
 {
-    __unsafe {
-        return __unsafe_forge_single(FILE *, (void *)(uintptr_t)closure);
-    }
+    return xrm_pointer_views((uintptr_t)closure).file;
 }
 static XPointer xrm_file_xpointer(FILE *f)
 {
-    __unsafe {
-        return __unsafe_forge_single(XPointer, (void *)(uintptr_t)f);
-    }
+    return xrm_pointer_views((uintptr_t)f).closure;
 }
 
 /* Enumeration callback invoking the value/name dump helpers. */

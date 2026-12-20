@@ -29,6 +29,7 @@
 #include <sys/types.h>
 #include <pthread.h>
 #include <stdatomic.h>
+#include <stdarg.h>
 
 #pragma GCC visibility push(default)
 #include <X11/Xlib.h>
@@ -1357,6 +1358,28 @@ void      mw_flush_damage_deferred(Display *d);
 
 bool        mw_xim_preedit_text(XPointer call, char *__counted_by(cap) out,
                                 size_t cap);
+
+/* Single audited reader for the legacy XIM/Xt variadic attribute ABI
+ * (real Xlib.h declares variadic prototype slots with protocol-fixed types
+ * that Safe C cannot inspect). */
+enum MwVaKind {
+    MW_VA_KEY,
+    MW_VA_VALUE,
+    MW_VA_CB,
+    MW_VA_STYLES_OUT,
+    MW_VA_VALUES_OUT,
+    MW_VA_DISCARD,
+    MW_VA_LONG
+};
+struct MwVaArg {
+    const char *__null_terminated _Nullable key;
+    void *__single _Nullable value;
+    XIMCallback *__single _Nullable cb;
+    XIMStyles *_Nullable *__single _Nullable styles_out;
+    XIMValuesList *_Nullable *__single _Nullable values_out;
+    long l;
+};
+struct MwVaArg mw_va_read(va_list *ap, enum MwVaKind kind);
 /* xi2.c — minimal XInput2 reply surface for libXi clients. */
 bool        mw_xi2_device_has_class(const XIDeviceInfo *device, int class_type);
 int         mw_xi2_reply(Display *d, void *__sized_by(32) repbuf);

@@ -75,13 +75,15 @@ static void xim_set_display_ic(Display *d, struct _XIC *_Nullable ic)
 /* XIM attributes are passed through libX11's legacy variadic C ABI and long
  * attribute slots: real <X11/Xlib.h> stores XIMCallback*, XPoint*,
  * XRectangle*, XFontSet, nested-argument lists and void* client data in plain
- * "long" fields (XIMCrossingCallbackStruct, XNPreedit*, XNSpotLocation,
- * XNFontSet, ...).  Safe C has no integer-to-pointer representation for this
- * ABI and cannot inspect va_arg types; changing those public field types
- * would break Xlib/Xt ABI.  One audited view function restores all declared
- * pointer types from the long slot with a zero-cost bit-preserving retag;
- * all dereferences remain checked through the returned typed pointer. */
-struct XimLongViews {
+ * "long" fields, while XIMProc/XICProc and callback data use opaque XIM and
+ * XPointer pointer identities.  Safe C has no integer-to-pointer
+ * representation for this ABI and cannot inspect va_arg types; changing
+ * those public field types would break Xlib/Xt ABI.  This single audited
+ * pointer view restores all declared pointer types with a zero-cost
+ * bit-preserving retag; all dereferences remain checked. */
+struct XimPointerViews {
+    XIM im;
+    XPointer xpointer;
     XIMCallback *__single _Nullable cb;
     const XPoint *__single _Nullable point;
     const XRectangle *__single _Nullable rect;
@@ -89,48 +91,44 @@ struct XimLongViews {
     const MwArg *__single _Nullable args;
     void *__single _Nullable ptr;
 };
-static struct XimLongViews xim_long_views(long value)
+static struct XimPointerViews xim_pointer_views(uintptr_t bits)
 {
-    struct XimLongViews v = {0};
+    struct XimPointerViews v = {0};
     __unsafe {
-        v.cb = __unsafe_forge_single(XIMCallback *,
-            (void *)(uintptr_t)(unsigned long)value);
-        v.point = __unsafe_forge_single(const XPoint *,
-            (void *)(uintptr_t)(unsigned long)value);
-        v.rect = __unsafe_forge_single(const XRectangle *,
-            (void *)(uintptr_t)(unsigned long)value);
-        v.fontset = __unsafe_forge_single(XFontSet,
-            (void *)(uintptr_t)(unsigned long)value);
-        v.args = __unsafe_forge_single(const MwArg *,
-            (void *)(uintptr_t)(unsigned long)value);
-        v.ptr = __unsafe_forge_single(void *,
-            (void *)(uintptr_t)(unsigned long)value);
+        v.im = __unsafe_forge_single(XIM, (void *)bits);
+        v.xpointer = __unsafe_forge_single(XPointer, (void *)bits);
+        v.cb = __unsafe_forge_single(XIMCallback *, (void *)bits);
+        v.point = __unsafe_forge_single(const XPoint *, (void *)bits);
+        v.rect = __unsafe_forge_single(const XRectangle *, (void *)bits);
+        v.fontset = __unsafe_forge_single(XFontSet, (void *)bits);
+        v.args = __unsafe_forge_single(const MwArg *, (void *)bits);
+        v.ptr = __unsafe_forge_single(void *, (void *)bits);
     }
     return v;
 }
 static XIMCallback *__single _Nullable xim_long_cb(long value)
 {
-    return xim_long_views(value).cb;
+    return xim_pointer_views((uintptr_t)(unsigned long)value).cb;
 }
 static const XPoint *__single _Nullable xim_long_point(long value)
 {
-    return xim_long_views(value).point;
+    return xim_pointer_views((uintptr_t)(unsigned long)value).point;
 }
 static const XRectangle *__single _Nullable xim_long_rect(long value)
 {
-    return xim_long_views(value).rect;
+    return xim_pointer_views((uintptr_t)(unsigned long)value).rect;
 }
 static XFontSet xim_long_fontset(long value)
 {
-    return xim_long_views(value).fontset;
+    return xim_pointer_views((uintptr_t)(unsigned long)value).fontset;
 }
 static const MwArg *__single _Nullable xim_long_args(long value)
 {
-    return xim_long_views(value).args;
+    return xim_pointer_views((uintptr_t)(unsigned long)value).args;
 }
 static void *__single _Nullable xim_long_void(long value)
 {
-    return xim_long_views(value).ptr;
+    return xim_pointer_views((uintptr_t)(unsigned long)value).ptr;
 }
 /* XVaCreateNestedList/XIM nested attribute lists cross the public XIM/Xt ABI
  * as untyped void* or long words (the list has no count, only a NULL-name
@@ -149,23 +147,16 @@ static const MwArg *__single _Nullable xim_arg_at(
 }
 /* XIMProc/XICProc are declared by real Xlib.h with an XIM argument, but Xorg
  * toolkits cast the callback to take the XIC* identity instead; Xlib passes
- * the same opaque handle in practice.  This required public XIM callback ABI
- * reinterpretation is zero-cost and cannot be made type-safe or changed
- * without breaking existing XIM clients. */
+ * the same opaque handle in practice.  Public XIM callback data and
+ * XGetIMValues also carry the XPointer opaque token (char*) while callers
+ * hold typed pointers.  Both use the same audited opaque pointer view. */
 static XIM xim_im_from_ic(struct _XIC *ic)
 {
-    __unsafe { return (XIM)ic; }
+    return xim_pointer_views((uintptr_t)ic).im;
 }
-/* Public XIM callback data and XGetIMValues use the Xlib XPointer opaque
- * token (char*), while callers carry typed pointers or NULL.  Real Xlib.h
- * fixes that token type; this zero-cost pointer retag is required by the
- * public XIM callback ABI and leaves all pointed-to checks intact. */
 static XPointer xim_xpointer(const void *_Nullable p)
 {
-    __unsafe {
-        return __unsafe_forge_single(XPointer,
-            (void *)(uintptr_t)p);
-    }
+    return xim_pointer_views((uintptr_t)p).xpointer;
 }
 /* setlocale returns an untagged static C string; XLocaleOfIM exposes it as
  * the public Xlib char* ABI result. */
@@ -204,57 +195,41 @@ bool mw_xim_preedit_text(XPointer call, char *__counted_by(cap) out, size_t cap)
 /* Legacy XGetIMValues/XSetICValues/XCreateIC varargs ABI: real Xlib.h
  * declares "..." with attribute names that determine each argument type and
  * terminating NULL, but Safe C cannot inspect va_arg types or counts.  One
- * audited reader extracts the fixed XIM protocol slots; callers receive the
- * typed result fields and continue with checked values. */
-enum XimVaKind {
-    XIM_VA_KEY,
-    XIM_VA_VALUE,
-    XIM_VA_CB,
-    XIM_VA_STYLES_OUT,
-    XIM_VA_VALUES_OUT,
-    XIM_VA_DISCARD,
-    XIM_VA_LONG
-};
-struct XimVaArg {
-    const char *__null_terminated _Nullable key;
-    void *__single _Nullable value;
-    XIMCallback *__single _Nullable cb;
-    XIMStyles *_Nullable *__single _Nullable styles_out;
-    XIMValuesList *_Nullable *__single _Nullable values_out;
-    long l;
-};
-static struct XimVaArg xim_va_read(va_list *ap, enum XimVaKind kind)
+ * audited reader (declared in internal.h for the Xt/XIM varargs family)
+ * extracts the fixed protocol slots; callers receive typed result fields and
+ * continue with checked values. */
+struct MwVaArg mw_va_read(va_list *ap, enum MwVaKind kind)
 {
-    struct XimVaArg r = {0};
+    struct MwVaArg r = {0};
     /* The public XIM variadic ABI fixes each slot type and has no count or
      * bounds that Safe C can inspect, so the raw va_arg extraction lives in
      * this single zero-cost audited switch. */
     __unsafe {
         switch (kind) {
-        case XIM_VA_KEY:
+        case MW_VA_KEY:
             r.key = __unsafe_forge_single(const char *__null_terminated,
                 (void *)va_arg(*ap, const char *));
             break;
-        case XIM_VA_VALUE:
+        case MW_VA_VALUE:
             r.value = __unsafe_forge_single(void *,
                 (void *)va_arg(*ap, void *));
             break;
-        case XIM_VA_CB:
+        case MW_VA_CB:
             r.cb = __unsafe_forge_single(XIMCallback *,
                 (void *)va_arg(*ap, XIMCallback *));
             break;
-        case XIM_VA_STYLES_OUT:
+        case MW_VA_STYLES_OUT:
             r.styles_out = __unsafe_forge_single(XIMStyles *_Nullable *,
                 (void *)va_arg(*ap, XIMStyles **));
             break;
-        case XIM_VA_VALUES_OUT:
+        case MW_VA_VALUES_OUT:
             r.values_out = __unsafe_forge_single(XIMValuesList *_Nullable *,
                 (void *)va_arg(*ap, XIMValuesList **));
             break;
-        case XIM_VA_DISCARD:
+        case MW_VA_DISCARD:
             (void)va_arg(*ap, XPointer);
             break;
-        case XIM_VA_LONG:
+        case MW_VA_LONG:
             r.l = va_arg(*ap, long);
             break;
         }
@@ -991,18 +966,18 @@ char *_Nullable XGetIMValues(XIM im, ...)
     va_list ap;
     va_start(ap, im);
     const char *__null_terminated key;
-    while ((key = xim_va_read(&ap, XIM_VA_KEY).key) != NULL) {
+    while ((key = mw_va_read(&ap, MW_VA_KEY).key) != NULL) {
         if (KEYEQ(key, XNQueryInputStyle)) {
             XIMStyles *_Nullable *__single out =
-                xim_va_read(&ap, XIM_VA_STYLES_OUT).styles_out;
+                mw_va_read(&ap, MW_VA_STYLES_OUT).styles_out;
             if (out) *out = query_styles();
         } else if (KEYEQ(key, XNQueryIMValuesList) ||
                    KEYEQ(key, XNQueryICValuesList)) {
             XIMValuesList *_Nullable *__single out =
-                xim_va_read(&ap, XIM_VA_VALUES_OUT).values_out;
+                mw_va_read(&ap, MW_VA_VALUES_OUT).values_out;
             if (out) *out = query_values_list();
         } else {
-            (void)xim_va_read(&ap, XIM_VA_DISCARD);
+            (void)mw_va_read(&ap, MW_VA_DISCARD);
         }
     }
     va_end(ap);
@@ -1017,11 +992,11 @@ char *_Nullable XSetIMValues(XIM im, ...)
     va_list ap;
     va_start(ap, im);
     const char *__null_terminated key;
-    while ((key = xim_va_read(&ap, XIM_VA_KEY).key) != NULL) {
+    while ((key = mw_va_read(&ap, MW_VA_KEY).key) != NULL) {
         if (KEYEQ(key, XNDestroyCallback))
-            im->destroy_cb = xim_va_read(&ap, XIM_VA_CB).cb;
+            im->destroy_cb = mw_va_read(&ap, MW_VA_CB).cb;
         else
-            (void)xim_va_read(&ap, XIM_VA_DISCARD);
+            (void)mw_va_read(&ap, MW_VA_DISCARD);
     }
     va_end(ap);
     return NULL;
@@ -1040,8 +1015,8 @@ XIC XCreateIC(XIM im, ...)
     va_list ap;
     va_start(ap, im);
     const char *__null_terminated key;
-    while ((key = xim_va_read(&ap, XIM_VA_KEY).key) != NULL) {
-        long value = xim_va_read(&ap, XIM_VA_LONG).l;
+    while ((key = mw_va_read(&ap, MW_VA_KEY).key) != NULL) {
+        long value = mw_va_read(&ap, MW_VA_LONG).l;
         ic_apply(ic, key, value, 0);
     }
     va_end(ap);
@@ -1142,9 +1117,9 @@ char *XGetICValues(XIC xic, ...)
     va_start(ap, xic);
     const char *__null_terminated key;
     const char *__null_terminated _Nullable bad = NULL;
-    while ((key = xim_va_read(&ap, XIM_VA_KEY).key) != NULL) {
+    while ((key = mw_va_read(&ap, MW_VA_KEY).key) != NULL) {
         bad = ic_get(ic, key,
-                         xim_va_read(&ap, XIM_VA_VALUE).value);
+                         mw_va_read(&ap, MW_VA_VALUE).value);
         if (bad) break;
     }
     va_end(ap);
@@ -1160,8 +1135,8 @@ char *XSetICValues(XIC xic, ...)
     va_start(ap, xic);
     const char *__null_terminated key;
     const char *__null_terminated _Nullable bad = NULL;
-    while ((key = xim_va_read(&ap, XIM_VA_KEY).key) != NULL) {
-        long value = xim_va_read(&ap, XIM_VA_LONG).l;
+    while ((key = mw_va_read(&ap, MW_VA_KEY).key) != NULL) {
+        long value = mw_va_read(&ap, MW_VA_LONG).l;
         /* As libX11: stop at the first attribute that is not understood and
          * return its name; NULL means every one was applied. */
         if (!ic_key_known(key)) { bad = key; break; }

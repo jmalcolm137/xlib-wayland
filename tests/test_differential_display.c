@@ -511,6 +511,74 @@ static void probe_extensions(Display *d, Window top)
     if (rpic != None) XRenderFreePicture(d, rpic);
     XFreePixmap(d, rp);
 
+    {
+        Window rroot = DefaultRootWindow(d);
+        Pixmap cpm = XCreatePixmap(d, rroot, 20, 20,
+                                   (unsigned int)DefaultDepth(d, DefaultScreen(d)));
+        GC cgc = XCreateGC(d, cpm, 0, NULL);
+        XSetForeground(d, cgc, 0x000000UL);
+        XFillRectangle(d, cpm, cgc, 0, 0, 20, 20);
+        XSync(d, False);
+        Picture cpic = XRenderCreatePicture(d, cpm, pf, 0, NULL);
+        XRectangle clipr = { 5, 5, 10, 10 };
+        XserverRegion creg = XFixesCreateRegion(d, &clipr, 1);
+        XFixesSetPictureClipRegion(d, cpic, 0, 0, creg);
+        XRenderColor rcol2 = { 0xffff, 0, 0, 0xffff };
+        XRenderFillRectangle(d, PictOpSrc, cpic, &rcol2, 0, 0, 20, 20);
+        XSync(d, False);
+        XImage *cim = XGetImage(d, cpm, 0, 0, 20, 20, AllPlanes, ZPixmap);
+        printf("ext.render.clip=%d,%d,%d\n",
+               cim && (XGetPixel(cim, 5, 5) & 0xffffffUL) == 0xff0000UL,
+               cim && (XGetPixel(cim, 14, 14) & 0xffffffUL) == 0xff0000UL,
+               cim && (XGetPixel(cim, 4, 5) & 0xffffffUL) == 0);
+        if (cim) XDestroyImage(cim);
+        XFixesSetPictureClipRegion(d, cpic, 0, 0, None);
+        XRectangle fr[2] = { { 1, 1, 3, 3 }, { 10, 10, 4, 4 } };
+        XRenderColor gcol = { 0, 0xffff, 0, 0xffff };
+        XRenderFillRectangles(d, PictOpSrc, cpic, &gcol, fr, 2);
+        XSync(d, False);
+        cim = XGetImage(d, cpm, 0, 0, 20, 20, AllPlanes, ZPixmap);
+        printf("ext.render.fillrects=%d,%d,%d\n",
+               cim && (XGetPixel(cim, 1, 1) & 0xffffffUL) == 0x00ff00UL,
+               cim && (XGetPixel(cim, 10, 10) & 0xffffffUL) == 0x00ff00UL,
+               cim && (XGetPixel(cim, 5, 5) & 0xffffffUL) == 0xff0000UL);
+        if (cim) XDestroyImage(cim);
+        XRenderFreePicture(d, cpic);
+        XFreeGC(d, cgc);
+        XFreePixmap(d, cpm);
+        XFixesDestroyRegion(d, creg);
+
+        XSetWindowAttributes cswa;
+        memset(&cswa, 0, sizeof cswa);
+        cswa.override_redirect = True;
+        Window csrc = XCreateWindow(d, rroot, 0, 0, 30, 30, 0,
+                                    CopyFromParent, InputOutput,
+                                    CopyFromParent, CWOverrideRedirect,
+                                    &cswa);
+        XRectangle srect = { 2, 3, 10, 10 };
+        XShapeCombineRectangles(d, csrc, ShapeBounding, 0, 0, &srect, 1,
+                                ShapeSet, Unsorted);
+        XSync(d, False);
+        Window cdst = XCreateWindow(d, rroot, 0, 0, 30, 30, 0,
+                                    CopyFromParent, InputOutput,
+                                    CopyFromParent, CWOverrideRedirect,
+                                    &cswa);
+        XShapeCombineShape(d, cdst, ShapeBounding, 5, 5, csrc, ShapeBounding,
+                           ShapeSet);
+        XSync(d, False);
+        int ncc = 0, cord = 0;
+        XRectangle *crects = XShapeGetRectangles(d, cdst, ShapeBounding,
+                                                 &ncc, &cord);
+        printf("ext.shape.combine=%d,%d,%d", crects != NULL, ncc, cord);
+        if (crects && ncc > 0)
+            printf(",%d:%d,%u,%u", crects[0].x, crects[0].y,
+                   crects[0].width, crects[0].height);
+        putchar('\n');
+        if (crects) XFree(crects);
+        XDestroyWindow(d, cdst);
+        XDestroyWindow(d, csrc);
+    }
+
     Damage dam = XDamageCreate(d, top, XDamageReportRawRectangles);
     printf("ext.damage.create=%d\n", dam != None);
     if (dam != None) XDamageDestroy(d, dam);
