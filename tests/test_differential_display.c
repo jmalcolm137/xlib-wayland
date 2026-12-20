@@ -254,6 +254,25 @@ static void probe_extensions(Display *d, Window top)
                XAllPlanes() == ~0UL, dflt != NULL && dflt[0] == '\0');
         printf("core.accessors.backing=%d,%d\n",
                XDoesBackingStore(ds), XDoesSaveUnders(ds));
+        int ndepths = -1;
+        int *depths = XListDepths(d, scr, &ndepths);
+        printf("core.accessors.depths=%d", ndepths);
+        if (depths) {
+            for (int i = 0; i < ndepths && i < 8; i++)
+                printf(",%d", depths[i]);
+            XFree(depths);
+        }
+        putchar('\n');
+        int npf = -1;
+        XPixmapFormatValues *pf = XListPixmapFormats(d, &npf);
+        printf("core.accessors.pformats=%d", npf);
+        if (pf) {
+            for (int i = 0; i < npf && i < 8; i++)
+                printf(",%d:%d:%d", pf[i].depth, pf[i].bits_per_pixel,
+                       pf[i].scanline_pad);
+            XFree(pf);
+        }
+        putchar('\n');
     }
 
     Visual *vis = DefaultVisual(d, DefaultScreen(d));
@@ -451,7 +470,7 @@ static void probe_extensions(Display *d, Window top)
         int dir = 0, asc = 0, desc = 0;
         XCharStruct ov;
         memset(&ov, 0, sizeof ov);
-        XTextExtents(fs, "Hello", 5, &dir, &asc, &desc, &ov);
+        int te8 = XTextExtents(fs, "Hello", 5, &dir, &asc, &desc, &ov);
         printf(",%d,%d,%d,%d", gfp, fw > 0, ov.width == fw, asc > 0);
         const char *pnames[5] = { "PIXEL_SIZE", "RESOLUTION_X",
                                   "CAP_HEIGHT", "QUAD_WIDTH", "SLANT" };
@@ -474,7 +493,12 @@ static void probe_extensions(Display *d, Window top)
         memset(&qov, 0, sizeof qov);
         int qte = XQueryTextExtents16(d, fs->fid, h16, 2,
                                       &qdir, &qasc, &qdesc, &qov);
-        printf(",f16=%d,%d,%d", tw16 > 0, qte != 0, qov.width == tw16);
+        int tdir = -1, tasc = -1, tdesc = -1;
+        XCharStruct tov;
+        memset(&tov, 0, sizeof tov);
+        int te16 = XTextExtents16(fs, h16, 2, &tdir, &tasc, &tdesc, &tov);
+        printf(",f16=%d,%d,%d,%d,%d", tw16 > 0, qte != 0,
+               qov.width == tw16, te8 == 0, te16 == 0);
         XFontStruct *qf = XQueryFont(d, fs->fid);
         printf(",q=%d,%d,%d,%d,%d", qf != NULL,
                qf && qf->ascent == fs->ascent,
@@ -517,6 +541,20 @@ static void probe_extensions(Display *d, Window top)
             printf(",%d", strcmp(fl[0], "fixed") == 0);
         putchar('\n');
         if (fl) XFreeFontNames(fl);
+    }
+    {
+        static const char info_canon[] =
+            "-misc-fixed-medium-r-semicondensed--0-0-75-75-c-0-iso8859-1";
+        int nfi = -1;
+        XFontStruct *fi = NULL;
+        char **finames = XListFontsWithInfo(d, "fixed", 10, &nfi, &fi);
+        int iname = finames && nfi == 1 && finames[0] &&
+                    strcmp(finames[0], info_canon) == 0;
+        int imetrics = fi && nfi == 1 && fi[0].ascent == 11 &&
+                       fi[0].descent == 2 && fi[0].max_bounds.width == 6;
+        printf("ext.font.info=%d,%d,%d\n", nfi, iname, imetrics);
+        if (finames) XFreeFontInfo(finames, fi, nfi);
+        else if (fi) XFreeFontInfo(NULL, fi, nfi);
     }
     Font lfid = XLoadFont(d, "fixed");
     int uok = lfid != None ? XUnloadFont(d, lfid) : 0;

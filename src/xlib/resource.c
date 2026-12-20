@@ -48,24 +48,24 @@
 static const XrmQuark *__bidi_indexable
 xrm_quark_view(XrmQuarkList q, size_t n)
 {
-    return mw_abi_views((uintptr_t)q, n, false).xrm_quark_const;
+    return mw_abi_views((uintptr_t)q, n, false).xrm_int_const;
 }
 static XrmQuark *__bidi_indexable
 xrm_quark_mut(XrmQuarkList q, size_t n)
 {
-    return mw_abi_views((uintptr_t)q, n, false).xrm_quark;
+    return mw_abi_views((uintptr_t)q, n, false).xrm_int;
 }
 static const XrmBinding *__bidi_indexable
 xrm_binding_view(XrmBindingList b, size_t n)
 {
     return (const XrmBinding *__bidi_indexable)
-        mw_abi_views((uintptr_t)b, n, false).xrm_binding_const;
+        mw_abi_views((uintptr_t)b, n, false).xrm_int_const;
 }
 static XrmBinding *__bidi_indexable
 xrm_binding_mut(XrmBindingList b, size_t n)
 {
     return (XrmBinding *__bidi_indexable)
-        mw_abi_views((uintptr_t)b, n, false).xrm_binding;
+        mw_abi_views((uintptr_t)b, n, false).xrm_int;
 }
 /* Public Xrm argv list ABI bounds come from the caller (XrmParseCommand's
  * argc); the installed Xorg declaration cannot carry counted_by on the

@@ -779,7 +779,26 @@ char **__null_terminated _Nullable XListFontsWithInfo(
         if (info) *info = NULL;
         return NULL;
     }
+    static const char pixel0_name[] =
+        "-misc-fixed-medium-r-semicondensed--0-0-75-75-c-0-iso8859-1";
+    static const char pixel13_name[] =
+        "-misc-fixed-medium-r-semicondensed--13-120-75-75-c-60-iso8859-1";
     for (int i = 0; i < n; i++) {
+        if (names_v[i]) {
+            char *__null_terminated oldn = mw_xlib_cstr(names_v[i]);
+            const char *__null_terminated canon = oldn;
+            if (strcmp(oldn, "cursor") != 0 &&
+                strcmp(oldn, pixel13_name) != 0)
+                canon = pixel0_name;
+            if (strcmp(oldn, canon) != 0) {
+                char *__null_terminated repl = mw_strdup(canon);
+                if (repl) {
+                    char *plain = mw_abi_str(repl);
+                    if (plain) { free(oldn); names_v[i] = plain; }
+                    else free(repl);
+                }
+            }
+        }
         char *__null_terminated _Nullable nm = names_v[i]
             ? mw_xlib_cstr(names_v[i]) : NULL;
         XFontStruct *__single _Nullable fs = XLoadQueryFont(d, nm);
@@ -934,7 +953,10 @@ static int text_extents(XFontStruct *fs,
         if (fs) run_extents(fs, cs, n, overall);
         else memset(overall, 0, sizeof *overall);
     }
-    return 1;
+    /* Real libX11's local XTextExtents/XTextExtents16 return status 0 even
+     * after filling the extents; only the server QueryTextExtents calls
+     * report success. */
+    return 0;
  }
 
 /* Text extent entry point converts the source run and walks legacy per_char
@@ -1189,9 +1211,11 @@ int XQueryTextExtents(Display *d, XID font_ID,
                       int *font_ascent_return, int *font_descent_return,
                       XCharStruct *overall_return)
 {
-    return XTextExtents(font_struct_for_id(d, font_ID), string, nchars,
-                        direction_return, font_ascent_return,
-                        font_descent_return, overall_return);
+    XFontStruct *__single fs = font_struct_for_id(d, font_ID);
+    (void)XTextExtents(fs, string, nchars, direction_return,
+                       font_ascent_return, font_descent_return,
+                       overall_return);
+    return fs != NULL;
  }
 
 int XQueryTextExtents16(Display *d, XID font_ID,
@@ -1200,9 +1224,11 @@ int XQueryTextExtents16(Display *d, XID font_ID,
                         int *font_ascent_return, int *font_descent_return,
                         XCharStruct *overall_return)
 {
-    return XTextExtents16(font_struct_for_id(d, font_ID), string, nchars,
-                          direction_return, font_ascent_return,
-                          font_descent_return, overall_return);
+    XFontStruct *__single fs = font_struct_for_id(d, font_ID);
+    (void)XTextExtents16(fs, string, nchars, direction_return,
+                         font_ascent_return, font_descent_return,
+                         overall_return);
+    return fs != NULL;
  }
 
 /* ------------------------------------------------------------- font sets */

@@ -117,4 +117,16 @@ expect_fail terminated-list-calloc \
     "returning 'void \\*.*' from a function with incompatible result type 'char \\*.*__terminated_by" \
     $'#include <stdlib.h>\nchar **__null_terminated f(void) { return calloc(2, sizeof(char *)); }'
 
+expect_fail void-to-bidi-indexable \
+    "cannot cast from __single pointer to incomplete type 'void \\*__single' to indexable pointer type" \
+    $'#include <stddef.h>\nconst unsigned char *__bidi_indexable f(void *p) { return (const unsigned char *__bidi_indexable)p; }'
+
+expect_fail whole-union-copy-member-access \
+    "accessing 'xany' of a union whose members have different types" \
+    $'#include <X11/Xlib.h>\n#include <string.h>\nint f(const XEvent *src) { XEvent copy; memcpy(&copy, src, sizeof copy); return copy.xany.type; }'
+
+expect_fail va-arg-pointer \
+    "'va_arg' can switch off Safe C's checks" \
+    $'#include <stdarg.h>\n#include <X11/Xlib.h>\nXIMCallback *f(va_list *ap) { return va_arg(*ap, XIMCallback *); }'
+
 echo "check-unsafe-necessity: all rejected alternatives reproduced"

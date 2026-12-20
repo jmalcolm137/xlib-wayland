@@ -456,19 +456,27 @@ Status XMatchVisualInfo(Display *d, int screen, int depth, int class,
 int *_Nullable XListDepths(Display *d, int scr, int *count)
 {
     (void)d; (void)scr;
-    int *__bidi_indexable a = malloc(2 * sizeof(int));
-    if (!a) { *count = 0; return NULL; }
-    a[0] = 24; a[1] = 32; *count = 2;
+    static const int depths[] = { 24, 1, 4, 8, 15, 16, 32 };
+    size_t n = sizeof depths / sizeof depths[0];
+    int *__bidi_indexable a = malloc(n * sizeof(int));
+    if (!a) { if (count) *count = 0; return NULL; }
+    for (size_t i = 0; i < n; i++) a[i] = depths[i];
+    if (count) *count = (int)n;
     return a;
  }
 
 XPixmapFormatValues *_Nullable XListPixmapFormats(Display *d, int *count)
 {
     (void)d;
-    XPixmapFormatValues *__bidi_indexable a = malloc(2 * sizeof(XPixmapFormatValues));
-    if (!a) { *count = 0; return NULL; }
-    a[0].depth = 24; a[0].bits_per_pixel = 32; a[0].scanline_pad = 32;
-    a[1].depth = 32; a[1].bits_per_pixel = 32; a[1].scanline_pad = 32;
-    *count = 2;
+    static const XPixmapFormatValues formats[] = {
+        { 1, 1, 32 }, { 4, 8, 32 }, { 8, 8, 32 }, { 15, 16, 32 },
+        { 16, 16, 32 }, { 24, 32, 32 }, { 32, 32, 32 }
+    };
+    size_t n = sizeof formats / sizeof formats[0];
+    XPixmapFormatValues *__bidi_indexable a =
+        malloc(n * sizeof(XPixmapFormatValues));
+    if (!a) { if (count) *count = 0; return NULL; }
+    for (size_t i = 0; i < n; i++) a[i] = formats[i];
+    if (count) *count = (int)n;
     return a;
  }

@@ -63,10 +63,8 @@ struct MwAbiViews {
     const long *__bidi_indexable lng_const;
     long *__bidi_indexable lng;
     unsigned char *__bidi_indexable bytes;
-    const int *__bidi_indexable xrm_quark_const;
-    int *__bidi_indexable xrm_quark;
-    const int *__bidi_indexable xrm_binding_const;
-    int *__bidi_indexable xrm_binding;
+    const int *__bidi_indexable xrm_int_const;
+    int *__bidi_indexable xrm_int;
     MwXrmHashTable *__bidi_indexable xrm_hash_list;
     char *__null_terminated _Nullable *__bidi_indexable xrm_argv;
     MwXrmHashTable xrm_hash;
@@ -98,13 +96,9 @@ mw_abi_views(uintptr_t bits, size_t n, bool scan_terminated)
         v.lng = __unsafe_forge_bidi_indexable(long *, (void *)bits, n);
         v.bytes = __unsafe_forge_bidi_indexable(
             unsigned char *, (void *)bits, n);
-        v.xrm_quark_const = __unsafe_forge_bidi_indexable(
+        v.xrm_int_const = __unsafe_forge_bidi_indexable(
             const int *, (void *)bits, n);
-        v.xrm_quark = __unsafe_forge_bidi_indexable(int *, (void *)bits, n);
-        v.xrm_binding_const = __unsafe_forge_bidi_indexable(
-            const int *, (void *)bits, n);
-        v.xrm_binding = __unsafe_forge_bidi_indexable(
-            int *, (void *)bits, n);
+        v.xrm_int = __unsafe_forge_bidi_indexable(int *, (void *)bits, n);
         v.xrm_hash_list = __unsafe_forge_bidi_indexable(
             MwXrmHashTable *, (void *)bits, n);
         v.xrm_argv = __unsafe_forge_bidi_indexable(
