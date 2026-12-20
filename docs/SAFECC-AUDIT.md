@@ -154,15 +154,14 @@ needs the span/array types described above.
   full default configuration builds with zero errors, including the headless
   compositor and every test executable.
 
-## Remaining escape inventory (4 bare tokens, 0 macro uses)
+## Remaining escape inventory (3 bare tokens, 0 macro uses)
 
-`scripts/check-unsafe.sh` now reports 4 direct `__unsafe` tokens and no
+`scripts/check-unsafe.sh` now reports 3 direct `__unsafe` tokens and no
 macro uses.  Each remaining token is a single consolidated ABI boundary:
 
 | File | Tokens | Reason removal would violate ABI / Safe C limits |
 | --- | ---: | --- |
-| `src/xlib/mw_safe.h` | 1 | Single audited view builder for public Xorg plain `char *`, `void *` and `wchar_t *` strings/lists/byte buffers lacking Safe C terminator or counted bounds; installed signatures cannot change. |
-| `src/xlib/resource.c` | 1 | Single audited Xrm view builder covers raw pointer typedefs (`XrmQuarkList`, `XrmBindingList`, `XrmHashTable`, argv), opaque packed handles/closure slots, and the NULLQUARK-terminated list scan; installed headers lack counts/terminators. |
+| `src/xlib/mw_safe.h` | 1 | Single audited view/scan builder for public Xorg plain `char *`/`void *`/`wchar_t *` strings, lists and byte buffers, plus Xrm raw pointer typedefs (`XrmQuarkList`, `XrmBindingList`, `XrmHashTable`, argv), packed handles, closure slots and NULLQUARK lists; installed signatures/layouts cannot change. |
 | `src/xlib/xim.c` | 1 | Single audited XIM ABI operation covers long/opaque pointer slots and the public varargs reader (`va_arg` itself requires `__unsafe`); XIMText is restated as an equivalently laid-out wrapper struct. |
 | `src/xlib/mw_event.h` | 1 | Single audited XEvent ABI operation covers untagged pointer-holding public union member casts/cookie payload and the required arm-sized union byte copy (Safe C rejects partial copies of pointer-holding unions). |
 
@@ -198,5 +197,5 @@ returned static name is retagged through the shared string view builder.
 
 Current verification: `build-safec`, host build, GCC/Clang `-Werror`, unit
 20/20, ABI 20/20, integration 31/31, offline differential 238 identical lines,
-display differential 339 identical lines, `check-unsafe.sh` 4 direct / 0
+display differential 339 identical lines, `check-unsafe.sh` 3 direct / 0
 macro uses.

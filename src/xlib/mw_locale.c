@@ -14,5 +14,5 @@ char *__null_terminated _Nullable mw_current_locale(int category)
     /* Read-only query; the checked ABI view retags the returned static name. */
     const char *raw = setlocale(category, NULL);
     if (!raw) return NULL;
-    return mw_abi_views((uintptr_t)raw, 0).term_str;
+    return mw_abi_views((uintptr_t)raw, 0, false).term_str;
 }

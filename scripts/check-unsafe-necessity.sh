@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # check-unsafe-necessity.sh — reproducible Safe C diagnostics for the
-# remaining four ABI-boundary escapes.  Each snippet is an alternate checked
+# remaining three ABI-boundary escapes.  Each snippet is an alternate checked
 # implementation that Safe C rejects with a specific diagnostic; this records
 # why the corresponding audited operation in the source cannot be replaced by
 # a checked cast/copy/varargs/setlocale call without breaking the public ABI.

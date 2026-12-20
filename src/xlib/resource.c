@@ -41,72 +41,31 @@
 /* Public Xrm APIs in real <X11/Xresource.h> pass legacy raw arrays without
  * Safe C bounds annotations (XrmQuarkList/XrmBindingList/XrmOptionDescList
  * and argv are plain pointer types), while XrmHashTable slots and the
- * XrmEnumProc closure encode opaque pointers/integers.  Safe C rejects
- * pointer casts between pointer-holding types and integer/pointer retags
- * outside an audited unsafe block, and adding __counted_by/__terminated_by to the installed
- * declarations conflicts with the stock Xorg prototypes.  This single
- * audited view builder restores all typed/bounded views and performs the
- * NULLQUARK sentinel length scan when requested; it keeps the Xorg Xrm ABI
- * and every index through a returned view stays checked. */
-struct XrmViews {
-    const XrmQuark *__bidi_indexable quark_const;
-    XrmQuark *__bidi_indexable quark;
-    const XrmBinding *__bidi_indexable binding_const;
-    XrmBinding *__bidi_indexable binding;
-    XrmHashTable *__bidi_indexable hash_list;
-    char *__null_terminated _Nullable *__bidi_indexable argv;
-    XrmHashTable hash;
-    XrmDatabase db;
-    FILE *file;
-    XPointer closure;
-    int element_count;
-};
-static struct XrmViews
-xrm_views(uintptr_t bits, size_t n, bool scan_terminated)
-{
-    (void)n;
-    struct XrmViews v = {0};
-    __unsafe {
-        v.quark_const = __unsafe_forge_bidi_indexable(const XrmQuark *, (void *)bits, n);
-        v.quark = __unsafe_forge_bidi_indexable(XrmQuark *, (void *)bits, n);
-        v.binding_const = __unsafe_forge_bidi_indexable(const XrmBinding *, (void *)bits, n);
-        v.binding = __unsafe_forge_bidi_indexable(XrmBinding *, (void *)bits, n);
-        v.hash_list = __unsafe_forge_bidi_indexable(XrmHashTable *, (void *)bits, n);
-        v.argv = __unsafe_forge_bidi_indexable(
-            char *__null_terminated _Nullable *, (void *)bits, n);
-        v.hash = __unsafe_forge_single(XrmHashTable, (void *)bits);
-        v.db = __unsafe_forge_single(XrmDatabase, (void *)bits);
-        v.file = __unsafe_forge_single(FILE *, (void *)bits);
-        v.closure = __unsafe_forge_single(XPointer, (void *)bits);
-        if (scan_terminated) {
-            const XrmQuark *__unsafe_indexable q =
-                (const XrmQuark *)(void *)bits;
-            int count = 0;
-            while (*q != NULLQUARK) { count++; q++; }
-            v.element_count = count;
-        }
-    }
-    return v;
-}
+ * XrmEnumProc closure encode opaque pointers/integers.  The shared audited
+ * MwAbiViews builder in mw_safe.h restores all typed/bounded views and
+ * performs the NULLQUARK sentinel length scan when requested; these wrappers
+ * keep the public Xorg Xrm pointer types and all returned views checked. */
 static const XrmQuark *__bidi_indexable
 xrm_quark_view(XrmQuarkList q, size_t n)
 {
-    return xrm_views((uintptr_t)q, n, false).quark_const;
+    return mw_abi_views((uintptr_t)q, n, false).xrm_quark_const;
 }
 static XrmQuark *__bidi_indexable
 xrm_quark_mut(XrmQuarkList q, size_t n)
 {
-    return xrm_views((uintptr_t)q, n, false).quark;
+    return mw_abi_views((uintptr_t)q, n, false).xrm_quark;
 }
 static const XrmBinding *__bidi_indexable
 xrm_binding_view(XrmBindingList b, size_t n)
 {
-    return xrm_views((uintptr_t)b, n, false).binding_const;
+    return (const XrmBinding *__bidi_indexable)
+        mw_abi_views((uintptr_t)b, n, false).xrm_binding_const;
 }
 static XrmBinding *__bidi_indexable
 xrm_binding_mut(XrmBindingList b, size_t n)
 {
-    return xrm_views((uintptr_t)b, n, false).binding;
+    return (XrmBinding *__bidi_indexable)
+        mw_abi_views((uintptr_t)b, n, false).xrm_binding;
 }
 /* Public Xrm argv list ABI bounds come from the caller (XrmParseCommand's
  * argc); the installed Xorg declaration cannot carry counted_by on the
@@ -115,7 +74,7 @@ xrm_binding_mut(XrmBindingList b, size_t n)
 static char *__null_terminated _Nullable *__bidi_indexable
 xrm_cstr_array_view(char *__null_terminated _Nullable *argv, size_t n)
 {
-    return xrm_views((uintptr_t)argv, n, false).argv;
+    return mw_abi_views((uintptr_t)argv, n, false).xrm_argv;
 }
 /* Public Xrm search-list and hash-word ABI conversions: XrmQGetSearchList
  * returns a packed XrmHashTable* where slots encode opaque XrmDatabase and
@@ -127,7 +86,7 @@ xrm_cstr_array_view(char *__null_terminated _Nullable *argv, size_t n)
 static XrmHashTable *__bidi_indexable
 xrm_hash_list_view(XrmHashTable *list, size_t n)
 {
-    return xrm_views((uintptr_t)list, n, false).hash_list;
+    return mw_abi_views((uintptr_t)list, n, false).xrm_hash_list;
 }
 /* XrmHashTable/XrmDatabase are the public opaque packed handle types stored
  * in XrmHashTable slots, while XrmEnumProc carries an opaque XPointer closure
@@ -137,12 +96,12 @@ xrm_hash_list_view(XrmHashTable *list, size_t n)
 static XrmHashTable
 xrm_hash_from_word(uintptr_t v)
 {
-    return xrm_views(v, 0, false).hash;
+    return mw_abi_views(v, 0, false).xrm_hash;
 }
 static XrmDatabase
 xrm_db_from_hash(XrmHashTable v)
 {
-    return xrm_views((uintptr_t)v, 0, false).db;
+    return mw_abi_views((uintptr_t)v, 0, false).xrm_db;
 }
 /* ================================================================== quarks */
 
@@ -321,7 +280,7 @@ static int
 quark_list_len(XrmQuarkList q)
 {
     if (!q) return 0;
-    return xrm_views((uintptr_t)q, 0, true).element_count;
+    return mw_abi_views((uintptr_t)q, 0, true).xrm_element_count;
 }
 
 /* =========================================== string -> quark list parsing */
@@ -1626,11 +1585,11 @@ dump_value(FILE *f, XrmRepresentation type, XrmValue *value)
 
 static FILE *__single xrm_closure_file(XPointer closure)
 {
-    return xrm_views((uintptr_t)closure, 0, false).file;
+    return mw_abi_views((uintptr_t)closure, 0, false).xrm_file;
 }
 static XPointer xrm_file_xpointer(FILE *f)
 {
-    return xrm_views((uintptr_t)f, 0, false).closure;
+    return mw_abi_views((uintptr_t)f, 0, false).xrm_closure;
 }
 
 /* Enumeration callback invoking the value/name dump helpers. */
