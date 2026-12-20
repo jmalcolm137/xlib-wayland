@@ -1177,35 +1177,23 @@ int main(void)
 
         /* Text properties: UTF-8 by style, every string back (the last one
          * need not end in a NUL), nitems without the final NUL. */
-        wchar_t w1[] = { 'a', 0xe9, 0x20ac, 0x1f600, 0 }, w2[] = { 'z', 0 };
-        wchar_t *wl[2] = { w1, w2 };
+        wchar_t w1[] __null_terminated = { 'a', 0xe9, 0x20ac, 0x1f600, 0 };
+        wchar_t w2[] __null_terminated = { 'z', 0 };
+        wchar_t *__null_terminated wl[2] = { w1, w2 };
         XTextProperty tp;
         CHECK(XwcTextListToTextProperty(d, wl, 2, XUTF8StringStyle, &tp) == Success);
         CHECK(tp.encoding == XInternAtom(d, "UTF8_STRING", False));
         CHECK(tp.nitems == 1 + 2 + 3 + 4 + 1 + 1);
-        wchar_t **__null_terminated _Nullable back = NULL; int nback = 0;
+        wchar_t *__null_terminated *__null_terminated _Nullable back = NULL;
+        int nback = 0;
         CHECK(XwcTextPropertyToTextList(d, &tp, &back, &nback) == Success);
         int wok = (nback == 2 && back != NULL);
         if (wok) {
-            wchar_t *__single *__bidi_indexable bv =
+            wchar_t *__null_terminated *__bidi_indexable bv =
                 __null_terminated_to_indexable(back);
-            wchar_t *s0 = bv[0];
-            wchar_t *s1 = bv[1];
-            wok = s0 && s1;
-            if (wok) {
-                const wchar_t *__bidi_indexable s0v = mw_xlib_wcs_view(s0);
-                const wchar_t *__bidi_indexable s1v = mw_xlib_wcs_view(s1);
-                const wchar_t *__bidi_indexable w1v = mw_xlib_wcs_view(w1);
-                const wchar_t *__bidi_indexable w2v = mw_xlib_wcs_view(w2);
-                if (!s0v || !s1v || !w1v || !w2v) {
-                    wok = 0;
-                } else {
-                    for (int i = 0; wok && i < 5; i++)
-                        if (s0v[i] != w1v[i]) wok = 0;
-                    for (int i = 0; wok && i < 2; i++)
-                        if (s1v[i] != w2v[i]) wok = 0;
-                }
-            }
+            wchar_t *__null_terminated s0 = bv[0];
+            wchar_t *__null_terminated s1 = bv[1];
+            wok = s0 && s1 && wcscmp(s0, w1) == 0 && wcscmp(s1, w2) == 0;
         }
         CHECK(wok);
         if (back) XwcFreeStringList(back);
@@ -1222,10 +1210,9 @@ int main(void)
         if (sl) XFreeStringList(sl);
         if (XwcTextPropertyToTextList(d, &name, &back, &nback) == Success &&
             nback == 1 && back) {
-            wchar_t *__single *__bidi_indexable bv =
+            wchar_t *__null_terminated *__bidi_indexable bv =
                 __null_terminated_to_indexable(back);
-            const wchar_t *__bidi_indexable bw = mw_xlib_wcs_view(bv[0]);
-            CHECK(bw && bw[0] == L'f');
+            CHECK(bv[0] && wcscmp(bv[0], L"foo") == 0);
         } else CHECK(0);
         if (back) XwcFreeStringList(back);
 

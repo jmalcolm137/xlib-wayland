@@ -167,9 +167,11 @@ static char *__null_terminated _Nullable xim_locale_abi(void)
 /* Reads the public XIMPreeditDrawCallbackStruct delivered in an XIM
  * callback's opaque XPointer call-data slot, whose XIMText union selects the
  * char* multi_byte arm.  Real Xlib.h declares call_data as XPointer and the
- * struct pointer as untyped, so Safe C cannot name that live payload without
- * this zero-cost XIM callback ABI boundary; it copies the preedit string into
- * the caller's checked buffer. */
+ * union untagged; Safe C rejects accessing an untagged union member holding
+ * pointers and rejects a tagged union with pointer members ("use a struct
+ * with one field per member" would change public layout).  This single
+ * zero-cost XIM callback ABI boundary is therefore required; the copied
+ * preedit string is returned into the caller's checked buffer. */
 bool mw_xim_preedit_text(XPointer call, char *__counted_by(cap) out, size_t cap)
 {
     if (!call || !out || cap == 0) return false;

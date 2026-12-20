@@ -12,14 +12,16 @@
 #endif
 #ifdef __SAFE_C__
 #pragma clang safe_c types
-void XwcFreeStringList(wchar_t **__null_terminated _Nullable list);
-int XwcTextListToTextProperty(Display *dpy,
-                              wchar_t *_Nullable *__counted_by(count) list,
-                              int count, XICCEncodingStyle style,
-                              XTextProperty *text_prop_return);
-int XwcTextPropertyToTextList(Display *dpy, _Xconst XTextProperty *text_prop,
-                              wchar_t **__null_terminated _Nullable *list_return,
-                              int *_Nullable count_return);
+void XwcFreeStringList(
+    wchar_t *__null_terminated *__null_terminated _Nullable list);
+int XwcTextListToTextProperty(
+    Display *dpy,
+    wchar_t *__null_terminated _Nullable *__counted_by(count) list,
+    int count, XICCEncodingStyle style, XTextProperty *text_prop_return);
+int XwcTextPropertyToTextList(
+    Display *dpy, _Xconst XTextProperty *text_prop,
+    wchar_t *__null_terminated *__null_terminated _Nullable *list_return,
+    int *_Nullable count_return);
 int XWMGeometry(Display *_Nullable dpy, int screen,
                 _Xconst char *__null_terminated _Nullable user_geom,
                 _Xconst char *__null_terminated _Nullable def_geom,

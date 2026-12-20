@@ -298,16 +298,12 @@ char *_Nullable XSetOCValues(XOC oc, ...) {  (void)oc; return NULL;  }
 
 /* The public XTextProperty carries value as a raw unsigned char * plus
  * nitems, with no Safe C bounds annotation in the system header.  The
- * NUL-separated property conversions below therefore stay in audited unsafe
- * blocks, as does XwcFreeStringList over that NULL-terminated wchar_t** list. */
+ * NUL-separated property conversions below use the shared xlib byte/list
+ * views and the terminated wide-string contract, keeping indexing checked. */
 
-static size_t wc_len(const wchar_t *__single _Nullable w)
+static size_t wc_len(const wchar_t *__null_terminated _Nullable w)
 {
-    const wchar_t *__bidi_indexable wv = mw_xlib_wcs_view(w);
-    if (!wv) return 0;
-    size_t n = 0;
-    while (wv[n] != 0) n++;
-    return n;
+    return w ? wcslen(w) : 0;
 }
 
 /* As in libX11: the strings NUL-separated, nitems not counting the final
@@ -317,19 +313,23 @@ static size_t wc_len(const wchar_t *__single _Nullable w)
  * everything else here is UTF8_STRING. */
 static bool locale_is_utf8(void);
 
-int XwcTextListToTextProperty(Display *d,
-                              wchar_t *_Nullable *__counted_by(count) list,
-                              int count,
-                              XICCEncodingStyle style, XTextProperty *tp)
+int XwcTextListToTextProperty(
+    Display *d,
+    wchar_t *__null_terminated _Nullable *__counted_by(count) list,
+    int count, XICCEncodingStyle style, XTextProperty *tp)
 {
     size_t total = 0;
     bool all_latin1 = true;
     for (int i = 0; i < count; i++) {
-        wchar_t *__single _Nullable w = list[i];
-        total += wc_len(w) * 4 + 1;
-        const wchar_t *__bidi_indexable wv = mw_xlib_wcs_view(w);
-        for (size_t k = 0; wv && wv[k]; k++)
-            if ((unsigned int)wv[k] > 0xFF) all_latin1 = false;
+        const wchar_t *__null_terminated _Nullable w = list[i];
+        size_t len = wc_len(w);
+        total += len * 4 + 1;
+        if (w) {
+            const wchar_t *__bidi_indexable wv =
+                __null_terminated_to_indexable(w);
+            for (size_t k = 0; k < len; k++)
+                if ((unsigned int)wv[k] > 0xFF) all_latin1 = false;
+        }
     }
     unsigned char *__bidi_indexable buf = calloc(total + 1, 1);
     if (!buf) return XNoMemory;
@@ -356,10 +356,12 @@ int XwcTextListToTextProperty(Display *d,
     int unconvertible = 0;
     size_t o = 0;
     for (int i = 0; i < count; i++) {
-        wchar_t *__single _Nullable w = list[i];
+        const wchar_t *__null_terminated _Nullable w = list[i];
         if (w) {
-            const wchar_t *__bidi_indexable wv = mw_xlib_wcs_view(w);
-            for (size_t k = 0; wv && wv[k]; k++) {
+            size_t len = wcslen(w);
+            const wchar_t *__bidi_indexable wv =
+                __null_terminated_to_indexable(w);
+            for (size_t k = 0; k < len; k++) {
                 unsigned int c = (unsigned int)wv[k];
                 if (latin1) {
                     if (c > 0xFF) { c = '?'; unconvertible++; }
@@ -378,9 +380,10 @@ int XwcTextListToTextProperty(Display *d,
     return unconvertible;
 }
 
-int XwcTextPropertyToTextList(Display *d, _Xconst XTextProperty *tp,
-                              wchar_t **__null_terminated _Nullable *list,
-                              int *count)
+int XwcTextPropertyToTextList(
+    Display *d, _Xconst XTextProperty *tp,
+    wchar_t *__null_terminated *__null_terminated _Nullable *list,
+    int *count)
 {
     if (!tp || !list || !count) return XConverterNotFound;
     if (tp->format != 8 && tp->nitems) return XConverterNotFound;
@@ -391,7 +394,7 @@ int XwcTextPropertyToTextList(Display *d, _Xconst XTextProperty *tp,
     int n = 1;
     for (unsigned long i = 0; i < tp->nitems; i++)
         if (val[i] == 0) n++;
-    wchar_t *_Nullable *__bidi_indexable v =
+    wchar_t *__null_terminated _Nullable *__bidi_indexable v =
         calloc((size_t)n + 1, sizeof(wchar_t *));
     if (!v) return XNoMemory;
     int i = 0;
@@ -422,7 +425,7 @@ int XwcTextPropertyToTextList(Display *d, _Xconst XTextProperty *tp,
                 w[j++] = (wchar_t)(unsigned char)val[off++];
             }
         }
-        v[i++] = w;
+        v[i++] = mw_xlib_wcsstr(w);
         start = k + 1;
     }
     v[i] = NULL;
@@ -431,10 +434,12 @@ int XwcTextPropertyToTextList(Display *d, _Xconst XTextProperty *tp,
     return Success;
 }
 
-void XwcFreeStringList(wchar_t **__null_terminated _Nullable list)
+void XwcFreeStringList(
+    wchar_t *__null_terminated *__null_terminated _Nullable list)
 {
     if (!list) return;
-    for (wchar_t **__bidi_indexable p = __null_terminated_to_indexable(list); *p; p++)
+    for (wchar_t *__null_terminated *__bidi_indexable p =
+             __null_terminated_to_indexable(list); *p; p++)
         free(*p);
     free(list);
  }

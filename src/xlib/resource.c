@@ -40,11 +40,14 @@
 
 /* Public Xrm APIs in real <X11/Xresource.h> pass legacy raw arrays without
  * Safe C bounds annotations (XrmQuarkList/XrmBindingList/XrmOptionDescList
- * and argv are plain pointer types).  Two audited view builders restore the
- * typed bounds for the const and mutable cases once the caller, sentinel
- * scan or public length argument has established them.  They are required
- * to keep the Xorg Xrm pointer ABI and add no runtime work; every index
- * through the returned views stays checked. */
+ * and argv are plain pointer types), while XrmHashTable slots and the
+ * XrmEnumProc closure encode opaque pointers/integers.  Safe C rejects
+ * pointer casts between pointer-holding types and integer/pointer retags
+ * outside an audited unsafe block, and adding __counted_by/__terminated_by to the installed
+ * declarations conflicts with the stock Xorg prototypes.  This single
+ * audited view builder restores all typed/bounded views once the caller,
+ * sentinel scan or public length argument has established them; it keeps
+ * the Xorg Xrm ABI and every index through a returned view stays checked. */
 struct XrmViews {
     const XrmQuark *__bidi_indexable quark_const;
     XrmQuark *__bidi_indexable quark;
@@ -304,9 +307,11 @@ XrmQuarkToString(XrmQuark quark)
 
 /* Scans a NULLQUARK-terminated quark list; the public XrmQGetSearch* and
  * XrmPut* signatures carry no element count, so the sentinel terminator is
- * the only available bound and Safe C cannot walk the raw XrmQuark pointer
- * without this single ABI boundary.  The scan performs only the reads the
- * Xrm API itself requires and adds no extra runtime cost. */
+ * the only available bound and Safe C cannot walk or convert the raw
+ * XrmQuark pointer to a terminated pointer without this single ABI boundary
+ * (the installed declarations cannot be changed to add __terminated_by).
+ * The scan performs only the reads the Xrm API itself requires and adds no
+ * extra runtime work. */
 static int
 quark_list_len(XrmQuarkList q)
 {

@@ -4,4 +4,5 @@
 #pragma clang safe_c types
 int wcscmp(const wchar_t *__null_terminated s1,
            const wchar_t *__null_terminated s2);
+size_t wcslen(const wchar_t *__null_terminated s);
 #endif

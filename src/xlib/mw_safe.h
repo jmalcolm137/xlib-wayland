@@ -38,9 +38,12 @@
  * parameters as plain char *, wchar_t * and void * without Safe C NUL-terminator,
  * pointer-array or bounds qualifiers.  The bytes and lifetimes are the same
  * public ABI, but Safe C cannot express those legacy types without changing
- * the installed signatures.  These single audited view builders are the
- * zero-cost retag surface for all such ABI handles; each named wrapper below
- * documents its public interface. */
+ * the installed signatures.  Its diagnostics reject pointer casts unless the
+ * target holds no pointers or is void*, reject integer/pointer conversion
+ * outside an audited unsafe block, and reject constructing terminator metadata for calloc'd
+ * pointer arrays.  The installed Xlib/Xutil/Xorg headers are fixed by the ABI,
+ * so these two audited builders are the only zero-cost retag surface; each
+ * wrapper below documents its public interface. */
 struct MwAbiStringViews {
     char *plain_str;
     char *__null_terminated term_str;
@@ -59,8 +62,9 @@ mw_abi_string_views(const char *__null_terminated _Nullable p)
 }
 struct MwAbiViews {
     char *__null_terminated term_str;
+    wchar_t *__null_terminated wcs;
     char **__null_terminated strlist;
-    wchar_t **__null_terminated wcslist;
+    wchar_t *__null_terminated *__null_terminated wcslist;
     const unsigned char *__bidi_indexable text;
     const uint32_t *__bidi_indexable u32_const;
     uint32_t *__bidi_indexable u32;
@@ -76,9 +80,12 @@ mw_abi_views(const void *_Unchecked p, size_t n)
     __unsafe {
         v.term_str = __unsafe_forge_null_terminated(char *,
             (void *)(uintptr_t)p);
+        v.wcs = __unsafe_forge_null_terminated(wchar_t *,
+            (void *)(uintptr_t)p);
         v.strlist = __unsafe_forge_single(char **__null_terminated,
             (void *)(uintptr_t)p);
-        v.wcslist = __unsafe_forge_single(wchar_t **__null_terminated,
+        v.wcslist = __unsafe_forge_single(
+            wchar_t *__null_terminated *__null_terminated,
             (void *)(uintptr_t)p);
         v.text = __unsafe_forge_bidi_indexable(const unsigned char *, p, n);
         v.u32_const = __unsafe_forge_bidi_indexable(const uint32_t *, p, n);
@@ -137,7 +144,8 @@ static inline char **__null_terminated mw_xlib_strlist(const void *_Unchecked p)
 {
     return mw_abi_views(p, 0).strlist;
 }
-static inline wchar_t **__null_terminated mw_xlib_wcslist(const void *_Unchecked p)
+static inline wchar_t *__null_terminated *__null_terminated
+mw_xlib_wcslist(const void *_Unchecked p)
 {
     return mw_abi_views(p, 0).wcslist;
 }
@@ -172,19 +180,12 @@ mw_xlib_u32_mut(void *_Unchecked p, size_t n)
 }
 /* Public Xlib wide-character strings (XwcLookupString results, preedit text,
  * formula strings) arrive as untagged wchar_t* without a Safe C terminator
- * annotation.  The real Xlib.h fixes that pointer ABI; this boundary measures
- * with libc wcslen and exposes the bounded view so callers index checked.
- * It is required for ABI compatibility and runs only the caller-requested
- * strlen-equivalent scan, adding no operation beyond the legacy API need. */
-static inline const wchar_t *__bidi_indexable _Nullable
-mw_xlib_wcs_view(const wchar_t *__single _Nullable s)
+ * annotation.  The real Xlib.h fixes that pointer ABI; this wrapper obtains
+ * the terminated view from the audited string view builder, and callers use
+ * the checked wcscmp/wcslen contracts plus bounded indexable views. */
+static inline wchar_t *__null_terminated mw_xlib_wcsstr(wchar_t *w)
 {
-    if (!s) return NULL;
-    __unsafe {
-        size_t n = wcslen(s);
-        (void)n;
-        return __unsafe_forge_bidi_indexable(const wchar_t *, s, n + 1);
-    }
+    return mw_abi_views(w, 0).wcs;
 }
 /* Xlib Xmb/XIM/XKB/Render long-event and XEvent-array output buffers are raw
  * pointers paired with an external item count in the real Xorg headers.

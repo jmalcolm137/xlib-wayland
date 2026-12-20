@@ -162,31 +162,17 @@ static void check_text_properties(Display *d)
     out = NULL;
     XFree(tp.value);
 
-    wchar_t w1[] = L"wide \u00e9";
-    wchar_t *wl[] = { w1 };
-    wchar_t **__null_terminated _Nullable wout = NULL;
+    wchar_t w1[] __null_terminated = L"wide \u00e9";
+    wchar_t *__null_terminated wl[] = { w1 };
+    wchar_t *__null_terminated *__null_terminated _Nullable wout = NULL;
     CHECK(XwcTextListToTextProperty(d, wl, 1, XStdICCTextStyle, &tp) >= Success);
     CHECK(XwcTextPropertyToTextList(d, &tp, &wout, &n) >= Success);
     int wok = (n == 1 && wout != NULL);
     if (wok) {
-        wchar_t *__single *__bidi_indexable wv =
+        wchar_t *__null_terminated *__bidi_indexable wv =
             __null_terminated_to_indexable(wout);
-        wchar_t *ws = wv[0];
-        wok = ws != NULL;
-        if (ws) {
-            const wchar_t *__bidi_indexable wsv = mw_xlib_wcs_view(ws);
-            const wchar_t *__bidi_indexable w1v = mw_xlib_wcs_view(w1);
-            if (!wsv || !w1v) {
-                wok = 0;
-            } else {
-                for (int i = 0; wok && i < 8; i++) {
-                    wchar_t a = wsv[i];
-                    wchar_t b = w1v[i];
-                    if (a != b) wok = 0;
-                    else if (a == 0) break;
-                }
-            }
-        }
+        wchar_t *__null_terminated ws = wv[0];
+        wok = ws != NULL && wcscmp(ws, w1) == 0;
     }
     CHECK(wok);
     if (wout) XwcFreeStringList(wout);

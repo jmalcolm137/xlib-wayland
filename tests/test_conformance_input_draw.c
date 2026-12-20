@@ -168,36 +168,22 @@ static void check_xmb_fontset(Display *d, Drawable dr, GC gc)
     XwcDrawImageString(d, dr, fs, gc, 4, 100, whello, 5);
 
     /* XwcTextListToTextProperty round-trip */
-    wchar_t w1[] = L"Wide1";
-    wchar_t w2[] = L"Wide2";
-    wchar_t *wlist[2] = { w1, w2 };
+    wchar_t w1[] __null_terminated = L"Wide1";
+    wchar_t w2[] __null_terminated = L"Wide2";
+    wchar_t *__null_terminated wlist[2] = { w1, w2 };
     XTextProperty tp;
     memset(&tp, 0, sizeof tp);
     CHECK(XwcTextListToTextProperty(d, wlist, 2, XStdICCTextStyle, &tp) == Success);
-    wchar_t **__null_terminated _Nullable got_w = NULL;
+    wchar_t *__null_terminated *__null_terminated _Nullable got_w = NULL;
     int ngot = 0;
     CHECK(XwcTextPropertyToTextList(d, &tp, &got_w, &ngot) == Success);
     CHECK(ngot == 2 && got_w != NULL);
     if (got_w && ngot == 2) {
-        wchar_t **__bidi_indexable wv =
+        wchar_t *__null_terminated *__bidi_indexable wv =
             __null_terminated_to_indexable(got_w);
-        const wchar_t *__bidi_indexable g0 = mw_xlib_wcs_view(wv[0]);
-        const wchar_t *__bidi_indexable g1 = mw_xlib_wcs_view(wv[1]);
-        const wchar_t *__bidi_indexable e0 = mw_xlib_wcs_view(w1);
-        const wchar_t *__bidi_indexable e1 = mw_xlib_wcs_view(w2);
-        bool ok = false;
-        if (g0 && g1 && e0 && e1) {
-            ok = true;
-            for (size_t i = 0; ok; i++) {
-                if (g0[i] != e0[i]) ok = false;
-                if (!g0[i]) break;
-            }
-            for (size_t i = 0; ok; i++) {
-                if (g1[i] != e1[i]) ok = false;
-                if (!g1[i]) break;
-            }
-        }
-        CHECK(ok);
+        wchar_t *__null_terminated g0 = wv[0];
+        wchar_t *__null_terminated g1 = wv[1];
+        CHECK(g0 && g1 && wcscmp(g0, w1) == 0 && wcscmp(g1, w2) == 0);
     }
     if (got_w)
         XwcFreeStringList(got_w);

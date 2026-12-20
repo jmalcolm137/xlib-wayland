@@ -107,9 +107,11 @@ XkbDescPtr _Nullable XkbGetKeyboardByName(Display *dpy, unsigned int deviceSpec,
 
 /* Public XKB map structs (XkbKeyTypeRec/XkbSymMapRec) carry plain arrays with
  * separate size/count fields in real <X11/extensions/XKBstr.h>; Safe C cannot
- * attach those counts in the installed header.  This single audited view
- * builder restores bounded typed indexing after callers validate the counts,
- * preserving the XKB ABI at zero runtime cost. */
+ * attach counts to the installed header, and restating the tagged public
+ * structs would require duplicating every XKB prototype that uses their
+ * typedefs (the stock declarations already fix those typedefs).  This single
+ * audited view builder restores bounded typed indexing after callers validate
+ * the counts, preserving the XKB ABI at zero runtime cost. */
 struct XkbArrayViews {
     XkbKeyTypeRec *__bidi_indexable types;
     const XkbSymMapRec *__bidi_indexable sym_map;

@@ -52,7 +52,9 @@ struct MwEventViews {
 };
 
 /* XEvent is the live arm of the untagged public XEvent union; real Xlib ABI
- * supplies only the union object, so one audited helper names each exact
+ * supplies only the union object.  Safe C rejects casting a pointer to a
+ * union that holds pointers into its member structs, and a tagged union
+ * would change the public layout/ABI, so one audited helper names each exact
  * member type once (including const views and the opaque cookie payload).
  * All later field access remains typed and bounds-checked. */
 static inline struct MwEventViews mw_event_views(const void *p)
@@ -103,9 +105,11 @@ static inline XEvent *mw_event_from_member(const void *p)
 static inline void mw_event_copy_bytes(XEvent *dst, const void *src, size_t n)
 {
     /* A specific XEvent arm (smaller than the full union) is copied into the
-     * checked union storage through its public Xlib ABI byte view; Safe C
-     * cannot convert const void* to XEvent* for an ABI-sized raw copy.  The
-     * memcpy is exactly what libX11's event copy requires and adds no cost. */
+     * checked union storage through its public Xlib ABI byte view.  Safe C
+     * rejects partial copies of pointer-holding unions ("copied or cleared
+     * only whole") and the public XSendEvent/member callers pass smaller arm
+     * structs, so this arm-sized copy is required by the Xlib ABI and adds no
+     * extra work beyond libX11's own memcpy. */
     __unsafe { __builtin_memcpy(dst, src, n); }
 }
 static inline XAnyEvent *mw_event_any(XEvent *e)
