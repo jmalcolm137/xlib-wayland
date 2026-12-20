@@ -164,8 +164,70 @@ extensions)
     fi
     echo "extensions differential: identical ($(wc -l < "$WORK/ext.real") lines)"
     ;;
+core-extra)
+    need_cc
+    XORG_ORACLE_PID=""
+    XORG_ORACLE_HC_PID=""
+    if [ -z "$XORG_DISPLAY" ]; then
+        start_xorg_oracle || skip "no Xorg server available (set MW_XORG_DISPLAY or install Xvfb/Xwayland)"
+    fi
+    real="$WORK/diff-core-extra-real"
+    shim="$WORK/diff-core-extra-shim"
+    cc -O2 -Wall -Wextra "$ROOT/tests/test_differential_core_extra.c" \
+        -lX11 -o "$real"
+    cc -O2 -Wall -Wextra "$ROOT/tests/test_differential_core_extra.c" \
+        -L"$BUILD" -Wl,-rpath,"$BUILD" -lX11 -o "$shim"
+    if ! env -u LD_LIBRARY_PATH -u WAYLAND_DISPLAY DISPLAY="$XORG_DISPLAY" \
+        "$real" >"$WORK/core_extra.real" 2>"$WORK/core_extra.real.err"; then
+        sed 's/^/  real: /' "$WORK/core_extra.real.err" >&2
+        stop_xorg_oracle
+        fail "real Xorg core-extra probe failed"
+    fi
+    stop_xorg_oracle
+    if ! "$ROOT/tests/with-compositor.sh" "$BUILD/headless-compositor" \
+        env LD_LIBRARY_PATH="$LIBPATH" "$shim" \
+        >"$WORK/core_extra.shim" 2>"$WORK/core_extra.shim.err"; then
+        sed 's/^/  shim: /' "$WORK/core_extra.shim.err" >&2
+        fail "xlib-wayland core-extra probe failed"
+    fi
+    if ! diff -u "$WORK/core_extra.real" "$WORK/core_extra.shim"; then
+        fail "xlib-wayland differs from Xorg (core-extra)"
+    fi
+    echo "core-extra differential: identical ($(wc -l < "$WORK/core_extra.real") lines)"
+    ;;
+xkb)
+    need_cc
+    XORG_ORACLE_PID=""
+    XORG_ORACLE_HC_PID=""
+    if [ -z "$XORG_DISPLAY" ]; then
+        start_xorg_oracle || skip "no Xorg server available (set MW_XORG_DISPLAY or install Xvfb/Xwayland)"
+    fi
+    real="$WORK/diff-xkb-real"
+    shim="$WORK/diff-xkb-shim"
+    cc -O2 -Wall -Wextra "$ROOT/tests/test_differential_xkb.c" \
+        -lX11 -o "$real"
+    cc -O2 -Wall -Wextra "$ROOT/tests/test_differential_xkb.c" \
+        -L"$BUILD" -Wl,-rpath,"$BUILD" -lX11 -o "$shim"
+    if ! env -u LD_LIBRARY_PATH -u WAYLAND_DISPLAY DISPLAY="$XORG_DISPLAY" \
+        "$real" >"$WORK/xkb.real" 2>"$WORK/xkb.real.err"; then
+        sed 's/^/  real: /' "$WORK/xkb.real.err" >&2
+        stop_xorg_oracle
+        fail "real Xorg xkb probe failed"
+    fi
+    stop_xorg_oracle
+    if ! "$ROOT/tests/with-compositor.sh" "$BUILD/headless-compositor" \
+        env LD_LIBRARY_PATH="$LIBPATH" "$shim" \
+        >"$WORK/xkb.shim" 2>"$WORK/xkb.shim.err"; then
+        sed 's/^/  shim: /' "$WORK/xkb.shim.err" >&2
+        fail "xlib-wayland xkb probe failed"
+    fi
+    if ! diff -u "$WORK/xkb.real" "$WORK/xkb.shim"; then
+        fail "xlib-wayland differs from Xorg (xkb)"
+    fi
+    echo "xkb differential: identical ($(wc -l < "$WORK/xkb.real") lines)"
+    ;;
 *)
-    echo "usage: differential.sh {offline|display|extensions}" >&2
+    echo "usage: differential.sh {offline|display|extensions|core-extra|xkb}" >&2
     exit 2
     ;;
 esac
