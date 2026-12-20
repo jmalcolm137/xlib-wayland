@@ -89,10 +89,11 @@ xrm_hash_list_view(XrmHashTable *list, size_t n)
     return mw_abi_views((uintptr_t)list, n, false).xrm_hash_list;
 }
 /* XrmHashTable/XrmDatabase are the public opaque packed handle types stored
- * in XrmHashTable slots, while XrmEnumProc carries an opaque XPointer closure
- * that dump callbacks store a FILE* in.  Real Xresource.h cannot express
- * either pointer/integer encoding in Safe C; the audited Xrm view builder
- * above preserves those Xorg ABIs with zero runtime instructions. */
+ * in XrmHashTable slots, while XrmEnumProc passes an opaque XPointer closure.
+ * The shim's own database-dump callback gets its FILE* through a thread-local
+ * context instead of encoding it in that closure.  Real Xresource.h cannot
+ * express the packed pointer/integer slot encoding in Safe C; the audited Xrm
+ * view builder above preserves that Xorg ABI with zero runtime instructions. */
 static XrmHashTable
 xrm_hash_from_word(uintptr_t v)
 {
@@ -1583,23 +1584,23 @@ dump_value(FILE *f, XrmRepresentation type, XrmValue *value)
     }
  }
 
-static FILE *__single xrm_closure_file(XPointer closure)
-{
-    return mw_abi_views((uintptr_t)closure, 0, false).xrm_file;
-}
-static XPointer xrm_file_xpointer(FILE *f)
-{
-    return mw_abi_views((uintptr_t)f, 0, false).plain_str;
-}
+/* XrmPutFileDatabase supplies the destination stream through this
+ * thread-local context instead of casting FILE* through the public XPointer
+ * closure ABI, so no opaque pointer retag is needed.  Nested calls save and
+ * restore the previous stream. */
+static _Thread_local FILE *__single _Nullable xrm_dump_file;
 
 /* Enumeration callback invoking the value/name dump helpers. */
 static Bool
 dump_proc(XrmDatabase *db, XrmBindingList bindings, XrmQuarkList quarks,
           XrmRepresentation *type, XrmValue *value, XPointer closure)
 {
-    FILE *__single f = xrm_closure_file(closure);
+    FILE *__single _Nullable f = xrm_dump_file;
+    if (!f)
+        return True;
 
     (void)db;
+    (void)closure;
     dump_binding_quarks(f, bindings, quarks);
     if (*type == quark_String)
         fputs(":\t", f);
@@ -1632,8 +1633,11 @@ XrmPutFileDatabase(XrmDatabase db, const char *__null_terminated fileName _Noesc
     if (!f)
         return;
     xrm_init_once();
+    FILE *__single _Nullable previous = xrm_dump_file;
+    xrm_dump_file = f;
     XrmEnumerateDatabase(db, &empty, &empty, XrmEnumAllLevels, dump_proc,
-                         xrm_file_xpointer(f));
+                         NULL);
+    xrm_dump_file = previous;
     fclose(f);
 }
 /* ========================================================= display hooks */

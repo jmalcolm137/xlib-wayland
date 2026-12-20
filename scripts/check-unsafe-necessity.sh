@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 # check-unsafe-necessity.sh — reproducible Safe C diagnostics for the
-# remaining three ABI-boundary escapes.  Each snippet is an alternate checked
-# implementation that Safe C rejects with a specific diagnostic; this records
-# why the corresponding audited operation in the source cannot be replaced by
-# a checked cast/copy/varargs/pointer-retag call without breaking the public
-# ABI.
+# remaining three ABI-boundary escapes and the checked lowerings they use.
+# Each expect_fail snippet is an alternate checked implementation that Safe C
+# rejects with a specific diagnostic; this records why the corresponding
+# audited operation in the source cannot be replaced by a checked
+# cast/copy/varargs/pointer-retag call without breaking the public ABI.
+# Each expect_accept snippet is a checked same-pointee retag (or first-element
+# pointer recovery) now used by the tree and must compile under the same
+# flags.
 #
 # Run with a Safe C compiler in PATH (or set SAFECC): e.g.
 #   SAFECC=safecc scripts/check-unsafe-necessity.sh
@@ -35,6 +38,18 @@ expect_fail() {
         exit 1
     fi
     echo "PASS $name: $(grep -m1 -E "$pattern" "$log" | sed 's/^.*error: //')"
+}
+
+expect_accept() {
+    local name="$1" src="$2"
+    local file="$tmp/$name.c" log="$tmp/$name.log"
+    printf '%s\n' "$src" >"$file"
+    if ! "$SAFECC" "${flags[@]}" "$file" >"$log" 2>&1; then
+        echo "FAIL $name: Safe C rejected the checked replacement:" >&2
+        sed -n '1,8p' "$log" >&2
+        exit 1
+    fi
+    echo "PASS $name: checked replacement compiles without __unsafe"
 }
 
 expect_fail pointer-cast \
@@ -113,9 +128,25 @@ expect_fail pointer-struct-to-void \
     "holds pointers, and as a 'void \\*'.*forg" \
     $'#include <X11/Xlib.h>\n#include <X11/extensions/XInput2.h>\nvoid f(XGenericEventCookie *c, XIDeviceEvent *e) { c->data = e; }'
 
-expect_fail terminated-list-calloc \
-    "returning 'void \\*.*' from a function with incompatible result type 'char \\*.*__terminated_by" \
-    $'#include <stdlib.h>\nchar **__null_terminated f(void) { return calloc(2, sizeof(char *)); }'
+expect_fail const-mutable-terminated \
+    "removes 'const'" \
+    $'#include <X11/Xlib.h>\nchar *__null_terminated f(const char *__null_terminated s) { return (char *__null_terminated)s; }'
+
+expect_fail pointer-type-memcpy-forge \
+    "holds pointers, can forge a pointer" \
+    $'#include <string.h>\nstruct S { int *p; };\nstruct S *f(char *p) { struct S *q; memcpy(&q, &p, sizeof q); return q; }'
+
+expect_fail va-arg-unsafe-indexable \
+    "casts away '__unsafe_indexable' qualifier" \
+    $'#include <stdarg.h>\nvoid f(va_list *ap) { void *v = va_arg(*ap, void *); (void)v; }'
+
+expect_fail va-arg-pointer-unsafe-indexable \
+    "casts away '__unsafe_indexable' qualifier" \
+    $'#include <stdarg.h>\nstruct C;\nvoid f(va_list *ap) { struct C *cb = va_arg(*ap, struct C *); (void)cb; }'
+
+expect_fail xrm-hash-to-db-cast \
+    "can treat memory as the wrong type" \
+    $'#include <X11/Xresource.h>\nXrmDatabase f(XrmHashTable t) { return (XrmDatabase)t; }'
 
 expect_fail void-to-bidi-indexable \
     "cannot cast from __single pointer to incomplete type 'void \\*__single' to indexable pointer type" \
@@ -129,4 +160,10 @@ expect_fail va-arg-pointer \
     "'va_arg' can switch off Safe C's checks" \
     $'#include <stdarg.h>\n#include <X11/Xlib.h>\nXIMCallback *f(va_list *ap) { return va_arg(*ap, XIMCallback *); }'
 
-echo "check-unsafe-necessity: all rejected alternatives reproduced"
+expect_accept same-pointee-list-retag \
+    $'#include <string.h>\n#include <wchar.h>\nchar **__null_terminated f(char **__bidi_indexable p) {\n    char **__single first = &p[0];\n    char **__null_terminated q;\n    memcpy(&q, &first, sizeof q);\n    return q;\n}\nwchar_t **__null_terminated g(wchar_t **__bidi_indexable p) {\n    wchar_t **__single first = &p[0];\n    wchar_t **__null_terminated q;\n    memcpy(&q, &first, sizeof q);\n    return q;\n}'
+
+expect_accept same-pointee-string-terminator \
+    $'#include <string.h>\nchar *__null_terminated f(char *s) {\n    char *__null_terminated q;\n    memcpy(&q, &s, sizeof q);\n    return q;\n}'
+
+echo "check-unsafe-necessity: all rejected alternatives reproduced; checked lowerings accepted"

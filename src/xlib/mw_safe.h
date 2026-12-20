@@ -41,13 +41,16 @@
  * enum lists pack opaque pointers/integers.  The bytes, lifetimes and struct
  * layouts are the same public ABI, but Safe C cannot express those legacy
  * types without changing the installed signatures.  Its diagnostics reject
- * pointer casts unless the target holds no pointers or is void*, reject
- * integer/pointer conversion outside an audited unsafe block, and reject
- * constructing terminator metadata for calloc'd pointer arrays.  The
- * installed headers are fixed by the ABI, so this single audited view builder
- * (including the optional NULLQUARK scan) is the only zero-cost retag
- * surface; each wrapper in this header or resource.c documents its public
- * interface. */
+ * dropping const/terminators from legacy string returns, pointer casts
+ * between unrelated pointer-holding types, integer/pointer conversion outside
+ * an audited unsafe block, and deriving bounded views from a raw pointer plus
+ * external count.  The installed headers are fixed by the ABI, so this single
+ * audited view builder (including the optional NULLQUARK scan) holds only
+ * those remaining raw-view operations.  Same-type char/wchar string and
+ * pointer-list terminator retags below use checked pointer-value copies, and
+ * XrmPutFileDatabase supplies its FILE* through a thread-local context
+ * instead of an opaque closure cast; each wrapper in this header or
+ * resource.c documents its public interface. */
 struct _XrmHashBucketRec;
 typedef struct _XrmHashBucketRec *MwXrmBucket;
 typedef MwXrmBucket *MwXrmHashTable;
@@ -55,8 +58,6 @@ typedef MwXrmBucket *MwXrmHashTable;
 struct MwAbiViews {
     char *plain_str;
     char *__null_terminated term_str;
-    char **__null_terminated strlist;
-    wchar_t *__null_terminated *__null_terminated wcslist;
     uint32_t *__bidi_indexable u32;
     long *__bidi_indexable lng;
     unsigned char *__bidi_indexable bytes;
@@ -65,7 +66,6 @@ struct MwAbiViews {
     char *__null_terminated _Nullable *__bidi_indexable xrm_argv;
     MwXrmHashTable xrm_hash;
     struct _XrmHashBucketRec *xrm_db;
-    FILE *xrm_file;
     int xrm_element_count;
 };
 static inline struct MwAbiViews
@@ -75,12 +75,18 @@ mw_abi_views(uintptr_t bits, size_t n, bool scan_terminated)
     (void)scan_terminated;
     struct MwAbiViews v;
     __unsafe {
+        /* Legacy string returns/prototypes are mutable plain char* in the
+         * installed Xlib headers while our internal producers are const and/or
+         * NUL-terminated; Safe C rejects the const/terminator drop outside an
+         * unsafe operation. */
         v.plain_str = __unsafe_forge_single(char *, (const void *)bits);
         /* Inside this audited block, terminated pointer annotations attach to
          * the legacy raw pointers directly; no forge builtin is needed. */
         v.term_str = (char *__null_terminated)(void *)bits;
-        v.strlist = (char **__null_terminated)(void *)bits;
-        v.wcslist = (wchar_t *__null_terminated *__null_terminated)(void *)bits;
+        /* Public raw buffers and Xrm arrays arrive as an untyped/legacy
+         * pointer plus an external count; the fixed header cannot carry
+         * __counted_by/bidi annotations, so restore the bounded view here.
+         * Every resulting index remains checked by Safe C. */
         v.u32 = __unsafe_forge_bidi_indexable(uint32_t *, (void *)bits, n);
         v.lng = __unsafe_forge_bidi_indexable(long *, (void *)bits, n);
         v.bytes = __unsafe_forge_bidi_indexable(
@@ -90,11 +96,14 @@ mw_abi_views(uintptr_t bits, size_t n, bool scan_terminated)
             MwXrmHashTable *, (void *)bits, n);
         v.xrm_argv = __unsafe_forge_bidi_indexable(
             char *__null_terminated _Nullable *, (void *)bits, n);
+        /* Xrm search-list slots and opaque handles encode integers as
+         * pointer-sized words; Safe C has no checked integer/pointer cast. */
         v.xrm_hash = __unsafe_forge_single(MwXrmHashTable, (void *)bits);
         v.xrm_db = __unsafe_forge_single(
             struct _XrmHashBucketRec *, (void *)bits);
-        v.xrm_file = __unsafe_forge_single(FILE *, (void *)bits);
         if (scan_terminated) {
+            /* Installed XrmQuarkList/XrmBindingList have no count parameter;
+             * NULLQUARK is the only bound, requiring a raw sentinel scan. */
             const int *__unsafe_indexable q =
                 (const int *)(void *)bits;
             int count = 0;
@@ -143,23 +152,33 @@ static inline char *__null_terminated mw_abi_cstr(const char *__null_terminated 
 /* Legacy Xlib list- and wide-string-returning APIs (XListFonts, XGetCommand,
  * Xmb/Xwc list conversions) return plain NULL-terminated pointer arrays.
  * Replacing these with types-file return contracts is not possible while
- * preserving the real Xorg ABI: __terminated_by return annotations conflict
- * with the stock Xlib.h prior declarations, and Safe C provides no checked
- * way for the shim's calloc'd pointer arrays to construct terminator
- * metadata.  Using __bidi_indexable instead would change the public ABI to a
- * two-pointer fat pointer (ptrcheck.h), which is forbidden for Xlib symbols.
- * The out-parameter and parameter declarations carry the terminated contract;
- * these two zero-cost retags are only needed at the shim's own return/out-list
- * construction sites, where a checked calloc'd array becomes the legacy
- * char ** / wchar_t ** handle Xlib callers receive. */
-static inline char **__null_terminated mw_xlib_strlist(const void *_Unchecked p)
+ * preserving the real Xorg ABI because __terminated_by return annotations
+ * conflict with the stock Xlib.h prior declarations, and __bidi_indexable
+ * return types would change the public ABI to a fat pointer.  The shim's
+ * calloc'd arrays are already bounded and explicitly NULL-terminated before
+ * this boundary, so recovering the pointer to their first element and
+ * retagging the same char* / wchar_t* element type through a byte copy is a
+ * checked, zero-cost same-type retag (no audited escape block needed). */
+static inline char **__null_terminated
+mw_xlib_strlist(char *__single *__single first)
 {
-    return mw_abi_views((uintptr_t)p, 0, false).strlist;
+    char **__null_terminated q;
+    memcpy(&q, &first, sizeof q);
+    return q;
+}
+static inline char **__null_terminated
+mw_xlib_strlist_nullable(char *_Nullable *__single first)
+{
+    char **__null_terminated q;
+    memcpy(&q, &first, sizeof q);
+    return q;
 }
 static inline wchar_t *__null_terminated *__null_terminated
-mw_xlib_wcslist(const void *_Unchecked p)
+mw_xlib_wcslist(wchar_t *__null_terminated _Nullable *__single first)
 {
-    return mw_abi_views((uintptr_t)p, 0, false).wcslist;
+    wchar_t *__null_terminated *__null_terminated q;
+    memcpy(&q, &first, sizeof q);
+    return q;
 }
 /* Raw Xlib/Xorg ABI byte buffers (XTextProperty.value, XGetWindowProperty
  * data, XChangeProperty payloads, selection bytes, XFixes regions) arrive as

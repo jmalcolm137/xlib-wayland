@@ -748,7 +748,7 @@ char **__null_terminated _Nullable XListFonts(Display *d, _Xconst char *pattern,
     }
     free(gen_copy);
     if (count) *count = actual;
-    return mw_xlib_strlist(out);
+    return mw_xlib_strlist(&out[0]);
  }
 int XFreeFontNames(char **__null_terminated list)
 {
@@ -1304,7 +1304,7 @@ static XFontSet _Nullable fontset_missing(Display *d,
             char *name = mw_abi_str(mw_strdup("ISO8859-1"));
             if (name) {
                 v[0] = name;
-                *missing_charset_list = mw_xlib_strlist(v);
+                *missing_charset_list = mw_xlib_strlist(&v[0]);
                 if (missing_charset_count) *missing_charset_count = 1;
                 return NULL;
             }

@@ -131,7 +131,7 @@ char **__null_terminated _Nullable XGetFontPath(Display *d, int *_Nullable npath
     if (!first) { free(list); if (npaths) *npaths = 0; return NULL; }
     list[0] = first;
     if (npaths) *npaths = 1;
-    return mw_xlib_strlist(list);
+    return mw_xlib_strlist(&list[0]);
 }
 int XFreeFontPath(char **__null_terminated list)
 {

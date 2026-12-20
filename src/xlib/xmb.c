@@ -702,7 +702,7 @@ int XwcTextPropertyToTextList(
         start = k + 1;
     }
     v[i] = NULL;
-    *list = mw_xlib_wcslist(v);
+    *list = mw_xlib_wcslist(&v[0]);
     *count = i;
     return Success;
 }
@@ -942,7 +942,7 @@ static int text_property_to_list(Display *d, _Xconst XTextProperty *tp,
         start = k + 1;
     }
     v[i] = NULL;
-    *list = mw_xlib_strlist(v);
+    *list = mw_xlib_strlist_nullable(&v[0]);
     *count = i;
     return unconvertible;
 }

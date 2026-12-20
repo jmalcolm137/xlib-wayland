@@ -17,6 +17,7 @@
 #include <X11/extensions/Xdamage.h>
 #include <X11/extensions/Xcomposite.h>
 #include <X11/extensions/Xinerama.h>
+#include <X11/extensions/panoramiXext.h>
 #include <X11/extensions/XInput2.h>
 #include <X11/XKBlib.h>
 #include <X11/keysym.h>
@@ -217,7 +218,8 @@ static void probe_extensions(Display *d, Window top)
     ok = XShmQueryExtension(d);
     int pixmaps = -1;
     q = XShmQueryVersion(d, &maj, &min, &pixmaps);
-    printf("ext.xshm=%d,%d,%d.%d\n", ok != 0, q != 0, maj, min);
+    printf("ext.xshm=%d,%d,%d.%d,%d\n", ok != 0, q != 0, maj, min,
+           XShmPixmapFormat(d));
 
     int xi_ev = 0, xi_err = 0;
     int xi_act = 0;
@@ -228,6 +230,44 @@ static void probe_extensions(Display *d, Window top)
     printf("ext.xinerama=%d,%d,%d,%d\n", ok != 0, xi_act != 0,
            nsc > 0, sc != NULL);
     if (sc) XFree(sc);
+    int ximaj = 0, ximin = 0;
+    int xiv = XineramaQueryVersion(d, &ximaj, &ximin);
+    XPanoramiXInfo *pxi = XPanoramiXAllocInfo();
+    int pxev = -1, pxer = -1, pxok = 0, pxv = 0, pmaj = 0, pmin = 0;
+    int pstate = 0, pcount = 0, psize = 0, psw = 0;
+    if (pxi) {
+        pxok = XPanoramiXQueryExtension(d, &pxev, &pxer);
+        pxv = XPanoramiXQueryVersion(d, &pmaj, &pmin);
+        memset(pxi, 0, sizeof *pxi);
+        int gs = XPanoramiXGetState(d, DefaultRootWindow(d), pxi);
+        pstate = gs && pxi->State != 0 && pxi->window == DefaultRootWindow(d);
+        memset(pxi, 0, sizeof *pxi);
+        int gc = XPanoramiXGetScreenCount(d, DefaultRootWindow(d), pxi);
+        pcount = gc && pxi->ScreenCount > 0;
+        memset(pxi, 0, sizeof *pxi);
+        int gz = XPanoramiXGetScreenSize(d, DefaultRootWindow(d), 0, pxi);
+        psize = gz != 0;
+        psw = pxi->width > 0 && pxi->height > 0;
+        XFree(pxi);
+    }
+    printf("ext.xinerama.version=%d,%d,%d\n", xiv != 0, ximaj, ximin);
+    printf("ext.panoramix=%d,%d,%d,%d,%d,%d,%d,%d,%d\n",
+           pxi != NULL, pxok, pxer, pxv, pmaj, pmin, pstate, pcount,
+           psize && psw);
+    printf("ext.fixes.version=%d\n", XFixesVersion());
+    {
+        XserverRegion er = XFixesCreateRegion(d, NULL, 0);
+        int ern = -1;
+        XRectangle efb;
+        memset(&efb, 0x55, sizeof efb);
+        XRectangle *erp = er != None
+            ? XFixesFetchRegionAndBounds(d, er, &ern, &efb) : NULL;
+        printf("ext.fixes.bounds.empty=%d,%d,%d,%d,%d,%u,%u\n",
+               er != None, erp != NULL, ern, efb.x, efb.y,
+               efb.width, efb.height);
+        if (erp) XFree(erp);
+        if (er != None) XFixesDestroyRegion(d, er);
+    }
 
     int op = 0;
     maj = 0; min = 0;
@@ -4118,6 +4158,11 @@ static void check_display(Display *d)
                     shmpix = XGetPixel(got, 1, 1) & 0xffffffUL;
                     XDestroyImage(got);
                 }
+                int shmget = XShmGetImage(d, spm, pi, 0, 0, AllPlanes);
+                unsigned long shmgetpix = shmget
+                    ? (XGetPixel(pi, 2, 2) & 0xffffffUL) : 0;
+                printf("ext.shm.get=%d,%d,%06lx\n", shmget,
+                       shmgetpix == 0x123456UL, shmgetpix);
                 XFreeGC(d, sgc);
                 XFreePixmap(d, spm);
             }

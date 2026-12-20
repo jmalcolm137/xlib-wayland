@@ -1005,7 +1005,7 @@ Status XGetCommand(Display *d, Window w, char **__null_terminated *argv, int *ar
         start = k + 1;
     }
     v[i] = NULL;
-    *argv = mw_xlib_strlist(v);
+    *argv = mw_xlib_strlist_nullable(&v[0]);
     *argc = i;
     free(data);
     return 1;

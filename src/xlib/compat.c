@@ -106,7 +106,7 @@ Status XTextPropertyToStringList(XTextProperty *tp,
     if (tp->nitems == 0) {
         char **__single v = ((char **__single)(calloc(1, sizeof(char *))));
         if (!v) return 0;
-        *list_rtrn = mw_xlib_strlist(v);
+        *list_rtrn = mw_xlib_strlist(&v[0]);
         *count_rtrn = 0;
         return 1;
     }
@@ -140,7 +140,7 @@ Status XTextPropertyToStringList(XTextProperty *tp,
         start = i + 1;
     }
     v[n] = NULL;
-    *list_rtrn = mw_xlib_strlist(v);
+    *list_rtrn = mw_xlib_strlist_nullable(&v[0]);
     *count_rtrn = n;
     /* Non-zero on success, as the reference implementation. */
     return 1;

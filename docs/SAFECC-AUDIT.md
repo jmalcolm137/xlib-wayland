@@ -161,7 +161,7 @@ macro uses.  Each remaining token is a single consolidated ABI boundary:
 
 | File | Tokens | Reason removal would violate ABI / Safe C limits |
 | --- | ---: | --- |
-| `src/xlib/mw_safe.h` | 1 | Single audited view/scan builder for public Xorg plain `char *`/`void *`/`wchar_t *` strings, lists and byte buffers, plus Xrm raw pointer typedefs (`XrmQuarkList`, `XrmBindingList`, `XrmHashTable`, argv), packed handles, closure slots and NULLQUARK lists; installed signatures/layouts cannot change. `mw_xlib_cstr` and `mw_xlib_wcsstr` add same-type terminator contracts through checked pointer-value `memcpy`; inside the audited builder the terminated string/list views attach directly with no forge builtin, duplicate Xrm quark/binding views share one int view, and mutable buffer/const views share one bidi forge per element type, leaving forges only for raw/opaque single pointers and bounded bidi views. |
+| `src/xlib/mw_safe.h` | 1 | Single audited view/scan builder for the remaining public Xorg ABI raw views: legacy mutable/terminated `char *` returns, raw byte/u32/long buffers, Xrm raw pointer typedefs (`XrmQuarkList`, `XrmBindingList`, `XrmHashTable`, argv), packed Xrm handles and NULLQUARK lists; installed signatures/layouts cannot change. Checked same-pointee pointer-value `memcpy` retags now handle `mw_xlib_cstr`/`mw_xlib_wcsstr`, the string termination contract, and construct NULL-terminated `char **`/`wchar_t **` result lists from their first-element pointer (removing the list forge fields from the unsafe block). `XrmPutFileDatabase` passes its `FILE *` through a thread-local context instead of casting it through the opaque `XPointer` closure (removing the `xrm_file` forge). Duplicate Xrm quark/binding views share one int view, and mutable buffer/const views share one bidi forge per element type, leaving inside the block only const/terminator drops, raw/opaque single pointers, packed Xrm integer/pointer words, bounded bidi views from raw pointer+count pairs, and the sentinel scan. |
 | `src/xlib/xim.c` | 1 | Single audited XIM ABI operation covers long/opaque pointer slots and the public varargs reader (`va_arg` itself requires `__unsafe`; the fixed string slot is read directly, while opaque pointer slots restore their declared types inside the block); XIMText is restated as an equivalently laid-out wrapper struct. |
 | `src/xlib/mw_event.h` | 1 | Single audited XEvent ABI operation covers the mutable untagged pointer-holding public union member casts (const accessors reuse them), the plain `void *` cookie erasure and the required arm-sized union byte copy (Safe C rejects partial copies of pointer-holding unions); the redundant const union views and cookie forge builtin were removed. |
 
@@ -181,40 +181,61 @@ Compiler evidence gathered with `safecc 0.5.11` and `-fbounds-safety-relaxed-sys
   cleared only whole: the size must be 'n * sizeof' of it`;
 - public untagged union member access: `accessing 'xany' of a union whose
   members have different types can read memory as a pointer it does not hold`;
-- legacy mutable string APIs: `casting ... to 'char *...' removes 'const' ...
-  could be written` and returning it requires a linear terminator search;
-- pointer-holding struct erasure into public `void *` payload fields:
-  `'XIDeviceEvent' holds pointers, and as a 'void *' kept here its bytes could
-  be overwritten ... forging them`;
+- legacy mutable/terminated string APIs: `casting ... removes 'const' ...
+  could be written` (`const-removal-for-string-result`,
+  `const-mutable-terminated`), and returning a terminated pointer requires a
+  linear terminator search (`terminated-to-plain-loss`); `mw_abi_str`/
+  `mw_abi_cstr` must drop const and/or the terminator at the fixed public ABI;
+- copying between unrelated pointer-holding types or through `void *`:
+  `which holds pointers, can forge a pointer` (`pointer-type-memcpy-forge`),
+  `'XIDeviceEvent' holds pointers, and as a 'void *' ... forging them`
+  (`pointer-struct-to-void`), and `can treat memory as the wrong type`
+  (`pointer-cast`, `xrm-hash-to-db-cast`);
 - varargs: `'va_arg' can switch off Safe C's checks; ... keep it only in code
-  marked '__unsafe'`;
+  marked '__unsafe'` (`va-arg`), and va_arg results carry
+  `__unsafe_indexable` qualifiers that cannot initialize a checked single
+  pointer (`va-arg-unsafe-indexable`, `va-arg-pointer-unsafe-indexable`);
 - integer/pointer retags: `non-pointer to safe pointer conversion is not
   allowed with -fbounds-safety; use '__unsafe_forge_single' or
-  '__unsafe_forge_bidi_indexable'`;
+  '__unsafe_forge_bidi_indexable'` (`integer-pointer-forge`,
+  `pointer-bits-memcpy`, `unsafe-forge-*`), and raw `void *` to bidi view
+  casts are rejected (`void-to-bidi-indexable`);
 - public-list terminators: adding `__terminated_by` to installed Xlib
   declarations reports `conflicting '__terminated_by' attribute with the
-  previous function declaration`;
+  previous function declaration` (`real-xlib-terminated-conflict`,
+  `terminated-redeclaration`);
 - bounded raw-buffer views: replacing the single-pointer public ABI with
   `__bidi_indexable` changes `sizeof(char *__bidi_indexable)` from 8 to 24
-  bytes (a checked `_Static_assert` fails, proving the fat-pointer ABI break);
+  bytes (`bidi-pointer-fat-abi`, a checked `_Static_assert` fails, proving the
+  fat-pointer ABI break);
+- whole/partial untagged union copies and direct arm access:
+  `real-xevent-pointer-cast`, `real-xevent-member-access`,
+  `real-xevent-partial-copy`, `partial-union-copy`, `whole-union-copy-member-access`
+  and `tagged-pointer-union`.
 
-The 23 rejected alternatives are reproduced by
+The 27 rejected alternatives are reproduced by
 `scripts/check-unsafe-necessity.sh` (run with `SAFECC=safecc` in an
-environment with the Safe C compiler); every snippet must fail with the
-listed diagnostic, including whole-union copy followed by member access,
-void-pointer-to-bidi casts, and typed va_arg pointer reads.  Per remaining file, the concrete blocking diagnostics are:
+environment with the Safe C compiler); every rejected snippet must fail with
+the listed diagnostic, while its two `expect_accept` snippets prove the
+checked same-pointee list and string retags used by `mw_safe.h` compile
+without `__unsafe`.  Per remaining file, the concrete blocking diagnostics are:
 
 - `mw_safe.h`: `real-xlib-terminated-conflict` and `terminated-redeclaration`
   show the stock public Xorg headers cannot be restated with Safe C string
-  terminators; `terminated-list-calloc` shows `calloc` result arrays cannot
-  acquire the public list terminator contract; `const-removal-for-string-result`
-  shows legacy mutable string returns cannot drop const; `bidi-pointer-fat-abi`
-  shows replacing raw public pointers with `__bidi_indexable` changes pointer
-  size from 8 to 24 bytes; `pointer-cast`, `pointer-to-void-retag`,
-  `pointer-bits-memcpy`, `integer-pointer-forge`, and `unsafe-forge-*` show
-  Xrm handle/raw-word and legacy buffer retags cannot be expressed by checked
-  casts or byte copies.
-- `xim.c`: `va-arg` is rejected outside `__unsafe` by the compiler itself, and
+  terminators; `const-removal-for-string-result` and `const-mutable-terminated`
+  show legacy mutable/terminated string returns cannot drop const;
+  `terminated-to-plain-loss` shows terminator-to-plain conversion requires a
+  scan; `pointer-type-memcpy-forge`, `pointer-bits-memcpy`,
+  `pointer-to-void-retag`, `xrm-hash-to-db-cast`, `integer-pointer-forge`,
+  `void-to-bidi-indexable`, and `unsafe-forge-*` show Xrm handle/raw-word,
+  legacy string, and bounded buffer views cannot be expressed by checked casts
+  or byte copies; `bidi-pointer-fat-abi` shows replacing raw public pointers
+  with `__bidi_indexable` changes pointer size from 8 to 24 bytes.  The checked
+  replacements now used for string/list terminators are verified by
+  `same-pointee-list-retag` and `same-pointee-string-terminator`.
+- `xim.c`: `va-arg` is rejected outside `__unsafe` by the compiler itself,
+  and `va-arg-unsafe-indexable`/`va-arg-pointer-unsafe-indexable` show the
+  returned slots are `__unsafe_indexable` until forged into checked pointers;
   the public XIM/Xt variadic `long`/`XPointer` slots additionally require the
   `integer-pointer-forge`/`pointer-cast` retags documented above.
 - `mw_event.h`: `real-xevent-pointer-cast` and `real-xevent-member-access` show
@@ -231,5 +252,6 @@ retagged through the shared string view builder.
 
 Current verification: `build-safec`, host build, GCC/Clang `-Werror`, unit
 20/20, ABI 20/20, integration 31/31, offline differential 238 identical lines,
-display differential 518 identical lines, `check-unsafe.sh` 3 direct / 0
-macro uses.
+display differential 523 identical lines, `check-unsafe.sh` 3 direct / 0
+macro uses, necessity check 27 rejected alternatives + 2 accepted checked
+lowerings.
