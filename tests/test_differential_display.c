@@ -580,6 +580,22 @@ static void probe_extensions(Display *d, Window top)
                cim && (XGetPixel(cim, 10, 10) & 0xffffffUL) == 0x00ff00UL,
                cim && (XGetPixel(cim, 5, 5) & 0xffffffUL) == 0xff0000UL);
         if (cim) XDestroyImage(cim);
+        Pixmap cspm = XCreatePixmap(d, rroot, 20, 20,
+                                     (unsigned int)DefaultDepth(d, DefaultScreen(d)));
+        Picture cspic = XRenderCreatePicture(d, cspm, pf, 0, NULL);
+        XRenderColor bcol = { 0, 0, 0xffff, 0xffff };
+        XRenderFillRectangle(d, PictOpSrc, cspic, &bcol, 0, 0, 20, 20);
+        XRenderComposite(d, PictOpSrc, cspic, None, cpic,
+                         0, 0, 0, 0, 2, 3, 5, 4);
+        XSync(d, False);
+        cim = XGetImage(d, cpm, 0, 0, 20, 20, AllPlanes, ZPixmap);
+        printf("ext.render.composite=%d,%d,%d\n",
+               cim && (XGetPixel(cim, 2, 3) & 0xffffffUL) == 0x0000ffUL,
+               cim && (XGetPixel(cim, 6, 6) & 0xffffffUL) == 0x0000ffUL,
+               cim && (XGetPixel(cim, 7, 7) & 0xffffffUL) == 0xff0000UL);
+        if (cim) XDestroyImage(cim);
+        XRenderFreePicture(d, cspic);
+        XFreePixmap(d, cspm);
         XRenderFreePicture(d, cpic);
         XFreeGC(d, cgc);
         XFreePixmap(d, cpm);
@@ -627,9 +643,35 @@ static void probe_extensions(Display *d, Window top)
            (unsigned long)XkbKeycodeToKeysym(d, kc, 0, 0),
            (unsigned long)XkbKeycodeToKeysym(d, kc, 0, 1),
            (unsigned long)XkbKeysymToModifiers(d, XK_a));
+    {
+        XKeyEvent kev;
+        memset(&kev, 0, sizeof kev);
+        kev.type = KeyPress;
+        kev.display = d;
+        kev.keycode = kc;
+        char kbuf[8];
+        memset(kbuf, 0, sizeof kbuf);
+        KeySym lks = 0;
+        int lkn = XLookupString(&kev, kbuf, sizeof kbuf, &lks, NULL);
+        printf("ext.keys.lookup0=%d,%d,0x%lx", lkn,
+               lkn == 1 && kbuf[0] == 'a', (unsigned long)lks);
+        kev.state = ShiftMask;
+        memset(kbuf, 0, sizeof kbuf);
+        lks = 0;
+        lkn = XLookupString(&kev, kbuf, sizeof kbuf, &lks, NULL);
+        printf(",%d,%d,0x%lx\n", lkn,
+               lkn == 1 && kbuf[0] == 'A', (unsigned long)lks);
+    }
     XkbDescPtr map = XkbGetMap(d, XkbAllClientInfoMask, XkbUseCoreKbd);
     printf("ext.keys.xkbmap=%d\n", map != NULL);
-    if (map) XkbFreeKeyboard(map, XkbAllComponentsMask, True);
+    if (map) {
+        KeySym tk = 0;
+        unsigned int tmods = 0;
+        Bool tok = XkbTranslateKeyCode(map, kc, ShiftMask, &tmods, &tk);
+        printf("ext.keys.translate=%d,0x%lx,%u\n", tok,
+               (unsigned long)tk, tmods);
+        XkbFreeKeyboard(map, XkbAllComponentsMask, True);
+    }
     XkbStateRec xst;
     memset(&xst, 0, sizeof xst);
     int sret = XkbGetState(d, XkbUseCoreKbd, &xst);

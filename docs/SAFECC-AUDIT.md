@@ -167,7 +167,32 @@ macro uses.  Each remaining token is a single consolidated ABI boundary:
 | `src/xlib/mw_event.h` | 1 | Single audited XEvent ABI operation covers untagged pointer-holding public union member casts/cookie payload and the required arm-sized union byte copy (Safe C rejects partial copies of pointer-holding unions). |
 | `src/xlib/mw_locale.c` | 1 | `XLocaleOfIM` must observe an application's `setlocale`; Safe C rejects all `setlocale` types-file contracts, and no other libc API returns the current locale name. |
 
+### Why each remaining operation is unavoidable
+
+The remaining five tokens are not un-reviewed wrappers: each corresponds to a
+Safe C rule that rejects the checked alternative for a public Xorg ABI type.
+Compiler evidence gathered with `safecc 0.5.11` and `-fbounds-safety-relaxed-system-headers`:
+
+- pointer casts between pointer-holding public types (`XEvent`, `XrmHashTable`,
+  `MwArg`/`XIMCallback`): `converting 'XEvent *' to 'XAnyEvent *' can treat
+  memory as the wrong type`;
+- tagged unions holding pointers: `a tag is not checked for a union that holds
+  pointers; use a struct with one field per member` (which would change public
+  layout);
+- partial union copies: `'XEvent' ... holds pointers, so it is copied or
+  cleared only whole: the size must be 'n * sizeof' of it`;
+- varargs: `'va_arg' can switch off Safe C's checks; ... keep it only in code
+  marked '__unsafe'`;
+- integer/pointer retags: `non-pointer to safe pointer conversion is not
+  allowed with -fbounds-safety; use '__unsafe_forge_single' or
+  '__unsafe_forge_bidi_indexable'`;
+- public-list terminators: adding `__terminated_by` to installed Xlib
+  declarations reports `conflicting '__terminated_by' attribute with the
+  previous function declaration`;
+- `setlocale`: its Safe C types-file contract is rejected; compiler guidance
+  requires a function marked with the Safe C escape attribute.
+
 Current verification: `build-safec`, host build, GCC/Clang `-Werror`, unit
 20/20, ABI 20/20, integration 31/31, offline differential 238 identical lines,
-display differential 313 identical lines, `check-unsafe.sh` 5 direct / 0
+display differential 316 identical lines, `check-unsafe.sh` 5 direct / 0
 macro uses.
