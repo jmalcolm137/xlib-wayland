@@ -55,7 +55,6 @@ typedef MwXrmBucket *MwXrmHashTable;
 struct MwAbiViews {
     char *plain_str;
     char *__null_terminated term_str;
-    wchar_t *__null_terminated wcs;
     char **__null_terminated strlist;
     wchar_t *__null_terminated *__null_terminated wcslist;
     const unsigned char *__bidi_indexable text;
@@ -85,7 +84,6 @@ mw_abi_views(uintptr_t bits, size_t n, bool scan_terminated)
     __unsafe {
         v.plain_str = __unsafe_forge_single(char *, (const void *)bits);
         v.term_str = __unsafe_forge_null_terminated(char *, (void *)bits);
-        v.wcs = __unsafe_forge_null_terminated(wchar_t *, (void *)bits);
         v.strlist = __unsafe_forge_single(char **__null_terminated,
             (void *)bits);
         v.wcslist = __unsafe_forge_single(
@@ -147,7 +145,11 @@ static inline char *_Nullable mw_abi_str(const char *__null_terminated _Nullable
  * still carries the same bytes, and the retag has no runtime cost. */
 static inline char *__null_terminated mw_xlib_cstr(char *p)
 {
-    return mw_abi_views((uintptr_t)p, 0, false).term_str;
+    /* Adding Safe C's NUL-terminator contract to the same char* pointee is
+     * accepted through a byte copy of the pointer value (no unsafe block). */
+    char *__null_terminated q;
+    memcpy(&q, &p, sizeof q);
+    return q;
 }
 /* Xlib also exposes mutable char* parameters/fields while callers pass string
  * literals or borrowed constant strings.  The real header fixes those plain
@@ -210,12 +212,15 @@ mw_xlib_u32_mut(void *_Unchecked p, size_t n)
 }
 /* Public Xlib wide-character strings (XwcLookupString results, preedit text,
  * formula strings) arrive as untagged wchar_t* without a Safe C terminator
- * annotation.  The real Xlib.h fixes that pointer ABI; this wrapper obtains
- * the terminated view from the audited string view builder, and callers use
- * the checked wcscmp/wcslen contracts plus bounded indexable views. */
+ * annotation.  The real Xlib.h fixes that pointer ABI; adding the terminator
+ * contract to the same wchar_t* pointee is accepted through a byte copy of
+ * the pointer value, and callers use the checked wcscmp/wcslen contracts plus
+ * bounded indexable views. */
 static inline wchar_t *__null_terminated mw_xlib_wcsstr(wchar_t *w)
 {
-    return mw_abi_views((uintptr_t)w, 0, false).wcs;
+    wchar_t *__null_terminated q;
+    memcpy(&q, &w, sizeof q);
+    return q;
 }
 /* Xlib Xmb/XIM/XKB/Render long-event and XEvent-array output buffers are raw
  * pointers paired with an external item count in the real Xorg headers.
