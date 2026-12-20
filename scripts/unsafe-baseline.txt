@@ -2,5 +2,4 @@
    1 src/xlib/mw_locale.c
    1 src/xlib/mw_safe.h
    2 src/xlib/resource.c
-   3 src/xlib/xim.c
-   1 src/xlib/xkb.c
+   2 src/xlib/xim.c

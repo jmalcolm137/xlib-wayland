@@ -154,21 +154,20 @@ needs the span/array types described above.
   full default configuration builds with zero errors, including the headless
   compositor and every test executable.
 
-## Remaining escape inventory (10 bare tokens, 0 macro uses)
+## Remaining escape inventory (8 bare tokens, 0 macro uses)
 
-`scripts/check-unsafe.sh` now reports 10 direct `__unsafe` tokens and no
+`scripts/check-unsafe.sh` now reports 8 direct `__unsafe` tokens and no
 macro uses.  Each remaining token is a single consolidated ABI boundary:
 
 | File | Tokens | Reason removal would violate ABI / Safe C limits |
 | --- | ---: | --- |
 | `src/xlib/mw_safe.h` | 1 | Public Xorg headers declare plain `char *`, `void *` and `wchar_t *` strings/lists/byte buffers without Safe C terminator or counted bounds; Safe C forbids the required cross-type/terminator retags and the installed signatures cannot change. |
 | `src/xlib/resource.c` | 2 | `Xresource.h` exposes raw pointer typedefs (`XrmQuarkList`, `XrmBindingList`, `XrmHashTable`, argv) and opaque packed handles/closure slots; no count/terminator annotations are possible in the installed headers, and pointer-holding array views cannot be forged outside `__unsafe`. |
-| `src/xlib/xim.c` | 3 | The public XIM varargs ABI fixes slot types/terminators (`va_arg` itself requires `__unsafe`), `long` attribute slots carry pointers, and `XIMText` is an untagged union with pointer members (Safe C rejects both accessing it and tagged-union alternatives that would change layout). |
+| `src/xlib/xim.c` | 2 | The public XIM varargs ABI fixes slot types/terminators (`va_arg` itself requires `__unsafe`), and long attribute/opaque callback slots carry pointers. XIMText is restated as an equivalently laid-out one-member wrapper struct so its multi-byte arm is checked. |
 | `src/xlib/mw_event.h` | 2 | `XEvent` is an untagged public union holding pointers; Safe C rejects member pointer casts and partial byte copies ("copied or cleared only whole"), while `XSendEvent`/event callers legitimately pass smaller member structs. |
-| `src/xlib/xkb.c` | 1 | Installed `XKBstr.h` exposes raw array pointers with separate count fields; restating the public structs would require duplicating every XKB prototype using their typedefs. |
 | `src/xlib/mw_locale.c` | 1 | `XLocaleOfIM` must observe an application's `setlocale`; Safe C rejects all `setlocale` types-file contracts, and no other libc API returns the current locale name. |
 
 Current verification: `build-safec`, host build, GCC/Clang `-Werror`, unit
 20/20, ABI 20/20, integration 31/31, offline differential 238 identical lines,
-display differential 312 identical lines, `check-unsafe.sh` 10 direct / 0
+display differential 312 identical lines, `check-unsafe.sh` 8 direct / 0
 macro uses.

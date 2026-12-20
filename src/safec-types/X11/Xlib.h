@@ -10,6 +10,10 @@
 #define XGetFontPath __mw_safe_system_XGetFontPath
 #define XVaNestedList __mw_safe_system_XVaNestedList
 #define XVaCreateNestedList __mw_safe_system_XVaCreateNestedList
+#define _XIMText __mw_safe_system__XIMText
+#define XIMText __mw_safe_system_XIMText
+#define _XIMPreeditDrawCallbackStruct __mw_safe_system__XIMPreeditDrawCallbackStruct
+#define XIMPreeditDrawCallbackStruct __mw_safe_system_XIMPreeditDrawCallbackStruct
 #include_next <X11/Xlib.h>
 #undef XFree
 #undef XListFontsWithInfo
@@ -17,8 +21,36 @@
 #undef XGetFontPath
 #undef XVaNestedList
 #undef XVaCreateNestedList
+#undef _XIMText
+#undef XIMText
+#undef _XIMPreeditDrawCallbackStruct
+#undef XIMPreeditDrawCallbackStruct
 #pragma clang safe_c types
 int XFree(const void *__single _Nullable data);
+#ifndef MW_SAFEC_XIMTEXT_DECL
+#define MW_SAFEC_XIMTEXT_DECL
+/* XIMText's public union holds a char* multi-byte arm and a wchar_t* wide
+ * arm of identical representation; the shim consumes only the multi-byte
+ * arm.  A one-member wrapper struct preserves the exact size/alignment and
+ * `.string.multi_byte` field access without Safe C's untagged-pointer-union
+ * restriction.  XIMPreeditDrawCallbackStruct is restated identically so its
+ * XIMText* member uses this checked type.  Layout and exported ABI are
+ * unchanged for clients compiled against the stock header. */
+typedef struct _MwSafeXIMText {
+    unsigned short length;
+    XIMFeedback *_Nullable feedback;
+    Bool encoding_is_wchar;
+    struct {
+        char *_Nullable multi_byte;
+    } string;
+} XIMText;
+typedef struct _MwSafeXIMPreeditDrawCallbackStruct {
+    int caret;
+    int chg_first;
+    int chg_length;
+    XIMText *_Nullable text;
+} XIMPreeditDrawCallbackStruct;
+#endif
 #else
 #include_next <X11/Xlib.h>
 #endif

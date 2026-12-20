@@ -90,6 +90,7 @@ struct XimPointerViews {
     XFontSet fontset;
     const MwArg *__single _Nullable args;
     void *__single _Nullable ptr;
+    const XIMPreeditDrawCallbackStruct *__single _Nullable preedit_draw;
 };
 static struct XimPointerViews xim_pointer_views(uintptr_t bits, size_t off)
 {
@@ -104,6 +105,8 @@ static struct XimPointerViews xim_pointer_views(uintptr_t bits, size_t off)
         v.fontset = __unsafe_forge_single(XFontSet, (void *)addr);
         v.args = __unsafe_forge_single(const MwArg *, (void *)addr);
         v.ptr = __unsafe_forge_single(void *, (void *)addr);
+        v.preedit_draw = __unsafe_forge_single(
+            const XIMPreeditDrawCallbackStruct *, (void *)addr);
     }
     return v;
 }
@@ -165,24 +168,18 @@ static char *__null_terminated _Nullable xim_locale_abi(void)
     return loc;
 }
 /* Reads the public XIMPreeditDrawCallbackStruct delivered in an XIM
- * callback's opaque XPointer call-data slot, whose XIMText union selects the
- * char* multi_byte arm.  Real Xlib.h declares call_data as XPointer and the
- * union untagged; Safe C rejects accessing an untagged union member holding
- * pointers and rejects a tagged union with pointer members ("use a struct
- * with one field per member" would change public layout).  This single
- * zero-cost XIM callback ABI boundary is therefore required; the copied
- * preedit string is returned into the caller's checked buffer. */
+ * callback's opaque XPointer call-data slot, whose restated XIMText field
+ * selects the char* multi-byte arm.  The opaque XPointer cast uses the
+ * shared XIM pointer view; the string is retagged through the shared Xlib
+ * string view, so all pointed-to data stays checked. */
 bool mw_xim_preedit_text(XPointer call, char *__counted_by(cap) out, size_t cap)
 {
     if (!call || !out || cap == 0) return false;
-    const char *__null_terminated _Nullable s = NULL;
-    __unsafe {
-        const XIMPreeditDrawCallbackStruct *d =
-            (const XIMPreeditDrawCallbackStruct *)(const void *)call;
-        if (d->text && d->text->string.multi_byte)
-            s = __unsafe_forge_null_terminated(const char *,
-                                               d->text->string.multi_byte);
-    }
+    const XIMPreeditDrawCallbackStruct *__single _Nullable d =
+        xim_pointer_views((uintptr_t)call, 0).preedit_draw;
+    if (!d || !d->text || !d->text->string.multi_byte) return false;
+    const char *__null_terminated s =
+        mw_xlib_cstr(d->text->string.multi_byte);
     if (!s) return false;
     size_t n = strlen(s);
     if (n >= cap) n = cap - 1;

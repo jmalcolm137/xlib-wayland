@@ -391,10 +391,8 @@ static void check_xkb_alloc(Display *d)
     if (!xkb) return;
     CHECK(XkbAllocClientMap(xkb, XkbKeyTypesMask, 8) == Success);
     CHECK(xkb->map && xkb->map->size_types >= 8);
-    if (xkb->map && xkb->map->size_types >= 8) {
-        XkbKeyTypeRec *__bidi_indexable types =
-            xkb_types_view(xkb->map->types, xkb->map->size_types);
-        XkbKeyTypeRec *kt = &types[7];
+    if (xkb->map && xkb->map->types && xkb->map->size_types >= 8) {
+        XkbKeyTypeRec *kt = &xkb->map->types[7];
         memset(kt, 0, sizeof *kt);   /* ASan */
     }
     CHECK(xkb->map->num_types == 2);      /* existing types kept */

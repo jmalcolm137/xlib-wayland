@@ -105,39 +105,10 @@ XkbDescPtr _Nullable XkbGetKeyboardByName(Display *dpy, unsigned int deviceSpec,
 
 /* ------------------------------------------------------------- keysyms */
 
-/* Public XKB map structs (XkbKeyTypeRec/XkbSymMapRec) carry plain arrays with
- * separate size/count fields in real <X11/extensions/XKBstr.h>; Safe C cannot
- * attach counts to the installed header, and restating the tagged public
- * structs would require duplicating every XKB prototype that uses their
- * typedefs (the stock declarations already fix those typedefs).  This single
- * audited view builder restores bounded typed indexing after callers validate
- * the counts, preserving the XKB ABI at zero runtime cost. */
-struct XkbArrayViews {
-    XkbKeyTypeRec *__bidi_indexable types;
-    const XkbSymMapRec *__bidi_indexable sym_map;
-};
-static struct XkbArrayViews xkb_array_views(const void *_Unchecked p,
-                                            size_t n)
-{
-    (void)n;
-    struct XkbArrayViews v;
-    __unsafe {
-        v.types = __unsafe_forge_bidi_indexable(XkbKeyTypeRec *, p, n);
-        v.sym_map = __unsafe_forge_bidi_indexable(const XkbSymMapRec *, p, n);
-    }
-    return v;
-}
-XkbKeyTypeRec *__bidi_indexable
-xkb_types_view(XkbKeyTypeRec *types, size_t n)
-{
-    return xkb_array_views(types, n).types;
-}
-static const XkbSymMapRec *__bidi_indexable
-xkb_sym_map_view(const XkbSymMapRec *map, size_t n)
-{
-    return xkb_array_views(map, n).sym_map;
-}
-
+/* Public XKB map arrays carry their counts in the Safe C
+ * src/safec-types/X11/extensions/XKBstr.h overlay (same public layouts with
+ * types/size_types, syms/size_syms and key_sym_map's fixed core range), so
+ * callers index them directly with checked bounds. */
 /* xkbcommon returns a pointer into the keymap plus a count; the pointed-to
  * symbol list has no standalone Safe C bound, so this one-call ABI helper
  * extracts the first symbol for checked callers. */
@@ -261,7 +232,6 @@ static bool fn(elem **arr, unsigned int *cap, unsigned int want) \
     *cap = want; \
     return true; \
 }
-XKB_GROW_FN(xkb_grow_types, XkbKeyTypeRec, 0xff)
 XKB_GROW_FN(xkb_grow_actions, XkbAction, 0xffff)
 XKB_GROW_FN(xkb_grow_sym_interp, XkbSymInterpretRec, 0xffff)
 
@@ -276,17 +246,28 @@ Status XkbAllocClientMap(XkbDescPtr xkb, unsigned int which, unsigned int nTypes
     if (!map) return BadAlloc;
     if ((which & XkbKeyTypesMask) && nTypes > 0) {
         unsigned int cap = map->size_types;
-        if (!xkb_grow_types(&map->types, &cap, nTypes))
-            return BadAlloc;
-        map->size_types = (unsigned char)cap;
+        if (nTypes > cap) {
+            if (nTypes > 0xff) return BadAlloc;
+            XkbKeyTypeRec *np = calloc(nTypes, sizeof *np);
+            if (!np) return BadAlloc;
+            if (map->types)
+                for (unsigned int i = 0; i < cap; i++)
+                    np[i] = map->types[i];
+            XkbKeyTypeRec *old = map->types;
+            _Set(map->types, map->size_types, np, (unsigned char)nTypes);
+            free(old);
+        }
     }
     if (which & XkbKeySymsMask) {
-        if (!XKB_KEYS_ARRAY(map->key_sym_map, sizeof(XkbSymMapRec)))
-            return BadAlloc;
+        if (!map->key_sym_map) {
+            XkbSymMapRec *ks = calloc(MW_XKB_NKEYS, sizeof *ks);
+            if (!ks) return BadAlloc;
+            map->key_sym_map = ks;
+        }
         if (!map->syms) {
-            map->syms = calloc(MW_XKB_NKEYS, sizeof(KeySym));
-            if (!map->syms) return BadAlloc;
-            map->size_syms = MW_XKB_NKEYS;
+            KeySym *sy = calloc(MW_XKB_NKEYS, sizeof *sy);
+            if (!sy) return BadAlloc;
+            _Set(map->syms, map->size_syms, sy, (unsigned short)MW_XKB_NKEYS);
             map->num_syms = 1;               /* syms[0] is NoSymbol */
         }
     }
@@ -475,9 +456,8 @@ static Status xkb_build_map(Display *dpy, XkbDescPtr xkb, unsigned int deviceSpe
     if (!ksm || !modmap || !types) { free(ksm); free(modmap); free(types); return BadAlloc; }
     map->key_sym_map = ksm;
     map->modmap = modmap;
-    map->size_types = 2;
+    _Set(map->types, map->size_types, types, 2);
     map->num_types = 2;
-    map->types = types;
     /* Consumers (e.g. GDK) derive the shift level from the key type's
      * modifier->level map, not directly from the core ShiftMask.  With no map
      * Shift never reached level 1.  Type 0 is one-level; type 1 is two-level
@@ -524,8 +504,8 @@ static Status xkb_build_map(Display *dpy, XkbDescPtr xkb, unsigned int deviceSpe
     if (nsyms < 1) nsyms = 1;
     KeySym *__bidi_indexable syms = calloc(nsyms, sizeof *syms);
     if (!syms) return BadAlloc;
-    map->syms = syms;
-    map->size_syms = map->num_syms = (unsigned short)nsyms;
+    _Set(map->syms, map->size_syms, syms, (unsigned short)nsyms);
+    map->num_syms = (unsigned short)nsyms;
 
     size_t off = 0;
     for (int k = min; k <= max; k++) {
@@ -753,15 +733,12 @@ void XkbFreeKeyboard(XkbDescPtr xkb, unsigned int which, Bool freeDesc)
     if (!xkb) return;
     if (freeDesc) which = XkbAllComponentsMask;
     if ((which & XkbClientMapMask) && xkb->map) {
-        /* XkbClientMapRec's types/num_types pair lives in the system XKB
-         * header with no Safe C bounds annotation; this teardown follows its
-         * documented layout and frees each key type's owned submaps. */
         if (xkb->map->types && xkb->map->num_types > 0) {
-            XkbKeyTypeRec *__bidi_indexable types =
-                xkb_types_view(xkb->map->types,
-                               (size_t)xkb->map->num_types);
-            for (int i = 0; i < xkb->map->num_types; i++) {
-                XkbKeyTypeRec *kt = &types[i];
+            int ntypes = xkb->map->num_types;
+            if (ntypes > (int)xkb->map->size_types)
+                ntypes = (int)xkb->map->size_types;
+            for (int i = 0; i < ntypes; i++) {
+                XkbKeyTypeRec *kt = &xkb->map->types[i];
                 free(kt->map);
                 free(kt->preserve);
             }
@@ -838,15 +815,12 @@ Bool XkbTranslateKeyCode(XkbDescPtr xkb, KeyCode keycode, unsigned int modifiers
         if (keysym_return) *keysym_return = NoSymbol;
         return False;
     }
-    /* The key_sym_map/syms arrays and num_syms count live in the system XKB
-     * header without Safe C bounds annotations; follow those fields here
-     * after XkbKeycodeInRange bounds the keycode to 0..255. */
+    /* The Safe C XKBstr overlay bounds key_sym_map to the 256-entry core
+     * range and syms by size_syms; XkbKeycodeInRange keeps keycode <= 255. */
     KeySym ks = NoSymbol;
     if (xkb->map && xkb->map->key_sym_map && xkb->map->syms &&
         xkb->map->size_syms > 0) {
-        const XkbSymMapRec *__bidi_indexable ksmv =
-            xkb_sym_map_view(xkb->map->key_sym_map, MW_XKB_NKEYS);
-        const XkbSymMapRec *ksm = &ksmv[keycode];
+        const XkbSymMapRec *ksm = &xkb->map->key_sym_map[keycode];
         int ng = XkbNumGroups(ksm->group_info);
         if (ng >= 1) {
             int width = ksm->width;
@@ -855,11 +829,9 @@ Bool XkbTranslateKeyCode(XkbDescPtr xkb, KeyCode keycode, unsigned int modifiers
             if (group >= ng) group %= ng;
             int level = (modifiers & ShiftMask) ? 1 : 0;   /* core shift -> level 1 */
             if (level >= width) level = 0;
-            const long *__bidi_indexable syms =
-                mw_xlib_long_view(xkb->map->syms,
-                                  (size_t)xkb->map->size_syms);
-            ks = (KeySym)syms[(size_t)ksm->offset +
-                              (size_t)(width * group) + (size_t)level];
+            size_t idx = (size_t)ksm->offset +
+                         (size_t)(width * group) + (size_t)level;
+            ks = (KeySym)xkb->map->syms[idx];
         }
     }
     if (keysym_return) *keysym_return = ks;
