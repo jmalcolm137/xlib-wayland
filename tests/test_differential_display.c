@@ -13,6 +13,7 @@
 #include <X11/extensions/Xrender.h>
 #include <X11/extensions/shape.h>
 #include <X11/extensions/XShm.h>
+#include <X11/extensions/sync.h>
 #include <X11/extensions/Xdamage.h>
 #include <X11/extensions/Xcomposite.h>
 #include <X11/extensions/Xinerama.h>
@@ -3572,6 +3573,66 @@ static void check_display(Display *d)
         XFixesDestroyRegion(d, dout);
         XDestroyWindow(d, ew);
         XSync(d, False);
+    }
+    {
+        /* XSync extension values/counters/alarms and XShm image creation. */
+        int sev = 0, serr = 0, smaj = 0, smin = 0;
+        int sq = XSyncQueryExtension(d, &sev, &serr);
+        int si = XSyncInitialize(d, &smaj, &smin);
+        printf("ext.sync.version=%d,%d,%d,%d\n", sq, si, smaj, smin);
+        XSyncValue sa, sb, sc, ss, smaxv, sminv;
+        int sov = 0, sov2 = 0;
+        XSyncIntToValue(&sa, -5);
+        XSyncIntsToValue(&sb, 3, 2);
+        XSyncValueAdd(&sc, sa, sb, &sov);
+        printf("ext.sync.val=%u,%d,%d,%u,%d,%d\n",
+               XSyncValueLow32(sa), XSyncValueHigh32(sa),
+               XSyncValueIsNegative(sa), XSyncValueLow32(sc),
+               XSyncValueHigh32(sc), sov);
+        XSyncValueSubtract(&ss, sb, sa, &sov2);
+        printf("ext.sync.sub=%u,%d,%d\n", XSyncValueLow32(ss),
+               XSyncValueHigh32(ss), sov2);
+        XSyncMaxValue(&smaxv); XSyncMinValue(&sminv);
+        printf("ext.sync.bounds=%u,%d,%u,%d\n",
+               XSyncValueLow32(smaxv), XSyncValueHigh32(smaxv),
+               XSyncValueLow32(sminv), XSyncValueHigh32(sminv));
+        XSyncCounter cnt = XSyncCreateCounter(d, sa);
+        XSyncValue qv;
+        memset(&qv, 0, sizeof qv);
+        int qr = XSyncQueryCounter(d, cnt, &qv);
+        printf("ext.sync.counter=%d,%d,%u,%d\n", cnt != 0, qr,
+               XSyncValueLow32(qv), XSyncValueHigh32(qv));
+        int sr = XSyncSetCounter(d, cnt, sb);
+        XSyncChangeCounter(d, cnt, sa);
+        XSyncQueryCounter(d, cnt, &qv);
+        printf("ext.sync.cset=%d,%u,%d,%d\n", sr,
+               XSyncValueLow32(qv), XSyncValueHigh32(qv),
+               XSyncDestroyCounter(d, cnt));
+        XSyncAlarmAttributes attr, out;
+        memset(&attr, 0, sizeof attr);
+        XSyncIntToValue(&attr.trigger.wait_value, 10);
+        attr.trigger.counter = cnt;
+        attr.trigger.value_type = XSyncAbsolute;
+        attr.trigger.test_type = XSyncPositiveComparison;
+        XSyncAlarm al = XSyncCreateAlarm(d, XSyncCAValue | XSyncCATestType,
+                                         &attr);
+        memset(&out, 0, sizeof out);
+        int ar = XSyncQueryAlarm(d, al, &out);
+        printf("ext.sync.alarm=%d,%d,%d,%u\n", al != 0, ar,
+               out.trigger.test_type, XSyncValueLow32(out.trigger.wait_value));
+        printf("ext.sync.alarmd=%d\n", XSyncDestroyAlarm(d, al));
+
+        XShmSegmentInfo shi;
+        memset(&shi, 0, sizeof shi);
+        XImage *shi_img = XShmCreateImage(d, DefaultVisual(d, DefaultScreen(d)),
+                                          24, ZPixmap, NULL, &shi, 16, 16);
+        printf("ext.shm.create=%d", shi_img != NULL);
+        if (shi_img) {
+            printf(",%u,%u,%d,%d", shi_img->width, shi_img->height,
+                   shi_img->depth, shi_img->bytes_per_line);
+            XDestroyImage(shi_img);
+        }
+        putchar('\n');
     }
     {
         const char *badpath = "/tmp/mw_diff_xbm_invalid.xbm";
