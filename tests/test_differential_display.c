@@ -873,6 +873,29 @@ static void probe_extensions(Display *d, Window top)
                gsz.max_width, gsz.max_height);
         XDestroyWindow(d, hw);
     }
+    {
+        Atom fsel = XInternAtom(d, "MW_DIFF_XFIXES_SEL", False);
+        int fevb = 0, ferb = 0;
+        int fok = XFixesQueryExtension(d, &fevb, &ferb);
+        XFixesSelectSelectionInput(d, top, fsel,
+                                   XFixesSetSelectionOwnerNotifyMask);
+        XSync(d, False);
+        XSetSelectionOwner(d, fsel, top, CurrentTime);
+        XSync(d, False);
+        XEvent fsev;
+        memset(&fsev, 0, sizeof fsev);
+        int fgot = XCheckTypedWindowEvent(d, top,
+                                          fevb + XFixesSelectionNotify,
+                                          &fsev);
+        XFixesSelectionNotifyEvent *fx =
+            (XFixesSelectionNotifyEvent *)&fsev;
+        printf("ext.fixes.selnotify=%d,%d,%d,%d,%d\n", fok != 0, fgot,
+               fsev.type == fevb + XFixesSelectionNotify,
+               fx->selection == fsel, fx->owner == top);
+        XSetSelectionOwner(d, fsel, None, CurrentTime);
+        XSync(d, False);
+        XFixesSelectSelectionInput(d, top, fsel, 0);
+    }
 }
 
 static void probe_drawing(Display *d, Window top)
