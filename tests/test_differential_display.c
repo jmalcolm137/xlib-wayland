@@ -16,6 +16,7 @@
 #include <X11/extensions/Xdamage.h>
 #include <X11/extensions/Xcomposite.h>
 #include <X11/extensions/Xinerama.h>
+#include <X11/extensions/XInput2.h>
 #include <X11/XKBlib.h>
 #include <X11/keysym.h>
 #include <stdio.h>
@@ -3304,6 +3305,38 @@ static void check_display(Display *d)
         int allow = XAllowEvents(d, AsyncPointer, CurrentTime);
         XSync(d, False);
         printf("misc.grabs=%d,%d,%d,%d,%d\n", gb, ub, gkey, ukey, allow);
+
+        int imaj = 2, imin = 0;
+        Status iv = XIQueryVersion(d, &imaj, &imin);
+        printf("ext.xi.version=%d,%d.%d\n", iv, imaj, imin);
+        int xi_nd = -1;
+        XIDeviceInfo *xidi = XIQueryDevice(d, XIAllDevices, &xi_nd);
+        int xinames = 0;
+        if (xidi) {
+            for (int i = 0; i < xi_nd; i++)
+                if (xidi[i].name && xidi[i].name[0]) xinames++;
+        }
+        printf("ext.xi.devices=%d,%d,%d\n", xidi != NULL, xi_nd > 0,
+               xinames > 0);
+        if (xidi) XIFreeDeviceInfo(xidi);
+        Window xiwin = XCreateSimpleWindow(d, DefaultRootWindow(d), 0, 0,
+                                           20, 20, 0, 0, 0);
+        XSync(d, False);
+        unsigned char ximask[XIMaskLen(XI_LASTEVENT)];
+        memset(ximask, 0, sizeof ximask);
+        XISetMask(ximask, XI_Motion);
+        XIEventMask xiem = { XIAllMasterDevices,
+                             XIMaskLen(XI_LASTEVENT), ximask };
+        last_error = 0;
+        int xisel = XISelectEvents(d, xiwin, &xiem, 1);
+        XSync(d, False);
+        printf("ext.xi.select=%d,%d\n", xisel, last_error);
+        int xdev = -1;
+        int xicp = XIGetClientPointer(d, None, &xdev);
+        printf("ext.xi.clientptr=%d,%d,%d\n", xicp, xdev > 0, xdev);
+        XISelectEvents(d, xiwin, &xiem, 0);
+        XDestroyWindow(d, xiwin);
+        XSync(d, False);
 
         int kmaj = -1, kmin = -1;
         int kver0 = XkbLibraryVersion(&kmaj, &kmin);

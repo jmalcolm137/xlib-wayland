@@ -27,6 +27,7 @@
 #define MW_XI_QUERY_DEVICE    48
 #define MW_XI_LIST_PROPERTIES 56
 #define MW_XI_GET_PROPERTY    59
+#define MW_XI_GET_CLIENT_POINTER 45
 #define MW_XI_GET_SELECTED_EVENTS 60
 
 /* XInput2 device uses.  These are the values the protocol actually carries
@@ -361,9 +362,19 @@ int mw_xi2_reply(Display *d, void *__sized_by(32) repbuf)
         put16(rep, 10, 4);           /* minor_version */
         rep[12] = 1;                 /* present */
         break;
-    case MW_XI_QUERY_VERSION:
+    case MW_XI_QUERY_VERSION: {
+        /* xXIQueryVersionReq: reqType, ReqType, length, major@4, minor@6.
+         * The server negotiates the highest supported version not above the
+         * client's requested minor (server supports 2.4). */
+        unsigned req_minor = (unsigned)(xi_req_u8(dp, 6) |
+                                        (xi_req_u8(dp, 7) << 8));
         put16(rep, 8, 2);
-        put16(rep, 10, 4);
+        put16(rep, 10, req_minor < 4 ? req_minor : 4);
+        break;
+    }
+    case MW_XI_GET_CLIENT_POINTER:
+        rep[8] = 1;                 /* set */
+        put16(rep, 10, 2);          /* Virtual core pointer */
         break;
     case MW_XI_QUERY_DEVICE: {
         /* xXIQueryDeviceReq: reqType, ReqType, length, then deviceid. */

@@ -41,7 +41,7 @@ display)
     [ -n "$XORG_DISPLAY" ] || skip "set MW_XORG_DISPLAY or DISPLAY to a real X server"
     real="$WORK/diff-display-real"
     shim="$WORK/diff-display-shim"
-    xlibs="-lX11 -lXfixes -lXrandr -lXrender -lXext -lXdamage -lXcomposite -lXinerama -lXcursor -lXft"
+    xlibs="-lX11 -lXfixes -lXrandr -lXrender -lXext -lXdamage -lXcomposite -lXinerama -lXcursor -lXft -lXi"
     cc -O2 -Wall -Wextra "$ROOT/tests/test_differential_display.c" \
         $xlibs -o "$real"
     cc -O2 -Wall -Wextra "$ROOT/tests/test_differential_display.c" \
