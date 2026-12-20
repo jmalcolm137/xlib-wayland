@@ -2207,6 +2207,35 @@ static void check_display(Display *d)
         XrmDestroyDatabase(sdb);
     }
 
+    /* Colormap install/select/copy/free operations. */
+    {
+        XSetWindowAttributes cwsa;
+        memset(&cwsa, 0, sizeof cwsa);
+        cwsa.override_redirect = True;
+        Window cwin = XCreateWindow(d, DefaultRootWindow(d), 0, 0, 20, 20, 0,
+                                    CopyFromParent, InputOutput,
+                                    CopyFromParent, CWOverrideRedirect, &cwsa);
+        Colormap cm = XCreateColormap(d, DefaultRootWindow(d),
+                                      DefaultVisual(d, DefaultScreen(d)),
+                                      AllocNone);
+        XSync(d, False);
+        int ins = XInstallColormap(d, cm);
+        int uns = XUninstallColormap(d, cm);
+        int swc = XSetWindowColormap(d, cwin, cm);
+        XSync(d, False);
+        XWindowAttributes cwa;
+        memset(&cwa, 0, sizeof cwa);
+        int gwa = XGetWindowAttributes(d, cwin, &cwa);
+        Colormap cp = XCopyColormapAndFree(d, cm);
+        XSync(d, False);
+        printf("ext.colormap.ops=%d,%d,%d,%d,%d,%d,%d\n", cm != None,
+               ins != 0, uns != 0, swc != 0, gwa != 0,
+               cwa.colormap == cm, cp != None);
+        if (cp != None) XFreeColormap(d, cp);
+        printf("ext.colormap.free=%d\n", XFreeColormap(d, cm) != 0);
+        XDestroyWindow(d, cwin);
+    }
+
     /* Cut buffers (client-side Xlib display state). */
     {
         int sb0 = XStoreBuffer(d, "buf0", 4, 0);
