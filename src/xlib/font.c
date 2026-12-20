@@ -6,6 +6,7 @@
 #include <string.h>
 #include <stdio.h>
 #include <ctype.h>
+#include <strings.h>
 
 /* Fills XFontStruct's per_char array and bounds directly through the legacy
  * Xlib pointer fields, which have no Safe C counted annotations. */
@@ -17,6 +18,24 @@ static struct _XGC *_Nullable font_gc_for_id(Display *d, XID id)
     return mw_lookup_gc(d, id);
 }
 
+/* Font names this shim can actually serve (core fixed font aliases plus
+ * comma/wildcard font-set patterns); an explicit unavailable name must fail
+ * like the X server instead of silently substituting a fontconfig fallback. */
+static bool font_name_known(const char *__null_terminated name)
+{
+    if (strchr(name, ',') || strchr(name, '*') || strchr(name, '?'))
+        return true;
+    static const char *const known[] = {
+        "fixed",
+        "-misc-fixed-medium-r-normal--13-120-75-75-c-70-iso8859-1",
+        "-misc-fixed-medium-r-normal--14-130-75-75-c-70-iso8859-1",
+        "-adobe-helvetica-medium-r-normal--12-120-75-75-p-67-iso8859-1",
+    };
+    for (size_t i = 0; i < sizeof known / sizeof known[0]; i++)
+        if (strcasecmp(name, known[i]) == 0) return true;
+    return false;
+}
+
 /* Font loading creates the XFontStruct emulation and registers the font in
  * the display's type-erased object table; keep those raw ABI allocations here. */
 static MwXFont *_Nullable load_xfont(Display *d,
@@ -24,8 +43,9 @@ static MwXFont *_Nullable load_xfont(Display *d,
                                      bool query)
 {
     (void)query;
-    if (!name) name = "fixed";
-    MwFont *__single _Nullable rf = mw_font_create(name, 0);
+    const char *__null_terminated use_name = name ? name : "fixed";
+    if (!font_name_known(use_name)) return NULL;
+    MwFont *__single _Nullable rf = mw_font_create(use_name, 0);
     if (!rf) return NULL;
     MwXFont *__single _Nullable xf = calloc(1, sizeof *xf);
     XFontStruct *__single _Nullable fs = calloc(1, sizeof *fs);
@@ -232,7 +252,7 @@ char **__null_terminated _Nullable XListFonts(Display *d, _Xconst char *pattern,
                                               int maxnames, int *count)
 {
     (void)d;
-    if (maxnames <= 0) {
+    if (maxnames == 0) {
         if (count) *count = 0;
         return NULL;
     }
@@ -246,7 +266,7 @@ char **__null_terminated _Nullable XListFonts(Display *d, _Xconst char *pattern,
     int n = 0;
     for (size_t i = 0; i < sizeof names / sizeof names[0]; i++)
         if (font_pattern_match(pattern, names[i])) n++;
-    if (n > maxnames) n = maxnames;
+    if (maxnames > 0 && n > maxnames) n = maxnames;
     if (n == 0) { if (count) *count = 0; return NULL; }
     /* NULL-terminated: XFreeFontNames walks the list to its NULL. */
     char **__bidi_indexable out = calloc((size_t)n + 1, sizeof(char *));

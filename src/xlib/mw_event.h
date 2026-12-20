@@ -5,10 +5,11 @@
  * arm an event delivered through XNextEvent/XSendEvent occupies; changing
  * XEvent to a tagged layout or annotating the system header would break
  * source and binary compatibility with real Xlib clients and produce a
- * different public ABI.  Every helper below is the single zero-cost pointer
- * reinterpretation needed to name the exact member type from the real header;
- * callers keep all field bounds and lifetime checks on the resulting typed
- * event.  No macro hides these escapes and no runtime work is added. */
+ * different public ABI.  The two views helpers below perform the single
+ * zero-cost reinterpretation of the union object into every member type
+ * declared by the real header; callers keep all field bounds and lifetime
+ * checks on the resulting typed event.  No macro hides these escapes and no
+ * runtime work is added (static inline dead members fold away). */
 #ifndef MW_EVENT_H
 #define MW_EVENT_H
 
@@ -18,10 +19,89 @@
 #include <X11/extensions/XShm.h>
 #include <X11/extensions/XInput2.h>
 
+struct MwEventViews {
+    XEvent *event;
+    XAnyEvent *any;
+    XGenericEventCookie *cookie;
+    XClientMessageEvent *client;
+    XConfigureEvent *configure;
+    XExposeEvent *expose;
+    XButtonEvent *button;
+    XCrossingEvent *crossing;
+    XMotionEvent *motion;
+    XPropertyEvent *property;
+    XSelectionEvent *selection;
+    XSelectionClearEvent *selection_clear;
+    XSelectionRequestEvent *selection_request;
+    XKeyEvent *key;
+    XReparentEvent *reparent;
+    XUnmapEvent *unmap;
+    XDamageNotifyEvent *damage;
+    XFixesSelectionNotifyEvent *fixes_selection;
+    XShmCompletionEvent *shm_completion;
+    XIEnterEvent *xi_enter;
+    XIDeviceEvent *xi_device;
+};
+struct MwEventConstViews {
+    const XEvent *event;
+    const XAnyEvent *any;
+    const XClientMessageEvent *client;
+    const XExposeEvent *expose;
+    const XMotionEvent *motion;
+    const XSelectionRequestEvent *selection_request;
+    const XKeyEvent *key;
+};
+
+/* XEvent is the live arm of the untagged public XEvent union; real Xlib ABI
+ * supplies only the union object, so one audited helper names each exact
+ * member type once.  All later field access remains typed and bounds-checked. */
+static inline struct MwEventViews mw_event_views_mut(const void *p)
+{
+    struct MwEventViews v;
+    __unsafe {
+        XEvent *e = (XEvent *)p;
+        v.event = e;
+        v.any = (XAnyEvent *)e;
+        v.cookie = (XGenericEventCookie *)e;
+        v.client = (XClientMessageEvent *)e;
+        v.configure = (XConfigureEvent *)e;
+        v.expose = (XExposeEvent *)e;
+        v.button = (XButtonEvent *)e;
+        v.crossing = (XCrossingEvent *)e;
+        v.motion = (XMotionEvent *)e;
+        v.property = (XPropertyEvent *)e;
+        v.selection = (XSelectionEvent *)e;
+        v.selection_clear = (XSelectionClearEvent *)e;
+        v.selection_request = (XSelectionRequestEvent *)e;
+        v.key = (XKeyEvent *)e;
+        v.reparent = (XReparentEvent *)e;
+        v.unmap = (XUnmapEvent *)e;
+        v.damage = (XDamageNotifyEvent *)e;
+        v.fixes_selection = (XFixesSelectionNotifyEvent *)e;
+        v.shm_completion = (XShmCompletionEvent *)e;
+        v.xi_enter = (XIEnterEvent *)e;
+        v.xi_device = (XIDeviceEvent *)e;
+    }
+    return v;
+}
+static inline struct MwEventConstViews mw_event_views_const(const void *p)
+{
+    struct MwEventConstViews v;
+    __unsafe {
+        const XEvent *e = (const XEvent *)p;
+        v.event = e;
+        v.any = (const XAnyEvent *)e;
+        v.client = (const XClientMessageEvent *)e;
+        v.expose = (const XExposeEvent *)e;
+        v.motion = (const XMotionEvent *)e;
+        v.selection_request = (const XSelectionRequestEvent *)e;
+        v.key = (const XKeyEvent *)e;
+    }
+    return v;
+}
 static inline XEvent *mw_event_from_member(const void *p)
 {
-    /* XEvent is the live arm of the untagged public XEvent union; real Xlib ABI supplies only the union object. */
-    __unsafe { return (XEvent *)p; }
+    return mw_event_views_mut(p).event;
 }
 /* XEvent's untagged public union members differ in size; assembling a
  * delivered event copies exactly mw_event_size(type) bytes from the member
@@ -36,18 +116,15 @@ static inline void mw_event_copy_bytes(XEvent *dst, const void *src, size_t n)
 }
 static inline XAnyEvent *mw_event_any(XEvent *e)
 {
-    /* XAnyEvent is the live arm of the untagged public XEvent union; real Xlib ABI supplies only the union object. */
-    __unsafe { return (XAnyEvent *)e; }
+    return mw_event_views_mut(e).any;
 }
 static inline const XAnyEvent *mw_event_any_const(const XEvent *e)
 {
-    /* XAnyEvent is the live arm of the untagged public XEvent union; real Xlib ABI supplies only the union object. */
-    __unsafe { return (const XAnyEvent *)e; }
+    return mw_event_views_const(e).any;
 }
 static inline XGenericEventCookie *mw_event_cookie(XEvent *e)
 {
-    /* XGenericEventCookie is the live arm of the untagged public XEvent union; real Xlib ABI supplies only the union object. */
-    __unsafe { return (XGenericEventCookie *)e; }
+    return mw_event_views_mut(e).cookie;
 }
 /* XGenericEventCookie.data is a public Xlib ABI void * carrying an owned
  * extension event payload; this single-cast helper preserves that ABI. */
@@ -61,13 +138,11 @@ static inline void *mw_event_cookie_data(const void *p)
 }
 static inline XClientMessageEvent *mw_event_client(XEvent *e)
 {
-    /* XClientMessageEvent is the live arm of the untagged public XEvent union; real Xlib ABI supplies only the union object. */
-    __unsafe { return (XClientMessageEvent *)e; }
+    return mw_event_views_mut(e).client;
 }
 static inline const XClientMessageEvent *mw_event_client_const(const XEvent *e)
 {
-    /* XClientMessageEvent is the live arm of the untagged public XEvent union; real Xlib ABI supplies only the union object. */
-    __unsafe { return (const XClientMessageEvent *)e; }
+    return mw_event_views_const(e).client;
 }
 /* XClientMessageEvent.data is a public Xorg ABI union of byte/short/long
  * views; returning the long-view array requires this documented cast. */
@@ -77,109 +152,88 @@ static inline long *__counted_by(5) mw_event_client_data_l(XClientMessageEvent *
 }
 static inline XConfigureEvent *mw_event_configure(XEvent *e)
 {
-    /* XConfigureEvent is the live arm of the untagged public XEvent union; real Xlib ABI supplies only the union object. */
-    __unsafe { return (XConfigureEvent *)e; }
+    return mw_event_views_mut(e).configure;
 }
 static inline XExposeEvent *mw_event_expose(XEvent *e)
 {
-    /* XExposeEvent is the live arm of the untagged public XEvent union; real Xlib ABI supplies only the union object. */
-    __unsafe { return (XExposeEvent *)e; }
+    return mw_event_views_mut(e).expose;
 }
 static inline const XExposeEvent *mw_event_expose_const(const XEvent *e)
 {
-    /* XExposeEvent is the live arm of the untagged public XEvent union; real Xlib ABI supplies only the union object. */
-    __unsafe { return (const XExposeEvent *)e; }
+    return mw_event_views_const(e).expose;
 }
 static inline XButtonEvent *mw_event_button(XEvent *e)
 {
-    /* XButtonEvent is the live arm of the untagged public XEvent union; real Xlib ABI supplies only the union object. */
-    __unsafe { return (XButtonEvent *)e; }
+    return mw_event_views_mut(e).button;
 }
 static inline XCrossingEvent *mw_event_crossing(XEvent *e)
 {
-    /* XCrossingEvent is the live arm of the untagged public XEvent union; real Xlib ABI supplies only the union object. */
-    __unsafe { return (XCrossingEvent *)e; }
+    return mw_event_views_mut(e).crossing;
 }
 static inline XMotionEvent *mw_event_motion(XEvent *e)
 {
-    /* XMotionEvent is the live arm of the untagged public XEvent union; real Xlib ABI supplies only the union object. */
-    __unsafe { return (XMotionEvent *)e; }
+    return mw_event_views_mut(e).motion;
 }
 static inline const XMotionEvent *mw_event_motion_const(const XEvent *e)
 {
-    /* XMotionEvent is the live arm of the untagged public XEvent union; real Xlib ABI supplies only the union object. */
-    __unsafe { return (const XMotionEvent *)e; }
+    return mw_event_views_const(e).motion;
 }
 static inline XPropertyEvent *mw_event_property(XEvent *e)
 {
-    /* XPropertyEvent is the live arm of the untagged public XEvent union; real Xlib ABI supplies only the union object. */
-    __unsafe { return (XPropertyEvent *)e; }
+    return mw_event_views_mut(e).property;
 }
 static inline XSelectionEvent *mw_event_selection(XEvent *e)
 {
-    /* XSelectionEvent is the live arm of the untagged public XEvent union; real Xlib ABI supplies only the union object. */
-    __unsafe { return (XSelectionEvent *)e; }
+    return mw_event_views_mut(e).selection;
 }
 static inline XSelectionClearEvent *mw_event_selection_clear(XEvent *e)
 {
-    /* XSelectionClearEvent is the live arm of the untagged public XEvent union; real Xlib ABI supplies only the union object. */
-    __unsafe { return (XSelectionClearEvent *)e; }
+    return mw_event_views_mut(e).selection_clear;
 }
 static inline const XSelectionRequestEvent *mw_event_selection_request_const(const XEvent *e)
 {
-    /* XSelectionRequestEvent is the live arm of the untagged public XEvent union; real Xlib ABI supplies only the union object. */
-    __unsafe { return (const XSelectionRequestEvent *)e; }
+    return mw_event_views_const(e).selection_request;
 }
 static inline XSelectionRequestEvent *mw_event_selection_request(XEvent *e)
 {
-    /* XSelectionRequestEvent is the live arm of the untagged public XEvent union; real Xlib ABI supplies only the union object. */
-    __unsafe { return (XSelectionRequestEvent *)e; }
+    return mw_event_views_mut(e).selection_request;
 }
 static inline XKeyEvent *mw_event_key(XEvent *e)
 {
-    /* XKeyEvent is the live arm of the untagged public XEvent union; real Xlib ABI supplies only the union object. */
-    __unsafe { return (XKeyEvent *)e; }
+    return mw_event_views_mut(e).key;
 }
 static inline const XKeyEvent *mw_event_key_const(const XEvent *e)
 {
-    /* XKeyEvent is the live arm of the untagged public XEvent union; real Xlib ABI supplies only the union object. */
-    __unsafe { return (const XKeyEvent *)e; }
+    return mw_event_views_const(e).key;
 }
 static inline XReparentEvent *mw_event_reparent(XEvent *e)
 {
-    /* XReparentEvent is the live arm of the untagged public XEvent union; real Xlib ABI supplies only the union object. */
-    __unsafe { return (XReparentEvent *)e; }
+    return mw_event_views_mut(e).reparent;
 }
 static inline XUnmapEvent *mw_event_unmap(XEvent *e)
 {
-    /* XUnmapEvent is the live arm of the untagged public XEvent union; real Xlib ABI supplies only the union object. */
-    __unsafe { return (XUnmapEvent *)e; }
+    return mw_event_views_mut(e).unmap;
 }
 static inline XDamageNotifyEvent *mw_event_damage(XEvent *e)
 {
-    /* XDamageNotifyEvent is the live arm of the untagged public XEvent union; real Xlib ABI supplies only the union object. */
-    __unsafe { return (XDamageNotifyEvent *)e; }
+    return mw_event_views_mut(e).damage;
 }
 static inline XFixesSelectionNotifyEvent *mw_event_fixes_selection(XEvent *e)
 {
-    /* XFixesSelectionNotifyEvent is the live arm of the untagged public XEvent union; real Xlib ABI supplies only the union object. */
-    __unsafe { return (XFixesSelectionNotifyEvent *)e; }
+    return mw_event_views_mut(e).fixes_selection;
 }
 static inline XShmCompletionEvent *mw_event_shm_completion(XEvent *e)
 {
-    /* XShmCompletionEvent is the live arm of the untagged public XEvent union; real Xlib ABI supplies only the union object. */
-    __unsafe { return (XShmCompletionEvent *)e; }
+    return mw_event_views_mut(e).shm_completion;
 }
 /* XI2 event cookie payloads are public XGenericEventCookie.data pointers;
  * recover the concrete XI2 event types at the same Xlib ABI boundary. */
 static inline XIEnterEvent *mw_event_xi_enter(void *p)
 {
-    /* XIEnterEvent is the live arm of the untagged public XEvent union; real Xlib ABI supplies only the union object. */
-    __unsafe { return (XIEnterEvent *)p; }
+    return mw_event_views_mut(p).xi_enter;
 }
 static inline XIDeviceEvent *mw_event_xi_device(void *p)
 {
-    /* XIDeviceEvent is the live arm of the untagged public XEvent union; real Xlib ABI supplies only the union object. */
-    __unsafe { return (XIDeviceEvent *)p; }
+    return mw_event_views_mut(p).xi_device;
 }
 #endif /* MW_EVENT_H */

@@ -8,11 +8,15 @@
 #define XListFontsWithInfo __mw_safe_system_XListFontsWithInfo
 #define XListFonts __mw_safe_system_XListFonts
 #define XGetFontPath __mw_safe_system_XGetFontPath
+#define XVaNestedList __mw_safe_system_XVaNestedList
+#define XVaCreateNestedList __mw_safe_system_XVaCreateNestedList
 #include_next <X11/Xlib.h>
 #undef XFree
 #undef XListFontsWithInfo
 #undef XListFonts
 #undef XGetFontPath
+#undef XVaNestedList
+#undef XVaCreateNestedList
 #pragma clang safe_c types
 int XFree(const void *__single _Nullable data);
 #else
@@ -534,7 +538,11 @@ char *_Nullable XGetICValues(XIC ic, ...);
 char *_Nullable XmbResetIC(XIC ic);
 wchar_t *_Nullable XwcResetIC(XIC ic);
 char *_Nullable Xutf8ResetIC(XIC ic);
+#ifndef MW_SAFEC_XVA_NESTED_DECL
+#define MW_SAFEC_XVA_NESTED_DECL
+typedef const void *XVaNestedList;
 XVaNestedList _Nullable XVaCreateNestedList(int dummy, ...);
+#endif
 KeySym XStringToKeysym(_Xconst char *__null_terminated s);
 int (*_Nullable XESetCloseDisplay(Display *dpy, int extension,
     int (*proc)(Display *, XExtCodes *)))(Display *, XExtCodes *);

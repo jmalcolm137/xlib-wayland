@@ -111,7 +111,16 @@ int XSetFontPath(Display *d,
                  int ndirs)
 { (void)d; (void)directories; (void)ndirs; return 1; }
 char **__null_terminated _Nullable XGetFontPath(Display *d, int *_Nullable npaths)
-{ (void)d; if (npaths) *npaths = 0; return NULL; }
+{
+    (void)d;
+    char **__bidi_indexable list = calloc(2, sizeof(char *));
+    if (!list) { if (npaths) *npaths = 0; return NULL; }
+    char *__single _Nullable first = mw_abi_str(mw_strdup("built-ins"));
+    if (!first) { free(list); if (npaths) *npaths = 0; return NULL; }
+    list[0] = first;
+    if (npaths) *npaths = 1;
+    return mw_xlib_strlist(list);
+}
 int XFreeFontPath(char **__null_terminated list)
 {
     for (char **p = __null_terminated_to_indexable(list); *p; p++) free(*p);

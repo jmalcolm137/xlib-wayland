@@ -345,7 +345,10 @@ static void test_fonts_16bit_and_info(Display *d)
     /* XListFonts with maxnames <= 0 returns NULL and count == 0 */
     int zero_cnt = 99;
     CHECK(XListFonts(d, "*", 0, &zero_cnt) == NULL && zero_cnt == 0);
-    CHECK(XListFonts(d, "*", -5, &zero_cnt) == NULL && zero_cnt == 0);
+    char **__null_terminated _Nullable neg_names =
+        XListFonts(d, "*", -5, &zero_cnt);
+    CHECK(neg_names != NULL && zero_cnt > 0);
+    if (neg_names) XFreeFontNames(neg_names);
 
     /* XListFontsWithInfo + XFreeFontInfo */
     int count = 0;

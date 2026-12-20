@@ -42,11 +42,13 @@ Bool XrmGetResource(XrmDatabase database,
                     char *_Nullable *pType_str, XrmValue *value_return);
 void XrmPutFileDatabase(XrmDatabase db,
                         _Xconst char *__null_terminated fileName _Noescape);
-void XrmParseCommand(XrmDatabase _Nullable *database, XrmOptionDescList options,
-                     int table_count,
-                     _Xconst char *__null_terminated _Nullable name,
-                     int *argc_in_out,
-                     char *__null_terminated _Nullable *argv_in_out);
+void XrmParseCommand(
+    XrmDatabase _Nullable *database,
+    XrmOptionDescRec *__counted_by_or_null(table_count) _Nullable options,
+    int table_count,
+    _Xconst char *__null_terminated _Nullable name,
+    int *argc_in_out,
+    char *__null_terminated _Nullable *argv_in_out);
 void XrmInitialize(void);
 XrmQuark XrmPermStringToQuark(_Xconst char *__null_terminated string);
 XrmQuark XrmUniqueQuark(void);

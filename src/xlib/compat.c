@@ -268,8 +268,12 @@ int XGetKeyboardControl(Display *d, XKeyboardState *s)
 { 
     memset(s, 0, sizeof *s);
     s->bell_percent = 50;
+    s->bell_pitch = 400;
+    s->bell_duration = 100;
     s->global_auto_repeat = mw_keyboard_autorepeat_mode(d);
     memset(s->auto_repeats, 0xff, sizeof s->auto_repeats);
+    /* Keycodes 0..7 are invalid in core X, so the first repeat byte is clear. */
+    s->auto_repeats[0] = 0;
     return 1;
  }
 

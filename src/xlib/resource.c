@@ -73,18 +73,10 @@ xrm_binding_mut(XrmBindingList b, size_t n)
     /* Public Xrm raw array/handle ABI view; installed Xresource.h cannot carry Safe C bounds, zero-cost. */
     __unsafe { return __unsafe_forge_bidi_indexable(XrmBinding *, b, n); }
 }
-/* Public XrmOptionDescList and argv list ABI bounds come from the caller
- * (XrmParseCommand's table_count and argc); the installed Xorg declarations
- * cannot carry counted_by, so these zero-cost views restore bounds for
+/* Public Xrm argv list ABI bounds come from the caller (XrmParseCommand's
+ * argc); the installed Xorg declaration cannot carry counted_by on the
+ * pointer-to-pointer list, so this zero-cost view restores bounds for
  * checked iteration while preserving the public pointer types. */
-static XrmOptionDescRec *__bidi_indexable
-xrm_options_view(XrmOptionDescList options, size_t n)
-{
-    (void)n;
-    __unsafe {
-        return __unsafe_forge_bidi_indexable(XrmOptionDescRec *, options, n);
-    }
-}
 static char *__null_terminated _Nullable *__bidi_indexable
 xrm_cstr_array_view(char *__null_terminated _Nullable *argv, size_t n)
 {
@@ -123,34 +115,6 @@ xrm_db_from_hash(XrmHashTable v)
 {
     __unsafe { return __unsafe_forge_single(XrmDatabase, (void *)(uintptr_t)v); }
 }
-/* Legacy resource parsers and command parsing pass substrings as pointers
- * into an existing NUL-terminated buffer (XrmValue/XrmParseCommand storage).
- * Real Xresource.h exposes no length/terminator annotations; after callers
- * bound the offset, these helpers restore the NUL-terminated string contract
- * with a zero-cost pointer retag. */
-static char *__null_terminated
-xrm_cstr_at(char *__null_terminated s, size_t off)
-{
-    /* Returns a suffix pointer into an existing NUL-terminated Xrm line at a
-     * caller-validated offset; Safe C only permits +1 on a terminated pointer,
-     * so this zero-cost retag preserves the Xrm ABI's substring pointers. */
-    __unsafe {
-        return __unsafe_forge_null_terminated(char *,
-            (void *)((uintptr_t)s + off));
-    }
-}
-static const char *__null_terminated
-xrm_cstr_at_const(const char *__null_terminated s, size_t off)
-{
-    /* Const suffix pointer into an existing NUL-terminated Xrm line at a
-     * caller-validated offset; Safe C only allows +1 on terminated pointers,
-     * so this zero-cost ABI retag keeps the Xrm substring contract. */
-    __unsafe {
-        return __unsafe_forge_null_terminated(const char *,
-            (void *)((uintptr_t)s + off));
-    }
-}
-
 /* ================================================================== quarks */
 
 typedef struct QuarkNode {
@@ -890,12 +854,15 @@ parse_one_line(XrmDatabase db, char *__null_terminated line)
     XrmValue value;
 
     size_t colon = 0;
-    while (p[colon] && p[colon] != ':') colon++;
+    char *__null_terminated after_colon = line;
+    while (p[colon] && p[colon] != ':') { colon++; after_colon++; }
     if (!p[colon]) return;
+    after_colon++;                 /* first byte after ':' */
     p[colon] = '\0';
 
     size_t lstart = 0;
-    while (p[lstart] == ' ' || p[lstart] == '\t') lstart++;
+    char *__null_terminated lhs_ptr = line;
+    while (p[lstart] == ' ' || p[lstart] == '\t') { lstart++; lhs_ptr++; }
     size_t lend = colon;
     while (lend > lstart && (p[lend - 1] == ' ' || p[lend - 1] == '\t'))
         lend--;
@@ -906,18 +873,23 @@ parse_one_line(XrmDatabase db, char *__null_terminated line)
     type = quark_String;
 
     size_t eq = lstart;
-    while (p[eq] && p[eq] != '=') eq++;
+    char *__null_terminated type_ptr = lhs_ptr;
+    while (p[eq] && p[eq] != '=') { eq++; type_ptr++; }
     if (p[eq] == '=') {
+        type_ptr++;                /* first byte after '=' */
         p[eq] = '\0';
         size_t tstart = eq + 1;
-        while (p[tstart] == ' ' || p[tstart] == '\t') tstart++;
+        while (p[tstart] == ' ' || p[tstart] == '\t') {
+            tstart++;
+            type_ptr++;
+        }
         size_t tend = tstart;
         while (p[tend]) tend++;
         while (tend > tstart && (p[tend - 1] == ' ' || p[tend - 1] == '\t'))
             tend--;
         p[tend] = '\0';
         if (p[tstart])
-            type = XrmStringToQuark(xrm_cstr_at(line, tstart));
+            type = XrmStringToQuark(type_ptr);
         lend = eq;
         while (lend > lstart && (p[lend - 1] == ' ' || p[lend - 1] == '\t'))
             lend--;
@@ -925,8 +897,12 @@ parse_one_line(XrmDatabase db, char *__null_terminated line)
     }
 
     size_t rstart = colon + 1;
-    while (p[rstart] == ' ' || p[rstart] == '\t') rstart++;
-    char *__null_terminated rhs_term = xrm_cstr_at(line, rstart);
+    char *__null_terminated rhs_ptr = after_colon;
+    while (p[rstart] == ' ' || p[rstart] == '\t') {
+        rstart++;
+        rhs_ptr++;
+    }
+    char *__null_terminated rhs_term = rhs_ptr;
     (void)unescape_inplace(rhs_term);
     size_t rlen = 0;
     while (p[rstart + rlen]) rlen++;
@@ -939,10 +915,10 @@ parse_one_line(XrmDatabase db, char *__null_terminated line)
         free(quarks);
         return;
     }
-    const char *__null_terminated lhs = xrm_cstr_at(line, lstart);
+    const char *__null_terminated lhs = lhs_ptr;
     XrmStringToBindingQuarkList(lhs, bindings, quarks);
 
-    value.addr = mw_abi_str(xrm_cstr_at(line, rstart));
+    value.addr = mw_abi_str(rhs_ptr);
     value.size = (unsigned int)(rlen + 1);
     put_entry(db, bindings, quarks, type, &value);
 
@@ -1789,7 +1765,9 @@ argv_save(char *__null_terminated _Nullable *__bidi_indexable argv,
 /* Legacy argv parser compressing parsed arguments in place while walking the
  * option descriptor table through checked indexed accesses. */
 void
-XrmParseCommand(XrmDatabase _Nullable *pdb, XrmOptionDescList options, int num_options,
+XrmParseCommand(XrmDatabase _Nullable *pdb,
+                XrmOptionDescRec *__counted_by_or_null(num_options) _Nullable options,
+                int num_options,
                 _Xconst char *__null_terminated _Nullable prefix, int *argc,
                 char *__null_terminated _Nullable *argv)
 {
@@ -1819,9 +1797,6 @@ XrmParseCommand(XrmDatabase _Nullable *pdb, XrmOptionDescList options, int num_o
     ri = 1; /* keep argv[0] (program name) */
     ai = 1;
     qprefix = XrmStringToName(prefix ? prefix : "");
-    size_t options_n = num_options > 0 ? (size_t)num_options : 0;
-    XrmOptionDescRec *__bidi_indexable opts =
-        (options && options_n) ? xrm_options_view(options, options_n) : NULL;
     size_t argv_n = endi > 0 ? (size_t)endi + 1 : 1;
     char *__null_terminated _Nullable *__bidi_indexable args =
         xrm_cstr_array_view(argv, argv_n);
@@ -1834,10 +1809,10 @@ XrmParseCommand(XrmDatabase _Nullable *pdb, XrmOptionDescList options, int num_o
         argP = NULL;
 
         for (i = 0; i < num_options; ++i) {
-            if (!opts) break;
-            XrmOptionDescRec *opt = &opts[i];
+            if (!options) break;
+            XrmOptionDescRec *opt = &options[i];
             if (table_is_sorted == Check && i > 0 &&
-                strcmp(opt_name(opt), opt_name(&opts[i - 1])) < 0)
+                strcmp(opt_name(opt), opt_name(&options[i - 1])) < 0)
                 table_is_sorted = NotSorted;
 
             const char *__null_terminated cur = argv_arg(args, ri);
@@ -1845,6 +1820,7 @@ XrmParseCommand(XrmDatabase _Nullable *pdb, XrmOptionDescList options, int num_o
                 __null_terminated_to_indexable(opt_name(opt));
             const char *__bidi_indexable curv =
                 __null_terminated_to_indexable(cur);
+            const char *__null_terminated arg_ptr = cur;
             size_t arg_off = 0, opt_off = 0;
             for (;;) {
                 optchar = optv[opt_off];
@@ -1853,12 +1829,13 @@ XrmParseCommand(XrmDatabase _Nullable *pdb, XrmOptionDescList options, int num_o
                     break;
                 argchar = curv[arg_off];
                 arg_off++;
+                arg_ptr++;
                 if (!argchar)
                     break;
                 if (argchar != optchar)
                     break;
             }
-            argP = xrm_cstr_at_const(cur, arg_off);
+            argP = arg_ptr;
 
             if (!optchar) {
                 if (!argP || !*argP || opt->argKind == XrmoptionStickyArg ||
@@ -1875,7 +1852,7 @@ XrmParseCommand(XrmDatabase _Nullable *pdb, XrmOptionDescList options, int num_o
             }
 
             if (table_is_sorted == Check && i > 0 &&
-                strcmp(opt_name(opt), opt_name(&opts[i - 1])) < 0)
+                strcmp(opt_name(opt), opt_name(&options[i - 1])) < 0)
                 table_is_sorted = NotSorted;
         }
         if (table_is_sorted == Check && i >= num_options - 1)
@@ -1897,8 +1874,8 @@ XrmParseCommand(XrmDatabase _Nullable *pdb, XrmOptionDescList options, int num_o
 
         if (matches == 1) {
             i = foundOption;
-            if (!opts) return;
-            XrmOptionDescRec *opt = &opts[i];
+            if (!options) return;
+            XrmOptionDescRec *opt = &options[i];
             switch (opt->argKind) {
             case XrmoptionNoArg: {
                 const char *__null_terminated _Nullable value = opt_value(opt);

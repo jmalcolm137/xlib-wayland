@@ -21,6 +21,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <locale.h>
 
 static void out_str(const char *name, const char *s)
 {
@@ -436,6 +437,66 @@ static void probe_extensions(Display *d, Window top)
     Font lfid = XLoadFont(d, "fixed");
     int uok = lfid != None ? XUnloadFont(d, lfid) : 0;
     printf("ext.font.loadunload=%d,%d\n", lfid != None, uok != 0);
+    {
+        int zc = -1;
+        char **z = XListFonts(d, "*", 0, &zc);
+        printf("ext.font.max0=%d,%d\n", z == NULL, zc);
+        if (z) XFreeFontNames(z);
+        int nc = -1;
+        char **neg = XListFonts(d, "fixed", -5, &nc);
+        printf("ext.font.maxneg=%d,%d\n", neg != NULL, nc > 0);
+        if (neg) XFreeFontNames(neg);
+        XFontStruct *unknown = XLoadQueryFont(d, "mw-no-such-font-at-all");
+        printf("ext.font.missing=%d\n", unknown != NULL);
+        if (unknown) XFreeFont(d, unknown);
+        int npaths = -1;
+        char **paths = XGetFontPath(d, &npaths);
+        printf("ext.font.path=%d,%d\n", paths != NULL, npaths > 0);
+        if (paths) XFreeFontPath(paths);
+    }
+    {
+        XKeyboardState ks;
+        memset(&ks, 0, sizeof ks);
+        int kcok = XGetKeyboardControl(d, &ks);
+        printf("ext.keys.kbdctrl=%d,%d,%d,%d,%d,%u\n", kcok,
+               ks.bell_percent, ks.bell_pitch, ks.bell_duration,
+               ks.global_auto_repeat, (unsigned char)ks.auto_repeats[0]);
+    }
+    {
+        setlocale(LC_ALL, "C");
+        int sup = XSupportsLocale() != 0;
+        XIM xim = XOpenIM(d, NULL, NULL, NULL);
+        int imok = xim != NULL;
+        int st_ok = 0, err_ok = 0, ic_ok = 0, icv_ok = 0;
+        XIMStyle got_style = 0;
+        Window client_win = None;
+        if (xim) {
+            XIMStyles *styles = NULL;
+            char *err = XGetIMValues(xim, XNQueryInputStyle, &styles, NULL);
+            err_ok = err == NULL;
+            st_ok = styles != NULL && styles->count_styles > 0;
+            if (styles) XFree(styles);
+            Window xw = XCreateSimpleWindow(d, top, 0, 0, 40, 30, 0, 0, 0);
+            XIC ic = XCreateIC(xim, XNInputStyle,
+                               XIMPreeditNothing | XIMStatusNothing,
+                               XNClientWindow, xw,
+                               XNFocusWindow, xw, NULL);
+            ic_ok = ic != NULL;
+            if (ic) {
+                char *err2 = XGetICValues(ic, XNInputStyle, &got_style,
+                                          XNClientWindow, &client_win, NULL);
+                icv_ok = err2 == NULL && got_style ==
+                    (XIMPreeditNothing | XIMStatusNothing) &&
+                    client_win == xw;
+                XDestroyIC(ic);
+            }
+            XDestroyWindow(d, xw);
+            XCloseIM(xim);
+        }
+        printf("ext.xim=%d,%d,%d,%d,%d,%d,%lu,%d\n", sup, imok, err_ok,
+               st_ok, ic_ok, icv_ok, (unsigned long)got_style,
+               client_win != None);
+    }
 
     Pixmap rp = XCreatePixmap(d, top, 10, 10,
                               (unsigned int)DefaultDepth(d, DefaultScreen(d)));

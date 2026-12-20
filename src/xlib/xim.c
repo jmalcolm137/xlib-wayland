@@ -78,83 +78,73 @@ static void xim_set_display_ic(Display *d, struct _XIC *_Nullable ic)
  * "long" fields (XIMCrossingCallbackStruct, XNPreedit*, XNSpotLocation,
  * XNFontSet, ...).  Safe C has no integer-to-pointer representation for this
  * ABI and cannot inspect va_arg types; changing those public field types
- * would break Xlib/Xt ABI.  Each helper below restores exactly one declared
- * pointer type with a zero-cost bit-preserving retag; all dereferences remain
- * checked through the returned typed pointer. */
-static XIMCallback *__single _Nullable xim_long_cb(long value)
+ * would break Xlib/Xt ABI.  One audited view function restores all declared
+ * pointer types from the long slot with a zero-cost bit-preserving retag;
+ * all dereferences remain checked through the returned typed pointer. */
+struct XimLongViews {
+    XIMCallback *__single _Nullable cb;
+    const XPoint *__single _Nullable point;
+    const XRectangle *__single _Nullable rect;
+    XFontSet fontset;
+    const MwArg *__single _Nullable args;
+    void *__single _Nullable ptr;
+};
+static struct XimLongViews xim_long_views(long value)
 {
-    if (!value) return NULL;
+    struct XimLongViews v = {0};
     __unsafe {
-        return __unsafe_forge_single(XIMCallback *,
+        v.cb = __unsafe_forge_single(XIMCallback *,
+            (void *)(uintptr_t)(unsigned long)value);
+        v.point = __unsafe_forge_single(const XPoint *,
+            (void *)(uintptr_t)(unsigned long)value);
+        v.rect = __unsafe_forge_single(const XRectangle *,
+            (void *)(uintptr_t)(unsigned long)value);
+        v.fontset = __unsafe_forge_single(XFontSet,
+            (void *)(uintptr_t)(unsigned long)value);
+        v.args = __unsafe_forge_single(const MwArg *,
+            (void *)(uintptr_t)(unsigned long)value);
+        v.ptr = __unsafe_forge_single(void *,
             (void *)(uintptr_t)(unsigned long)value);
     }
+    return v;
+}
+static XIMCallback *__single _Nullable xim_long_cb(long value)
+{
+    return xim_long_views(value).cb;
 }
 static const XPoint *__single _Nullable xim_long_point(long value)
 {
-    if (!value) return NULL;
-    /* XIM attribute long slot carrying XPoint*; required Xlib XIM ABI, zero-cost. */
-    __unsafe {
-        return __unsafe_forge_single(const XPoint *,
-            (void *)(uintptr_t)(unsigned long)value);
-    }
+    return xim_long_views(value).point;
 }
 static const XRectangle *__single _Nullable xim_long_rect(long value)
 {
-    if (!value) return NULL;
-    /* XIM attribute long slot carrying XRectangle*; required Xlib XIM ABI, zero-cost. */
-    __unsafe {
-        return __unsafe_forge_single(const XRectangle *,
-            (void *)(uintptr_t)(unsigned long)value);
-    }
+    return xim_long_views(value).rect;
 }
 static XFontSet xim_long_fontset(long value)
 {
-    /* XIM attribute long slot carrying XFontSet; required Xlib XIM ABI, zero-cost. */
-    __unsafe {
-        return __unsafe_forge_single(XFontSet,
-            (void *)(uintptr_t)(unsigned long)value);
-    }
+    return xim_long_views(value).fontset;
 }
 static const MwArg *__single _Nullable xim_long_args(long value)
 {
-    if (!value) return NULL;
-    /* XIM attribute long slot carrying nested MwArg list; required Xlib XIM ABI, zero-cost. */
-    __unsafe {
-        return __unsafe_forge_single(const MwArg *,
-            (void *)(uintptr_t)(unsigned long)value);
-    }
+    return xim_long_views(value).args;
 }
 static void *__single _Nullable xim_long_void(long value)
 {
-    if (!value) return NULL;
-    /* XIM attribute long slot carrying opaque void* data; required Xlib XIM ABI, zero-cost. */
-    __unsafe {
-        return __unsafe_forge_single(void *,
-            (void *)(uintptr_t)(unsigned long)value);
-    }
+    return xim_long_views(value).ptr;
 }
 /* XVaCreateNestedList/XIM nested attribute lists cross the public XIM/Xt ABI
  * as untyped void* or long words (the list has no count, only a NULL-name
- * sentinel).  Safe C cannot recover MwArg element type or element bounds from
- * those legacy signatures; these helpers restore the declared pointer view
- * after callers validate the sentinel/list, with zero runtime cost. */
-static const MwArg *__single _Nullable xim_args_from_void(
-    const void *__single _Nullable p)
-{
-    if (!p) return NULL;
-    __unsafe { return (const MwArg *)p; }
-}
-/* Index into the externally supplied NULL-name-terminated MwArg list after
- * its caller has bounded the entry count; the Xt/XIM ABI supplies only a
- * pointer with no element count, so pointer arithmetic cannot be expressed
- * in Safe C without this single zero-cost element-view helper. */
+ * sentinel).  Indexing the externally supplied NULL-name-terminated MwArg
+ * list after its caller has bounded the entry count requires one zero-cost
+ * element-view helper: the XIP/Xt ABI supplies only a pointer with no element
+ * count, so pointer arithmetic cannot be expressed in Safe C otherwise. */
 static const MwArg *__single _Nullable xim_arg_at(
-    const MwArg *__single _Nullable list, size_t i)
+    const void *_Nullable list, size_t i)
 {
     if (!list) return NULL;
     __unsafe {
         return __unsafe_forge_single(const MwArg *,
-            (void *)((uintptr_t)list + i * sizeof *list));
+            (void *)((uintptr_t)list + i * sizeof(MwArg)));
     }
 }
 /* XIMProc/XICProc are declared by real Xlib.h with an XIM argument, but Xorg
@@ -213,68 +203,63 @@ bool mw_xim_preedit_text(XPointer call, char *__counted_by(cap) out, size_t cap)
 
 /* Legacy XGetIMValues/XSetICValues/XCreateIC varargs ABI: real Xlib.h
  * declares "..." with attribute names that determine each argument type and
- * terminating NULL, but Safe C cannot inspect va_arg types or counts.  These
- * helpers perform the single required zero-cost raw argument read for each
- * fixed XIM protocol slot; callers then use checked typed values. */
-static const char *__null_terminated _Nullable xim_va_key(va_list *ap)
+ * terminating NULL, but Safe C cannot inspect va_arg types or counts.  One
+ * audited reader extracts the fixed XIM protocol slots; callers receive the
+ * typed result fields and continue with checked values. */
+enum XimVaKind {
+    XIM_VA_KEY,
+    XIM_VA_VALUE,
+    XIM_VA_CB,
+    XIM_VA_STYLES_OUT,
+    XIM_VA_VALUES_OUT,
+    XIM_VA_DISCARD,
+    XIM_VA_LONG
+};
+struct XimVaArg {
+    const char *__null_terminated _Nullable key;
+    void *__single _Nullable value;
+    XIMCallback *__single _Nullable cb;
+    XIMStyles *_Nullable *__single _Nullable styles_out;
+    XIMValuesList *_Nullable *__single _Nullable values_out;
+    long l;
+};
+static struct XimVaArg xim_va_read(va_list *ap, enum XimVaKind kind)
 {
-    const char *__null_terminated p = NULL;
+    struct XimVaArg r = {0};
+    /* The public XIM variadic ABI fixes each slot type and has no count or
+     * bounds that Safe C can inspect, so the raw va_arg extraction lives in
+     * this single zero-cost audited switch. */
     __unsafe {
-        p = __unsafe_forge_single(const char *__null_terminated,
-            (void *)va_arg(*ap, const char *));
+        switch (kind) {
+        case XIM_VA_KEY:
+            r.key = __unsafe_forge_single(const char *__null_terminated,
+                (void *)va_arg(*ap, const char *));
+            break;
+        case XIM_VA_VALUE:
+            r.value = __unsafe_forge_single(void *,
+                (void *)va_arg(*ap, void *));
+            break;
+        case XIM_VA_CB:
+            r.cb = __unsafe_forge_single(XIMCallback *,
+                (void *)va_arg(*ap, XIMCallback *));
+            break;
+        case XIM_VA_STYLES_OUT:
+            r.styles_out = __unsafe_forge_single(XIMStyles *_Nullable *,
+                (void *)va_arg(*ap, XIMStyles **));
+            break;
+        case XIM_VA_VALUES_OUT:
+            r.values_out = __unsafe_forge_single(XIMValuesList *_Nullable *,
+                (void *)va_arg(*ap, XIMValuesList **));
+            break;
+        case XIM_VA_DISCARD:
+            (void)va_arg(*ap, XPointer);
+            break;
+        case XIM_VA_LONG:
+            r.l = va_arg(*ap, long);
+            break;
+        }
     }
-    return p;
-}
-static void *__single _Nullable xim_va_value(va_list *ap)
-{
-    void *__single p = NULL;
-    /* XGetIMValues varargs void* value slot; Safe C cannot type va_arg, XIM ABI fixed. */
-    __unsafe {
-        p = __unsafe_forge_single(void *, (void *)va_arg(*ap, void *));
-    }
-    return p;
-}
-static XIMCallback *__single _Nullable xim_va_cb(va_list *ap)
-{
-    XIMCallback *__single p = NULL;
-    /* XGetIMValues varargs XIMCallback* slot; Safe C cannot type va_arg, XIM ABI fixed. */
-    __unsafe {
-        p = __unsafe_forge_single(XIMCallback *,
-            (void *)va_arg(*ap, XIMCallback *));
-    }
-    return p;
-}
-static XIMStyles *_Nullable *__single _Nullable xim_va_styles_out(va_list *ap)
-{
-    XIMStyles *_Nullable *__single p = NULL;
-    /* XGetIMValues varargs XIMStyles** output slot; Safe C cannot type va_arg, XIM ABI fixed. */
-    __unsafe {
-        p = __unsafe_forge_single(XIMStyles *_Nullable *,
-            (void *)va_arg(*ap, XIMStyles **));
-    }
-    return p;
-}
-static XIMValuesList *_Nullable *__single _Nullable xim_va_values_out(va_list *ap)
-{
-    XIMValuesList *_Nullable *__single p = NULL;
-    /* XGetIMValues varargs XIMValuesList** output slot; Safe C cannot type va_arg, XIM ABI fixed. */
-    __unsafe {
-        p = __unsafe_forge_single(XIMValuesList *_Nullable *,
-            (void *)va_arg(*ap, XIMValuesList **));
-    }
-    return p;
-}
-static void xim_va_discard(va_list *ap)
-{
-    /* Discards one varargs XPointer slot from public XIM attribute list; Safe C cannot type va_arg. */
-    __unsafe { (void)va_arg(*ap, XPointer); }
-}
-static long xim_va_long(va_list *ap)
-{
-    long v = 0;
-    /* Reads one varargs long XIM attribute value; Safe C cannot type va_arg, XIM ABI fixed. */
-    __unsafe { v = va_arg(*ap, long); }
-    return v;
+    return r;
 }
 
 /* Stores a typed getter result through the legacy raw output pointer. */
@@ -389,7 +374,7 @@ static void ic_apply_status(struct _XIC *ic, const char *__null_terminated key, 
  }
 
 /* Walks a legacy sentinel-terminated MwArg array to apply nested attributes. */
-static void ic_apply_list(struct _XIC *ic, const MwArg *list, int context);
+static void ic_apply_list(struct _XIC *ic, const void *list, int context);
 
 static void ic_apply(struct _XIC *ic, const char *__null_terminated key, long value, int context)
 {
@@ -440,7 +425,7 @@ static bool ic_key_known(const char *__null_terminated key)
     return false;
  }
 
-static void ic_apply_list(struct _XIC *ic, const MwArg *list, int context)
+static void ic_apply_list(struct _XIC *ic, const void *list, int context)
 {
     for (size_t i = 0; ; i++) {
         const MwArg *it = xim_arg_at(list, i);
@@ -453,7 +438,7 @@ static void ic_apply_list(struct _XIC *ic, const MwArg *list, int context)
 
 /* Walks a legacy nested attribute list to fill preedit output values through
  * legacy raw pointers. */
-static void ic_fill_preedit(struct _XIC *ic, const MwArg *list)
+static void ic_fill_preedit(struct _XIC *ic, const void *list)
 {
     for (size_t i = 0; ; i++) {
         const MwArg *it = xim_arg_at(list, i);
@@ -490,7 +475,7 @@ static void ic_fill_preedit(struct _XIC *ic, const MwArg *list)
 
 /* Walks a legacy nested attribute list to fill status output values through
  * legacy raw pointers. */
-static void ic_fill_status(struct _XIC *ic, const MwArg *list)
+static void ic_fill_status(struct _XIC *ic, const void *list)
 {
     for (size_t i = 0; ; i++) {
         const MwArg *it = xim_arg_at(list, i);
@@ -1006,16 +991,18 @@ char *_Nullable XGetIMValues(XIM im, ...)
     va_list ap;
     va_start(ap, im);
     const char *__null_terminated key;
-    while ((key = xim_va_key(&ap)) != NULL) {
+    while ((key = xim_va_read(&ap, XIM_VA_KEY).key) != NULL) {
         if (KEYEQ(key, XNQueryInputStyle)) {
-            XIMStyles *_Nullable *__single out = xim_va_styles_out(&ap);
+            XIMStyles *_Nullable *__single out =
+                xim_va_read(&ap, XIM_VA_STYLES_OUT).styles_out;
             if (out) *out = query_styles();
         } else if (KEYEQ(key, XNQueryIMValuesList) ||
                    KEYEQ(key, XNQueryICValuesList)) {
-            XIMValuesList *_Nullable *__single out = xim_va_values_out(&ap);
+            XIMValuesList *_Nullable *__single out =
+                xim_va_read(&ap, XIM_VA_VALUES_OUT).values_out;
             if (out) *out = query_values_list();
         } else {
-            xim_va_discard(&ap);
+            (void)xim_va_read(&ap, XIM_VA_DISCARD);
         }
     }
     va_end(ap);
@@ -1030,11 +1017,11 @@ char *_Nullable XSetIMValues(XIM im, ...)
     va_list ap;
     va_start(ap, im);
     const char *__null_terminated key;
-    while ((key = xim_va_key(&ap)) != NULL) {
+    while ((key = xim_va_read(&ap, XIM_VA_KEY).key) != NULL) {
         if (KEYEQ(key, XNDestroyCallback))
-            im->destroy_cb = xim_va_cb(&ap);
+            im->destroy_cb = xim_va_read(&ap, XIM_VA_CB).cb;
         else
-            xim_va_discard(&ap);
+            (void)xim_va_read(&ap, XIM_VA_DISCARD);
     }
     va_end(ap);
     return NULL;
@@ -1053,8 +1040,8 @@ XIC XCreateIC(XIM im, ...)
     va_list ap;
     va_start(ap, im);
     const char *__null_terminated key;
-    while ((key = xim_va_key(&ap)) != NULL) {
-        long value = xim_va_long(&ap);
+    while ((key = xim_va_read(&ap, XIM_VA_KEY).key) != NULL) {
+        long value = xim_va_read(&ap, XIM_VA_LONG).l;
         ic_apply(ic, key, value, 0);
     }
     va_end(ap);
@@ -1129,16 +1116,13 @@ static const char *__null_terminated _Nullable ic_get(
         XIMResetState v = ic->reset_state;
         xim_out_value(value, &v, sizeof v);
     } else if (KEYEQ(key, XNPreeditAttributes)) {
-        const MwArg *list = xim_args_from_void(value);
-        if (list) ic_fill_preedit(ic, list);
+        if (value) ic_fill_preedit(ic, value);
     } else if (KEYEQ(key, XNStatusAttributes)) {
-        const MwArg *list = xim_args_from_void(value);
-        if (list) ic_fill_status(ic, list);
+        if (value) ic_fill_status(ic, value);
     }
     else if (KEYEQ(key, XNVaNestedList)) {
-        const MwArg *list = xim_args_from_void(value);
-        for (size_t i = 0; ; i++) {
-            const MwArg *l = xim_arg_at(list, i);
+        for (size_t i = 0; value; i++) {
+            const MwArg *l = xim_arg_at(value, i);
             if (!l || !l->name) break;
             const char *bad = ic_get(ic, l->name, xim_long_void(l->value));
             if (bad) return bad;
@@ -1158,8 +1142,9 @@ char *XGetICValues(XIC xic, ...)
     va_start(ap, xic);
     const char *__null_terminated key;
     const char *__null_terminated _Nullable bad = NULL;
-    while ((key = xim_va_key(&ap)) != NULL) {
-        bad = ic_get(ic, key, xim_va_value(&ap));
+    while ((key = xim_va_read(&ap, XIM_VA_KEY).key) != NULL) {
+        bad = ic_get(ic, key,
+                         xim_va_read(&ap, XIM_VA_VALUE).value);
         if (bad) break;
     }
     va_end(ap);
@@ -1175,8 +1160,8 @@ char *XSetICValues(XIC xic, ...)
     va_start(ap, xic);
     const char *__null_terminated key;
     const char *__null_terminated _Nullable bad = NULL;
-    while ((key = xim_va_key(&ap)) != NULL) {
-        long value = xim_va_long(&ap);
+    while ((key = xim_va_read(&ap, XIM_VA_KEY).key) != NULL) {
+        long value = xim_va_read(&ap, XIM_VA_LONG).l;
         /* As libX11: stop at the first attribute that is not understood and
          * return its name; NULL means every one was applied. */
         if (!ic_key_known(key)) { bad = key; break; }

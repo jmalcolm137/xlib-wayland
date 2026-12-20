@@ -16,7 +16,7 @@
 /* Matches Xt's Arg: { String name; XtArgVal value; } with XtArgVal == long. */
 typedef struct { char *__single _Nullable name; long value; } MwArg;
 
-void *XVaCreateNestedList(int dummy, ...)
+XVaNestedList _Nullable XVaCreateNestedList(int dummy, ...)
 {
     (void)dummy;
     va_list ap;
@@ -66,9 +66,8 @@ void *XVaCreateNestedList(int dummy, ...)
     if (!list) return NULL;
     list[n].name = NULL;
     list[n].value = 0;
-    /* The public Xt/Xlib entry point returns the ArgList as opaque void*;
-     * real headers cannot carry the element type, and Safe C rejects returning
-     * a pointer-containing MwArg array directly as plain void*.  Preserve the
-     * exact Xlib ABI and ownership handoff with this zero-cost pointer retag. */
-    __unsafe { return __unsafe_forge_single(void *, list); }
+    /* The public Xt/Xlib entry point returns the ArgList as an opaque handle;
+     * the checked declaration's const void* return preserves that ownership
+     * handoff while the caller passes it only through opaque XIM/Xt APIs. */
+    return list;
 }

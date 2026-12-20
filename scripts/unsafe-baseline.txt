@@ -1,7 +1,7 @@
-  29 src/xlib/mw_event.h
+   4 src/xlib/mw_event.h
    1 src/xlib/mw_locale.c
   12 src/xlib/mw_safe.h
-  14 src/xlib/resource.c
-  18 src/xlib/xim.c
+  11 src/xlib/resource.c
+   6 src/xlib/xim.c
    2 src/xlib/xkb.c
-   2 src/xlib/xtcompat.c
+   1 src/xlib/xtcompat.c
