@@ -700,13 +700,18 @@ char **__null_terminated _Nullable XListFonts(Display *d, _Xconst char *pattern,
         if (!gen_copy) {
             have_gen = false;
         } else {
-            for (int i = 0; i < nbase; i++)
-                if (strcmp(names[matched[i]], gen_copy) == 0) {
-                    have_gen = false;
-                    free(gen_copy);
-                    gen_copy = NULL;
-                    break;
-                }
+            for (int i = 0; i < nbase; i++) {
+                if (strcmp(names[matched[i]], gen_copy) != 0) continue;
+                /* Xwayland lists both its explicit positive-pixel fixed
+                 * aliases and the equivalent scalable alias; the pixel-0
+                 * fallback appears only once. */
+                int mi = matched[i];
+                if (mi == 0 || mi == 1) break;
+                have_gen = false;
+                free(gen_copy);
+                gen_copy = NULL;
+                break;
+            }
         }
     }
     int pos = 0;

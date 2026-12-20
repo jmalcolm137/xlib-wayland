@@ -556,6 +556,20 @@ static void probe_extensions(Display *d, Window top)
         if (fl) XFreeFontNames(fl);
     }
     {
+        static const char *const exact_fixed[] = {
+            "-misc-fixed-medium-r-semicondensed--13-100-100-100-c-60-iso8859-1",
+            "-misc-fixed-medium-r-semicondensed--13-120-75-75-c-60-iso8859-1",
+            "-misc-fixed-medium-r-semicondensed--0-0-75-75-c-0-iso8859-1"
+        };
+        int exact_counts[3] = { -1, -1, -1 };
+        for (int i = 0; i < 3; i++) {
+            char **ex = XListFonts(d, exact_fixed[i], 10, &exact_counts[i]);
+            if (ex) XFreeFontNames(ex);
+        }
+        printf("ext.font.exact=%d,%d,%d\n", exact_counts[0],
+               exact_counts[1], exact_counts[2]);
+    }
+    {
         static const char info_canon[] =
             "-misc-fixed-medium-r-semicondensed--0-0-75-75-c-0-iso8859-1";
         int nfi = -1;
