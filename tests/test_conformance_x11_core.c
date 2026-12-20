@@ -350,11 +350,11 @@ static void test_fonts_16bit_and_info(Display *d)
     /* XListFontsWithInfo + XFreeFontInfo */
     int count = 0;
     XFontStruct *__single _Nullable info = NULL;
-    char **_Nullable names = XListFontsWithInfo(d, "*", 10, &count, &info);
+    char **__null_terminated _Nullable names = XListFontsWithInfo(d, "*", 10, &count, &info);
     CHECK(names != NULL && count > 0 && info != NULL);
     if (!names || !info) return;
     CHECK(info[0].ascent > 0 && info[0].max_bounds.width > 0);
-    CHECK(XFreeFontInfo(mw_xlib_strlist(names), info, count) != 0);
+    CHECK(XFreeFontInfo(names, info, count) != 0);
 
     /* XLoadFont + XUnloadFont */
     Font fid = XLoadFont(d, "fixed");

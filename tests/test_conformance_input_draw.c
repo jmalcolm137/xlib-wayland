@@ -113,14 +113,14 @@ static void check_xkb(Display *d, Window w)
 static void check_xmb_fontset(Display *d, Drawable dr, GC gc)
 {
     mw_setlocale(LC_CTYPE, "");
-    char **__single _Nullable missing = NULL;
+    char **__null_terminated _Nullable missing = NULL;
     int nmissing = 0;
     char *__single _Nullable defstr = NULL;
     XFontSet fs = XCreateFontSet(d, "-misc-fixed-medium-r-*-*-14-*-*-*-*-*-*-*,*",
                                  &missing, &nmissing, &defstr);
     CHECK(fs != NULL);
     if (missing)
-        XFreeStringList(mw_xlib_strlist(missing));
+        XFreeStringList(missing);
     if (!fs) return;
 
     XFontStruct **__single _Nullable fonts = NULL;
@@ -174,13 +174,13 @@ static void check_xmb_fontset(Display *d, Drawable dr, GC gc)
     XTextProperty tp;
     memset(&tp, 0, sizeof tp);
     CHECK(XwcTextListToTextProperty(d, wlist, 2, XStdICCTextStyle, &tp) == Success);
-    wchar_t **__single _Nullable got_w = NULL;
+    wchar_t **__null_terminated _Nullable got_w = NULL;
     int ngot = 0;
     CHECK(XwcTextPropertyToTextList(d, &tp, &got_w, &ngot) == Success);
     CHECK(ngot == 2 && got_w != NULL);
     if (got_w && ngot == 2) {
         wchar_t **__bidi_indexable wv =
-            mw_xlib_wcs_list_view(got_w, (size_t)ngot);
+            __null_terminated_to_indexable(got_w);
         const wchar_t *__bidi_indexable g0 = mw_xlib_wcs_view(wv[0]);
         const wchar_t *__bidi_indexable g1 = mw_xlib_wcs_view(wv[1]);
         const wchar_t *__bidi_indexable e0 = mw_xlib_wcs_view(w1);
@@ -200,7 +200,7 @@ static void check_xmb_fontset(Display *d, Drawable dr, GC gc)
         CHECK(ok);
     }
     if (got_w)
-        XwcFreeStringList(mw_xlib_wcslist(got_w));
+        XwcFreeStringList(got_w);
     XFree(tp.value);
 
     XFreeFontSet(d, fs);

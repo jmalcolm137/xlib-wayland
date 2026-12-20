@@ -92,7 +92,8 @@ Status XGetRGBColormaps(Display *d, Window w, XStandardColormap *_Nullable *cmap
  * Display, so STRING is the only encoding they can recognise -- exactly the
  * limitation the reference implementation has.  xterm uses the pair to parse
  * text it has just read back off a property. */
-Status XTextPropertyToStringList(XTextProperty *tp, char **_Nullable *list_rtrn,
+Status XTextPropertyToStringList(XTextProperty *tp,
+                                 char **__null_terminated _Nullable *list_rtrn,
                                  int *count_rtrn)
 {
     if (!list_rtrn || !count_rtrn) return 0;
@@ -105,7 +106,7 @@ Status XTextPropertyToStringList(XTextProperty *tp, char **_Nullable *list_rtrn,
     if (tp->nitems == 0) {
         char **__single v = ((char **__single)(calloc(1, sizeof(char *))));
         if (!v) return 0;
-        *list_rtrn = v;
+        *list_rtrn = mw_xlib_strlist(v);
         *count_rtrn = 0;
         return 1;
     }
@@ -139,7 +140,7 @@ Status XTextPropertyToStringList(XTextProperty *tp, char **_Nullable *list_rtrn,
         start = i + 1;
     }
     v[n] = NULL;
-    *list_rtrn = v;
+    *list_rtrn = mw_xlib_strlist(v);
     *count_rtrn = n;
     /* Non-zero on success, as the reference implementation. */
     return 1;

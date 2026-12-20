@@ -533,18 +533,18 @@ static void check_icccm_and_props(Display *d, Window w)
     cmd[1] = mw_abi_cstr("--flag");
     cmd[2] = mw_abi_cstr("arg1");
     XSetCommand(d, w, cmd, 3);
-    char **__single _Nullable got_argv = NULL; int got_argc = 0;
+    char **__null_terminated _Nullable got_argv = NULL; int got_argc = 0;
     CHECK(XGetCommand(d, w, &got_argv, &got_argc) != 0);
     CHECK(got_argc == 3 && got_argv);
     if (got_argv && got_argc == 3) {
         char *__single *__bidi_indexable gv =
-            mw_xlib_strlist_view(got_argv, (size_t)got_argc);
+            __null_terminated_to_indexable(got_argv);
         char *a0 = gv[0];
         char *a2 = gv[2];
         CHECK(a0 && a2 &&
               strcmp(mw_xlib_cstr(a0), "myprog") == 0 &&
               strcmp(mw_xlib_cstr(a2), "arg1") == 0);
-        XFreeStringList(mw_xlib_strlist(got_argv));
+        XFreeStringList(got_argv);
     } else CHECK(0);
 
     XTextProperty tp;

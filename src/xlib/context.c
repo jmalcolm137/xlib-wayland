@@ -11,17 +11,25 @@ struct MwContext {
     struct MwContext *_Nullable next;
 };
 
+#ifdef __SAFE_C__
+#define MW_SAVE_CONTEXT_DATA char *_Nullable
+#else
+#define MW_SAVE_CONTEXT_DATA _Xconst char *
+#endif
+
 int XSaveContext(Display *d, XID rid, XContext context,
-                 _Xconst char *_Nullable data)
+                 MW_SAVE_CONTEXT_DATA data)
 {
     XDisplayImpl *dp = MWD(d);
-    XPointer ptr = NULL;
-    /* Real Xlib.h declares XSaveContext's data as _Xconst char* while the
-     * XPointer returned by XFindContext is char*; this const-erasing cast is
-     * the documented Xlib public API contract and is zero-cost.  Changing the
-     * signature would break client source/ABI compatibility. */
-    if (data)
-        __unsafe { ptr = __unsafe_forge_single(XPointer, (void *)data); }
+    XPointer _Nullable ptr = NULL;
+#ifdef __SAFE_C__
+    ptr = data;
+#else
+    /* The stock header declares XSaveContext's data as _Xconst char* while
+     * Xlib stores it and XFindContext returns char*.  The Safe C declaration
+     * takes a mutable pointer; stock builds preserve the public signature. */
+    ptr = (XPointer)(void *)data;
+#endif
     for (struct MwContext *c = dp->contexts; c; c = c->next)
         if (c->rid == rid && c->ctx == context) {
             c->data = ptr;

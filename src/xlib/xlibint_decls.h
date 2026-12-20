@@ -33,7 +33,8 @@ int           _XGetScanlinePad(Display *d, int depth);
 Visual       *_Nullable _XVIDtoVisual(Display *d, VisualID vid);
 void          _XInitImageFuncPtrs(XImage *image);
 int           _XReadEvents(Display *d);
-int           _XDeqAsyncHandler(Display *d, void *handler);
+struct MwAsyncHandler;
+int           _XDeqAsyncHandler(Display *d, struct MwAsyncHandler *handler);
 Bool          _XAsyncErrorHandler(Display *d, void *rep, char *buf, int len,
                                   XPointer data);
 char         *_Nullable _XGetAsyncReply(Display *d, char *replbuf, void *rep, char *buf,

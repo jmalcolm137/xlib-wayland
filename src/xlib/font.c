@@ -17,20 +17,6 @@ static struct _XGC *_Nullable font_gc_for_id(Display *d, XID id)
     return mw_lookup_gc(d, id);
 }
 
-/* XListFonts/XListFontsWithInfo return a plain NULL-terminated array of
- * string pointers plus a separate count, with no Safe C bounds in real
- * Xlib.h.  After the caller validates n, this single zero-cost view exposes
- * exactly the n strings and trailing NULL slot safely; preserving the Xlib
- * char** ABI is the only reason the view exists. */
-static char **__bidi_indexable font_string_list(char **names, int n)
-{
-    (void)n;
-    __unsafe {
-        return __unsafe_forge_bidi_indexable(char **, names, (size_t)n + 1);
-    }
-}
-
-
 /* Font loading creates the XFontStruct emulation and registers the font in
  * the display's type-erased object table; keep those raw ABI allocations here. */
 static MwXFont *_Nullable load_xfont(Display *d,
@@ -242,7 +228,8 @@ static bool font_pattern_match(const char *__null_terminated pat,
 
 /* XListFonts returns a caller-owned NULL-terminated char** list; the raw
  * pointer-array allocation/ownership is the audited boundary. */
-char **_Nullable XListFonts(Display *d, _Xconst char *pattern, int maxnames, int *count)
+char **__null_terminated _Nullable XListFonts(Display *d, _Xconst char *pattern,
+                                              int maxnames, int *count)
 {
     (void)d;
     if (maxnames <= 0) {
@@ -272,7 +259,7 @@ char **_Nullable XListFonts(Display *d, _Xconst char *pattern, int maxnames, int
         out[actual++] = copy;
     }
     if (count) *count = actual;
-    return out;
+    return mw_xlib_strlist(out);
  }
 int XFreeFontNames(char **__null_terminated list)
 {
@@ -284,11 +271,12 @@ int XFreeFontNames(char **__null_terminated list)
 
 /* Builds caller-owned XFontStruct and string-list outputs for XListFontsWithInfo;
  * XFontStruct contains raw pointer fields so the array copy stays audited. */
-char **XListFontsWithInfo(Display *d, _Xconst char *pattern, int maxnames,
-                          int *count, XFontStruct *_Nullable *info)
+char **__null_terminated _Nullable XListFontsWithInfo(
+    Display *d, _Xconst char *pattern, int maxnames,
+    int *count, XFontStruct *_Nullable *info)
 {
     int n = 0;
-    char **__single _Nullable names = XListFonts(d, pattern, maxnames, &n);
+    char **__null_terminated _Nullable names = XListFonts(d, pattern, maxnames, &n);
     if (count) *count = n;
     if (!names) {
         if (info) *info = NULL;
@@ -299,7 +287,7 @@ char **XListFontsWithInfo(Display *d, _Xconst char *pattern, int maxnames,
         return names;
     }
     XFontStruct *__bidi_indexable arr = calloc((size_t)n, sizeof(XFontStruct));
-    char **__bidi_indexable names_v = font_string_list(names, n);
+    char **__bidi_indexable names_v = __null_terminated_to_indexable(names);
     if (!arr) {
         for (int i = 0; i < n; i++) free(names_v[i]);
         free(names);
@@ -358,7 +346,7 @@ Bool XGetFontProperty(XFontStruct *fs, Atom atom, unsigned long *value)
             }
         }
     }
-    if (value) *value = 0;
+    /* Xorg leaves *value untouched when the property is not present. */
     return False;
 }
 
@@ -738,7 +726,7 @@ int XQueryTextExtents16(Display *d, XID font_ID,
 /* XFontSet uses the opaque XOC handle as a type-erased MwXFont*, and its
  * accessor arrays are legacy Xlib pointer fields; keep this ABI boundary. */
 XFontSet _Nullable XCreateFontSet(Display *d, _Xconst char *base_font_name_list,
-                                  char **_Nullable *missing_charset_list,
+                                  char **__null_terminated _Nullable *missing_charset_list,
                                   int *missing_charset_count,
                                   char *_Nullable *def_string)
 {

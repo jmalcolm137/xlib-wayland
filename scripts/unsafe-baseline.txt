@@ -1,13 +1,8 @@
-   1 src/xlib/context.c
-   1 src/xlib/font.c
-   1 src/xlib/keymap.c
   29 src/xlib/mw_event.h
    1 src/xlib/mw_locale.c
-  15 src/xlib/mw_safe.h
-   1 src/xlib/render.c
+  13 src/xlib/mw_safe.h
   14 src/xlib/resource.c
    1 src/xlib/xi2.c
   19 src/xlib/xim.c
    2 src/xlib/xkb.c
-   1 src/xlib/xlibint.c
    2 src/xlib/xtcompat.c

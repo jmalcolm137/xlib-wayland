@@ -1,5 +1,15 @@
 /* Safe C contracts for the parts of Xlib's Xutil called from checked code. */
+#ifdef __SAFE_C__
+/* The real XSaveContext signature takes _Xconst char* but Xlib stores the
+ * pointer and XFindContext returns it as char* (XPointer).  Hide the stock
+ * declaration so the checked contract can keep the stored pointer mutable;
+ * the symbol and one-pointer ABI are unchanged. */
+#define XSaveContext __mw_safe_system_XSaveContext
 #include_next <X11/Xutil.h>
+#undef XSaveContext
+#else
+#include_next <X11/Xutil.h>
+#endif
 #ifdef __SAFE_C__
 #pragma clang safe_c types
 void XwcFreeStringList(wchar_t **__null_terminated _Nullable list);
@@ -8,7 +18,7 @@ int XwcTextListToTextProperty(Display *dpy,
                               int count, XICCEncodingStyle style,
                               XTextProperty *text_prop_return);
 int XwcTextPropertyToTextList(Display *dpy, _Xconst XTextProperty *text_prop,
-                              wchar_t **_Nullable *list_return,
+                              wchar_t **__null_terminated _Nullable *list_return,
                               int *_Nullable count_return);
 int XWMGeometry(Display *_Nullable dpy, int screen,
                 _Xconst char *__null_terminated _Nullable user_geom,
@@ -50,13 +60,13 @@ int Xutf8TextListToTextProperty(Display *dpy,
     char *__null_terminated _Nullable *__counted_by(count) list, int count,
     XICCEncodingStyle style, XTextProperty *text_prop_return);
 int Xutf8TextPropertyToTextList(Display *dpy, _Xconst XTextProperty *text_prop,
-                                char **_Nullable *list_return,
+                                char **__null_terminated _Nullable *list_return,
                                 int *_Nullable count_return);
 int XmbTextListToTextProperty(Display *dpy,
     char *__null_terminated _Nullable *__counted_by(count) list, int count,
     XICCEncodingStyle style, XTextProperty *text_prop_return);
 int XmbTextPropertyToTextList(Display *dpy, _Xconst XTextProperty *text_prop,
-                              char **_Nullable *list_return,
+                              char **__null_terminated _Nullable *list_return,
                               int *_Nullable count_return);
 Status XGetClassHint(Display *dpy, Window w, XClassHint *class_hints_return);
 int XSetClassHint(Display *dpy, Window w, XClassHint *class_hints);
@@ -124,7 +134,7 @@ int XDeleteContext(Display *dpy, XID rid, XContext context);
 int XFindContext(Display *dpy, XID rid, XContext context,
                  XPointer *_Nullable data_return);
 int XSaveContext(Display *dpy, XID rid, XContext context,
-                 _Xconst char *data _Noescape);
+                 char *_Nullable data);
 Region _Nullable XPolygonRegion(XPoint *__counted_by(n) points, int n,
                                 int fill_rule);
 int XSetRegion(Display *dpy, GC gc, Region r);
@@ -132,6 +142,7 @@ int XXorRegion(Region sra, Region srb, Region dr);
 void XFreeStringList(char **__null_terminated _Nullable list);
 Status XStringListToTextProperty(char *__null_terminated _Nullable *__counted_by(count) list,
                                  int count, XTextProperty *text_prop_return);
-Status XTextPropertyToStringList(XTextProperty *tp, char **_Nullable *list_rtrn,
-                                     int *count_rtrn);
+Status XTextPropertyToStringList(XTextProperty *tp,
+                                 char **__null_terminated _Nullable *list_rtrn,
+                                 int *count_rtrn);
 #endif

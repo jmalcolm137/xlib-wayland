@@ -213,10 +213,10 @@ static void test_xim_and_xic(Display *d)
     CHECK(XSetIMValues(im, XNDestroyCallback, &destroy_cb, NULL) == NULL);
 
     /* Create font set for preedit/status attributes */
-    char **__single _Nullable missing = NULL; int nmissing = 0;
+    char **__null_terminated _Nullable missing = NULL; int nmissing = 0;
     char *__single _Nullable def = NULL;
     XFontSet fs = XCreateFontSet(d, "fixed", &missing, &nmissing, &def);
-    if (missing) XFreeStringList(mw_xlib_strlist(missing));
+    if (missing) XFreeStringList(missing);
     CHECK(fs != NULL);
     if (!fs) return;
 

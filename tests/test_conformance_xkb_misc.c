@@ -295,9 +295,9 @@ static void test_compat_and_aliases(Display *d)
 
     /* FontPath & Hosts stubs */
     int npaths = -1;
-    char **__single _Nullable fp = XGetFontPath(d, &npaths);
+    char **__null_terminated _Nullable fp = XGetFontPath(d, &npaths);
     CHECK(npaths >= 0);
-    if (fp) XFreeFontPath(mw_xlib_strlist(fp));
+    if (fp) XFreeFontPath(fp);
     char fontdir[] = "/usr/share/fonts";
     char *__null_terminated dirs[1];
     dirs[0] = mw_xlib_cstr(fontdir);

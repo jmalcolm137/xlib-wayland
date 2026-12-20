@@ -15,20 +15,10 @@
 #include <wchar.h>
 #include <xkbcommon/xkbcommon-compose.h>
 
-/* Typed views over the single-block XModifierKeymap trailing keycode matrix. */
-static KeyCode *modmap_data(XModifierKeymap *m)
-{
-    /* The public XModifierKeymap layout from real Xlib.h stores its trailing
-     * KeyCode array immediately after the struct in one XFree-able
-     * allocation; Xlib binary compatibility fixes that interior layout and
-     * the public function signatures cannot carry a Safe C pointer.  This
-     * zero-cost interior-pointer boundary is the only way to reach the array
-     * while returning the base pointer to XFree. */
-    __unsafe {
-        return __unsafe_forge_single(KeyCode *,
-            (void *)((uintptr_t)m + sizeof *m));
-    }
-}
+/* Typed views over the XModifierKeymap keycode matrix.  Xorg's public
+ * struct only carries the pointer and row width; the shim allocates the
+ * matrix separately and frees it in XFreeModifiermap, so no interior-pointer
+ * cast is needed while the public layout and ABI stay identical. */
 static KeyCode *__bidi_indexable _Nullable modmap_view(XModifierKeymap *m)
 {
     if (!m || !m->modifiermap || m->max_keypermod <= 0) return NULL;
@@ -500,8 +490,8 @@ KeySym *XGetKeyboardMapping(Display *d, KeyCode first, int count, int *nkeys)
     return out;
  }
 
-/* Builds the legacy single-block XModifierKeymap layout (one trailing
- * KeyCode array after the struct) from xkb key symbols. */
+/* Builds the legacy XModifierKeymap layout (public struct plus keycode
+ * matrix) from xkb key symbols. */
 void mw_update_modmap(Display *d)
 {
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
@@ -514,12 +504,14 @@ void mw_update_modmap(Display *d)
      * binding can ever fire -- which is how Ctrl+A/C/V (select all, copy,
      * paste) silently degraded to inserting the plain character. */
     const int per = 4;
-    XModifierKeymap *__single m = ((XModifierKeymap *__single)(malloc(sizeof(*m) + 8 * per * sizeof(KeyCode))));
+    XModifierKeymap *__single m = ((XModifierKeymap *__single)(calloc(1, sizeof(*m))));
     if (!m) return;
+    KeyCode *__single _Nullable mm = calloc(8 * (size_t)per, sizeof(KeyCode));
+    if (!mm) { free(m); return; }
     m->max_keypermod = per;
-    m->modifiermap = modmap_data(m);
+    m->modifiermap = mm;
     KeyCode *__bidi_indexable map = modmap_view(m);
-    if (!map) return;
+    if (!map) { free(mm); free(m); return; }
     for (int i = 0; i < 8 * per; i++) map[(size_t)i] = 0;
     int used[8] = {0};
 
@@ -542,8 +534,8 @@ void mw_update_modmap(Display *d)
     }
     dp->modmap = m;
  }
-/* Copies the raw single-block XModifierKeymap representation into a
- * caller-owned allocation. */
+/* Copies the XModifierKeymap representation into a caller-owned struct and
+ * keycode matrix. */
 XModifierKeymap *_Nullable XGetModifierMapping(Display *d)
 {
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
@@ -551,13 +543,18 @@ XModifierKeymap *_Nullable XGetModifierMapping(Display *d)
     if (!dp->modmap) return NULL;
     int per = dp->modmap->max_keypermod;
     size_t total = (size_t)per * 8;
-    XModifierKeymap *__single m = ((XModifierKeymap *__single)(malloc(sizeof(*m) + total * sizeof(KeyCode))));
+    XModifierKeymap *__single m = ((XModifierKeymap *__single)(calloc(1, sizeof(*m))));
     if (!m) return NULL;
+    KeyCode *__single _Nullable mm = NULL;
+    if (total) {
+        mm = calloc(total, sizeof(KeyCode));
+        if (!mm) { free(m); return NULL; }
+    }
     m->max_keypermod = per;
-    m->modifiermap = modmap_data(m);
+    m->modifiermap = mm;
     KeyCode *__bidi_indexable dst = modmap_view(m);
     KeyCode *__bidi_indexable src = modmap_view(dp->modmap);
-    if (total && (!dst || !src)) { free(m); return NULL; }
+    if (total && (!dst || !src)) { free(mm); free(m); return NULL; }
     if (dst && src)
         for (size_t i = 0; i < total; i++)
             dst[i] = src[i];
@@ -567,7 +564,7 @@ XModifierKeymap *_Nullable XGetModifierMapping(Display *d)
 int XSetModifierMapping(Display *d, XModifierKeymap *m)
 {  (void)d; (void)m; return MappingSuccess;  }
 int XFreeModifiermap(XModifierKeymap *m)
-{  if (m) free(m); return 1;  }
+{  if (m) { free(m->modifiermap); free(m); } return 1;  }
 
 unsigned int mw_keysym_to_modmask(Display *d, KeySym ks)
 {
@@ -782,18 +779,21 @@ MW_EXPORT unsigned int KeySymToUcs4(KeySym keysym)
     return (unsigned int)xkb_keysym_to_utf32((xkb_keysym_t)keysym);
  }
 
-/* Allocates Xlib's raw contiguous XModifierKeymap block (struct + trailing
- * modifiermap entries). */
+/* Allocates Xlib's XModifierKeymap struct and keycode matrix. */
 XModifierKeymap *_Nullable XNewModifiermap(int max_keys_per_mod)
 {
     if (max_keys_per_mod < 0) max_keys_per_mod = 0;
-    /* One block, as XGetModifierMapping allocates: XFreeModifiermap frees
-     * the map with a single free (the separate key array leaked). */
+    /* XFreeModifiermap frees both the struct and the matrix. */
     size_t count = (size_t)max_keys_per_mod * 8;
-    XModifierKeymap *__single m = ((XModifierKeymap *__single)(calloc(1, sizeof *m + count * sizeof(KeyCode))));
+    XModifierKeymap *__single m = ((XModifierKeymap *__single)(calloc(1, sizeof *m)));
     if (!m) return NULL;
+    KeyCode *__single _Nullable mm = NULL;
+    if (count) {
+        mm = calloc(count, sizeof(KeyCode));
+        if (!mm) { free(m); return NULL; }
+    }
     m->max_keypermod = max_keys_per_mod;
-    m->modifiermap = count ? modmap_data(m) : NULL;
+    m->modifiermap = mm;
     return m;
  }
 

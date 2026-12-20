@@ -1309,12 +1309,11 @@ static void check_round6(Display *d)
         mw_unregister(d, ids[i]);
 
     /* _XDeqAsyncHandler must unlink the node (prevents stack UAF). */
-    extern int _XDeqAsyncHandler(Display *, void *);
-    struct AsyncNode { uintptr_t next, fn, data; };
-    struct AsyncNode *__single _Nullable h1 = calloc(1, sizeof *h1);
-    struct AsyncNode *__single _Nullable h2 = calloc(1, sizeof *h2);
+    extern int _XDeqAsyncHandler(Display *, MwAsyncHandler *);
+    MwAsyncHandler *__single _Nullable h1 = calloc(1, sizeof *h1);
+    MwAsyncHandler *__single _Nullable h2 = calloc(1, sizeof *h2);
     if (h1 && h2) {
-        h2->next = (uintptr_t)h1;
+        h2->next = h1;
         MWD(d)->async_handlers = h2;
         CHECK(_XDeqAsyncHandler(d, h1) == 1);
         CHECK(MWD(d)->async_handlers == h2 && h2->next == 0);

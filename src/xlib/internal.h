@@ -582,6 +582,17 @@ struct MwToplevel {
 struct _XPrivate;
 struct _XrmHashBucketRec;
 
+/* Matches Xlibint.h's _XInternalAsync by value: next handler node, handler
+ * function and opaque data.  Keeping the Display field typed avoids casting
+ * away the struct type while preserving the public pointer layout. */
+struct MwAsyncHandler {
+    struct MwAsyncHandler *__single _Nullable next;
+    Bool (*handler)(Display *_Nullable, void *_Nullable, char *_Nullable,
+                    int, XPointer _Nullable);
+    XPointer _Unchecked _Nullable data;
+};
+typedef struct MwAsyncHandler MwAsyncHandler;
+
 struct _XOM { Display *_Unchecked _Nullable display; };
 struct _XOC {
     struct _XOM *_Unchecked _Nullable om;
@@ -710,7 +721,7 @@ typedef struct _XDisplay {
     void           *_Unchecked _Nullable wire_vec[128];
     KeySym          lock_meaning;
     void           *_Unchecked _Nullable lock;
-    const void     *_Unchecked _Nullable async_handlers;
+    MwAsyncHandler  *__single _Nullable async_handlers;
     unsigned long   bigreq_size;
     void           *_Unchecked _Nullable lock_fns;              /* must stay NULL: LockDisplay checks it */
     void          (*idlist_alloc)(Display *, XID *, int);

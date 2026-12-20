@@ -5,8 +5,14 @@
  * Safe C otherwise rejects freeing structs that contain pointer fields.  The
  * symbol and calling convention are unchanged. */
 #define XFree __mw_safe_system_XFree
+#define XListFontsWithInfo __mw_safe_system_XListFontsWithInfo
+#define XListFonts __mw_safe_system_XListFonts
+#define XGetFontPath __mw_safe_system_XGetFontPath
 #include_next <X11/Xlib.h>
 #undef XFree
+#undef XListFontsWithInfo
+#undef XListFonts
+#undef XGetFontPath
 #pragma clang safe_c types
 int XFree(const void *__single _Nullable data);
 #else
@@ -40,7 +46,7 @@ Bool XCheckIfEvent(Display *dpy, XEvent *event_return,
                    Bool (*predicate)(Display *, XEvent *, XPointer),
                    XPointer arg);
 int XFreeFontNames(char **__null_terminated list);
-char **_Nullable XListFontsWithInfo(
+char **__null_terminated _Nullable XListFontsWithInfo(
     Display *dpy, _Xconst char *__null_terminated pattern, int maxnames,
     int *count_return, XFontStruct *_Nullable *info_return);
 Bool XGetFontProperty(XFontStruct *font_struct, Atom atom,
@@ -56,7 +62,7 @@ int XParseGeometry(_Xconst char *__null_terminated string,
                    unsigned int *_Nullable width_return,
                    unsigned int *_Nullable height_return);
 Status XGetCommand(Display *dpy, Window w,
-                   char **_Nullable *argv_return,
+                   char **__null_terminated _Nullable *argv_return,
                    int *argc_return);
 void XFreeStringList(char **__null_terminated _Nullable list);
 int XFreeFontPath(char **__null_terminated list);
@@ -121,8 +127,9 @@ int XQueryTextExtents16(Display *d, XID font_ID,
                         int nchars, int *dir, int *font_ascent,
                         int *font_descent, XCharStruct *overall);
 XIM _Nullable XIMOfIC(XIC ic);
-char **_Nullable XListFonts(Display *dpy, _Xconst char *pattern,
-                            int maxnames, int *_Nullable count_return);
+char **__null_terminated _Nullable XListFonts(
+    Display *dpy, _Xconst char *pattern, int maxnames,
+    int *_Nullable count_return);
 Status XQueryTree(Display *dpy, Window w, Window *_Nullable root_return,
                   Window *_Nullable parent_return,
                   Window *_Nullable *children_return,
@@ -227,7 +234,7 @@ char *_Nullable XBaseFontNameListOfFontSet(XFontSet fs);
 XFontSetExtents *_Nullable XExtentsOfFontSet(XFontSet fs);
 XFontSet _Nullable XCreateFontSet(Display *display,
     _Xconst char *__null_terminated base_font_name_list,
-    char **_Nullable *missing_charset_list,
+    char **__null_terminated _Nullable *missing_charset_list,
     int *missing_charset_count,
     char *_Nullable *def_string);
 void XFreeFontSet(Display *display, XFontSet font_set);
@@ -503,7 +510,8 @@ int XAllocColorPlanes(Display *dpy, Colormap cmap, Bool contig,
                       unsigned long *_Nullable red_mask_return,
                       unsigned long *_Nullable green_mask_return,
                       unsigned long *_Nullable blue_mask_return);
-char **_Nullable XGetFontPath(Display *dpy, int *_Nullable npaths);
+char **__null_terminated _Nullable XGetFontPath(Display *dpy,
+                                                 int *_Nullable npaths);
 int XSetFontPath(Display *dpy,
                  char *__null_terminated _Nullable *__counted_by(ndirs) directories,
                  int ndirs);

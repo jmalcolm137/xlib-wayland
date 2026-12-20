@@ -153,18 +153,18 @@ static void check_properties(Display *d, Window win)
                        &at, &af, &ni, &ba, &data);
     CHECK(ni == 12 && data && bytes_eq(data, "prog\0-x\0a b\0", 12));
     XFree(data); data = NULL;
-    char **__single _Nullable rargv = NULL; int rargc = 0;
+    char **__null_terminated _Nullable rargv = NULL; int rargc = 0;
     CHECK(XGetCommand(d, win, &rargv, &rargc) && rargc == 3);
     if (rargc == 3 && rargv) {
         char *__single *__bidi_indexable rv =
-            mw_xlib_strlist_view(rargv, (size_t)rargc);
+            __null_terminated_to_indexable(rargv);
         char *a0 = rv[0];
         char *a2 = rv[2];
         CHECK(a0 && a2 &&
               strcmp(mw_xlib_cstr(a0), "prog") == 0 &&
               strcmp(mw_xlib_cstr(a2), "a b") == 0);
     }
-    if (rargv) XFreeStringList(mw_xlib_strlist(rargv));
+    if (rargv) XFreeStringList(rargv);
 
     /* A long WM_CLASS name used to overflow a 1 KiB stack buffer. */
     char longname[3000];
@@ -250,14 +250,14 @@ static void check_text_apis(Display *d, Window win)
 {
     /* XListFonts' result is NULL-terminated for XFreeFontNames. */
     int n = 0;
-    char **__single _Nullable names = XListFonts(d, "*", 100, &n);
+    char **__null_terminated _Nullable names = XListFonts(d, "*", 100, &n);
     if (names && n > 0) {
-        char *__single *__bidi_indexable nv =
-            mw_xlib_strlist_view(names, (size_t)n + 1);
-        CHECK(nv[n] == NULL);
+        int tail = 0;
+        for (char **__null_terminated p = names; *p; p++) tail++;
+        CHECK(tail == n);
     } else CHECK(0);
     if (names)
-        XFreeFontNames(mw_xlib_strlist(names));
+        XFreeFontNames(names);
 
     /* The overall ink/logical returns are single rectangles; a too-small
      * per-character buffer fails with 0 (writing them per character used to
@@ -883,7 +883,7 @@ static void check_font_metrics(Display *d)
  * frees it all (LeakSanitizer checks). */
 static void check_font_sets(Display *d)
 {
-    char **__single _Nullable missing = NULL;
+    char **__null_terminated _Nullable missing = NULL;
     char *__single _Nullable def = NULL;
     int nmissing = 0;
     XFontSet a = XCreateFontSet(d, "fixed", &missing, &nmissing, &def);
@@ -1183,12 +1183,12 @@ int main(void)
         CHECK(XwcTextListToTextProperty(d, wl, 2, XUTF8StringStyle, &tp) == Success);
         CHECK(tp.encoding == XInternAtom(d, "UTF8_STRING", False));
         CHECK(tp.nitems == 1 + 2 + 3 + 4 + 1 + 1);
-        wchar_t **__single _Nullable back = NULL; int nback = 0;
+        wchar_t **__null_terminated _Nullable back = NULL; int nback = 0;
         CHECK(XwcTextPropertyToTextList(d, &tp, &back, &nback) == Success);
         int wok = (nback == 2 && back != NULL);
         if (wok) {
             wchar_t *__single *__bidi_indexable bv =
-                mw_xlib_wcs_list_view(back, (size_t)nback);
+                __null_terminated_to_indexable(back);
             wchar_t *s0 = bv[0];
             wchar_t *s1 = bv[1];
             wok = s0 && s1;
@@ -1208,26 +1208,26 @@ int main(void)
             }
         }
         CHECK(wok);
-        if (back) XwcFreeStringList(mw_xlib_wcslist(back));
+        if (back) XwcFreeStringList(back);
         XFree(tp.value);
         unsigned char fooname[3] = { 'f', 'o', 'o' };
         XTextProperty name = { fooname, XA_STRING, 8, 3 };
-        char **__single _Nullable sl = NULL; int nsl = 0;
+        char **__null_terminated _Nullable sl = NULL; int nsl = 0;
         if (XTextPropertyToStringList(&name, &sl, &nsl) &&
             nsl == 1 && sl) {
             char *__single *__bidi_indexable sv =
-                mw_xlib_strlist_view(sl, (size_t)nsl);
+                __null_terminated_to_indexable(sl);
             CHECK(sv[0] && strcmp(mw_xlib_cstr(sv[0]), "foo") == 0);
         } else CHECK(0);
-        if (sl) XFreeStringList(mw_xlib_strlist(sl));
+        if (sl) XFreeStringList(sl);
         if (XwcTextPropertyToTextList(d, &name, &back, &nback) == Success &&
             nback == 1 && back) {
             wchar_t *__single *__bidi_indexable bv =
-                mw_xlib_wcs_list_view(back, (size_t)nback);
+                __null_terminated_to_indexable(back);
             const wchar_t *__bidi_indexable bw = mw_xlib_wcs_view(bv[0]);
             CHECK(bw && bw[0] == L'f');
         } else CHECK(0);
-        if (back) XwcFreeStringList(mw_xlib_wcslist(back));
+        if (back) XwcFreeStringList(back);
 
         /* Visual/screen sanity. */
         CHECK(XDefaultDepth(d, 0) == 24);

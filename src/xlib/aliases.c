@@ -110,7 +110,7 @@ int XSetFontPath(Display *d,
                  char *__null_terminated _Nullable *__counted_by(ndirs) directories,
                  int ndirs)
 { (void)d; (void)directories; (void)ndirs; return 1; }
-char **_Nullable XGetFontPath(Display *d, int *_Nullable npaths)
+char **__null_terminated _Nullable XGetFontPath(Display *d, int *_Nullable npaths)
 { (void)d; if (npaths) *npaths = 0; return NULL; }
 int XFreeFontPath(char **__null_terminated list)
 {

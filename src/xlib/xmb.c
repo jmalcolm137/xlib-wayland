@@ -379,7 +379,8 @@ int XwcTextListToTextProperty(Display *d,
 }
 
 int XwcTextPropertyToTextList(Display *d, _Xconst XTextProperty *tp,
-                              wchar_t **_Nullable *list, int *count)
+                              wchar_t **__null_terminated _Nullable *list,
+                              int *count)
 {
     if (!tp || !list || !count) return XConverterNotFound;
     if (tp->format != 8 && tp->nitems) return XConverterNotFound;
@@ -425,7 +426,7 @@ int XwcTextPropertyToTextList(Display *d, _Xconst XTextProperty *tp,
         start = k + 1;
     }
     v[i] = NULL;
-    *list = v;
+    *list = mw_xlib_wcslist(v);
     *count = i;
     return Success;
 }
@@ -602,7 +603,7 @@ static int text_list_to_property(
 }
 
 static int text_property_to_list(Display *d, _Xconst XTextProperty *tp,
-                                 char **_Nullable *list,
+                                 char **__null_terminated _Nullable *list,
                                  int *_Nullable count,
                                  bool utf8_out)
 {
@@ -661,7 +662,7 @@ static int text_property_to_list(Display *d, _Xconst XTextProperty *tp,
         start = k + 1;
     }
     v[i] = NULL;
-    *list = v;
+    *list = mw_xlib_strlist(v);
     *count = i;
     return unconvertible;
 }
@@ -677,9 +678,11 @@ int Xutf8TextListToTextProperty(
 {  return text_list_to_property(d, list, count, style, tp, true);  }
 
 int XmbTextPropertyToTextList(Display *d, _Xconst XTextProperty *tp,
-                              char **_Nullable *list, int *_Nullable count)
+                              char **__null_terminated _Nullable *list,
+                              int *_Nullable count)
 {  return text_property_to_list(d, tp, list, count, locale_is_utf8());  }
 
 int Xutf8TextPropertyToTextList(Display *d, _Xconst XTextProperty *tp,
-                                char **_Nullable *list, int *_Nullable count)
+                                char **__null_terminated _Nullable *list,
+                                int *_Nullable count)
 {  return text_property_to_list(d, tp, list, count, true);  }

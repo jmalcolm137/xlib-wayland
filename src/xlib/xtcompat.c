@@ -67,7 +67,8 @@ void *XVaCreateNestedList(int dummy, ...)
     list[n].name = NULL;
     list[n].value = 0;
     /* The public Xt/Xlib entry point returns the ArgList as opaque void*;
-     * real headers cannot carry the element type.  Preserve the exact Xlib
-     * ABI and ownership handoff with this zero-cost pointer retag. */
+     * real headers cannot carry the element type, and Safe C rejects returning
+     * a pointer-containing MwArg array directly as plain void*.  Preserve the
+     * exact Xlib ABI and ownership handoff with this zero-cost pointer retag. */
     __unsafe { return __unsafe_forge_single(void *, list); }
 }

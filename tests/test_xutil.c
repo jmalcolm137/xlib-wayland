@@ -115,7 +115,7 @@ static void check_text_properties(Display *d)
     const char *__null_terminated latin0t = latin[0];
     static const char wide_src[] = "\xe4\xbd\xa0\xe5\xa5\xbd";  /* 你好 */
     XTextProperty tp;
-    char **__single _Nullable out = NULL;
+    char **__null_terminated _Nullable out = NULL;
     int n = 0;
 
     CHECK(Xutf8TextListToTextProperty(d, latin, 2, XStdICCTextStyle, &tp) == Success);
@@ -125,12 +125,12 @@ static void check_text_properties(Display *d)
     CHECK(Xutf8TextPropertyToTextList(d, &tp, &out, &n) == Success);
     {
         char *__single *__bidi_indexable ov =
-            (out && n > 0) ? mw_xlib_strlist_view(out, (size_t)n) : NULL;
+            (out && n > 0) ? __null_terminated_to_indexable(out) : NULL;
         CHECK(n == 2 && out && ov && ov[0] && ov[1] &&
               strcmp(mw_xlib_cstr(ov[0]), latin0t) == 0 &&
               strcmp(mw_xlib_cstr(ov[1]), "two") == 0);
     }
-    if (out) XFreeStringList(mw_xlib_strlist(out));
+    if (out) XFreeStringList(out);
     out = NULL;
     XFree(tp.value);
 
@@ -141,11 +141,11 @@ static void check_text_properties(Display *d)
     CHECK(Xutf8TextPropertyToTextList(d, &tp, &out, &n) == Success);
     {
         char *__single *__bidi_indexable ov =
-            (out && n > 0) ? mw_xlib_strlist_view(out, (size_t)n) : NULL;
+            (out && n > 0) ? __null_terminated_to_indexable(out) : NULL;
         CHECK(n == 1 && out && ov && ov[0] &&
               strcmp(mw_xlib_cstr(ov[0]), wide_src) == 0);
     }
-    if (out) XFreeStringList(mw_xlib_strlist(out));
+    if (out) XFreeStringList(out);
     out = NULL;
     XFree(tp.value);
 
@@ -154,23 +154,23 @@ static void check_text_properties(Display *d)
     CHECK(XmbTextPropertyToTextList(d, &tp, &out, &n) >= Success);
     {
         char *__single *__bidi_indexable ov =
-            (out && n > 0) ? mw_xlib_strlist_view(out, (size_t)n) : NULL;
+            (out && n > 0) ? __null_terminated_to_indexable(out) : NULL;
         CHECK(n == 1 && out && ov && ov[0] &&
               strcmp(mw_xlib_cstr(ov[0]), wide_src) == 0);
     }
-    if (out) XFreeStringList(mw_xlib_strlist(out));
+    if (out) XFreeStringList(out);
     out = NULL;
     XFree(tp.value);
 
     wchar_t w1[] = L"wide \u00e9";
     wchar_t *wl[] = { w1 };
-    wchar_t **__single _Nullable wout = NULL;
+    wchar_t **__null_terminated _Nullable wout = NULL;
     CHECK(XwcTextListToTextProperty(d, wl, 1, XStdICCTextStyle, &tp) >= Success);
     CHECK(XwcTextPropertyToTextList(d, &tp, &wout, &n) >= Success);
     int wok = (n == 1 && wout != NULL);
     if (wok) {
         wchar_t *__single *__bidi_indexable wv =
-            mw_xlib_wcs_list_view(wout, (size_t)n);
+            __null_terminated_to_indexable(wout);
         wchar_t *ws = wv[0];
         wok = ws != NULL;
         if (ws) {
@@ -189,7 +189,7 @@ static void check_text_properties(Display *d)
         }
     }
     CHECK(wok);
-    if (wout) XwcFreeStringList(mw_xlib_wcslist(wout));
+    if (wout) XwcFreeStringList(wout);
     XFree(tp.value);
 
     /* The Xlib-classic pair. */
@@ -201,11 +201,11 @@ static void check_text_properties(Display *d)
     CHECK(XTextPropertyToStringList(&tp, &out, &n));
     {
         char *__single *__bidi_indexable ov =
-            (out && n > 0) ? mw_xlib_strlist_view(out, (size_t)n) : NULL;
+            (out && n > 0) ? __null_terminated_to_indexable(out) : NULL;
         CHECK(n == 2 && out && ov && ov[1] &&
               strcmp(mw_xlib_cstr(ov[1]), "beta") == 0);
     }
-    if (out) XFreeStringList(mw_xlib_strlist(out));
+    if (out) XFreeStringList(out);
     XFree(tp.value);
 }
 

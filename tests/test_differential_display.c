@@ -377,6 +377,26 @@ static void probe_extensions(Display *d, Window top)
             int pok = pa ? XGetFontProperty(fs, pa, &pv) : 0;
             printf("%s%d:%lu", i ? ";" : "", pok, pv);
         }
+        unsigned long unknownv = 12345;
+        int unk = XGetFontProperty(
+            fs, XInternAtom(d, "MW_DIFF_NO_SUCH_FONT_PROP", False),
+            &unknownv);
+        printf(",unk=%d:%lu", unk, unknownv);
+        XChar2b h16[2] = { { 0, 'H' }, { 0, 'i' } };
+        int tw16 = XTextWidth16(fs, h16, 2);
+        int qdir = -1, qasc = -1, qdesc = -1;
+        XCharStruct qov;
+        memset(&qov, 0, sizeof qov);
+        int qte = XQueryTextExtents16(d, fs->fid, h16, 2,
+                                      &qdir, &qasc, &qdesc, &qov);
+        printf(",f16=%d,%d,%d", tw16 > 0, qte != 0, qov.width == tw16);
+        XFontStruct *qf = XQueryFont(d, fs->fid);
+        printf(",q=%d,%d,%d,%d,%d", qf != NULL,
+               qf && qf->ascent == fs->ascent,
+               qf && qf->descent == fs->descent,
+               qf && qf->max_bounds.width == fs->max_bounds.width,
+               qf && qf->n_properties == fs->n_properties);
+        if (qf) XFreeFontInfo(NULL, qf, 1);
         XFreeFont(d, fs);
     }
     putchar('\n');

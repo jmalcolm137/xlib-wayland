@@ -2676,21 +2676,6 @@ int mw_render_reply(Display *d, void *__sized_by(32) rep)
  * through this path -- without it XRenderQueryVersion returns stale info and
  * Xft's feature detection (CreateSolidFill) is wrong, which drops it onto a
  * fallback source picture that does not draw. */
-typedef struct MwAsyncHandler {
-    struct MwAsyncHandler *_Unchecked _Nullable next;
-    Bool (*handler)(Display *, void *, char *_Nullable, int, XPointer _Nullable);
-    XPointer _Unchecked _Nullable data;
-} MwAsyncHandler;
-
-/* Display.async_handlers is the public void* list ABI from real Xlibint.h;
- * Render extension async handlers are queued as opaque pointers through that
- * same libX11 list.  This zero-cost cast recovers the handler-node type for
- * the Render dispatch path and is required for libX11 struct/ABI compatibility. */
-static MwAsyncHandler *__single _Nullable render_async_handler(const void *p)
-{
-    if (!p) return NULL;
-    __unsafe { return (MwAsyncHandler *__single)p; }
-}
 
 /* Pops pending queries and invokes legacy async handlers. */
 void mw_render_dispatch_async(Display *d)
@@ -2712,7 +2697,7 @@ void mw_render_dispatch_async(Display *d)
         if (MW_TRACE_RENDER())
             fprintf(stderr, "MW: dispatch minor=%d (request=%lu last_read=%lu)\n",
                     minor, dp->request, dp->last_request_read);
-        for (MwAsyncHandler *__single h = render_async_handler(dp->async_handlers), *next; h; h = next) {
+        for (MwAsyncHandler *__single h = dp->async_handlers, *next; h; h = next) {
             next = h->next;
             Bool took = h->handler(d, rep, NULL, 0, h->data);
             if (MW_TRACE_RENDER())

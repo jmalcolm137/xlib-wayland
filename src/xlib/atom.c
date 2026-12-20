@@ -970,7 +970,7 @@ int XSetCommand(Display *d, Window w,
     return 1;
  }
 /* Splits the WM_COMMAND property bytes into a caller-owned raw char** argv. */
-Status XGetCommand(Display *d, Window w, char ***argv, int *argc)
+Status XGetCommand(Display *d, Window w, char **__null_terminated *argv, int *argc)
 {
     unsigned long ni = 0;
     unsigned char *__single _Nullable data =
@@ -1005,7 +1005,7 @@ Status XGetCommand(Display *d, Window w, char ***argv, int *argc)
         start = k + 1;
     }
     v[i] = NULL;
-    *argv = v;
+    *argv = mw_xlib_strlist(v);
     *argc = i;
     free(data);
     return 1;
