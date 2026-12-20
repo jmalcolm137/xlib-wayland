@@ -461,6 +461,26 @@ char *_Nullable XSetOMValues(XOM om, ...) {  (void)om; return NULL;  }
 
 XOC _Nullable XCreateOC(XOM om, ...)
 {
+    /* Real Xlib requires an XNBaseFontName attribute; a missing/null base
+     * name leaves no XOC to create.  The varargs are read through the shared
+     * audited XIM/Xt varargs block (xim.c), keeping this file escape-free. */
+    if (!om) return NULL;
+    va_list ap;
+    va_start(ap, om);
+    Bool have_base = False;
+    const char *__null_terminated key;
+    while ((key = mw_va_read(&ap, MW_VA_KEY).key) != NULL) {
+        if (strcmp(key, XNBaseFontName) == 0) {
+            const char *__null_terminated base =
+                mw_va_read(&ap, MW_VA_KEY).key;
+            if (!base) break;
+            have_base = True;
+        } else {
+            break;
+        }
+    }
+    va_end(ap);
+    if (!have_base) return NULL;
     struct _XOC *__single oc = calloc(1, sizeof *oc);
     if (!oc) return NULL;
     oc->om = om;

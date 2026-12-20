@@ -191,7 +191,24 @@ int _XReply(Display *d, void *__sized_by_or_null(32) rep, int extra, Bool discar
     /* Dispatch the buffered request(s); the last, if it wants a reply, is
      * answered through the unified extension table before returning failure. */
     mw_render_drain(d);
-    if (mw_ext_reply(d, rep)) return 1;
+    if (mw_ext_reply(d, rep)) {
+        /* libXi calls _XReply with `extra` words for replies whose fixed struct
+         * extends past the 32-byte xReply header (for example the 56-byte
+         * xXIQueryPointerReply).  Copy those words from the pending payload
+         * into the caller's struct, leaving any further payload (such as the
+         * button mask) for the subsequent _XRead. */
+        if (rep && extra > 0) {
+            size_t extra_bytes = (size_t)extra * 4;
+            if (extra_bytes / 4 == (size_t)extra) {
+                unsigned char *__bidi_indexable rv =
+                    mw_xlib_bytes_mut(rep, 32 + extra_bytes);
+                char *__bidi_indexable dst = (char *)(rv + 32);
+                if (mw_ext_read(d, (char *)dst, extra_bytes) < 0)
+                    memset(dst, 0, extra_bytes);
+            }
+        }
+        return 1;
+    }
     /* A reply is 32 bytes.  Zeroing sizeof(long)*8 (64) instead overwrote the
      * caller's stack whenever it passed the usual `xReply rep;`. */
     if (rep) memset(rep, 0, 32);

@@ -23,11 +23,13 @@
 
 /* Minor request codes (XInput2). */
 #define MW_XI_GET_EXT_VERSION 1
+#define MW_XI_QUERY_POINTER   40
+#define MW_XI_GET_CLIENT_POINTER 45
 #define MW_XI_QUERY_VERSION   47
 #define MW_XI_QUERY_DEVICE    48
+#define MW_XI_GET_FOCUS       50
 #define MW_XI_LIST_PROPERTIES 56
 #define MW_XI_GET_PROPERTY    59
-#define MW_XI_GET_CLIENT_POINTER 45
 #define MW_XI_GET_SELECTED_EVENTS 60
 
 /* XInput2 device uses.  These are the values the protocol actually carries
@@ -328,6 +330,8 @@ int mw_xi2_reply(Display *d, void *__sized_by(32) repbuf)
         ? (unsigned)(xi_req_u8(dp, 6) | (xi_req_u8(dp, 7) << 8)) : 0;
     int filter = req_len >= 8 ? (int)(xi_req_u8(dp, 4) |
                                       (xi_req_u8(dp, 5) << 8)) : 0;
+    unsigned query_dev = req_len >= 10
+        ? (unsigned)(xi_req_u8(dp, 8) | (xi_req_u8(dp, 9) << 8)) : 0;
     uint32_t sel_win = 0;
     if (req_len >= 8)
         sel_win = (uint32_t)xi_req_u8(dp, 4) |
@@ -354,9 +358,71 @@ int mw_xi2_reply(Display *d, void *__sized_by(32) repbuf)
         put16(rep, 8, 2);
         put16(rep, 10, query_minor < 4 ? query_minor : 4);
         break;
+    case MW_XI_QUERY_POINTER: {
+        /* xXIQueryPointerReq: window@4, deviceid@8; the 56-byte reply has
+         * 24 trailing bytes after the generic 32-byte header plus the
+         * 32-byte (8-word) button state mask. */
+        MwWindow *__single win = ((MwWindow *__single)(mw_window(d, sel_win)));
+        MwWindow *__single ref_tl = ((MwWindow *__single)(dp->ptr_toplevel));
+        int px = dp->ptr_x, py = dp->ptr_y;
+        if (!ref_tl && dp->have_obs_pos && dp->obs_toplevel) {
+            ref_tl = dp->obs_toplevel;
+            px = dp->obs_x;
+            py = dp->obs_y;
+        }
+        if (ref_tl) {
+            int tx = 0, ty = 0;
+            mw_window_origin(ref_tl, &tx, &ty);
+            px += tx;
+            py += ty;
+        }
+        int ox = 0, oy = 0;
+        if (win) mw_window_origin(win, &ox, &oy);
+        int wxp = px - ox;
+        int wyp = py - oy;
+        unsigned child = 0;
+        if (win) {
+            MwWindow *__single c = ((MwWindow *__single)(mw_child_at(win, wxp, wyp)));
+            if (c) child = c->id;
+        }
+        unsigned char extra_buf[56];
+        memset(extra_buf, 0, sizeof extra_buf);
+        unsigned char *__bidi_indexable extra = extra_buf;
+        extra[0] = 1;               /* same_screen */
+        put16(extra, 2, 8);         /* buttons_len in 4-byte words */
+        put32(extra, 4, 0);         /* mods.base_mods */
+        put32(extra, 8, 0);         /* mods.latched_mods */
+        put32(extra, 12, 0);        /* mods.locked_mods */
+        put32(extra, 16, 0);        /* mods.effective_mods */
+        put32(extra, 20, 0);        /* group state */
+        struct xibuf b = {0};
+        xb_append(&b, extra_buf, sizeof extra_buf);
+        if (b.oom) {
+            xb_discard(&b);
+            break;
+        }
+        put32(rep, 4, 14);          /* 6 fixed tail words + 8 mask words */
+        put32(rep, 8, (unsigned)MWSCR(d)->root);
+        put32(rep, 12, child);
+        put32(rep, 16, (unsigned)(int32_t)px * 65536u);
+        put32(rep, 20, (unsigned)(int32_t)py * 65536u);
+        put32(rep, 24, (unsigned)(int32_t)wxp * 65536u);
+        put32(rep, 28, (unsigned)(int32_t)wyp * 65536u);
+        (void)query_dev;
+        xi2_take_payload(dp, &b);
+        break;
+    }
     case MW_XI_GET_CLIENT_POINTER:
         rep[8] = 1;                 /* set */
         put16(rep, 10, 2);          /* Virtual core pointer */
+        break;
+    case MW_XI_GET_FOCUS:
+        /* Keyboard devices share the core input focus; pointer devices have
+         * no keyboard focus and report None in this minimal reply. */
+        if (filter == 3 || filter == 5)
+            put32(rep, 8, dp->kbd_focus ? (unsigned)dp->kbd_focus->id : 0);
+        else
+            put32(rep, 8, 0);
         break;
     case MW_XI_QUERY_DEVICE: {
         /* xXIQueryDeviceReq: reqType, ReqType, length, then deviceid. */

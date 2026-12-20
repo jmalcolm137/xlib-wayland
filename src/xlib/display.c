@@ -478,7 +478,8 @@ Display *_Nullable XOpenDisplay(_Xconst char *__null_terminated _Nullable displa
     scr->black_pixel = 0x00000000;
     scr->max_maps = 256;
     scr->min_maps = 1;
-    scr->backing_store = NotUseful;
+    /* Xwayland reports WhenMapped as its screen backing-store capability. */
+    scr->backing_store = WhenMapped;
     scr->save_unders = False;
     scr->root_input_mask = 0;
 

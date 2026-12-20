@@ -252,6 +252,8 @@ static void probe_extensions(Display *d, Window top)
         const char *dflt = XDefaultString();
         printf("core.accessors.misc=%d,%d\n",
                XAllPlanes() == ~0UL, dflt != NULL && dflt[0] == '\0');
+        printf("core.accessors.backing=%d,%d\n",
+               XDoesBackingStore(ds), XDoesSaveUnders(ds));
     }
 
     Visual *vis = DefaultVisual(d, DefaultScreen(d));
@@ -614,6 +616,21 @@ static void probe_extensions(Display *d, Window top)
     }
     {
         setlocale(LC_ALL, "C");
+        XOM om = XOpenOM(d, NULL, "", "");
+        int omok = om != NULL;
+        int omdisp = om && XDisplayOfOM(om) == d;
+        char *omloc = om ? XLocaleOfOM(om) : NULL;
+        int omlocok = omloc && strcmp(omloc, "C") == 0;
+        XOC ocnull = om ? XCreateOC(om, NULL) : NULL;
+        int ocno = ocnull == NULL;
+        if (ocnull) XDestroyOC(ocnull);
+        XOC oc = om ? XCreateOC(om, XNBaseFontName, "fixed", NULL) : NULL;
+        int ocok = oc != NULL;
+        int ocom = oc && XOMOfOC(oc) == om;
+        if (oc) XDestroyOC(oc);
+        if (om) XCloseOM(om);
+        printf("ext.xom=%d,%d,%d,%d,%d,%d\n",
+               omok, omdisp, omlocok, ocno, ocok, ocom);
         int sup = XSupportsLocale() != 0;
         XIM xim = XOpenIM(d, NULL, NULL, NULL);
         int imok = xim != NULL;
@@ -3179,6 +3196,24 @@ static void check_display(Display *d)
             printf("fontset.per.small=%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d\n",
                    pr, nch, pi[0].x, pl[0].x, oi.x, oi.width,
                    ol.x, ol.width, oi.y, ol.y, ol.height);
+            XFontStruct **fl = NULL;
+            char **fn = NULL;
+            int nfb = XFontsOfFontSet(fs, &fl, &fn);
+            printf("fontset.fonts=%d,%d\n", nfb,
+                   fl != NULL && fn != NULL && fl[0] != NULL &&
+                       fn[0] != NULL);
+            XFontSetExtents *ex = XExtentsOfFontSet(fs);
+            printf("fontset.accessors=%d", ex != NULL);
+            if (ex)
+                printf(",%d,%d,%d,%d,%d,%d,%d,%d",
+                       ex->max_logical_extent.x, ex->max_logical_extent.y,
+                       ex->max_logical_extent.width,
+                       ex->max_logical_extent.height,
+                       ex->max_ink_extent.x, ex->max_ink_extent.y,
+                       ex->max_ink_extent.width, ex->max_ink_extent.height);
+            printf(",%d,%d,%d\n", XContextDependentDrawing(fs),
+                   XDirectionalDependentDrawing(fs),
+                   XContextualDrawing(fs));
             XFreeFontSet(d, fs);
         }
         if (miss) XFreeStringList(miss);
@@ -3329,6 +3364,25 @@ static void check_display(Display *d)
         int imaj = 2, imin = 0;
         Status iv = XIQueryVersion(d, &imaj, &imin);
         printf("ext.xi.version=%d,%d.%d\n", iv, imaj, imin);
+        Window xqroot = None, xqchild = None;
+        double xqrx = 0, xqry = 0, xqwx = 0, xqwy = 0;
+        XIButtonState xqbs;
+        XIModifierState xqms;
+        XIGroupState xqgs;
+        memset(&xqbs, 0, sizeof xqbs);
+        memset(&xqms, 0, sizeof xqms);
+        memset(&xqgs, 0, sizeof xqgs);
+        Bool xqp = XIQueryPointer(d, 2, top, &xqroot, &xqchild,
+                                  &xqrx, &xqry, &xqwx, &xqwy,
+                                  &xqbs, &xqms, &xqgs);
+        printf("ext.xi.queryptr=%d,%d,%d,%d,%d,%d,%d,%d,%d,%d\n",
+               xqp != 0, xqroot == DefaultRootWindow(d), xqchild == None,
+               xqrx == 130.0, xqry == 110.0, xqwx == 120.0, xqwy == 100.0,
+               xqbs.mask_len > 0, xqms.effective == 0, xqgs.effective == 0);
+        if (xqbs.mask) XFree(xqbs.mask);
+        Window xifocus = None;
+        Status xigf = XIGetFocus(d, 3, &xifocus);
+        printf("ext.xi.getfocus=%d,%d\n", xigf, xifocus == top);
         int xi_nd = -1;
         XIDeviceInfo *xidi = XIQueryDevice(d, XIAllDevices, &xi_nd);
         int xinames = 0;
