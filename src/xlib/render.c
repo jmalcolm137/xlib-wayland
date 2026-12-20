@@ -2672,9 +2672,50 @@ static void mw_render_build(Display *d, int minor, void *__sized_by(32) rep)
         dp->render_reply_off = 0;
         break;
     }
-    case X_RenderQueryFilters:
-        /* no aliases, no filters */
+    case X_RenderQueryFilters: {
+        /* Xwayland's filter list and aliases (Render protocol STRING8 list
+         * follows the CARD16 alias array). */
+        static const unsigned short aliases[6] = {
+            0xffff, 0xffff, 0xffff, 0, 1, 1
+        };
+        static const char filters[6][12] = {
+            "nearest", "bilinear", "convolution", "fast", "good", "best"
+        };
+        size_t payload = 6 * 2;
+        for (int i = 0; i < 6; i++) {
+            size_t n = 0;
+            while (filters[i][n]) n++;
+            payload += 1 + n;
+        }
+        payload = (payload + 3) & ~(size_t)3;
+        unsigned char *__bidi_indexable buf = calloc(1, payload);
+        if (buf) {
+            size_t off = 0;
+            for (int i = 0; i < 6; i++) {
+                unsigned short a = aliases[i];
+                buf[off++] = (unsigned char)(a & 0xff);
+                buf[off++] = (unsigned char)(a >> 8);
+            }
+            for (int i = 0; i < 6; i++) {
+                size_t n = 0;
+                while (filters[i][n]) n++;
+                buf[off++] = (unsigned char)n;
+                for (size_t j = 0; j < n; j++)
+                    buf[off++] = (unsigned char)filters[i][j];
+            }
+            free(dp->render_reply_data);
+            dp->render_reply_data = buf;
+            dp->render_reply_len = payload;
+            dp->render_reply_off = 0;
+            xRenderQueryFiltersReply v = {0};
+            v.type = 1;
+            v.length = (CARD32)(payload / 4);
+            v.numAliases = 6;
+            v.numFilters = 6;
+            memcpy(out, &v, sizeof v);
+        }
         break;
+    }
     case X_RenderQueryPictIndexValues:
         /* No index values; the zeroed reply (out[4..7] is numIndexValues). */
         break;

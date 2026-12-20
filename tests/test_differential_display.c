@@ -312,6 +312,18 @@ static void probe_extensions(Display *d, Window top)
            f24b != NULL && f24b->type == PictTypeDirect && f24b->depth == 24,
            f16 != NULL && f16->type == PictTypeDirect && f16->depth == 16,
            f15 != NULL && f15->type == PictTypeDirect && f15->depth == 15);
+    XFilters *rfilt = XRenderQueryFilters(d, top);
+    printf("ext.render.filters=%d,%d,%d", rfilt != NULL,
+           rfilt ? rfilt->nfilter : -1, rfilt ? rfilt->nalias : -1);
+    if (rfilt) {
+        for (int i = 0; i < rfilt->nfilter && i < 6; i++)
+            printf(",%s", rfilt->filter && rfilt->filter[i]
+                              ? rfilt->filter[i] : "(null)");
+        for (int i = 0; i < rfilt->nalias && i < 6; i++)
+            printf(";%d", rfilt->alias ? rfilt->alias[i] : -99);
+        XFree(rfilt);
+    }
+    putchar('\n');
     if (pf) {
         Picture pic = XRenderCreatePicture(d, top, pf, 0, NULL);
         printf("ext.render.picture=%d\n", pic != None);
