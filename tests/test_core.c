@@ -263,11 +263,16 @@ static void check_text_apis(Display *d, Window win)
      * per-character buffer fails with 0 (writing them per character used to
      * overrun the caller's struct). */
     XRectangle ink[2], logical[2], all_ink, all_logical;
+    memset(&all_ink, 0, sizeof all_ink);
+    memset(&all_logical, 0, sizeof all_logical);
     int num = 0;
     int ok = XmbTextPerCharExtents(NULL, "abcd", 4, ink, logical, 2, &num,
                                    &all_ink, &all_logical);
     CHECK(ok == 0 && num == 4);
-    CHECK(all_logical.width == all_ink.width && all_ink.width > 0);
+    /* Real libX11 leaves the output rectangles untouched when the buffer is
+     * too small, reporting only the required count. */
+    CHECK(all_logical.width == 0 && all_logical.height == 0 &&
+          all_ink.width == 0 && all_ink.height == 0);
     ok = XmbTextPerCharExtents(NULL, "ab", 2, NULL, logical, 2, &num,
                                &all_ink, &all_logical);
     CHECK(ok == 1 && num == 2 && logical[1].x == (short)logical[0].width);

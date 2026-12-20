@@ -642,7 +642,19 @@ static int parse_xbm(_Xconst char *__null_terminated data _Noescape, int *w,
     pos = 0;
     while (in[pos]) {
         char ch = in[pos];
-        if (ch == '{') { in_braces = 1; pos++; continue; }
+        if (ch == '{') {
+            /* libX11's XBM reader consumes the opening-brace line up to its
+             * newline before reading hex bytes: a one-line "{ 0x.. }" body is
+             * rejected as BitmapFileInvalid even though other scanners accept
+             * it.  Ignore only trailing horizontal whitespace/CR. */
+            size_t q = pos + 1;
+            while (in[q] && in[q] != '\n') {
+                if (in[q] != ' ' && in[q] != '\t' && in[q] != '\r')
+                    return -1;
+                q++;
+            }
+            in_braces = 1; pos++; continue;
+        }
         if (ch == '}') { in_braces = 0; pos++; continue; }
         if (!in_braces) { pos++; continue; }
         if (ch == '0' && (in[pos + 1] == 'x' || in[pos + 1] == 'X')) {
@@ -673,6 +685,10 @@ static int parse_xbm(_Xconst char *__null_terminated data _Noescape, int *w,
             }
         }
         pos++;
+    }
+    if (idx < nbytes) {
+        free(bits);
+        return -1;
     }
     *w = bw; *h = bh; *bits_out = bits;
     if (xhot) *xhot = xh;

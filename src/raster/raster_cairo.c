@@ -1581,6 +1581,11 @@ MwFont *_Nullable mw_font_create(const char *__null_terminated _Nullable pattern
     if (mw_raster_init() < 0) return NULL;
     char family[256]; int px = 0;
     parse_xlfd(pattern, family, sizeof family, &px);
+    bool fixed_core = family[0] && (strcasecmp(family, "fixed") == 0 ||
+                                    strcasecmp(family, "6x13") == 0 ||
+                                    strcasecmp(family, "cursor") == 0);
+    if (fixed_core)
+        px = 9;   /* Xorg's built-in 6x13 core fixed advance/height metrics */
     if (px <= 0) px = pixel_size_hint > 0 ? pixel_size_hint : 14;
     if (MW_TRACE())
         fprintf(stderr, "MW: font '%s' -> family='%s' px=%d\n",
@@ -1602,11 +1607,11 @@ MwFont *_Nullable mw_font_create(const char *__null_terminated _Nullable pattern
     }
     FcPatternAddDouble(pat, FC_PIXEL_SIZE, (double)px);
     FcPatternAddBool(pat, FC_SCALABLE, FcTrue);
-    /* Grayscale antialiasing for core fonts too.  It changes only the raster,
-     * not the advances (hinting stays off on both paths), so the widths we
-     * report through XTextWidth still match what we draw -- which is what the
-     * no-antialias rule was protecting.  Set MW_NO_AA=1 for the old flat look. */
-    return font_from_match(font_match(pat), px, mw_getenv("MW_NO_AA") ? 0 : 1);
+    /* The built-in Xorg fixed font is a 1-bit bitmap, so keep core fixed
+     * glyphs un-antialiased; other emulated core fonts default to grayscale
+     * antialiasing unless MW_NO_AA=1 is set. */
+    int aa = fixed_core ? 0 : (mw_getenv("MW_NO_AA") ? 0 : 1);
+    return font_from_match(font_match(pat), px, aa);
  }
 
 /* The Xft path: match the caller's own fontconfig pattern so weight, slant and

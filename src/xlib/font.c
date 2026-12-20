@@ -8,9 +8,178 @@
 #include <ctype.h>
 #include <strings.h>
 
+/* Built-in core fixed font metrics reported by the Xorg server for the
+ * "fixed"/"6x13" aliases (the standard 6x13 ISO8859-1 bitmap font).  The
+ * public XFontStruct is part of Xlib's ABI: XTextWidth/XTextExtents and
+ * the Xmb/Xwc/Xutf8 extent functions return these per-character ink and
+ * advance values. */
+    static const struct { short lb, rb, w, asc, desc; } mw_fixed_metrics[256] = {
+    {0,5,6,9,0},{0,5,6,7,-2},{0,6,6,11,2},{0,5,6,9,0},
+    {0,5,6,9,0},{0,5,6,9,0},{0,5,6,9,0},{1,5,6,9,-5},
+    {0,5,6,8,-1},{0,5,6,9,0},{0,5,6,9,0},{0,3,6,11,-4},
+    {0,3,6,5,2},{2,6,6,5,2},{2,6,6,11,-4},{0,6,6,11,2},
+    {0,6,6,11,-10},{0,6,6,8,-7},{0,6,6,5,-4},{0,6,6,2,-1},
+    {0,6,6,-1,2},{2,6,6,11,2},{0,3,6,11,2},{0,6,6,11,-4},
+    {0,6,6,5,2},{2,3,6,11,2},{0,5,6,8,-1},{0,5,6,8,-1},
+    {0,5,6,6,0},{0,5,6,6,-1},{0,5,6,9,0},{2,4,6,5,-4},
+    {0,0,6,0,0},{2,3,6,9,0},{1,4,6,9,-6},{0,5,6,8,-1},
+    {0,5,6,9,0},{0,5,6,9,0},{0,5,6,8,0},{2,3,6,9,-6},
+    {1,4,6,10,1},{1,4,6,10,1},{0,5,6,9,-4},{0,5,6,7,-2},
+    {1,4,6,2,1},{0,5,6,5,-4},{1,4,6,2,1},{0,5,6,9,0},
+    {0,5,6,9,0},{0,5,6,9,0},{0,5,6,9,0},{0,5,6,9,0},
+    {0,5,6,9,0},{0,5,6,9,0},{0,5,6,9,0},{0,5,6,9,0},
+    {0,5,6,9,0},{0,5,6,9,0},{1,4,6,7,1},{1,4,6,7,1},
+    {0,5,6,9,0},{0,5,6,6,-2},{0,5,6,9,0},{0,5,6,9,0},
+    {0,5,6,9,0},{0,5,6,9,0},{0,5,6,9,0},{0,5,6,9,0},
+    {0,5,6,9,0},{0,5,6,9,0},{0,5,6,9,0},{0,5,6,9,0},
+    {0,5,6,9,0},{1,4,6,9,0},{0,5,6,9,0},{0,5,6,9,0},
+    {0,5,6,9,0},{0,5,6,9,0},{0,5,6,9,0},{0,5,6,9,0},
+    {0,5,6,9,0},{0,5,6,9,1},{0,5,6,9,0},{0,5,6,9,0},
+    {0,5,6,9,0},{0,5,6,9,0},{0,5,6,9,0},{0,5,6,9,0},
+    {0,5,6,9,0},{0,5,6,9,0},{0,5,6,9,0},{1,4,6,10,1},
+    {0,5,6,9,0},{1,4,6,10,1},{0,5,6,9,-6},{0,5,6,0,1},
+    {2,4,6,10,-8},{0,5,6,6,0},{0,5,6,9,0},{0,5,6,6,0},
+    {0,5,6,9,0},{0,5,6,6,0},{0,5,6,9,0},{0,5,6,6,2},
+    {0,5,6,9,0},{1,4,6,8,0},{0,4,6,8,2},{0,5,6,9,0},
+    {1,4,6,9,0},{0,5,6,6,0},{0,5,6,6,0},{0,5,6,6,0},
+    {0,5,6,6,2},{0,5,6,6,2},{0,5,6,6,0},{0,5,6,6,0},
+    {0,5,6,8,0},{0,5,6,6,0},{0,5,6,6,0},{0,5,6,6,0},
+    {0,5,6,6,0},{0,5,6,6,2},{0,5,6,6,0},{0,5,6,10,1},
+    {2,3,6,9,0},{0,5,6,10,1},{0,5,6,9,-6},{0,0,0,0,0},
+    {0,0,0,0,0},{0,0,0,0,0},{0,0,0,0,0},{0,0,0,0,0},
+    {0,0,0,0,0},{0,0,0,0,0},{0,0,0,0,0},{0,0,0,0,0},
+    {0,0,0,0,0},{0,0,0,0,0},{0,0,0,0,0},{0,0,0,0,0},
+    {0,0,0,0,0},{0,0,0,0,0},{0,0,0,0,0},{0,0,0,0,0},
+    {0,0,0,0,0},{0,0,0,0,0},{0,0,0,0,0},{0,0,0,0,0},
+    {0,0,0,0,0},{0,0,0,0,0},{0,0,0,0,0},{0,0,0,0,0},
+    {0,0,0,0,0},{0,0,0,0,0},{0,0,0,0,0},{0,0,0,0,0},
+    {0,0,0,0,0},{0,0,0,0,0},{0,0,0,0,0},{0,0,0,0,0},
+    {0,0,6,0,0},{2,3,6,9,0},{0,5,6,9,-1},{0,5,6,9,0},
+    {0,5,6,7,-1},{0,5,6,9,0},{2,3,6,9,0},{1,5,6,10,0},
+    {1,4,6,10,-8},{0,5,6,10,-1},{0,5,6,9,-2},{0,5,6,7,-1},
+    {0,5,6,5,-2},{1,4,6,5,-4},{0,5,6,10,-1},{0,5,6,9,-8},
+    {1,5,6,9,-5},{0,5,6,8,-1},{0,3,6,10,-5},{0,3,6,10,-5},
+    {2,4,6,10,-8},{0,5,6,6,2},{0,5,6,9,0},{2,4,6,5,-4},
+    {2,4,6,0,2},{0,3,6,10,-5},{0,5,6,9,-2},{0,5,6,7,-1},
+    {0,5,6,10,0},{0,5,6,10,0},{0,5,6,10,0},{0,5,6,9,0},
+    {0,5,6,10,0},{0,5,6,10,0},{0,5,6,10,0},{0,5,6,10,0},
+    {0,5,6,10,0},{0,5,6,10,0},{0,5,6,9,0},{0,5,6,9,2},
+    {0,5,6,10,0},{0,5,6,10,0},{0,5,6,10,0},{0,5,6,10,0},
+    {1,4,6,10,0},{1,4,6,10,0},{1,5,6,10,0},{1,4,6,10,0},
+    {0,5,6,9,0},{0,5,6,10,0},{0,5,6,10,0},{0,5,6,10,0},
+    {0,5,6,10,0},{0,5,6,10,0},{0,5,6,10,0},{0,5,6,6,-1},
+    {0,5,6,10,1},{0,5,6,10,0},{0,5,6,10,0},{0,5,6,10,0},
+    {0,5,6,10,0},{0,5,6,10,0},{0,5,6,9,0},{0,5,6,9,0},
+    {0,5,6,9,0},{0,5,6,9,0},{0,5,6,9,0},{0,5,6,9,0},
+    {0,5,6,9,0},{0,5,6,10,0},{0,5,6,6,0},{0,5,6,6,2},
+    {0,5,6,9,0},{0,5,6,9,0},{0,5,6,9,0},{0,5,6,9,0},
+    {1,4,6,9,0},{1,4,6,9,0},{1,5,6,9,0},{1,4,6,9,0},
+    {0,5,6,10,0},{0,5,6,9,0},{0,5,6,9,0},{0,5,6,9,0},
+    {0,5,6,9,0},{0,5,6,9,0},{0,5,6,9,0},{0,5,6,8,-1},
+    {0,5,6,7,1},{0,5,6,9,0},{0,5,6,9,0},{0,5,6,9,0},
+    {0,5,6,9,0},{0,5,6,9,2},{0,5,6,8,2},{0,5,6,9,2},
+    };
+static const struct { short lb, rb, w, asc, desc; } mw_cursor_metrics[154] = {
+{-6,8,17,6,8},{-7,9,17,7,9},{-13,1,17,0,14},{-14,2,17,1,15},
+{-3,5,17,9,1},{-4,6,17,10,2},{-3,5,17,9,1},{-4,6,17,10,2},
+{-14,2,17,3,5},{-14,2,17,4,5},{-6,7,17,6,8},{-7,8,17,7,9},
+{0,14,17,13,1},{-1,15,17,14,2},{-13,1,17,13,1},{-14,2,17,14,2},
+{-6,7,17,13,1},{-7,8,17,14,2},{-7,7,17,9,1},{-8,8,17,10,2},
+{-8,7,17,8,8},{-8,8,17,8,8},{-4,6,17,0,14},{-5,7,17,1,15},
+{-7,7,17,7,7},{-8,8,17,8,8},{-6,8,17,3,13},{-6,9,17,3,13},
+{-7,8,17,9,7},{-7,9,17,9,7},{-7,9,17,7,8},{-7,9,17,7,9},
+{-7,9,17,7,8},{-7,9,17,7,8},{-7,9,17,7,8},{-7,9,17,7,9},
+{-7,8,17,7,8},{-7,9,17,7,9},{-5,5,17,5,5},{-6,6,17,6,6},
+{-6,6,17,5,7},{-7,7,17,6,8},{-5,5,17,7,7},{-6,6,17,8,8},
+{-14,1,17,0,15},{-14,1,17,0,16},{-14,1,17,0,15},{-14,1,17,0,15},
+{-6,6,17,5,7},{-7,7,17,6,8},{-6,8,17,6,8},{-7,9,17,7,9},
+{-7,7,17,7,7},{-8,8,17,8,8},{-14,2,17,2,13},{-14,2,17,3,13},
+{-2,14,17,0,16},{-2,14,17,0,16},{-12,1,17,0,16},{-12,1,17,0,16},
+{0,15,17,0,14},{0,16,17,1,15},{-6,9,17,8,6},{-6,9,17,8,6},
+{-8,8,17,8,8},{-8,8,17,8,8},{-7,7,17,6,8},{-8,8,17,7,9},
+{0,8,17,0,14},{-1,9,17,1,15},{0,14,17,6,7},{-1,15,17,7,8},
+{0,10,17,7,7},{-1,11,17,8,8},{-8,8,17,8,8},{-8,7,17,8,8},
+{0,10,17,9,1},{-1,11,17,10,2},{-9,1,17,9,1},{-10,2,17,10,2},
+{-14,2,17,5,11},{-14,2,17,5,11},{-8,8,17,8,8},{-8,7,17,8,8},
+{-4,11,17,1,13},{-4,12,17,1,15},{-10,1,17,15,1},{-11,2,17,15,1},
+{-7,8,17,12,4},{-7,9,17,12,4},{-4,6,17,5,5},{-5,7,17,6,6},
+{-4,5,17,7,8},{-5,6,17,8,8},{-7,1,17,0,14},{-8,2,17,1,15},
+{-13,1,17,6,7},{-14,2,17,7,8},{-9,1,17,7,7},{-10,2,17,8,8},
+{-8,8,17,8,8},{-8,7,17,8,8},{-6,8,17,6,8},{-7,9,17,7,9},
+{-6,6,17,-1,14},{-8,8,17,0,16},{-3,4,17,15,0},{-4,5,17,15,1},
+{-7,8,17,3,4},{-7,8,17,4,5},{1,16,17,3,4},{0,16,17,4,5},
+{-15,0,17,3,4},{-15,1,17,4,5},{-3,4,17,-1,16},{-4,5,17,0,16},
+{-3,4,17,7,8},{-4,5,17,7,8},{-10,5,17,0,16},{-11,5,17,0,16},
+{-7,7,17,7,7},{-8,8,17,8,8},{-6,10,17,7,9},{-6,10,17,7,9},
+{-9,2,17,2,14},{-10,2,17,2,14},{-7,8,17,7,9},{-7,9,17,7,9},
+{-7,8,17,6,7},{-7,9,17,7,7},{-6,7,16,6,7},{-7,8,16,7,8},
+{0,14,17,0,14},{-1,15,17,1,15},{0,14,17,0,14},{-1,15,17,1,15},
+{-13,1,17,0,14},{-14,2,17,1,15},{-6,7,17,0,14},{-7,8,17,1,15},
+{-7,7,17,0,10},{-8,8,17,1,11},{-3,4,17,0,16},{-4,5,17,0,16},
+{0,10,17,0,10},{-1,11,17,1,11},{-7,7,17,2,12},{-8,8,17,2,14},
+{-9,1,17,0,10},{-10,2,17,1,11},{-15,1,17,9,7},{-15,1,17,9,7},
+{-3,4,10,7,7},{-4,5,10,8,8},
+};
+
+static bool font_pattern_match(const char *__null_terminated pat _Noescape,
+                               const char *__null_terminated name _Noescape);
+
+static bool font_fixed_component(const char *__null_terminated comp _Noescape)
+{
+    static const char *const aliases[] = {
+        "fixed",
+        "6x13",
+        "-misc-fixed-medium-r-semicondensed--13-100-100-100-c-60-iso8859-1",
+        "-misc-fixed-medium-r-semicondensed--13-120-75-75-c-60-iso8859-1",
+        "-misc-fixed-medium-r-semicondensed--0-0-75-75-c-0-iso8859-1",
+        "-misc-fixed-medium-r-normal--13-120-75-75-c-70-iso8859-1",
+        "-misc-fixed-medium-r-normal--14-130-75-75-c-70-iso8859-1",
+    };
+    for (size_t i = 0; i < sizeof aliases / sizeof aliases[0]; i++)
+        if (font_pattern_match(comp, aliases[i]))
+            return true;
+    return false;
+}
+
+/* Built-in Xorg font selected by a name or XFontSet base-list component:
+ * the fixed 6x13 aliases (including patterns such as "*" resolving to the
+ * first built-in match) and the cursor font. */
+enum MwBuiltinFont { MW_BUILTIN_NONE = 0, MW_BUILTIN_FIXED, MW_BUILTIN_CURSOR };
+
+static bool font_cursor_component(const char *__null_terminated comp _Noescape)
+{
+    return font_pattern_match(comp, "cursor");
+}
+
+static enum MwBuiltinFont font_builtin_kind(const char *__null_terminated name)
+{
+    if (!name || !*name) return MW_BUILTIN_FIXED;
+    const char *__bidi_indexable p = __null_terminated_to_indexable(name);
+    char comp[256];
+    size_t n = 0;
+    enum MwBuiltinFont found = MW_BUILTIN_NONE;
+    for (size_t i = 0; ; i++) {
+        char c = p[i];
+        if (c == ',' || c == '\0') {
+            comp[n] = 0;
+            if (font_fixed_component(comp))
+                return MW_BUILTIN_FIXED;
+            if (found == MW_BUILTIN_NONE && font_cursor_component(comp))
+                found = MW_BUILTIN_CURSOR;
+            n = 0;
+            if (c == '\0')
+                break;
+        } else if (n + 1 < sizeof comp) {
+            comp[n++] = c;
+        }
+    }
+    return found;
+}
+
+
 /* Fills XFontStruct's per_char array and bounds directly through the legacy
  * Xlib pointer fields, which have no Safe C counted annotations. */
-static bool fill_font_struct(Display *d, MwXFont *xf, XFontStruct *fs);
+static bool fill_font_struct(Display *d, MwXFont *xf, XFontStruct *fs, enum MwBuiltinFont kind);
 
 /* Object-table GC lookup is type-erased through void *. */
 static struct _XGC *_Nullable font_gc_for_id(Display *d, XID id)
@@ -23,10 +192,11 @@ static struct _XGC *_Nullable font_gc_for_id(Display *d, XID id)
  * like the X server instead of silently substituting a fontconfig fallback. */
 static bool font_name_known(const char *__null_terminated name)
 {
+    if (font_builtin_kind(name) != MW_BUILTIN_NONE)
+        return true;
     if (strchr(name, ',') || strchr(name, '*') || strchr(name, '?'))
         return true;
     static const char *const known[] = {
-        "fixed",
         "-misc-fixed-medium-r-normal--13-120-75-75-c-70-iso8859-1",
         "-misc-fixed-medium-r-normal--14-130-75-75-c-70-iso8859-1",
         "-adobe-helvetica-medium-r-normal--12-120-75-75-p-67-iso8859-1",
@@ -45,7 +215,9 @@ static MwXFont *_Nullable load_xfont(Display *d,
     (void)query;
     const char *__null_terminated use_name = name ? name : "fixed";
     if (!font_name_known(use_name)) return NULL;
-    MwFont *__single _Nullable rf = mw_font_create(use_name, 0);
+    enum MwBuiltinFont kind = font_builtin_kind(use_name);
+    MwFont *__single _Nullable rf =
+        mw_font_create(kind != MW_BUILTIN_NONE ? "fixed" : use_name, 0);
     if (!rf) return NULL;
     MwXFont *__single _Nullable xf = calloc(1, sizeof *xf);
     XFontStruct *__single _Nullable fs = calloc(1, sizeof *fs);
@@ -55,8 +227,17 @@ static MwXFont *_Nullable load_xfont(Display *d,
     xf->ascent = mw_font_ascent(rf);
     xf->descent = mw_font_descent(rf);
     xf->max_width = mw_font_max_width(rf);
+    if (kind == MW_BUILTIN_FIXED) {
+        xf->ascent = 11;
+        xf->descent = 2;
+        xf->max_width = 6;
+    } else if (kind == MW_BUILTIN_CURSOR) {
+        xf->ascent = 16;
+        xf->descent = 17;
+        xf->max_width = 17;
+    }
     fs->fid = xf->id;
-    if (!fill_font_struct(d, xf, fs)) {
+    if (!fill_font_struct(d, xf, fs, kind)) {
         free(xf); free(fs); mw_font_destroy(rf); return NULL;
     }
     xf->fs = fs;
@@ -117,7 +298,8 @@ static void release_font_id(Display *d, Font id)
 
 /* Fills XFontStruct's per_char array and bounds directly through the legacy
  * Xlib pointer fields, which have no Safe C counted annotations. */
-static bool fill_font_struct(Display *d, MwXFont *xf, XFontStruct *fs)
+static bool fill_font_struct(Display *d, MwXFont *xf, XFontStruct *fs,
+                             enum MwBuiltinFont kind)
 {
     (void)d;
     MwFont *_Nullable rf = xf->rfont;
@@ -128,32 +310,51 @@ static bool fill_font_struct(Display *d, MwXFont *xf, XFontStruct *fs)
     fs->max_byte1 = 0;
     fs->min_char_or_byte2 = 0;
     fs->max_char_or_byte2 = 255;
-    fs->all_chars_exist = True;
-    fs->default_char = '?';
-    /* Match the core fixed-font metrics/properties reported by the Xorg
-     * server so XGetFontProperty works on loaded fonts as expected. */
-    static const struct { const char *name; unsigned long value; } fixed_props[] = {
-        { "FONTNAME_REGISTRY", 95 }, { "FOUNDRY", 97 },
-        { "FAMILY_NAME", 98 }, { "WEIGHT_NAME", 100 },
-        { "SLANT", 102 }, { "SETWIDTH_NAME", 104 },
-        { "ADD_STYLE_NAME", 95 }, { "PIXEL_SIZE", 13 },
-        { "POINT_SIZE", 120 }, { "RESOLUTION_X", 75 },
-        { "RESOLUTION_Y", 75 }, { "SPACING", 110 },
-        { "AVERAGE_WIDTH", 60 }, { "CHARSET_REGISTRY", 113 },
-        { "CHARSET_ENCODING", 115 }, { "COPYRIGHT", 116 },
-        { "CAP_HEIGHT", 9 }, { "X_HEIGHT", 6 },
-        { "FONT", 117 }, { "WEIGHT", 10 },
-        { "RESOLUTION", 103 }, { "QUAD_WIDTH", 6 }
-    };
-    size_t nfp = sizeof fixed_props / sizeof fixed_props[0];
-    XFontProp *__bidi_indexable props = calloc(nfp, sizeof *props);
-    if (!props) return false;
-    for (size_t i = 0; i < nfp; i++) {
-        props[i].name = mw_intern_atom(d, fixed_props[i].name, False);
-        props[i].card32 = fixed_props[i].value;
+    fs->all_chars_exist = kind == MW_BUILTIN_FIXED ? False : True;
+    fs->default_char = kind == MW_BUILTIN_FIXED ? 0 : (kind == MW_BUILTIN_CURSOR ? 0 : '?');
+    if (kind == MW_BUILTIN_CURSOR) {
+        fs->max_char_or_byte2 = 153;
+        static const struct { const char *name; unsigned long value; } cursor_props[] = {
+            { "COPYRIGHT", 118 }, { "POINT_SIZE", 310 }, { "FONT", 119 },
+            { "WEIGHT", 10 }, { "RESOLUTION", 107 }, { "RESOLUTION_X", 78 },
+            { "RESOLUTION_Y", 78 }, { "X_HEIGHT", ~0UL }, { "QUAD_WIDTH", 13 }
+        };
+        size_t np = sizeof cursor_props / sizeof cursor_props[0];
+        XFontProp *__bidi_indexable cp = calloc(np, sizeof *cp);
+        if (!cp) return false;
+        for (size_t i = 0; i < np; i++) {
+            cp[i].name = mw_intern_atom(d, cursor_props[i].name, False);
+            cp[i].card32 = cursor_props[i].value;
+        }
+        fs->properties = cp;
+        fs->n_properties = (int)np;
     }
-    fs->properties = props;
-    fs->n_properties = (int)nfp;
+    if (kind != MW_BUILTIN_CURSOR) {
+        /* Match the core fixed-font properties reported by the Xorg server
+         * so XGetFontProperty works on loaded fonts as expected. */
+        static const struct { const char *name; unsigned long value; } fixed_props[] = {
+            { "FONTNAME_REGISTRY", 95 }, { "FOUNDRY", 97 },
+            { "FAMILY_NAME", 98 }, { "WEIGHT_NAME", 100 },
+            { "SLANT", 102 }, { "SETWIDTH_NAME", 104 },
+            { "ADD_STYLE_NAME", 95 }, { "PIXEL_SIZE", 13 },
+            { "POINT_SIZE", 120 }, { "RESOLUTION_X", 75 },
+            { "RESOLUTION_Y", 75 }, { "SPACING", 110 },
+            { "AVERAGE_WIDTH", 60 }, { "CHARSET_REGISTRY", 113 },
+            { "CHARSET_ENCODING", 115 }, { "COPYRIGHT", 116 },
+            { "CAP_HEIGHT", 9 }, { "X_HEIGHT", 6 },
+            { "FONT", 117 }, { "WEIGHT", 10 },
+            { "RESOLUTION", 103 }, { "QUAD_WIDTH", 6 }
+        };
+        size_t nfp = sizeof fixed_props / sizeof fixed_props[0];
+        XFontProp *__bidi_indexable props = calloc(nfp, sizeof *props);
+        if (!props) return false;
+        for (size_t i = 0; i < nfp; i++) {
+            props[i].name = mw_intern_atom(d, fixed_props[i].name, False);
+            props[i].card32 = fixed_props[i].value;
+        }
+        fs->properties = props;
+        fs->n_properties = (int)nfp;
+    }
     XCharStruct *__bidi_indexable pc = calloc(256, sizeof *pc);
     if (!pc) { free(fs->properties); fs->properties = NULL; fs->n_properties = 0; return false; }
     fs->per_char = pc;
@@ -161,6 +362,26 @@ static bool fill_font_struct(Display *d, MwXFont *xf, XFontStruct *fs)
     fs->descent = xf->descent;
 
     for (int c = 0; c < 256; c++) {
+        if (kind == MW_BUILTIN_FIXED) {
+            pc[c].lbearing = mw_fixed_metrics[c].lb;
+            pc[c].rbearing = mw_fixed_metrics[c].rb;
+            pc[c].width = mw_fixed_metrics[c].w;
+            pc[c].ascent = mw_fixed_metrics[c].asc;
+            pc[c].descent = mw_fixed_metrics[c].desc;
+            pc[c].attributes = 0;
+            continue;
+        }
+        if (kind == MW_BUILTIN_CURSOR) {
+            if (c < 154) {
+                pc[c].lbearing = mw_cursor_metrics[c].lb;
+                pc[c].rbearing = mw_cursor_metrics[c].rb;
+                pc[c].width = mw_cursor_metrics[c].w;
+                pc[c].ascent = mw_cursor_metrics[c].asc;
+                pc[c].descent = mw_cursor_metrics[c].desc;
+            }
+            pc[c].attributes = 0;
+            continue;
+        }
         int w = 0, lb = 0, rsb = 0;
         mw_font_char_metrics(rf, (unsigned)c, &w, &lb, &rsb);
         pc[c].lbearing = (short)lb;
@@ -173,17 +394,46 @@ static bool fill_font_struct(Display *d, MwXFont *xf, XFontStruct *fs)
         pc[c].descent = (short)xf->descent;
         pc[c].attributes = 0;
     }
-    /* The bounds are the per-field minimum and maximum over every
-     * character (they used to be copied from 'x'). */
-    fs->min_bounds = pc[0];
-    fs->max_bounds = pc[0];
-    for (int c = 1; c < 256; c++) {
+    if (kind == MW_BUILTIN_CURSOR) {
+        fs->min_bounds.lbearing = -15;
+        fs->min_bounds.rbearing = 0;
+        fs->min_bounds.width = 10;
+        fs->min_bounds.ascent = -1;
+        fs->min_bounds.descent = 0;
+        fs->min_bounds.attributes = 0;
+        fs->max_bounds.lbearing = 1;
+        fs->max_bounds.rbearing = 16;
+        fs->max_bounds.width = 17;
+        fs->max_bounds.ascent = 15;
+        fs->max_bounds.descent = 16;
+        fs->max_bounds.attributes = 0;
+    } else if (kind == MW_BUILTIN_FIXED) {
+        /* Built-in core fixed font bounds reported by the Xorg server. */
+        fs->min_bounds.lbearing = 0;
+        fs->min_bounds.rbearing = 0;
+        fs->min_bounds.width = 6;
+        fs->min_bounds.ascent = -1;
+        fs->min_bounds.descent = -10;
+        fs->min_bounds.attributes = 0;
+        fs->max_bounds.lbearing = 2;
+        fs->max_bounds.rbearing = 6;
+        fs->max_bounds.width = 6;
+        fs->max_bounds.ascent = 11;
+        fs->max_bounds.descent = 2;
+        fs->max_bounds.attributes = 0;
+    } else {
+        /* The bounds are the per-field minimum and maximum over every
+         * character (they used to be copied from 'x'). */
+        fs->min_bounds = pc[0];
+        fs->max_bounds = pc[0];
+        for (int c = 1; c < 256; c++) {
 #define MW_BOUND(f) do { \
-        if (pc[c].f < fs->min_bounds.f) fs->min_bounds.f = pc[c].f; \
-        if (pc[c].f > fs->max_bounds.f) fs->max_bounds.f = pc[c].f; } while (0)
-        MW_BOUND(lbearing); MW_BOUND(rbearing); MW_BOUND(width);
-        MW_BOUND(ascent); MW_BOUND(descent);
+            if (pc[c].f < fs->min_bounds.f) fs->min_bounds.f = pc[c].f; \
+            if (pc[c].f > fs->max_bounds.f) fs->max_bounds.f = pc[c].f; } while (0)
+            MW_BOUND(lbearing); MW_BOUND(rbearing); MW_BOUND(width);
+            MW_BOUND(ascent); MW_BOUND(descent);
 #undef MW_BOUND
+        }
     }
     return true;
  }
@@ -225,8 +475,8 @@ int XUnloadFont(Display *d, Font font)
     return 1;
  }
 
-static bool font_pattern_match(const char *__null_terminated pat,
-                               const char *__null_terminated name)
+static bool font_pattern_match(const char *__null_terminated pat _Noescape,
+                               const char *__null_terminated name _Noescape)
 {
     while (*pat) {
         if (*pat == '*') {
@@ -257,10 +507,12 @@ char **__null_terminated _Nullable XListFonts(Display *d, _Xconst char *pattern,
         return NULL;
     }
     static const char *const names[] = {
-        "-misc-fixed-medium-r-normal--13-120-75-75-c-70-iso8859-1",
-        "-misc-fixed-medium-r-normal--14-130-75-75-c-70-iso8859-1",
-        "-adobe-helvetica-medium-r-normal--12-120-75-75-p-67-iso8859-1",
+        "-misc-fixed-medium-r-semicondensed--13-100-100-100-c-60-iso8859-1",
+        "-misc-fixed-medium-r-semicondensed--13-120-75-75-c-60-iso8859-1",
+        "6x13",
+        "cursor",
         "fixed",
+        "-misc-fixed-medium-r-semicondensed--0-0-75-75-c-0-iso8859-1",
     };
     if (!pattern) pattern = "*";
     int n = 0;
@@ -372,7 +624,7 @@ Bool XGetFontProperty(XFontStruct *fs, Atom atom, unsigned long *value)
 
 /* --------------------------------------------------------------- metrics */
 
-static void char_info(XFontStruct *fs, unsigned int c, XCharStruct *out);
+void mw_xfont_char_info(XFontStruct *fs, unsigned int c, XCharStruct *out);
 
 /* Core text metrics index XFontStruct.per_char directly through the legacy
  * Xlib array pointer. */
@@ -384,7 +636,7 @@ int XTextWidth(XFontStruct *fs, _Xconst char *__counted_by_or_null(n) s, int n)
         unsigned char c = (unsigned char)s[i];
         if (fs->per_char) {
             XCharStruct ci;
-            char_info(fs, c, &ci);
+            mw_xfont_char_info(fs, c, &ci);
             total += ci.width;
         } else {
             total += fs->max_bounds.width;
@@ -403,7 +655,7 @@ int XTextWidth16(XFontStruct *fs, _Xconst XChar2b *__counted_by_or_null(n) s,
         unsigned int c = ((unsigned)s[i].byte1 << 8) | s[i].byte2;
         if (c < 256 && fs->per_char) {
             XCharStruct ci;
-            char_info(fs, c, &ci);
+            mw_xfont_char_info(fs, c, &ci);
             total += ci.width;
         } else {
             total += fs->max_bounds.width;
@@ -416,7 +668,7 @@ int XTextWidth16(XFontStruct *fs, _Xconst XChar2b *__counted_by_or_null(n) s,
  * sits at its pen position, so lbearing/rbearing are the extreme ink edges
  * over the run, width the sum of the advances. */
 /* Per-character bounds lookup into the legacy per_char array. */
-static void char_info(XFontStruct *fs, unsigned int c, XCharStruct *out)
+void mw_xfont_char_info(XFontStruct *fs, unsigned int c, XCharStruct *out)
 {
     if (fs->per_char && c >= fs->min_char_or_byte2 && c <= fs->max_char_or_byte2) {
         size_t count = (size_t)(fs->max_char_or_byte2 - fs->min_char_or_byte2 + 1);
@@ -446,7 +698,7 @@ static void run_extents(XFontStruct *fs,
     int x = 0;
     for (int i = 0; i < n; i++) {
         XCharStruct pc;
-        char_info(fs, cs[i], &pc);
+        mw_xfont_char_info(fs, cs[i], &pc);
         if (i == 0 || x + pc.lbearing < overall->lbearing)
             overall->lbearing = (short)(x + pc.lbearing);
         if (i == 0 || x + pc.rbearing > overall->rbearing)
@@ -555,7 +807,7 @@ static int draw_glyphs(Display *d, Drawable dr, GC gc, int x, int y,
             for (int i = 0; i < len; i++) {
                 if (fs->per_char) {
                     XCharStruct ci;
-                    char_info(fs, (unsigned char)utf8[i], &ci);
+                    mw_xfont_char_info(fs, (unsigned char)utf8[i], &ci);
                     tw += ci.width;
                 } else {
                     tw += fs->max_bounds.width;

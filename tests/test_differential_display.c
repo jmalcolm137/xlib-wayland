@@ -23,6 +23,7 @@
 #include <string.h>
 #include <locale.h>
 #include <unistd.h>
+#include <stdint.h>
 
 static void out_str(const char *name, const char *s)
 {
@@ -3028,6 +3029,156 @@ static void check_display(Display *d)
         free(bd);
         unlink(xbm_path);
         XFreePixmap(d, bm);
+    }
+    {
+        /* Core fixed font metrics, XListFonts aliases and Xmb/Xwc/Xutf8
+         * extents/per-character rectangles. */
+        XFontStruct *ff = XLoadQueryFont(d, "fixed");
+        printf("font.fixed.load=%d\n", ff != NULL);
+        if (ff) {
+            printf("font.fixed.fields=%d,%d,%d,%d,%d,%d,%d,%d\n",
+                   ff->direction, ff->ascent, ff->descent,
+                   ff->all_chars_exist, ff->default_char,
+                   ff->min_bounds.width, ff->min_bounds.ascent,
+                   ff->min_bounds.descent);
+            printf("font.fixed.bounds=%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d\n",
+                   ff->min_bounds.lbearing, ff->min_bounds.rbearing,
+                   ff->min_bounds.width, ff->min_bounds.ascent,
+                   ff->min_bounds.descent, ff->min_bounds.attributes,
+                   ff->max_bounds.lbearing, ff->max_bounds.rbearing,
+                   ff->max_bounds.width, ff->max_bounds.ascent,
+                   ff->max_bounds.descent, ff->max_bounds.attributes);
+            int fdir = 0, fasc = 0, fdesc = 0;
+            XCharStruct fover;
+            memset(&fover, 0, sizeof fover);
+            XTextExtents(ff, "Hello ilW@", 10, &fdir, &fasc, &fdesc, &fover);
+            printf("font.fixed.text=%d,%d,%d,%d,%d,%d,%d,%d,%d\n",
+                   XTextWidth(ff, "Hello ilW@", 10), fover.lbearing,
+                   fover.rbearing, fover.width, fover.ascent,
+                   fover.descent, fover.attributes, fasc, fdesc);
+            const char *sample = "Hello ilW@";
+            printf("font.fixed.chars=");
+            for (int i = 0; sample[i]; i++) {
+                unsigned int c = (unsigned char)sample[i];
+                XCharStruct cs;
+                if (ff->per_char && c >= (unsigned)ff->min_char_or_byte2 &&
+                    c <= (unsigned)ff->max_char_or_byte2)
+                    cs = ff->per_char[c - ff->min_char_or_byte2];
+                else
+                    cs = ff->max_bounds;
+                printf("%s%d:%d,%d,%d,%d,%d", i ? ";" : "", (int)c,
+                       cs.lbearing, cs.rbearing, cs.width, cs.ascent,
+                       cs.descent);
+            }
+            putchar('\n');
+            XFreeFont(d, ff);
+        }
+        const char *fpats[] = { "*", "fixed", "FIXED", "6*", "cursor" };
+        for (int fi = 0; fi < 5; fi++) {
+            int fn = -1;
+            char **fl = XListFonts(d, fpats[fi], 100, &fn);
+            printf("font.list.%d=%d,%d", fi, fl != NULL, fn);
+            if (fl) {
+                for (int i = 0; i < fn; i++)
+                    printf(",%s", fl[i] ? fl[i] : "(null)");
+                XFreeFontNames(fl);
+            }
+            putchar('\n');
+        }
+        const char *fload[] = { "fixed", "6x13", "*", "cursor", "FIXED" };
+        for (int fi = 0; fi < 5; fi++) {
+            XFontStruct *lf = XLoadQueryFont(d, fload[fi]);
+            printf("font.load.%d=%d", fi, lf != NULL);
+            if (lf) {
+                printf(",%d,%d,%d", lf->ascent, lf->descent,
+                       lf->max_bounds.width);
+                XFreeFont(d, lf);
+            }
+            putchar('\n');
+        }
+        char **miss = NULL;
+        int nmiss = 0;
+        char *defs = NULL;
+        XFontSet fs = XCreateFontSet(d, "fixed", &miss, &nmiss, &defs);
+        printf("fontset.fixed=%d\n", fs != NULL);
+        if (fs) {
+            const char *txt = "Hello ilW@";
+            XRectangle ink, log;
+            memset(&ink, 0, sizeof ink);
+            memset(&log, 0, sizeof log);
+            int adv = XmbTextExtents(fs, txt, 10, &ink, &log);
+            printf("fontset.mb.ext=%d,%d,%d,%d,%d,%d,%d,%d,%d\n", adv,
+                   ink.x, ink.y, ink.width, ink.height,
+                   log.x, log.y, log.width, log.height);
+            memset(&ink, 0, sizeof ink);
+            memset(&log, 0, sizeof log);
+            adv = XwcTextExtents(fs, L"Hello ilW@", 10, &ink, &log);
+            printf("fontset.wc.ext=%d,%d,%d,%d,%d,%d,%d,%d,%d\n", adv,
+                   ink.x, ink.y, ink.width, ink.height,
+                   log.x, log.y, log.width, log.height);
+            memset(&ink, 0, sizeof ink);
+            memset(&log, 0, sizeof log);
+            adv = Xutf8TextExtents(fs, txt, 10, &ink, &log);
+            printf("fontset.u8.ext=%d,%d,%d,%d,%d,%d,%d,%d,%d\n", adv,
+                   ink.x, ink.y, ink.width, ink.height,
+                   log.x, log.y, log.width, log.height);
+            XRectangle pi[16], pl[16], oi, ol;
+            memset(pi, 0, sizeof pi);
+            memset(pl, 0, sizeof pl);
+            memset(&oi, 0, sizeof oi);
+            memset(&ol, 0, sizeof ol);
+            int nch = -1;
+            int pr = XmbTextPerCharExtents(fs, txt, 10, pi, pl, 16,
+                                           &nch, &oi, &ol);
+            printf("fontset.mb.per=%d,%d,%d,%d,%d,%d", pr, nch,
+                   oi.x, oi.y, oi.width, oi.height);
+            printf(",%d,%d,%d,%d", ol.x, ol.y, ol.width, ol.height);
+            for (int i = 0; i < nch && i < 16; i++)
+                printf(";%d,%d,%d,%d,%d,%d,%d,%d",
+                       pi[i].x, pi[i].y, pi[i].width, pi[i].height,
+                       pl[i].x, pl[i].y, pl[i].width, pl[i].height);
+            putchar('\n');
+            memset(pi, 0x11, sizeof pi);
+            memset(pl, 0x22, sizeof pl);
+            memset(&oi, 0x33, sizeof oi);
+            memset(&ol, 0x44, sizeof ol);
+            nch = -1;
+            pr = XmbTextPerCharExtents(fs, "abcd", 4, pi, pl, 2,
+                                       &nch, &oi, &ol);
+            printf("fontset.per.small=%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d\n",
+                   pr, nch, pi[0].x, pl[0].x, oi.x, oi.width,
+                   ol.x, ol.width, oi.y, ol.y, ol.height);
+            XFreeFontSet(d, fs);
+        }
+        if (miss) XFreeStringList(miss);
+    }
+    {
+        const char *badpath = "/tmp/mw_diff_xbm_invalid.xbm";
+        FILE *bf = fopen(badpath, "w");
+        if (bf) {
+            fputs("#define bad_width 8\n#define bad_height 2\n"
+                  "static unsigned char bad_bits[] = { 0xaa, 0x55 };\n",
+                  bf);
+            fclose(bf);
+        }
+        unsigned int bw = 77, bh = 88;
+        int bx = 55, by = 66;
+        unsigned char *bd = (unsigned char *)(uintptr_t)0x1234;
+        int br = XReadBitmapFileData(badpath, &bw, &bh, &bd, &bx, &by);
+        printf("xbm.oneline=%d,%u,%u,%d,%d,%d\n", br, bw, bh, bx, by,
+               bd != (unsigned char *)(uintptr_t)0x1234);
+        bf = fopen(badpath, "w");
+        if (bf) {
+            fputs("#define bad_width 8\n#define bad_height 2\n"
+                  "static unsigned char bad_bits[] = {\n 0xaa};\n", bf);
+            fclose(bf);
+        }
+        bw = 77; bh = 88; bx = 55; by = 66; bd = NULL;
+        br = XReadBitmapFileData(badpath, &bw, &bh, &bd, &bx, &by);
+        printf("xbm.short=%d,%u,%u,%d,%d,%d\n", br, bw, bh, bx, by,
+               bd != NULL);
+        free(bd);
+        unlink(badpath);
     }
     {
         int (*prevsync)(Display *) = XSynchronize(d, True);

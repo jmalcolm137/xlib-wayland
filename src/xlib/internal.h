@@ -1295,6 +1295,7 @@ XID   mw_alloc_id(Display *d);
 MwWindow   *_Nullable mw_window(Display *d, Window w);
 MwPixmap   *_Nullable mw_pixmap(Display *d, Pixmap p);
 MwXFont    *_Nullable mw_font(Display *d, Font f);
+void        mw_xfont_char_info(XFontStruct *fs, unsigned int c, XCharStruct *out);
 void        mw_font_unref(Display *d, MwXFont *xf);
 void        mw_gc_set_xfont(Display *d, GC gc, MwXFont *_Nullable xf);
 MwXFont    *_Nullable mw_default_font(Display *d);
