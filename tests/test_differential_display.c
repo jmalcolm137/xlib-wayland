@@ -347,9 +347,37 @@ static void probe_extensions(Display *d, Window top)
         memset(&ov, 0, sizeof ov);
         XTextExtents(fs, "Hello", 5, &dir, &asc, &desc, &ov);
         printf(",%d,%d,%d,%d", gfp, fw > 0, ov.width == fw, asc > 0);
+        const char *pnames[5] = { "PIXEL_SIZE", "RESOLUTION_X",
+                                  "CAP_HEIGHT", "QUAD_WIDTH", "SLANT" };
+        printf(",props=");
+        for (int i = 0; i < 5; i++) {
+            Atom pa = XInternAtom(d, pnames[i], True);
+            unsigned long pv = 0;
+            int pok = pa ? XGetFontProperty(fs, pa, &pv) : 0;
+            printf("%s%d:%lu", i ? ";" : "", pok, pv);
+        }
         XFreeFont(d, fs);
     }
     putchar('\n');
+    {
+        char **missing = NULL;
+        int nmissing = 0;
+        char *defstr = NULL;
+        XFontSet fset = XCreateFontSet(d, "fixed", &missing, &nmissing,
+                                       &defstr);
+        printf("ext.fontset=%d,%d", fset != NULL,
+               fset ? XLocaleOfFontSet(fset) != NULL : 0);
+        if (fset) {
+            int mbe = XmbTextEscapement(fset, "Hello", 5);
+            int u8e = Xutf8TextEscapement(fset, "Hello", 5);
+            printf(",%d,%d", mbe > 0, mbe == u8e);
+            XFreeFontSet(d, fset);
+        }
+        putchar('\n');
+        /* The returned default string is not XFree-able in real libX11
+         * (it points into static locale data), so leave it alone. */
+        if (missing) XFreeStringList(missing);
+    }
     int nf = -1;
     char **fl = XListFonts(d, "mw-no-such-font-pattern", 10, &nf);
     printf("ext.font.nomatch=%d,%d\n", fl == NULL, nf);
@@ -400,6 +428,16 @@ static void probe_extensions(Display *d, Window top)
     int sret = XkbGetState(d, XkbUseCoreKbd, &xst);
     printf("ext.keys.state=%d,%d,%u,%u,%u\n", sret, xst.group,
            xst.locked_mods, xst.base_mods, xst.latched_mods);
+    KeySym lks = 0;
+    unsigned int lconsumed = 0;
+    int lok = XkbLookupKeySym(d, kc, ShiftMask, &lconsumed, &lks);
+    char tbuf[8];
+    memset(tbuf, 0, sizeof tbuf);
+    KeySym tsym = XK_a;
+    int textra = 0;
+    int tn = XkbTranslateKeySym(d, &tsym, 0, tbuf, sizeof tbuf, &textra);
+    printf("ext.keys.xkbsym=%d,%d,%d,%d,%d\n", lok, lks == XK_A,
+           lconsumed, tn, tn == 1 && tbuf[0] == 'a');
 }
 
 static void probe_drawing(Display *d, Window top)

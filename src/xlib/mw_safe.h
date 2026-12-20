@@ -68,12 +68,15 @@ static inline char *__null_terminated mw_abi_cstr(const char *__null_terminated 
 }
 /* Legacy Xlib list- and wide-string-returning APIs (XListFonts, XGetCommand,
  * Xmb/Xwc list conversions) return plain NULL-terminated pointer arrays.
- * Types-file annotations adding __terminated_by conflict with the stock Xlib.h
- * prior declarations for return/out-list APIs, and Safe C provides no checked
- * way for the shim's calloc'd pointer arrays to construct terminator metadata;
- * the public contract is fixed by real Xorg headers.  These helpers therefore
- * restore only the pointer-array contract after callers check the count; they
- * are the minimal Xlib ABI boundary and add no runtime work. */
+ * Replacing these with types-file contracts is not possible while preserving
+ * the real Xorg ABI: __terminated_by annotations conflict with the stock
+ * Xlib.h prior declarations, and Safe C provides no checked way for the
+ * shim's calloc'd pointer arrays to construct terminator metadata.  Using
+ * __bidi_indexable instead would change the public ABI to a two-pointer fat
+ * pointer (ptrcheck.h), which is forbidden for Xlib symbols.  These zero-cost
+ * retags are therefore the minimal ABI boundary for the callers that receive
+ * raw Xlib pointer arrays; callers still validate counts/terminators where
+ * the API provides them. */
 static inline char **__null_terminated mw_xlib_strlist(char **p)
 {
     __unsafe { return __unsafe_forge_single(char **__null_terminated, p); }
@@ -85,11 +88,11 @@ static inline wchar_t **__null_terminated mw_xlib_wcslist(wchar_t **p)
 /* Xlib Xrm/Xmb/Xutil APIs expose caller-owned string arrays as raw
  * pointer-to-pointer plus a count (argv, converter lists, argv_return).  The
  * installed declarations cannot carry Safe C counted_by/terminated_by
- * annotations, so these two views bind the caller's already-validated count
- * to the legacy layout.  They are required to keep the Xorg pointer ABI and
- * are zero-cost; checked test code also uses Safe C's
- * __null_terminated_to_indexable when the API declaration carries a
- * terminator contract. */
+ * annotations, and __bidi_indexable out/return parameters would alter the
+ * x86-64 calling sequence (two-pointer bounds pair) and break the exported
+ * Xlib ABI.  These zero-cost views bind the caller's already-validated count
+ * to the legacy layout and remain the minimal ABI boundary; checked code
+ * uses __null_terminated_to_indexable where a terminated declaration exists. */
 /* Public Xlib string-list ABI view bounded by the caller's element count. */
 static inline char *__single *__bidi_indexable
 mw_xlib_strlist_view(char **p, size_t n)
