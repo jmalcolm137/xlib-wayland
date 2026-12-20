@@ -132,8 +132,6 @@ static bool font_fixed_component(const char *__null_terminated comp _Noescape)
         "-misc-fixed-medium-r-semicondensed--13-100-100-100-c-60-iso8859-1",
         "-misc-fixed-medium-r-semicondensed--13-120-75-75-c-60-iso8859-1",
         "-misc-fixed-medium-r-semicondensed--0-0-75-75-c-0-iso8859-1",
-        "-misc-fixed-medium-r-normal--13-120-75-75-c-70-iso8859-1",
-        "-misc-fixed-medium-r-normal--14-130-75-75-c-70-iso8859-1",
     };
     for (size_t i = 0; i < sizeof aliases / sizeof aliases[0]; i++)
         if (font_pattern_match(comp, aliases[i]))
@@ -187,23 +185,14 @@ static struct _XGC *_Nullable font_gc_for_id(Display *d, XID id)
     return mw_lookup_gc(d, id);
 }
 
-/* Font names this shim can actually serve (core fixed font aliases plus
- * comma/wildcard font-set patterns); an explicit unavailable name must fail
- * like the X server instead of silently substituting a fontconfig fallback. */
+/* Direct XLoadFont/XLoadQueryFont accepts only a single font name or
+ * pattern that resolves to a built-in Xorg font; comma lists belong to
+ * XCreateFontSet and unknown names must fail rather than silently picking a
+ * fontconfig fallback. */
 static bool font_name_known(const char *__null_terminated name)
 {
-    if (font_builtin_kind(name) != MW_BUILTIN_NONE)
-        return true;
-    if (strchr(name, ',') || strchr(name, '*') || strchr(name, '?'))
-        return true;
-    static const char *const known[] = {
-        "-misc-fixed-medium-r-normal--13-120-75-75-c-70-iso8859-1",
-        "-misc-fixed-medium-r-normal--14-130-75-75-c-70-iso8859-1",
-        "-adobe-helvetica-medium-r-normal--12-120-75-75-p-67-iso8859-1",
-    };
-    for (size_t i = 0; i < sizeof known / sizeof known[0]; i++)
-        if (strcasecmp(name, known[i]) == 0) return true;
-    return false;
+    if (strchr(name, ',')) return false;
+    return font_builtin_kind(name) != MW_BUILTIN_NONE;
 }
 
 /* Font loading creates the XFontStruct emulation and registers the font in
@@ -217,7 +206,7 @@ static MwXFont *_Nullable load_xfont(Display *d,
     if (!font_name_known(use_name)) return NULL;
     enum MwBuiltinFont kind = font_builtin_kind(use_name);
     MwFont *__single _Nullable rf =
-        mw_font_create(kind != MW_BUILTIN_NONE ? "fixed" : use_name, 0);
+        mw_font_create("fixed", 0);
     if (!rf) return NULL;
     MwXFont *__single _Nullable xf = calloc(1, sizeof *xf);
     XFontStruct *__single _Nullable fs = calloc(1, sizeof *fs);
@@ -995,6 +984,61 @@ int XQueryTextExtents16(Display *d, XID font_ID,
 
 /* ------------------------------------------------------------- font sets */
 
+/* XFontSet base-name patterns follow libX11's accepted forms: each comma
+ * component may match a text (fixed) built-in alias, but patterns with a
+ * trailing/local '*' not starting with '-' or '*' are rejected by the font
+ * set parser, and cursor-only selections fail (missing ISO8859-1 charset). */
+static bool fontset_name_ok(const char *__null_terminated name _Noescape)
+{
+    if (!name || !*name) return false;
+    const char *__bidi_indexable p = __null_terminated_to_indexable(name);
+    char comp[512];
+    size_t n = 0;
+    for (size_t i = 0; ; i++) {
+        char c = p[i];
+        if (c == ',' || c == '\0') {
+            comp[n] = 0;
+            if (n > 0) {
+                bool has_star = false;
+                for (size_t k = 0; k < n; k++)
+                    if (comp[k] == '*') { has_star = true; break; }
+                bool star_ok = !has_star || comp[0] == '-' || comp[0] == '*';
+                if (star_ok && font_fixed_component(comp))
+                    return true;
+            }
+            n = 0;
+            if (c == '\0')
+                break;
+        } else if (n + 1 < sizeof comp) {
+            comp[n++] = c;
+        }
+    }
+    return false;
+}
+
+static XFontSet _Nullable fontset_missing(Display *d,
+                                          char **__null_terminated _Nullable *missing_charset_list,
+                                          int *missing_charset_count)
+{
+    (void)d;
+    if (missing_charset_list) {
+        char **__single v = calloc(2, sizeof(char *));
+        if (v) {
+            char *name = mw_abi_str(mw_strdup("ISO8859-1"));
+            if (name) {
+                v[0] = name;
+                *missing_charset_list = mw_xlib_strlist(v);
+                if (missing_charset_count) *missing_charset_count = 1;
+                return NULL;
+            }
+            free(v);
+        }
+        *missing_charset_list = NULL;
+    }
+    if (missing_charset_count) *missing_charset_count = 1;
+    return NULL;
+}
+
 /* XFontSet uses the opaque XOC handle as a type-erased MwXFont*, and its
  * accessor arrays are legacy Xlib pointer fields; keep this ABI boundary. */
 XFontSet _Nullable XCreateFontSet(Display *d, _Xconst char *base_font_name_list,
@@ -1004,10 +1048,14 @@ XFontSet _Nullable XCreateFontSet(Display *d, _Xconst char *base_font_name_list,
 {
     if (missing_charset_list) *missing_charset_list = NULL;
     if (missing_charset_count) *missing_charset_count = 0;
+    const char *__null_terminated base =
+        base_font_name_list ? base_font_name_list : "fixed";
+    if (!fontset_name_ok(base))
+        return fontset_missing(d, missing_charset_list, missing_charset_count);
     if (def_string) *def_string = mw_abi_str("");
-    MwXFont *__single _Nullable xf =
-        load_xfont(d, base_font_name_list, true);
-    if (!xf) return NULL;
+    MwXFont *__single _Nullable xf = load_xfont(d, "fixed", true);
+    if (!xf)
+        return fontset_missing(d, missing_charset_list, missing_charset_count);
     /* One font serves the whole set; its accessors return storage kept here,
      * as libX11's do (the caller must not free them). */
     xf->fs_base_name = mw_abi_str(mw_strdup(base_font_name_list ? base_font_name_list : "fixed"));

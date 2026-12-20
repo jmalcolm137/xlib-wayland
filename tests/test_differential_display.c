@@ -24,6 +24,7 @@
 #include <locale.h>
 #include <unistd.h>
 #include <stdint.h>
+#include <wchar.h>
 
 static void out_str(const char *name, const char *s)
 {
@@ -3148,6 +3149,118 @@ static void check_display(Display *d)
             printf("fontset.per.small=%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d\n",
                    pr, nch, pi[0].x, pl[0].x, oi.x, oi.width,
                    ol.x, ol.width, oi.y, ol.y, ol.height);
+            XFreeFontSet(d, fs);
+        }
+        if (miss) XFreeStringList(miss);
+    }
+    {
+        /* Direct font-name and pattern loading behaviour. */
+        static const char *loads[] = {
+            "fixed", "6x13", "*", "cursor", "FIXED", "6*", "fix*",
+            "*fixed*", "-misc-fixed-*", "-*-fixed-*", "no*", "fixed,*",
+            "fixed,6x13",
+            "-misc-fixed-medium-r-normal--13-120-75-75-c-70-iso8859-1",
+            "-misc-fixed-medium-r-semicondensed--13-120-75-75-c-60-iso8859-1"
+        };
+        for (size_t i = 0; i < sizeof loads / sizeof loads[0]; i++) {
+            XFontStruct *lf = XLoadQueryFont(d, loads[i]);
+            printf("font.loadpattern.%zu=%d", i, lf != NULL);
+            if (lf) {
+                printf(",%d,%d,%d", lf->ascent, lf->descent,
+                       lf->max_bounds.width);
+                XFreeFont(d, lf);
+            }
+            putchar('\n');
+        }
+    }
+    {
+        /* XCreateFontSet base-name patterns, comma fallback and failure
+         * charset reporting. */
+        static const char *sets[] = {
+            "fixed", "FIXED", "6x13", "cursor", "*", "6*", "fix*",
+            "*fixed*", "-misc-fixed-*", "-*-fixed-*", "fixed,*",
+            "fixed,6x13", "no-such-font", "no-such-font,fixed",
+            "fixed,no-such-font",
+            "-misc-fixed-medium-r-normal--13-120-75-75-c-70-iso8859-1",
+            "-misc-fixed-medium-r-semicondensed--13-120-75-75-c-60-iso8859-1",
+            "-*-helvetica-*-r-*-*-20-*"
+        };
+        for (size_t i = 0; i < sizeof sets / sizeof sets[0]; i++) {
+            char **miss = NULL;
+            int nm = 0;
+            char *defs = NULL;
+            XFontSet sfs = XCreateFontSet(d, sets[i], &miss, &nm, &defs);
+            printf("fontset.pattern.%zu=%d,%d,", i, sfs != NULL, nm);
+            if (miss && nm > 0)
+                printf("%s", miss[0] ? miss[0] : "(null)");
+            else
+                printf("-");
+            printf(",%d", defs != NULL);
+            if (sfs) {
+                printf(",%d,%s", XmbTextEscapement(sfs, "Hello", 5),
+                       XBaseFontNameListOfFontSet(sfs));
+                XFreeFontSet(d, sfs);
+            }
+            putchar('\n');
+            if (miss) XFreeStringList(miss);
+        }
+    }
+    {
+        /* Non-ASCII Xmb/Xutf8/Xwc per-character truncation and skip rules. */
+        char **miss = NULL;
+        int nm = 0;
+        char *defs = NULL;
+        XFontSet fs = XCreateFontSet(d, "fixed", &miss, &nm, &defs);
+        if (fs) {
+            static const char *texts[] = {
+                "A\xc3\xa9" "B", "A\xe9" "B", "A\x80" "B",
+                "A\xc2\xa0" "B", "Caf\xc3\xa9"
+            };
+            for (size_t ti = 0; ti < sizeof texts / sizeof texts[0]; ti++) {
+                XRectangle ink[16], log[16], oi, ol;
+                int nch = -1;
+                memset(ink, 0, sizeof ink); memset(log, 0, sizeof log);
+                memset(&oi, 0, sizeof oi); memset(&ol, 0, sizeof ol);
+                int mr = XmbTextPerCharExtents(fs, texts[ti],
+                                               (int)strlen(texts[ti]),
+                                               ink, log, 16, &nch, &oi, &ol);
+                printf("fontset.nonascii.mb.%zu=%d,%d,%d,%d,%d,%d", ti,
+                       mr, nch, oi.x, oi.y, oi.width, oi.height);
+                for (int i = 0; i < nch && i < 16; i++)
+                    printf(";%d,%d,%d,%d", ink[i].x, ink[i].y,
+                           ink[i].width, ink[i].height);
+                putchar('\n');
+                nch = -1;
+                memset(ink, 0, sizeof ink); memset(log, 0, sizeof log);
+                memset(&oi, 0, sizeof oi); memset(&ol, 0, sizeof ol);
+                int ur = Xutf8TextPerCharExtents(fs, texts[ti],
+                                                 (int)strlen(texts[ti]),
+                                                 ink, log, 16, &nch, &oi, &ol);
+                printf("fontset.nonascii.u8.%zu=%d,%d,%d,%d,%d,%d", ti,
+                       ur, nch, oi.x, oi.y, oi.width, oi.height);
+                for (int i = 0; i < nch && i < 16; i++)
+                    printf(";%d,%d,%d,%d", ink[i].x, ink[i].y,
+                           ink[i].width, ink[i].height);
+                putchar('\n');
+            }
+            const wchar_t *wtexts[] = {
+                L"A\u00e9B", L"Caf\u00e9", L"A\u00a0B"
+            };
+            for (size_t ti = 0; ti < 3; ti++) {
+                XRectangle ink[16], log[16], oi, ol;
+                int nch = -1;
+                int wn = (int)wcslen(wtexts[ti]);
+                memset(ink, 0, sizeof ink); memset(log, 0, sizeof log);
+                memset(&oi, 0, sizeof oi); memset(&ol, 0, sizeof ol);
+                int wr = XwcTextPerCharExtents(fs, wtexts[ti], wn,
+                                               ink, log, 16, &nch, &oi, &ol);
+                printf("fontset.nonascii.wc.%zu=%d,%d,%d,%d,%d,%d", ti,
+                       wr, nch, oi.x, oi.y, oi.width, oi.height);
+                for (int i = 0; i < nch && i < 16; i++)
+                    printf(";%d,%d,%d,%d", ink[i].x, ink[i].y,
+                           ink[i].width, ink[i].height);
+                putchar('\n');
+            }
             XFreeFontSet(d, fs);
         }
         if (miss) XFreeStringList(miss);

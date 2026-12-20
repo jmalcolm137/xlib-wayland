@@ -15,37 +15,6 @@
 #include <wchar.h>
 
 
-/* Decode one UTF-8 scalar from [pos, len); invalid/truncated bytes advance
- * one byte and yield U+FFFD, matching the shared helper. */
-static unsigned int utf8_next(const char *__bidi_indexable s, size_t *pos,
-                              size_t len)
-{
-    size_t i = *pos;
-    if (i >= len) return 0;
-    unsigned char c = (unsigned char)s[i];
-    if (c < 0x80) { *pos = i + 1; return c; }
-    size_t n;
-    uint32_t cp;
-    if (c >= 0xC2 && c <= 0xDF) { n = 2; cp = c & 0x1Fu; }
-    else if (c >= 0xE0 && c <= 0xEF) { n = 3; cp = c & 0x0Fu; }
-    else if (c >= 0xF0 && c <= 0xF4) { n = 4; cp = c & 0x07u; }
-    else { *pos = i + 1; return 0xFFFDu; }
-    if (i + n > len) { *pos = i + 1; return 0xFFFDu; }
-    for (size_t j = 1; j < n; j++) {
-        unsigned char b = (unsigned char)s[i + j];
-        if ((b & 0xC0u) != 0x80u) { *pos = i + 1; return 0xFFFDu; }
-        cp = (cp << 6) | (b & 0x3Fu);
-    }
-    if ((n == 3 && (cp < 0x800u || (cp >= 0xD800u && cp <= 0xDFFFu))) ||
-        (n == 4 && (cp < 0x10000u || cp > 0x10FFFFu))) {
-        *pos = i + 1;
-        return 0xFFFDu;
-    }
-    *pos = i + n;
-    return cp;
-}
-
-
 /* Per-character core-font metrics for Xmb/Xwc/Xutf8 extent queries.  For
  * the built-in fixed font these are the public XFontStruct's per_char cells
  * (6-pixel advance, glyph ink/ascent exactly as Xorg reports); other core
@@ -151,8 +120,35 @@ static void box_overall(const MwTextBox *b, XRectangle *_Nullable ink,
     }
 }
 
-static MwTextBox utf8_box_n(MwXFont *_Nullable f,
-                            const char *__sized_by_or_null(n) s, int n)
+enum MwMetricMode { MW_METRIC_MB = 0, MW_METRIC_UTF8 = 1 };
+
+/* Real libX11's core-font font-set metrics only consume the ASCII part of
+ * Xmb/Xutf8 strings: Xmb stops before the first non-ASCII multibyte byte,
+ * while Xutf8 skips stray UTF-8 continuation bytes (0x80..0xBF) and stops
+ * before a non-ASCII lead byte.  Preserve those truncation rules here. */
+static bool metric_next(const char *__bidi_indexable p, size_t *pos,
+                        size_t limit, enum MwMetricMode mode,
+                        unsigned int *cp)
+{
+    while (*pos < limit) {
+        unsigned char c = (unsigned char)p[*pos];
+        if (c < 0x80) {
+            *cp = c;
+            (*pos)++;
+            return true;
+        }
+        if (mode == MW_METRIC_UTF8 && c >= 0x80 && c < 0xC0) {
+            (*pos)++;
+            continue;
+        }
+        return false;
+    }
+    return false;
+}
+
+static MwTextBox metric_box_n(MwXFont *_Nullable f,
+                              const char *__sized_by_or_null(n) s, int n,
+                              enum MwMetricMode mode)
 {
     MwTextBox b;
     box_reset(&b, f);
@@ -160,8 +156,8 @@ static MwTextBox utf8_box_n(MwXFont *_Nullable f,
     const char *__bidi_indexable p = s;
     size_t pos = 0, limit = (size_t)n;
     int pen = 0;
-    while (pos < limit) {
-        unsigned int cp = utf8_next(p, &pos, limit);
+    unsigned int cp = 0;
+    while (metric_next(p, &pos, limit, mode, &cp)) {
         box_add(&b, f, cp, pen, NULL, NULL);
         XCharStruct cs;
         xmb_char_info(f, cp, &cs);
@@ -170,18 +166,20 @@ static MwTextBox utf8_box_n(MwXFont *_Nullable f,
     return b;
 }
 
-static MwTextBox utf8_box(MwXFont *_Nullable f,
-                          const char *__null_terminated s, int n)
+static int metric_width_n(MwXFont *_Nullable f,
+                          const char *__sized_by_or_null(n) s, int n,
+                          enum MwMetricMode mode)
+{
+    return metric_box_n(f, s, n, mode).adv;
+}
+
+static MwTextBox metric_box(MwXFont *_Nullable f,
+                            const char *__null_terminated s, int n,
+                            enum MwMetricMode mode)
 {
     int len = n < 0 ? (int)strlen(s) : n;
     if (len < 0) len = 0;
-    return utf8_box_n(f, __null_terminated_to_indexable(s), len);
-}
-
-static int utf8_width_n(MwXFont *_Nullable f,
-                        const char *__sized_by_or_null(n) s, int n)
-{
-    return utf8_box_n(f, s, n).adv;
+    return metric_box_n(f, __null_terminated_to_indexable(s), len, mode);
 }
 
 static MwTextBox wc_box(MwXFont *_Nullable f,
@@ -193,6 +191,7 @@ static MwTextBox wc_box(MwXFont *_Nullable f,
     int pen = 0;
     for (int i = 0; i < n; i++) {
         unsigned int cp = (unsigned int)s[i];
+        if (cp >= 0x80) continue;   /* core fontset skips unsupported wchars */
         box_add(&b, f, cp, pen, NULL, NULL);
         XCharStruct cs;
         xmb_char_info(f, cp, &cs);
@@ -201,9 +200,14 @@ static MwTextBox wc_box(MwXFont *_Nullable f,
     return b;
 }
 
+static int mb_text_width(XFontSet fs, const char *__null_terminated s, int n)
+{
+    return metric_box(mw_fontset_xfont(fs), s, n, MW_METRIC_MB).adv;
+}
+
 static int utf8_text_width(XFontSet fs, const char *__null_terminated s, int n)
 {
-    return utf8_box(mw_fontset_xfont(fs), s, n).adv;
+    return metric_box(mw_fontset_xfont(fs), s, n, MW_METRIC_UTF8).adv;
 }
 
 static int wc_text_width(XFontSet fs, const wchar_t *__counted_by_or_null(n) s, int n)
@@ -245,33 +249,31 @@ void XmbDrawImageString(Display *d, Drawable dr, XFontSet fs, GC gc, int x, int 
 {  mb_draw(d, dr, fs, gc, x, y, __null_terminated_to_indexable(s), n, 1);  }
 
 int XmbTextEscapement(XFontSet fs, _Xconst char *__null_terminated s, int n)
-{  return utf8_text_width(fs, s, n);  }
+{  return mb_text_width(fs, s, n);  }
 
 int XmbTextExtents(XFontSet fs, _Xconst char *__null_terminated s, int n,
                    XRectangle *_Nullable ink, XRectangle *_Nullable logical)
 {
-    MwTextBox b = utf8_box(mw_fontset_xfont(fs), s, n);
+    MwTextBox b = metric_box(mw_fontset_xfont(fs), s, n, MW_METRIC_MB);
     box_overall(&b, ink, logical);
     return b.adv;
 }
 
-int XmbTextPerCharExtents(XFontSet fs, _Xconst char *__null_terminated s, int n,
-                          XRectangle *__counted_by_or_null(nink) _Nullable ink,
-                          XRectangle *__counted_by_or_null(nink) _Nullable logical,
-                          int nink, int *_Nullable num,
-                          XRectangle *_Nullable ink_ret,
-                          XRectangle *_Nullable logical_ret)
+static int metric_per_char_extents(MwXFont *_Nullable f,
+                                   const char *__bidi_indexable p, size_t limit,
+                                   enum MwMetricMode mode,
+                                   XRectangle *__counted_by_or_null(nink) _Nullable ink,
+                                   XRectangle *__counted_by_or_null(nink) _Nullable logical,
+                                   int nink, int *_Nullable num,
+                                   XRectangle *_Nullable ink_ret,
+                                   XRectangle *_Nullable logical_ret)
 {
-    MwXFont *_Nullable f = mw_fontset_xfont(fs);
-    int len = n < 0 ? (s ? (int)strlen(s) : 0) : n;
-    const char *__bidi_indexable p = s ? __null_terminated_to_indexable(s) : "";
-    size_t limit = len < 0 ? 0 : (size_t)len;
     MwTextBox b;
     box_reset(&b, f);
     int count = 0, pen = 0;
     size_t pos = 0;
-    while (pos < limit) {
-        unsigned int cp = utf8_next(p, &pos, limit);
+    unsigned int cp = 0;
+    while (metric_next(p, &pos, limit, mode, &cp)) {
         box_add(&b, f, cp, pen, NULL, NULL);
         XCharStruct cs;
         xmb_char_info(f, cp, &cs);
@@ -285,14 +287,12 @@ int XmbTextPerCharExtents(XFontSet fs, _Xconst char *__null_terminated s, int n,
          * required character count in *num. */
         return 0;
     }
-    /* Second pass writes the per-character rectangles once capacity is known. */
     XRectangle overall_ink, overall_log;
     box_overall(&b, &overall_ink, &overall_log);
     MwTextBox b2;
     box_reset(&b2, f);
     pos = 0; pen = 0; int idx = 0;
-    while (pos < limit) {
-        unsigned int cp = utf8_next(p, &pos, limit);
+    while (metric_next(p, &pos, limit, mode, &cp)) {
         XRectangle ir, lr;
         box_add(&b2, f, cp, pen, &ir, &lr);
         if (ink && idx < nink) ink[idx] = ir;
@@ -305,6 +305,33 @@ int XmbTextPerCharExtents(XFontSet fs, _Xconst char *__null_terminated s, int n,
     if (ink_ret) *ink_ret = overall_ink;
     if (logical_ret) *logical_ret = overall_log;
     return 1;
+}
+
+static int mb_per_char_extents(MwXFont *_Nullable f,
+                               const char *__null_terminated s, int n,
+                               enum MwMetricMode mode,
+                               XRectangle *__counted_by_or_null(nink) _Nullable ink,
+                               XRectangle *__counted_by_or_null(nink) _Nullable logical,
+                               int nink, int *_Nullable num,
+                               XRectangle *_Nullable ink_ret,
+                               XRectangle *_Nullable logical_ret)
+{
+    int len = n < 0 ? (s ? (int)strlen(s) : 0) : n;
+    const char *__bidi_indexable p = s ? __null_terminated_to_indexable(s) : "";
+    return metric_per_char_extents(f, p, len > 0 ? (size_t)len : 0, mode,
+                                   ink, logical, nink, num,
+                                   ink_ret, logical_ret);
+}
+
+int XmbTextPerCharExtents(XFontSet fs, _Xconst char *__null_terminated s, int n,
+                          XRectangle *__counted_by_or_null(nink) _Nullable ink,
+                          XRectangle *__counted_by_or_null(nink) _Nullable logical,
+                          int nink, int *_Nullable num,
+                          XRectangle *_Nullable ink_ret,
+                          XRectangle *_Nullable logical_ret)
+{
+    return mb_per_char_extents(mw_fontset_xfont(fs), s, n, MW_METRIC_MB,
+                               ink, logical, nink, num, ink_ret, logical_ret);
 }
 
 /* ------------------------------------------------------------------ Xwc */
@@ -353,22 +380,27 @@ int XwcTextPerCharExtents(XFontSet fs, _Xconst wchar_t *__counted_by_or_null(n) 
                           XRectangle *_Nullable logical_ret)
 {
     MwXFont *_Nullable f = mw_fontset_xfont(fs);
-    int count = (s && n > 0) ? n : 0;
+    int count = 0;
+    if (s && n > 0)
+        for (int i = 0; i < n; i++)
+            if ((unsigned int)s[i] < 0x80) count++;
     if (num) *num = count;
     if (count > nink)
         return 0;
     MwTextBox b;
     box_reset(&b, f);
-    int pen = 0;
-    for (int i = 0; i < count; i++) {
+    int pen = 0, idx = 0;
+    for (int i = 0; i < n && s; i++) {
         unsigned int cp = (unsigned int)s[i];
+        if (cp >= 0x80) continue;
         XRectangle ir, lr;
         box_add(&b, f, cp, pen, &ir, &lr);
-        if (ink && i < nink) ink[i] = ir;
-        if (logical && i < nink) logical[i] = lr;
+        if (ink && idx < nink) ink[idx] = ir;
+        if (logical && idx < nink) logical[idx] = lr;
         XCharStruct cs;
         xmb_char_info(f, cp, &cs);
         pen += cs.width;
+        idx++;
     }
     box_overall(&b, ink_ret, logical_ret);
     return 1;
@@ -389,7 +421,11 @@ int Xutf8TextEscapement(XFontSet fs, _Xconst char *__null_terminated s, int n)
 
 int Xutf8TextExtents(XFontSet fs, _Xconst char *__null_terminated s, int n,
                      XRectangle *_Nullable ink, XRectangle *_Nullable logical)
-{  return XmbTextExtents(fs, s, n, ink, logical);  }
+{
+    MwTextBox b = metric_box(mw_fontset_xfont(fs), s, n, MW_METRIC_UTF8);
+    box_overall(&b, ink, logical);
+    return b.adv;
+}
 
 int Xutf8TextPerCharExtents(XFontSet fs, _Xconst char *__null_terminated s, int n,
                             XRectangle *__counted_by_or_null(nink) _Nullable ink,
@@ -397,8 +433,10 @@ int Xutf8TextPerCharExtents(XFontSet fs, _Xconst char *__null_terminated s, int 
                             int nink, int *_Nullable num,
                             XRectangle *_Nullable ink_ret,
                             XRectangle *_Nullable logical_ret)
-{  return XmbTextPerCharExtents(fs, s, n, ink, logical, nink, num,
-                                ink_ret, logical_ret);  }
+{
+    return mb_per_char_extents(mw_fontset_xfont(fs), s, n, MW_METRIC_UTF8,
+                               ink, logical, nink, num, ink_ret, logical_ret);
+}
 
 /* XmbResetIC/Xutf8ResetIC/XwcResetIC live in xim.c: resetting an input context
  * also has to tear down the Wayland preedit and flush it as committed text. */
@@ -592,8 +630,9 @@ void XmbDrawText(Display *d, Drawable dr, GC gc, int x, int y,
         if (items[i].font_set && items[i].chars && items[i].nchars > 0) {
             mb_draw(d, dr, items[i].font_set, gc, x, y,
                     items[i].chars, items[i].nchars, 0);
-            x += utf8_width_n(mw_fontset_xfont(items[i].font_set),
-                              items[i].chars, items[i].nchars);
+            x += metric_width_n(mw_fontset_xfont(items[i].font_set),
+                                items[i].chars, items[i].nchars,
+                                MW_METRIC_MB);
         }
     }
  }
@@ -622,8 +661,9 @@ void Xutf8DrawText(Display *d, Drawable dr, GC gc, int x, int y,
         if (items[i].font_set && items[i].chars && items[i].nchars > 0) {
             mb_draw(d, dr, items[i].font_set, gc, x, y,
                     items[i].chars, items[i].nchars, 0);
-            x += utf8_width_n(mw_fontset_xfont(items[i].font_set),
-                              items[i].chars, items[i].nchars);
+            x += metric_width_n(mw_fontset_xfont(items[i].font_set),
+                                items[i].chars, items[i].nchars,
+                                MW_METRIC_UTF8);
         }
     }
  }

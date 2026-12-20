@@ -116,7 +116,7 @@ static void check_xmb_fontset(Display *d, Drawable dr, GC gc)
     char **__null_terminated _Nullable missing = NULL;
     int nmissing = 0;
     char *__single _Nullable defstr = NULL;
-    XFontSet fs = XCreateFontSet(d, "-misc-fixed-medium-r-*-*-14-*-*-*-*-*-*-*,*",
+    XFontSet fs = XCreateFontSet(d, "-misc-fixed-*",
                                  &missing, &nmissing, &defstr);
     CHECK(fs != NULL);
     if (missing)

@@ -892,7 +892,7 @@ static void check_font_sets(Display *d)
     char *__single _Nullable def = NULL;
     int nmissing = 0;
     XFontSet a = XCreateFontSet(d, "fixed", &missing, &nmissing, &def);
-    XFontSet b = XCreateFontSet(d, "-*-helvetica-*-r-*-*-20-*", &missing, &nmissing, &def);
+    XFontSet b = XCreateFontSet(d, "-misc-fixed-*", &missing, &nmissing, &def);
     CHECK(a && b);
     if (!a || !b) return;
     XFontStruct **__single _Nullable fl1 = NULL, **__single _Nullable fl2 = NULL;
