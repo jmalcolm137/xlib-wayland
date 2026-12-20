@@ -53,8 +53,9 @@ XserverRegion XCompositeCreateRegionFromBorderClip(Display *dpy, Window window)
     Window root; int x, y; unsigned int w, h, bw, depth;
     if (!XGetGeometry(dpy, window, &root, &x, &y, &w, &h, &bw, &depth))
         return None;
-    XRectangle r = { 0, 0, (unsigned short)w, (unsigned short)h };
-    return (XserverRegion)mw_xfixes_new_region(dpy, &r, 1);
+    /* Xwayland without a redirecting compositor reports an empty border
+     * clip region for mapped top-level/override windows. */
+    return (XserverRegion)mw_xfixes_new_region(dpy, NULL, 0);
 }
 
 Pixmap XCompositeNameWindowPixmap(Display *dpy, Window window)

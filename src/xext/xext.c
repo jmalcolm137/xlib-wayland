@@ -293,8 +293,9 @@ Bool XShmPutImage(Display *dpy, Drawable d, GC gc, XImage *image,
                   int src_x, int src_y, int dest_x, int dest_y,
                   unsigned int width, unsigned int height, Bool send_event)
 {
-    Bool ok = XPutImage(dpy, d, gc, image, src_x, src_y, dest_x, dest_y,
-                        width, height);
+    if (!image) return False;
+    (void)XPutImage(dpy, d, gc, image, src_x, src_y, dest_x, dest_y,
+                    width, height);
     /* With send_event the client waits for ShmCompletion before it reuses
      * the segment (SDL, video players): without it they waited forever. */
     if (send_event) {
@@ -311,7 +312,7 @@ Bool XShmPutImage(Display *dpy, Drawable d, GC gc, XImage *image,
         ce.offset = 0;
         mw_queue_event(dpy, mw_event_from_member(&ce));
     }
-    return ok;
+    return True;
 }
 
 Bool XShmGetImage(Display *dpy, Drawable d, XImage *_Nullable image,

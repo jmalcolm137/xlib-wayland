@@ -27,6 +27,8 @@
 #include <unistd.h>
 #include <stdint.h>
 #include <wchar.h>
+#include <sys/ipc.h>
+#include <sys/shm.h>
 
 static void out_str(const char *name, const char *s)
 {
@@ -193,9 +195,16 @@ static void probe_extensions(Display *d, Window top)
         unsigned int cww = 0, chh = 0, cbw = 0, cd = 0;
         int cg = cp != None &&
                  XGetGeometry(d, cp, &cr, &cx, &cy, &cww, &chh, &cbw, &cd);
-        printf("ext.composite.detail=%d,%d,%d,%d\n",
+        XserverRegion bcr = XCompositeCreateRegionFromBorderClip(d, cw);
+        int bcn = -1;
+        XRectangle *bcrr = bcr != None
+            ? XFixesFetchRegion(d, bcr, &bcn) : NULL;
+        int bcempty = bcr != None && bcn == 0;
+        if (bcrr) XFree(bcrr);
+        if (bcr != None) XFixesDestroyRegion(d, bcr);
+        printf("ext.composite.detail=%d,%d,%d,%d,%d\n",
                XCompositeVersion() == XCOMPOSITE_VERSION, cp != None, cg,
-               cg && cww == 40 && chh == 30);
+               cg && cww == 40 && chh == 30, bcempty);
         if (cp != None) XFreePixmap(d, cp);
         XCompositeUnredirectWindow(d, cw, CompositeRedirectAutomatic);
         XDestroyWindow(d, cw);
@@ -4069,6 +4078,49 @@ static void check_display(Display *d)
             XDestroyImage(shi_img);
         }
         putchar('\n');
+        int shmid = shmget(IPC_PRIVATE, 8u * 4u * 4u, IPC_CREAT | 0600);
+        void *shmaddr = shmid >= 0 ? shmat(shmid, NULL, 0) : NULL;
+        int shmput = 0;
+        unsigned long shmpix = 0;
+        if (shmaddr && shmaddr != (void *)-1) {
+            memset(shmaddr, 0, 8u * 4u * 4u);
+            XShmSegmentInfo psi;
+            memset(&psi, 0, sizeof psi);
+            psi.shmid = shmid;
+            psi.shmaddr = shmaddr;
+            psi.readOnly = False;
+            XImage *pi = XShmCreateImage(d,
+                DefaultVisual(d, DefaultScreen(d)), 24, ZPixmap,
+                (char *)shmaddr, &psi, 8, 4);
+            int att = XShmAttach(d, &psi);
+            XSync(d, False);
+            if (pi && att) {
+                for (int yy = 0; yy < 4; yy++)
+                    for (int xx = 0; xx < 8; xx++)
+                        XPutPixel(pi, xx, yy, 0x123456UL);
+                Pixmap spm = XCreatePixmap(d, DefaultRootWindow(d), 8, 4, 24);
+                GC sgc = XCreateGC(d, spm, 0, NULL);
+                XSetForeground(d, sgc, 0);
+                XFillRectangle(d, spm, sgc, 0, 0, 8, 4);
+                shmput = XShmPutImage(d, spm, sgc, pi, 0, 0, 0, 0,
+                                      8, 4, False);
+                XSync(d, False);
+                XImage *got = XGetImage(d, spm, 0, 0, 8, 4,
+                                        AllPlanes, ZPixmap);
+                if (got) {
+                    shmpix = XGetPixel(got, 1, 1) & 0xffffffUL;
+                    XDestroyImage(got);
+                }
+                XFreeGC(d, sgc);
+                XFreePixmap(d, spm);
+            }
+            if (pi) XDestroyImage(pi);
+            XShmDetach(d, &psi);
+            XSync(d, False);
+            shmdt(shmaddr);
+        }
+        if (shmid >= 0) shmctl(shmid, IPC_RMID, NULL);
+        printf("ext.shm.put=%d,%d,%06lx\n", shmid >= 0, shmput, shmpix);
     }
     {
         const char *badpath = "/tmp/mw_diff_xbm_invalid.xbm";
