@@ -532,6 +532,17 @@ static void probe_extensions(Display *d, Window top)
                cim && (XGetPixel(cim, 14, 14) & 0xffffffUL) == 0xff0000UL,
                cim && (XGetPixel(cim, 4, 5) & 0xffffffUL) == 0);
         if (cim) XDestroyImage(cim);
+        XserverRegion cback = XFixesCreateRegionFromPicture(d, cpic);
+        int ncb = 0;
+        XRectangle *cbr = cback != None
+            ? XFixesFetchRegion(d, cback, &ncb) : NULL;
+        printf("ext.fixes.clipregion=%d,%d", cback != None, ncb);
+        if (cbr && ncb > 0)
+            printf(",%d:%d,%u,%u", cbr[0].x, cbr[0].y,
+                   cbr[0].width, cbr[0].height);
+        putchar('\n');
+        if (cbr) XFree(cbr);
+        if (cback != None) XFixesDestroyRegion(d, cback);
         XFixesSetPictureClipRegion(d, cpic, 0, 0, None);
         XRectangle fr[2] = { { 1, 1, 3, 3 }, { 10, 10, 4, 4 } };
         XRenderColor gcol = { 0, 0xffff, 0, 0xffff };

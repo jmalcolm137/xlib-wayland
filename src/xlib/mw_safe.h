@@ -57,26 +57,10 @@ mw_abi_string_views(const char *__null_terminated _Nullable p)
     }
     return v;
 }
-struct MwAbiListViews {
+struct MwAbiViews {
     char *__null_terminated term_str;
     char **__null_terminated strlist;
     wchar_t **__null_terminated wcslist;
-};
-static inline struct MwAbiListViews
-mw_abi_list_views(const void *_Unchecked p)
-{
-    struct MwAbiListViews v;
-    __unsafe {
-        v.term_str = __unsafe_forge_null_terminated(char *,
-            (void *)(uintptr_t)p);
-        v.strlist = __unsafe_forge_single(char **__null_terminated,
-            (void *)(uintptr_t)p);
-        v.wcslist = __unsafe_forge_single(wchar_t **__null_terminated,
-            (void *)(uintptr_t)p);
-    }
-    return v;
-}
-struct MwDataViews {
     const unsigned char *__bidi_indexable text;
     const uint32_t *__bidi_indexable u32_const;
     uint32_t *__bidi_indexable u32;
@@ -84,12 +68,18 @@ struct MwDataViews {
     long *__bidi_indexable lng;
     unsigned char *__bidi_indexable bytes;
 };
-static inline struct MwDataViews
-mw_abi_data_views(const void *_Unchecked p, size_t n)
+static inline struct MwAbiViews
+mw_abi_views(const void *_Unchecked p, size_t n)
 {
     (void)n;
-    struct MwDataViews v;
+    struct MwAbiViews v;
     __unsafe {
+        v.term_str = __unsafe_forge_null_terminated(char *,
+            (void *)(uintptr_t)p);
+        v.strlist = __unsafe_forge_single(char **__null_terminated,
+            (void *)(uintptr_t)p);
+        v.wcslist = __unsafe_forge_single(wchar_t **__null_terminated,
+            (void *)(uintptr_t)p);
         v.text = __unsafe_forge_bidi_indexable(const unsigned char *, p, n);
         v.u32_const = __unsafe_forge_bidi_indexable(const uint32_t *, p, n);
         v.u32 = __unsafe_forge_bidi_indexable(uint32_t *, p, n);
@@ -120,7 +110,7 @@ static inline char *_Nullable mw_abi_str(const char *__null_terminated _Nullable
  * still carries the same bytes, and the retag has no runtime cost. */
 static inline char *__null_terminated mw_xlib_cstr(char *p)
 {
-    return mw_abi_list_views(p).term_str;
+    return mw_abi_views(p, 0).term_str;
 }
 /* Xlib also exposes mutable char* parameters/fields while callers pass string
  * literals or borrowed constant strings.  The real header fixes those plain
@@ -145,11 +135,11 @@ static inline char *__null_terminated mw_abi_cstr(const char *__null_terminated 
  * char ** / wchar_t ** handle Xlib callers receive. */
 static inline char **__null_terminated mw_xlib_strlist(const void *_Unchecked p)
 {
-    return mw_abi_list_views(p).strlist;
+    return mw_abi_views(p, 0).strlist;
 }
 static inline wchar_t **__null_terminated mw_xlib_wcslist(const void *_Unchecked p)
 {
-    return mw_abi_list_views(p).wcslist;
+    return mw_abi_views(p, 0).wcslist;
 }
 /* Raw Xlib/Xorg ABI byte buffers (XTextProperty.value, XGetWindowProperty
  * data, XChangeProperty payloads, selection bytes, XFixes regions) arrive as
@@ -161,7 +151,7 @@ static inline wchar_t **__null_terminated mw_xlib_wcslist(const void *_Unchecked
 static inline const unsigned char *__bidi_indexable
 mw_xlib_text_bytes(const void *_Unchecked p, unsigned long n)
 {
-    return mw_abi_data_views(p, (size_t)n).text;
+    return mw_abi_views(p, (size_t)n).text;
 }
 /* Public Xlib/XFixes/XRandR/Xft/pixman/XCB pixel buffers arrive as plain
  * typed pointers paired with an external stride/count validated by the
@@ -173,12 +163,12 @@ mw_xlib_text_bytes(const void *_Unchecked p, unsigned long n)
 static inline const uint32_t *__bidi_indexable
 mw_xlib_u32_view(const void *_Unchecked p, size_t n)
 {
-    return mw_abi_data_views(p, n).u32_const;
+    return mw_abi_views(p, n).u32_const;
 }
 static inline uint32_t *__bidi_indexable
 mw_xlib_u32_mut(void *_Unchecked p, size_t n)
 {
-    return mw_abi_data_views(p, n).u32;
+    return mw_abi_views(p, n).u32;
 }
 /* Public Xlib wide-character strings (XwcLookupString results, preedit text,
  * formula strings) arrive as untagged wchar_t* without a Safe C terminator
@@ -203,12 +193,12 @@ mw_xlib_wcs_view(const wchar_t *__single _Nullable s)
 static inline const long *__bidi_indexable
 mw_xlib_long_view(const void *_Unchecked p, size_t n)
 {
-    return mw_abi_data_views(p, n).lng_const;
+    return mw_abi_views(p, n).lng_const;
 }
 static inline long *__bidi_indexable
 mw_xlib_long_mut(void *_Unchecked p, size_t n)
 {
-    return mw_abi_data_views(p, n).lng;
+    return mw_abi_views(p, n).lng;
 }
 /* Public Xlib raw byte output buffer (XmbLookupString, XGetWindowProperty,
  * Xrm byte parsers, Xext/Xdnd payloads) paired with an external byte count;
@@ -217,7 +207,7 @@ mw_xlib_long_mut(void *_Unchecked p, size_t n)
 static inline unsigned char *__bidi_indexable
 mw_xlib_bytes_mut(void *_Unchecked p, size_t n)
 {
-    return mw_abi_data_views(p, n).bytes;
+    return mw_abi_views(p, n).bytes;
 }
 
 static inline char *__null_terminated _Nullable

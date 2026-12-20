@@ -91,44 +91,45 @@ struct XimPointerViews {
     const MwArg *__single _Nullable args;
     void *__single _Nullable ptr;
 };
-static struct XimPointerViews xim_pointer_views(uintptr_t bits)
+static struct XimPointerViews xim_pointer_views(uintptr_t bits, size_t off)
 {
     struct XimPointerViews v = {0};
     __unsafe {
-        v.im = __unsafe_forge_single(XIM, (void *)bits);
-        v.xpointer = __unsafe_forge_single(XPointer, (void *)bits);
-        v.cb = __unsafe_forge_single(XIMCallback *, (void *)bits);
-        v.point = __unsafe_forge_single(const XPoint *, (void *)bits);
-        v.rect = __unsafe_forge_single(const XRectangle *, (void *)bits);
-        v.fontset = __unsafe_forge_single(XFontSet, (void *)bits);
-        v.args = __unsafe_forge_single(const MwArg *, (void *)bits);
-        v.ptr = __unsafe_forge_single(void *, (void *)bits);
+        uintptr_t addr = bits + off;
+        v.im = __unsafe_forge_single(XIM, (void *)addr);
+        v.xpointer = __unsafe_forge_single(XPointer, (void *)addr);
+        v.cb = __unsafe_forge_single(XIMCallback *, (void *)addr);
+        v.point = __unsafe_forge_single(const XPoint *, (void *)addr);
+        v.rect = __unsafe_forge_single(const XRectangle *, (void *)addr);
+        v.fontset = __unsafe_forge_single(XFontSet, (void *)addr);
+        v.args = __unsafe_forge_single(const MwArg *, (void *)addr);
+        v.ptr = __unsafe_forge_single(void *, (void *)addr);
     }
     return v;
 }
 static XIMCallback *__single _Nullable xim_long_cb(long value)
 {
-    return xim_pointer_views((uintptr_t)(unsigned long)value).cb;
+    return xim_pointer_views((uintptr_t)(unsigned long)value, 0).cb;
 }
 static const XPoint *__single _Nullable xim_long_point(long value)
 {
-    return xim_pointer_views((uintptr_t)(unsigned long)value).point;
+    return xim_pointer_views((uintptr_t)(unsigned long)value, 0).point;
 }
 static const XRectangle *__single _Nullable xim_long_rect(long value)
 {
-    return xim_pointer_views((uintptr_t)(unsigned long)value).rect;
+    return xim_pointer_views((uintptr_t)(unsigned long)value, 0).rect;
 }
 static XFontSet xim_long_fontset(long value)
 {
-    return xim_pointer_views((uintptr_t)(unsigned long)value).fontset;
+    return xim_pointer_views((uintptr_t)(unsigned long)value, 0).fontset;
 }
 static const MwArg *__single _Nullable xim_long_args(long value)
 {
-    return xim_pointer_views((uintptr_t)(unsigned long)value).args;
+    return xim_pointer_views((uintptr_t)(unsigned long)value, 0).args;
 }
 static void *__single _Nullable xim_long_void(long value)
 {
-    return xim_pointer_views((uintptr_t)(unsigned long)value).ptr;
+    return xim_pointer_views((uintptr_t)(unsigned long)value, 0).ptr;
 }
 /* XVaCreateNestedList/XIM nested attribute lists cross the public XIM/Xt ABI
  * as untyped void* or long words (the list has no count, only a NULL-name
@@ -140,10 +141,7 @@ static const MwArg *__single _Nullable xim_arg_at(
     const void *_Nullable list, size_t i)
 {
     if (!list) return NULL;
-    __unsafe {
-        return __unsafe_forge_single(const MwArg *,
-            (void *)((uintptr_t)list + i * sizeof(MwArg)));
-    }
+    return xim_pointer_views((uintptr_t)list, i * sizeof(MwArg)).args;
 }
 /* XIMProc/XICProc are declared by real Xlib.h with an XIM argument, but Xorg
  * toolkits cast the callback to take the XIC* identity instead; Xlib passes
@@ -152,11 +150,11 @@ static const MwArg *__single _Nullable xim_arg_at(
  * hold typed pointers.  Both use the same audited opaque pointer view. */
 static XIM xim_im_from_ic(struct _XIC *ic)
 {
-    return xim_pointer_views((uintptr_t)ic).im;
+    return xim_pointer_views((uintptr_t)ic, 0).im;
 }
 static XPointer xim_xpointer(const void *_Nullable p)
 {
-    return xim_pointer_views((uintptr_t)p).xpointer;
+    return xim_pointer_views((uintptr_t)p, 0).xpointer;
 }
 /* setlocale returns an untagged static C string; XLocaleOfIM exposes it as
  * the public Xlib char* ABI result. */
