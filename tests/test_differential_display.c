@@ -288,7 +288,98 @@ static void probe_extensions(Display *d, Window top)
     qok = XShapeQueryExtents(d, sw, &bs, &xb, &yb, &wb, &hb,
                              &cs, &xc, &yc, &wc, &hc);
     printf("ext.shape.reset=%d,%d,%u,%u\n", qok, bs, wb, hb);
+    static const char sbits[4] = { 0x0f, 0x0f, 0x30, 0x30 };
+    Pixmap sm = XCreateBitmapFromData(d, sw, sbits, 8, 4);
+    XShapeCombineMask(d, sw, ShapeBounding, 10, 20, sm, ShapeSet);
+    XSync(d, False);
+    nsh = 0; ord = 0;
+    srects = XShapeGetRectangles(d, sw, ShapeBounding, &nsh, &ord);
+    printf("ext.shape.mask=%d,%d,%d", srects != NULL, nsh, ord);
+    if (srects) {
+        for (int i = 0; i < nsh && i < 4; i++)
+            printf(",%d:%d,%u,%u", srects[i].x, srects[i].y,
+                   srects[i].width, srects[i].height);
+        XFree(srects);
+    }
+    putchar('\n');
+    XFreePixmap(d, sm);
     XDestroyWindow(d, sw);
+
+    XRectangle ra_a[1] = { { 0, 0, 10, 10 } };
+    XRectangle rb_b[1] = { { 5, 5, 10, 10 } };
+    XRectangle inv_rect = { 2, 2, 6, 6 };
+    XserverRegion fra = XFixesCreateRegion(d, ra_a, 1);
+    XserverRegion frb = XFixesCreateRegion(d, rb_b, 1);
+    XFixesInvertRegion(d, fra, &inv_rect, frb);
+    nr = 0;
+    rects = XFixesFetchRegion(d, fra, &nr);
+    printf("ext.fixes.invert=%d", nr);
+    if (rects) {
+        for (int i = 0; i < nr && i < 4; i++)
+            printf(",%d:%d,%u,%u", rects[i].x, rects[i].y,
+                   rects[i].width, rects[i].height);
+        XFree(rects);
+    }
+    putchar('\n');
+    XFixesDestroyRegion(d, fra);
+    XFixesDestroyRegion(d, frb);
+
+    int min_kc = 0, max_kc = 0;
+    XDisplayKeycodes(d, &min_kc, &max_kc);
+    int nmap = 0;
+    KeySym *kmap = XGetKeyboardMapping(d, (KeyCode)min_kc, 1, &nmap);
+    printf("ext.keys.display=%d,%d,%d\n", min_kc <= 8, max_kc >= 255,
+           kmap != NULL && nmap > 0);
+    if (kmap) XFree(kmap);
+    XModifierKeymap *modmap = XGetModifierMapping(d);
+    printf("ext.keys.modmap=%d,%d\n", modmap != NULL,
+           modmap ? modmap->max_keypermod : -1);
+    if (modmap) XFreeModifiermap(modmap);
+
+    XFontStruct *fs = XLoadQueryFont(d, "fixed");
+    printf("ext.font.load=%d", fs != NULL);
+    if (fs) {
+        unsigned long fpv = 0;
+        int gfp = XGetFontProperty(fs, XA_POINT_SIZE, &fpv);
+        int fw = XTextWidth(fs, "Hello", 5);
+        int dir = 0, asc = 0, desc = 0;
+        XCharStruct ov;
+        memset(&ov, 0, sizeof ov);
+        XTextExtents(fs, "Hello", 5, &dir, &asc, &desc, &ov);
+        printf(",%d,%d,%d,%d", gfp, fw > 0, ov.width == fw, asc > 0);
+        XFreeFont(d, fs);
+    }
+    putchar('\n');
+    int nf = -1;
+    char **fl = XListFonts(d, "mw-no-such-font-pattern", 10, &nf);
+    printf("ext.font.nomatch=%d,%d\n", fl == NULL, nf);
+    if (fl) XFreeFontNames(fl);
+    const char *fpat[3] = { "fixed", "FIXED", "*" };
+    for (int i = 0; i < 3; i++) {
+        nf = -1;
+        fl = XListFonts(d, fpat[i], 100, &nf);
+        printf("ext.font.list%d=%d,%d", i, fl != NULL, nf > 0);
+        if (fl && nf > 0 && i < 2)
+            printf(",%d", strcmp(fl[0], "fixed") == 0);
+        putchar('\n');
+        if (fl) XFreeFontNames(fl);
+    }
+    Font lfid = XLoadFont(d, "fixed");
+    int uok = lfid != None ? XUnloadFont(d, lfid) : 0;
+    printf("ext.font.loadunload=%d,%d\n", lfid != None, uok != 0);
+
+    Pixmap rp = XCreatePixmap(d, top, 10, 10,
+                              (unsigned int)DefaultDepth(d, DefaultScreen(d)));
+    Picture rpic = XRenderCreatePicture(d, rp, pf, 0, NULL);
+    XRenderColor rcol = { 0x1234, 0x5678, 0x9abc, 0xffff };
+    XRenderFillRectangle(d, PictOpSrc, rpic, &rcol, 0, 0, 10, 10);
+    XSync(d, False);
+    XImage *rim = XGetImage(d, rp, 0, 0, 10, 10, AllPlanes, ZPixmap);
+    printf("ext.render.fill=%d,0x%lx\n", rpic != None,
+           rim ? (XGetPixel(rim, 5, 5) & 0xffffffUL) : 0UL);
+    if (rim) XDestroyImage(rim);
+    if (rpic != None) XRenderFreePicture(d, rpic);
+    XFreePixmap(d, rp);
 
     Damage dam = XDamageCreate(d, top, XDamageReportRawRectangles);
     printf("ext.damage.create=%d\n", dam != None);
@@ -1228,7 +1319,7 @@ static void check_display(Display *d)
     printf("visual.match=%d,%d,%d,%lu,%lu,%lu\n", vmok != 0, vmatch.class,
            vmatch.depth, vmatch.red_mask, vmatch.green_mask, vmatch.blue_mask);
 
-    unsigned int pmdepth = (unsigned int)DefaultDepth(d, s);
+    unsigned int pmdepth = (unsigned int)DefaultDepth(d, DefaultScreen(d));
     Pixmap im_pm = XCreatePixmap(d, top, 40, 30, pmdepth);
     GC im_gc = XCreateGC(d, im_pm, 0, NULL);
     XSetForeground(d, im_gc, 0x102030UL);

@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
+#include <ctype.h>
 
 /* Fills XFontStruct's per_char array and bounds directly through the legacy
  * Xlib pointer fields, which have no Safe C counted annotations. */
@@ -60,7 +61,7 @@ static MwXFont *_Nullable load_xfont(Display *d,
 static void destroy_xfont(Display *d, MwXFont *xf)
 {
     mw_unregister(d, xf->id);
-    if (xf->fs) { free(xf->fs->per_char); free(xf->fs); }
+    if (xf->fs) { free(xf->fs->properties); free(xf->fs->per_char); free(xf->fs); }
     if (xf->rfont) mw_font_destroy(xf->rfont);
     free(xf->fs_base_name);
     free(xf);
@@ -123,10 +124,32 @@ static bool fill_font_struct(Display *d, MwXFont *xf, XFontStruct *fs)
     fs->max_char_or_byte2 = 255;
     fs->all_chars_exist = True;
     fs->default_char = '?';
-    fs->n_properties = 0;
-    fs->properties = NULL;
+    /* Match the core fixed-font metrics/properties reported by the Xorg
+     * server so XGetFontProperty works on loaded fonts as expected. */
+    static const struct { const char *name; unsigned long value; } fixed_props[] = {
+        { "FONTNAME_REGISTRY", 95 }, { "FOUNDRY", 97 },
+        { "FAMILY_NAME", 98 }, { "WEIGHT_NAME", 100 },
+        { "SLANT", 102 }, { "SETWIDTH_NAME", 104 },
+        { "ADD_STYLE_NAME", 95 }, { "PIXEL_SIZE", 13 },
+        { "POINT_SIZE", 120 }, { "RESOLUTION_X", 75 },
+        { "RESOLUTION_Y", 75 }, { "SPACING", 110 },
+        { "AVERAGE_WIDTH", 60 }, { "CHARSET_REGISTRY", 113 },
+        { "CHARSET_ENCODING", 115 }, { "COPYRIGHT", 116 },
+        { "CAP_HEIGHT", 9 }, { "X_HEIGHT", 6 },
+        { "FONT", 117 }, { "WEIGHT", 10 },
+        { "RESOLUTION", 103 }, { "QUAD_WIDTH", 6 }
+    };
+    size_t nfp = sizeof fixed_props / sizeof fixed_props[0];
+    XFontProp *__bidi_indexable props = calloc(nfp, sizeof *props);
+    if (!props) return false;
+    for (size_t i = 0; i < nfp; i++) {
+        props[i].name = mw_intern_atom(d, fixed_props[i].name, False);
+        props[i].card32 = fixed_props[i].value;
+    }
+    fs->properties = props;
+    fs->n_properties = (int)nfp;
     XCharStruct *__bidi_indexable pc = calloc(256, sizeof *pc);
-    if (!pc) return false;
+    if (!pc) { free(fs->properties); fs->properties = NULL; fs->n_properties = 0; return false; }
     fs->per_char = pc;
     fs->ascent = xf->ascent;
     fs->descent = xf->descent;
@@ -196,11 +219,32 @@ int XUnloadFont(Display *d, Font font)
     return 1;
  }
 
+static bool font_pattern_match(const char *__null_terminated pat,
+                               const char *__null_terminated name)
+{
+    while (*pat) {
+        if (*pat == '*') {
+            while (*pat == '*') pat++;
+            if (!*pat) return true;
+            for (const char *t = name;; t++) {
+                if (font_pattern_match(pat, t)) return true;
+                if (!*t) return false;
+            }
+        }
+        if (!*name) return false;
+        if (*pat != '?' &&
+            tolower((unsigned char)*pat) != tolower((unsigned char)*name))
+            return false;
+        pat++; name++;
+    }
+    return *name == 0;
+}
+
 /* XListFonts returns a caller-owned NULL-terminated char** list; the raw
  * pointer-array allocation/ownership is the audited boundary. */
 char **_Nullable XListFonts(Display *d, _Xconst char *pattern, int maxnames, int *count)
 {
-    (void)d; (void)pattern;
+    (void)d;
     if (maxnames <= 0) {
         if (count) *count = 0;
         return NULL;
@@ -211,13 +255,18 @@ char **_Nullable XListFonts(Display *d, _Xconst char *pattern, int maxnames, int
         "-adobe-helvetica-medium-r-normal--12-120-75-75-p-67-iso8859-1",
         "fixed",
     };
-    int n = (int)(sizeof names / sizeof names[0]);
+    if (!pattern) pattern = "*";
+    int n = 0;
+    for (size_t i = 0; i < sizeof names / sizeof names[0]; i++)
+        if (font_pattern_match(pattern, names[i])) n++;
     if (n > maxnames) n = maxnames;
+    if (n == 0) { if (count) *count = 0; return NULL; }
     /* NULL-terminated: XFreeFontNames walks the list to its NULL. */
     char **__bidi_indexable out = calloc((size_t)n + 1, sizeof(char *));
     if (!out) { if (count) *count = 0; return NULL; }
     int actual = 0;
-    for (int i = 0; i < n; i++) {
+    for (size_t i = 0; i < sizeof names / sizeof names[0] && actual < n; i++) {
+        if (!font_pattern_match(pattern, names[i])) continue;
         char *copy = mw_abi_str(mw_strdup(names[i]));
         if (!copy) break;
         out[actual++] = copy;

@@ -366,7 +366,7 @@ static void test_fonts_16bit_and_info(Display *d)
     CHECK(fs != NULL);
     if (!fs) return;
     unsigned long propval = 999;
-    CHECK(XGetFontProperty(fs, XA_POINT_SIZE, &propval) == False && propval == 0);
+    CHECK(XGetFontProperty(fs, XA_POINT_SIZE, &propval) == True && propval == 120);
 
     XFontProp fp = { XA_POINT_SIZE, 120 };
     XFontStruct fake = *fs;
