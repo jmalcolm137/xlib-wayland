@@ -199,10 +199,10 @@ XShapeGetRectangles(Display *dpy, Window w, int kind, int *count,
 { return mw_shape_get_rectangles(dpy, w, kind, count, ordering); }
 
 void XShapeSelectInput(Display *dpy, Window w, unsigned long mask)
-{ (void)dpy; (void)w; (void)mask; }
+{ mw_shape_select_input(dpy, w, mask); }
 
 unsigned long XShapeInputSelected(Display *dpy, Window w)
-{ (void)dpy; (void)w; return 0; }
+{ return mw_shape_input_selected(dpy, w); }
 
 /* ------------------------------------------------------------------ SHM */
 

@@ -789,8 +789,10 @@ mw_shape_combine_mask
 mw_shape_combine_rectangles
 mw_shape_combine_shape
 mw_shape_get_rectangles
+mw_shape_input_selected
 mw_shape_offset_shape
 mw_shape_query_extents
+mw_shape_select_input
 mw_xdamage_add
 mw_xdamage_errorbase
 mw_xdamage_eventbase

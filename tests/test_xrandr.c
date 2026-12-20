@@ -86,7 +86,8 @@ int main(void)
         CHECK(sizes && nsizes == 1 && sizes[0].width == XDisplayWidth(d, 0) &&
               sizes[0].height == XDisplayHeight(d, 0) && sizes[0].mwidth > 0);
         CHECK(XRRConfigCurrentConfiguration(sc, &rot) == 0 && rot == RR_Rotate_0);
-        CHECK(XRRConfigRotations(sc, &rot) == RR_Rotate_0 && rot == RR_Rotate_0);
+        CHECK((XRRConfigRotations(sc, &rot) & RR_Rotate_0) != 0 &&
+              rot == RR_Rotate_0);
         short rate = XRRConfigCurrentRate(sc);
         short *__single rates = ((short *__single)(XRRConfigRates(sc, 0, &nrates)));
         CHECK(rate > 0 && rates && nrates == 1 && rates[0] == rate);

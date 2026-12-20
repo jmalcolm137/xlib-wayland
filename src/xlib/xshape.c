@@ -155,6 +155,20 @@ void mw_shape_offset_shape(Display *d, Window dest, int kind, int x_off, int y_o
     }
 }
 
+void mw_shape_select_input(Display *d, Window w, unsigned long mask)
+{
+    MwWindow *win = mw_window(d, w);
+    if (!win) return;
+    /* The server keeps only the ShapeNotifyMask bit for XShapeInputSelected. */
+    win->shape_input_mask = mask & 1UL;
+}
+
+unsigned long mw_shape_input_selected(Display *d, Window w)
+{
+    MwWindow *win = mw_window(d, w);
+    return win ? win->shape_input_mask : 0;
+}
+
 Status mw_shape_query_extents(Display *d, Window w, Bool *bounding_shaped,
                           int *xbs, int *ybs, unsigned int *wbs,
                           unsigned int *hbs, Bool *clip_shaped,

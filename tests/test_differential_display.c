@@ -19,6 +19,7 @@
 #include <X11/extensions/Xinerama.h>
 #include <X11/extensions/panoramiXext.h>
 #include <X11/extensions/XInput2.h>
+#include <X11/Xcursor/Xcursor.h>
 #include <X11/XKBlib.h>
 #include <X11/keysym.h>
 #include <stdio.h>
@@ -472,6 +473,66 @@ static void probe_extensions(Display *d, Window top)
     if (gcur != None) XFreeCursor(d, gcur);
     if (gfont != None) XUnloadFont(d, gfont);
 
+    {
+        XcursorImage *cim = XcursorImageCreate(16, 8);
+        printf("ext.xcursor.image=%d,%u,%u,%u,%u,%d\n", cim != NULL,
+               cim ? cim->version : 0, cim ? cim->size : 0,
+               cim ? cim->width : 0, cim ? cim->height : 0,
+               cim && cim->pixels != NULL);
+        if (cim) XcursorImageDestroy(cim);
+        XcursorImages *cis = XcursorImagesCreate(3);
+        printf("ext.xcursor.images=%d,%d\n", cis != NULL,
+               cis ? cis->nimage : -1);
+        if (cis) XcursorImagesDestroy(cis);
+        XcursorComment *ccm = XcursorCommentCreate(1, 8);
+        printf("ext.xcursor.comment=%d,%u,%d\n", ccm != NULL,
+               ccm ? ccm->comment_type : 0,
+               ccm && ccm->comment != NULL);
+        if (ccm) XcursorCommentDestroy(ccm);
+        int dsz0 = XcursorGetDefaultSize(d);
+        int dset = XcursorSetDefaultSize(d, 32);
+        int dsz1 = XcursorGetDefaultSize(d);
+        XcursorSetDefaultSize(d, dsz0 > 0 ? dsz0 : 24);
+        printf("ext.xcursor.default=%d,%d,%d\n", dsz0 > 0, dset, dsz1 == 32);
+        int rset = XcursorSetResizable(d, True);
+        int rget = XcursorGetResizable(d);
+        XcursorSetResizable(d, False);
+        printf("ext.xcursor.resizable=%d,%d,%d\n", rset, rget,
+               XcursorGetResizable(d));
+        int tset = XcursorSetTheme(d, "diff-xcursor-theme");
+        const char *tget = XcursorGetTheme(d);
+        printf("ext.xcursor.theme=%d,%d,%d\n", tset,
+               tget != NULL && strcmp(tget, "diff-xcursor-theme") == 0,
+               XcursorSetTheme(d, NULL));
+        printf("ext.xcursor.features=%d,%d,%d\n", XcursorSupportsARGB(d),
+               XcursorSupportsAnim(d), XcursorLibraryPath() != NULL);
+        char *hdata = calloc(16 * 8 * 4, 1);
+        XImage *hxi = hdata ? XCreateImage(d, DefaultVisual(d, DefaultScreen(d)),
+                                           (unsigned)DefaultDepth(d, DefaultScreen(d)),
+                                           ZPixmap, 0, hdata, 16, 8, 32, 0) : NULL;
+        printf("ext.xcursor.hash=%d", hxi != NULL);
+        if (hxi) {
+            for (int y = 0; y < 8; y++)
+                for (int x = 0; x < 16; x++)
+                    if ((x + y) % 3 == 0) XPutPixel(hxi, x, y, 0xffffffUL);
+            unsigned char h1[XCURSOR_BITMAP_HASH_SIZE];
+            unsigned char h2[XCURSOR_BITMAP_HASH_SIZE];
+            XcursorImageHash(hxi, h1);
+            hxi->bitmap_bit_order = MSBFirst;
+            XcursorImageHash(hxi, h2);
+            printf(",");
+            for (int i = 0; i < XCURSOR_BITMAP_HASH_SIZE; i++)
+                printf("%02x", h1[i]);
+            printf(",");
+            for (int i = 0; i < XCURSOR_BITMAP_HASH_SIZE; i++)
+                printf("%02x", h2[i]);
+            XDestroyImage(hxi);
+        } else if (hdata) {
+            free(hdata);
+        }
+        putchar('\n');
+    }
+
     XSetWindowAttributes swa;
     memset(&swa, 0, sizeof swa);
     swa.override_redirect = True;
@@ -537,6 +598,17 @@ static void probe_extensions(Display *d, Window top)
     putchar('\n');
     if (srects) XFree(srects);
     XDestroyRegion(xreg);
+    {
+        unsigned long smasks[5] = { 0, 1, 2, 3, 0xffffffffUL };
+        printf("ext.shape.inputsel=");
+        for (int i = 0; i < 5; i++) {
+            XShapeSelectInput(d, sw, smasks[i]);
+            XSync(d, False);
+            if (i) putchar(',');
+            printf("%lu", XShapeInputSelected(d, sw));
+        }
+        putchar('\n');
+    }
     XDestroyWindow(d, sw);
 
     XRectangle ra_a[1] = { { 0, 0, 10, 10 } };
@@ -3956,6 +4028,11 @@ static void check_display(Display *d)
         if (wr) XFixesDestroyRegion(d, wr);
 
         XRRScreenResources *res = XRRGetScreenResources(d, ew);
+        int rr_prim_eq = 0, rr_prim_nz = 0;
+        int rr_rot = 0, rr_rots = 0;
+        int rr_q0 = 0, rr_q0p = -1, rr_q0r = -1, rr_q0i = -1, rr_q0n = -1;
+        int rr_q1 = 0, rr_q1p = -1, rr_q1r = -1, rr_q1i = -1, rr_q1n = -1;
+        long rr_qv0 = -9, rr_qv1 = -9;
         printf("ext.rr.res=%d", res != NULL);
         if (res) {
             printf(",%d,%d,%d", res->noutput > 0, res->nmode > 0,
@@ -3965,12 +4042,20 @@ static void check_display(Display *d)
                 printf(",oo=%d,%d,%d", o != NULL, o ? o->connection : -1,
                        o && o->name && o->nameLen > 0);
                 if (o) XRRFreeOutputInfo(o);
+                RROutput prim = XRRGetOutputPrimary(d, ew);
+                rr_prim_nz = prim != 0;
+                for (int i = 0; i < res->noutput; i++)
+                    if (prim == res->outputs[i]) rr_prim_eq = 1;
             }
             if (res->ncrtc > 0) {
                 XRRCrtcInfo *c = XRRGetCrtcInfo(d, res, res->crtcs[0]);
                 printf(",cc=%d,%d", c != NULL,
                        c ? (c->width > 0 && c->height > 0) : 0);
-                if (c) XRRFreeCrtcInfo(c);
+                if (c) {
+                    rr_rot = (int)c->rotation;
+                    rr_rots = (int)c->rotations;
+                    XRRFreeCrtcInfo(c);
+                }
             }
             if (res->noutput > 0) {
                 int rpn = -1;
@@ -4001,10 +4086,54 @@ static void check_display(Display *d)
                            ni0 == 1 && ba0 == 0, rv0,
                        rq1 == Success && at1 == XA_INTEGER && af1 == 32 &&
                            ni1 == 1 && ba1 == 0, rv1);
+                XRRPropertyInfo *qi0 = rp0 != None
+                    ? XRRQueryOutputProperty(d, res->outputs[0], rp0) : NULL;
+                if (qi0) {
+                    rr_q0 = 1; rr_q0p = qi0->pending; rr_q0r = qi0->range;
+                    rr_q0i = qi0->immutable; rr_q0n = qi0->num_values;
+                    XFree(qi0);
+                }
+                XRRPropertyInfo *qi1 = rp1 != None
+                    ? XRRQueryOutputProperty(d, res->outputs[0], rp1) : NULL;
+                if (qi1) {
+                    rr_q1 = 1; rr_q1p = qi1->pending; rr_q1r = qi1->range;
+                    rr_q1i = qi1->immutable; rr_q1n = qi1->num_values;
+                    if (qi1->values && qi1->num_values >= 2) {
+                        rr_qv0 = qi1->values[0];
+                        rr_qv1 = qi1->values[1];
+                    }
+                    XFree(qi1);
+                }
             }
             XRRFreeScreenResources(res);
         }
         putchar('\n');
+        printf("ext.rr.detail=%d,%d,%d,%u\n", rr_prim_eq, rr_prim_nz,
+               rr_rot, (unsigned)rr_rots);
+        printf("ext.rr.qprops=%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%ld,%ld\n",
+               rr_q0, rr_q0p, rr_q0r, rr_q0i, rr_q0n,
+               rr_q1, rr_q1p, rr_q1r, rr_q1i, rr_q1n, rr_qv0, rr_qv1);
+        {
+            XRRScreenConfiguration *cfg = XRRGetScreenInfo(d, ew);
+            int ns = -1, nsh = -1, nrt = -1;
+            XRRScreenSize *ss = cfg ? XRRConfigSizes(cfg, &ns) : NULL;
+            short *rt = cfg ? XRRConfigRates(cfg, 0, &nrt) : NULL;
+            Rotation cur = 0, rots = cfg ? XRRConfigRotations(cfg, &cur) : 0;
+            short rate = cfg ? XRRConfigCurrentRate(cfg) : 0;
+            XRRScreenSize *shs = XRRSizes(d, DefaultScreen(d), &nsh);
+            int nsc = 0;
+            Rotation scur = 0;
+            Rotation srots = XRRRotations(d, DefaultScreen(d), &scur);
+            Time tcur = 0;
+            Time st = XRRTimes(d, DefaultScreen(d), &tcur);
+            printf("ext.rr.legacy=%d,%d,%d,%d,%u,%u,%d,%d,%d,%u,%d,%d,%d\n",
+                   cfg != NULL, ss != NULL && ns > 0, rt != NULL && nrt > 0,
+                   rate > 0, (unsigned)rots, (unsigned)cur,
+                   shs != NULL, shs != NULL && nsc > 0,
+                   XRRRootToScreen(d, DefaultRootWindow(d)) == DefaultScreen(d),
+                   (unsigned)srots, scur == cur, st != 0, tcur != 0);
+            if (cfg) XRRFreeScreenConfigInfo(cfg);
+        }
 
         XRenderPictFormat *agfmt =
             XRenderFindStandardFormat(d, PictStandardARGB32);

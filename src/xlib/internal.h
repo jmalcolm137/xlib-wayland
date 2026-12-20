@@ -511,6 +511,7 @@ struct MwWindow {
 
     bool            has_shape;
     pixman_region32_t shape;
+    unsigned long   shape_input_mask;   /* ShapeNotifyMask selection */
 
     bool            pointer_inside;
     Time            last_event_time;

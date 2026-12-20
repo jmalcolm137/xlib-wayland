@@ -69,8 +69,10 @@
     mw_shape_combine_rectangles;
     mw_shape_combine_shape;
     mw_shape_get_rectangles;
+    mw_shape_input_selected;
     mw_shape_offset_shape;
     mw_shape_query_extents;
+    mw_shape_select_input;
     mw_xsync_new_counter;
 
     /* Private bridge: libXdamage (6) */

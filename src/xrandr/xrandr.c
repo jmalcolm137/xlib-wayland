@@ -12,6 +12,12 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* Xwayland advertises all four rotations and both reflections on its
+ * Wayland output CRTC; keep the legacy and RandR 1.2 views in sync. */
+#define MW_RR_ROTATIONS \
+    (RR_Rotate_0 | RR_Rotate_90 | RR_Rotate_180 | RR_Rotate_270 | \
+     RR_Reflect_X | RR_Reflect_Y)
+
 
 Bool XRRQueryExtension(Display *d, int *event_base, int *error_base)
 {
@@ -188,7 +194,7 @@ XRRCrtcInfo * _Nullable XRRGetCrtcInfo(Display *d, XRRScreenResources *res, RRCr
     c->rotation = RR_Rotate_0;
     c->noutput = 1;
     c->outputs = outputs;
-    c->rotations = RR_Rotate_0;
+    c->rotations = MW_RR_ROTATIONS;
     c->npossible = 1;
     c->possible = possible;
     return c;
@@ -455,7 +461,26 @@ Atom * _Nullable XRRListOutputProperties(Display *dpy, RROutput output, int *npr
 }
 
 XRRPropertyInfo * _Nullable XRRQueryOutputProperty(Display *dpy, RROutput output, Atom property)
-{ (void)dpy; (void)output; (void)property; return NULL; }
+{
+    (void)output;
+    Atom emu = XInternAtom(dpy, "RANDR Emulation", False);
+    Atom nd = XInternAtom(dpy, "non-desktop", False);
+    if (property != emu && property != nd) return NULL;
+    struct RrPropertyBlock {
+        XRRPropertyInfo info;
+        long values[2];
+    };
+    struct RrPropertyBlock *__single block =
+        ((struct RrPropertyBlock *__single)(calloc(1, sizeof *block)));
+    if (!block) return NULL;
+    if (property == nd) {
+        block->values[0] = 0;
+        block->values[1] = 1;
+        block->info.num_values = 2;
+        block->info.values = block->values;
+    }
+    return &block->info;
+ }
 
 void XRRConfigureOutputProperty(Display *dpy, RROutput output, Atom property,
                                 Bool pending, Bool range, int num_values,
@@ -627,7 +652,7 @@ void XRRFreeScreenConfigInfo(XRRScreenConfiguration *config) { free(config); }
 Rotation XRRConfigRotations(XRRScreenConfiguration *config, Rotation *current_rotation)
 {
     if (current_rotation) *current_rotation = config ? config->rotation : RR_Rotate_0;
-    return RR_Rotate_0;
+    return MW_RR_ROTATIONS;
 }
 
 Time XRRConfigTimes(XRRScreenConfiguration *config, Time *config_timestamp)

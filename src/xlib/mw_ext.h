@@ -103,6 +103,9 @@ MW_EXPORT void        mw_shape_combine_shape(Display *d, Window dest, int kind,
                                              int src_kind, int op);
 MW_EXPORT void        mw_shape_offset_shape(Display *d, Window dest, int kind,
                                             int x_off, int y_off);
+MW_EXPORT void        mw_shape_select_input(Display *d, Window w,
+                                            unsigned long mask);
+MW_EXPORT unsigned long mw_shape_input_selected(Display *d, Window w);
 MW_EXPORT Status      mw_shape_query_extents(Display *d, Window w, Bool *bounding_shaped,
                                              int *xbs, int *ybs, unsigned int *wbs,
                                              unsigned int *hbs, Bool *clip_shaped,
