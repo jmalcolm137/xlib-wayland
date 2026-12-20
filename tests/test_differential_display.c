@@ -3880,6 +3880,36 @@ static void check_display(Display *d)
                        c ? (c->width > 0 && c->height > 0) : 0);
                 if (c) XRRFreeCrtcInfo(c);
             }
+            if (res->noutput > 0) {
+                int rpn = -1;
+                Atom *rp = XRRListOutputProperties(
+                    d, res->outputs[0], &rpn);
+                Atom rp0 = (rp && rpn > 0) ? rp[0] : None;
+                Atom rp1 = (rp && rpn > 1) ? rp[1] : None;
+                if (rp) XFree(rp);
+                Atom emu = XInternAtom(d, "RANDR Emulation", False);
+                Atom nd = XInternAtom(d, "non-desktop", False);
+                Atom at0 = 0, at1 = 0;
+                int af0 = -1, af1 = -1;
+                unsigned long ni0 = 0, ni1 = 0, ba0 = 0, ba1 = 0;
+                unsigned char *dd0 = NULL, *dd1 = NULL;
+                int rq0 = rp0 != None ? XRRGetOutputProperty(
+                    d, res->outputs[0], rp0, 0, 1, False, False,
+                    AnyPropertyType, &at0, &af0, &ni0, &ba0, &dd0) : -1;
+                int rq1 = rp1 != None ? XRRGetOutputProperty(
+                    d, res->outputs[0], rp1, 0, 1, False, False,
+                    AnyPropertyType, &at1, &af1, &ni1, &ba1, &dd1) : -1;
+                long rv0 = dd0 ? *(long *)dd0 : -9;
+                long rv1 = dd1 ? *(long *)dd1 : -9;
+                if (dd0) XFree(dd0);
+                if (dd1) XFree(dd1);
+                printf("ext.rr.props=%d,%d,%d,%d,%ld,%d,%ld",
+                       rpn, rp0 == emu, rp1 == nd,
+                       rq0 == Success && at0 == XA_INTEGER && af0 == 32 &&
+                           ni0 == 1 && ba0 == 0, rv0,
+                       rq1 == Success && at1 == XA_INTEGER && af1 == 32 &&
+                           ni1 == 1 && ba1 == 0, rv1);
+            }
             XRRFreeScreenResources(res);
         }
         putchar('\n');

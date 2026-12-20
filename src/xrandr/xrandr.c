@@ -2,6 +2,7 @@
 #pragma GCC visibility push(default)
 #include "mw_safe.h"
 #include <X11/Xlib.h>
+#include <X11/Xatom.h>
 #include <X11/extensions/Xrandr.h>
 #pragma GCC visibility pop
 
@@ -355,14 +356,31 @@ int XRRGetOutputProperty(Display *dpy, RROutput output, Atom property,
                          unsigned long *nitems, unsigned long *bytes_after,
                          unsigned char *_Nullable *prop)
 {
-    (void)dpy; (void)output; (void)property; (void)offset; (void)length;
-    (void)delete; (void)pending; (void)req_type;
+    (void)output; (void)delete; (void)pending; (void)req_type;
+    Atom emu = XInternAtom(dpy, "RANDR Emulation", False);
+    Atom nd = XInternAtom(dpy, "non-desktop", False);
     if (actual_type)   *actual_type = None;
     if (actual_format) *actual_format = 0;
     if (nitems)        *nitems = 0;
     if (bytes_after)   *bytes_after = 0;
     if (prop)          *prop = NULL;
-    return BadName;
+    if (property != emu && property != nd) return BadName;
+    if (offset < 0) return BadValue;
+    if (length <= 0) return Success;
+    if (offset > 0) {
+        if (actual_type)   *actual_type = XA_INTEGER;
+        if (actual_format) *actual_format = 32;
+        return Success;
+    }
+    long *__bidi_indexable value = calloc(1, sizeof(long));
+    if (!value) return BadAlloc;
+    value[0] = property == emu ? 1 : 0;
+    if (actual_type)   *actual_type = XA_INTEGER;
+    if (actual_format) *actual_format = 32;
+    if (nitems)        *nitems = 1;
+    if (prop)          *prop = (unsigned char *)value;
+    else free(value);
+    return Success;
 }
 
 Status XRRSetCrtcConfig(Display *dpy, XRRScreenResources *res, RRCrtc crtc,
@@ -426,9 +444,14 @@ int XRRSetProviderOffloadSink(Display *dpy, XID provider, XID sink_provider)
  * output, so changes are dropped and queries find nothing. */
 Atom * _Nullable XRRListOutputProperties(Display *dpy, RROutput output, int *nprop)
 {
-    (void)dpy; (void)output;
+    (void)output;
     if (nprop) *nprop = 0;
-    return NULL;
+    Atom *__bidi_indexable list = malloc(2 * sizeof(Atom));
+    if (!list) return NULL;
+    list[0] = XInternAtom(dpy, "RANDR Emulation", False);
+    list[1] = XInternAtom(dpy, "non-desktop", False);
+    if (nprop) *nprop = 2;
+    return list;
 }
 
 XRRPropertyInfo * _Nullable XRRQueryOutputProperty(Display *dpy, RROutput output, Atom property)

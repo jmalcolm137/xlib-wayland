@@ -146,7 +146,7 @@ int main(void)
         }
         int nprop = -1;
         Atom *props = XRRListOutputProperties(d, r2->outputs[0], &nprop);
-        CHECK(nprop == 0);
+        CHECK(nprop == 2 && props != NULL);
         if (props) XFree(props);
         CHECK(XRRQueryOutputProperty(d, r2->outputs[0],
                                      XInternAtom(d, "EDID", False)) == NULL);
