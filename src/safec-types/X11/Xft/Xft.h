@@ -4,6 +4,7 @@
 #pragma clang safe_c types
 FT_Error FT_Load_Glyph(FT_Face face, FT_UInt glyph_index,
                        FT_Int32 load_flags);
+FT_Error FT_Render_Glyph(FT_GlyphSlot slot, FT_Render_Mode render_mode);
 Bool XftDrawSetClipRectangles(XftDraw *draw, int xOrigin, int yOrigin,
                               _Xconst XRectangle *__counted_by_or_null(n) rects,
                               int n);

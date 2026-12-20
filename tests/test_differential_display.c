@@ -20,6 +20,7 @@
 #include <X11/extensions/panoramiXext.h>
 #include <X11/extensions/XInput2.h>
 #include <X11/Xcursor/Xcursor.h>
+#include <X11/Xft/Xft.h>
 #include <X11/XKBlib.h>
 #include <X11/keysym.h>
 #include <stdio.h>
@@ -531,6 +532,107 @@ static void probe_extensions(Display *d, Window top)
             free(hdata);
         }
         putchar('\n');
+    }
+    {
+        static const char xftpat[] =
+            "DejaVu Sans:pixelsize=16:antialias=true:hinting=true:"
+            "hintstyle=hintslight:rgba=rgb:autohint=false:embolden=false:"
+            "minspace=false:embeddedbitmap=true";
+        printf("ext.xft.version=%d,%d,%d\n", XftGetVersion() == XftVersion,
+               XftInit(NULL), XftInitFtLibrary());
+        printf("ext.xft.render=%d\n", XftDefaultHasRender(d));
+        XftFont *xfont = XftFontOpenName(d, DefaultScreen(d), xftpat);
+        printf("ext.xft.font=%d", xfont != NULL);
+        if (xfont) {
+            printf(",%d,%d,%d,%d", xfont->ascent, xfont->descent,
+                   xfont->height, xfont->max_advance_width);
+        }
+        putchar('\n');
+        if (xfont) {
+            static const char *xstrs[] = {
+                "H", "j", "AV", "Hello", "....", "____", "Hello World"
+            };
+            for (int i = 0; i < 7; i++) {
+                XGlyphInfo gi;
+                memset(&gi, 0, sizeof gi);
+                XftTextExtents8(d, xfont, (const FcChar8 *)xstrs[i],
+                                (int)strlen(xstrs[i]), &gi);
+                printf("ext.xft.ext8.%d=%u,%u,%u,%u,%d,%d\n", i,
+                       gi.width, gi.height, gi.x, gi.y, gi.xOff, gi.yOff);
+            }
+            FT_UInt xg[5] = {
+                XftCharIndex(d, xfont, 'H'), XftCharIndex(d, xfont, 'e'),
+                XftCharIndex(d, xfont, 'l'), XftCharIndex(d, xfont, 'l'),
+                XftCharIndex(d, xfont, 'o')
+            };
+            XGlyphInfo xgi;
+            memset(&xgi, 0, sizeof xgi);
+            XftGlyphExtents(d, xfont, xg, 5, &xgi);
+            printf("ext.xft.glyph=%u,%u,%u,%u,%d,%d\n",
+                   xgi.width, xgi.height, xgi.x, xgi.y, xgi.xOff, xgi.yOff);
+            const XftChar16 s16[3] = { 0x41, 0x56, 0x00e9 };
+            memset(&xgi, 0, sizeof xgi);
+            XftTextExtents16(d, xfont, s16, 3, &xgi);
+            printf("ext.xft.ext16=%u,%u,%u,%u,%d,%d\n",
+                   xgi.width, xgi.height, xgi.x, xgi.y, xgi.xOff, xgi.yOff);
+            const XftChar32 s32[3] = { 0x41, 0x56, 0x1f600 };
+            memset(&xgi, 0, sizeof xgi);
+            XftTextExtents32(d, xfont, s32, 3, &xgi);
+            printf("ext.xft.ext32=%u,%u,%u,%u,%d,%d\n",
+                   xgi.width, xgi.height, xgi.x, xgi.y, xgi.xOff, xgi.yOff);
+            const char *u8 = "A\xc3\xa9V";
+            memset(&xgi, 0, sizeof xgi);
+            XftTextExtentsUtf8(d, xfont, (const FcChar8 *)u8,
+                               (int)strlen(u8), &xgi);
+            printf("ext.xft.extutf8=%u,%u,%u,%u,%d,%d\n",
+                   xgi.width, xgi.height, xgi.x, xgi.y, xgi.xOff, xgi.yOff);
+            printf("ext.xft.chars=%d,%d,%u,%u\n",
+                   XftCharExists(d, xfont, 'H'),
+                   XftCharExists(d, xfont, 0x10FFFF),
+                   XftCharIndex(d, xfont, 'H'),
+                   XftCharIndex(d, xfont, 0x10FFFF));
+            XftFont *xc = XftFontCopy(d, xfont);
+            printf("ext.xft.copy=%d\n", xc == xfont);
+            XftFontClose(d, xc);
+            XftFontClose(d, xfont);
+        }
+        FcPattern *xpat = XftNameParse("DejaVu Sans:pixelsize=16");
+        char xpbuf[256];
+        memset(xpbuf, 0, sizeof xpbuf);
+        int xpok = xpat ? XftNameUnparse(xpat, xpbuf, sizeof xpbuf) : 0;
+        printf("ext.xft.name=%d,%d,%d\n", xpat != NULL, xpok,
+               strstr(xpbuf, "DejaVu Sans") != NULL);
+        FcPattern *xlfd = XftXlfdParse(
+            "-misc-fixed-medium-r-normal--13-120-75-75-c-70-iso8859-1",
+            False, False);
+        printf("ext.xft.xlfd=%d\n", xlfd != NULL);
+        XftColor xcol;
+        memset(&xcol, 0, sizeof xcol);
+        int xca = XftColorAllocName(d, DefaultVisual(d, DefaultScreen(d)),
+                                    DefaultColormap(d, DefaultScreen(d)),
+                                    "red", &xcol);
+        printf("ext.xft.color=%d,%06lx,%d\n", xca,
+               (unsigned long)(xcol.pixel & 0xffffffUL),
+               xcol.color.red == 0xffff && xcol.color.green == 0 &&
+                   xcol.color.blue == 0 && xcol.color.alpha == 0xffff);
+        if (xca)
+            XftColorFree(d, DefaultVisual(d, DefaultScreen(d)),
+                         DefaultColormap(d, DefaultScreen(d)), &xcol);
+        Window xw = XCreateSimpleWindow(d, DefaultRootWindow(d), 0, 0,
+                                        64, 48, 0, 0, 0);
+        XftDraw *xdr = XftDrawCreate(d, xw, DefaultVisual(d, DefaultScreen(d)),
+                                     DefaultColormap(d, DefaultScreen(d)));
+        printf("ext.xft.draw=%d", xdr != NULL);
+        if (xdr) {
+            printf(",%d,%d,%d,%d", XftDrawDisplay(xdr) == d,
+                   XftDrawDrawable(xdr) == xw,
+                   XftDrawVisual(xdr) == DefaultVisual(d, DefaultScreen(d)),
+                   XftDrawColormap(xdr) == DefaultColormap(d, DefaultScreen(d)));
+            XftDrawChange(xdr, xw);
+            XftDrawDestroy(xdr);
+        }
+        putchar('\n');
+        XDestroyWindow(d, xw);
     }
 
     XSetWindowAttributes swa;
@@ -2652,13 +2754,14 @@ static void check_display(Display *d)
         putchar('\n');
     }
 
-    /* Xrm database installed on the Display. */
+    /* Xrm database installed on a temporary Display so replacing its
+     * database does not invalidate the main connection's resource database. */
     {
+        Display *dd = XOpenDisplay(NULL);
         XrmDatabase sdb = XrmGetStringDatabase(
             "app.width: 123\napp*height: 45\napp.deep.key: yes\n");
-        XrmDatabase olddb = XrmGetDatabase(d);
-        XrmSetDatabase(d, sdb);
-        XrmDatabase curdb = XrmGetDatabase(d);
+        if (dd) XrmSetDatabase(dd, sdb);
+        XrmDatabase curdb = dd ? XrmGetDatabase(dd) : NULL;
         char *rtype = NULL;
         XrmValue rv;
         rv.addr = NULL; rv.size = 0;
@@ -2682,12 +2785,12 @@ static void check_display(Display *d)
                           : False;
         printf("xrm.display.wild=%d,%d,%u\n", rok2 != 0,
                rv.addr != NULL, (unsigned)rv.size);
-        char *gd = XGetDefault(d, "app", "width");
+        char *gd = dd ? XGetDefault(dd, "app", "width") : NULL;
         printf("xrm.display.default=%d", gd != NULL);
         if (gd) printf(",%s", gd);
         putchar('\n');
-        XrmSetDatabase(d, olddb);
-        XrmDestroyDatabase(sdb);
+        if (dd) XCloseDisplay(dd);
+        else XrmDestroyDatabase(sdb);
     }
 
     /* Pointer/keyboard grab lifecycle on a mapped window. */

@@ -42,9 +42,10 @@ display)
     real="$WORK/diff-display-real"
     shim="$WORK/diff-display-shim"
     xlibs="-lX11 -lXfixes -lXrandr -lXrender -lXext -lXdamage -lXcomposite -lXinerama -lXcursor -lXft -lXi"
-    cc -O2 -Wall -Wextra "$ROOT/tests/test_differential_display.c" \
+    xft_cflags="$(pkg-config --cflags xft 2>/dev/null || true)"
+    cc -O2 -Wall -Wextra $xft_cflags "$ROOT/tests/test_differential_display.c" \
         $xlibs -o "$real"
-    cc -O2 -Wall -Wextra "$ROOT/tests/test_differential_display.c" \
+    cc -O2 -Wall -Wextra $xft_cflags "$ROOT/tests/test_differential_display.c" \
         -L"$BUILD" -Wl,-rpath,"$BUILD" $xlibs -o "$shim"
     if ! env -u LD_LIBRARY_PATH -u WAYLAND_DISPLAY DISPLAY="$XORG_DISPLAY" \
         "$real" >"$WORK/display.real" 2>"$WORK/display.real.err"; then

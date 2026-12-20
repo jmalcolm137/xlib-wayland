@@ -15,6 +15,8 @@ FcPattern *_Nullable FcFontMatch(FcConfig *_Nullable config, FcPattern *p,
 FcPattern *_Nullable FcNameParse(const FcChar8 *__null_terminated name);
 FcChar8 *_Nullable FcNameUnparse(FcPattern *pat);
 void FcObjectSetDestroy(FcObjectSet *os);
+FcBool FcPatternAddBool(FcPattern *p, const char *__null_terminated object,
+                        FcBool b);
 FcBool FcPatternAddDouble(FcPattern *p, const char *__null_terminated object,
                           double d);
 FcBool FcPatternAddInteger(FcPattern *p, const char *__null_terminated object,

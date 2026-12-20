@@ -53,6 +53,13 @@ typedef struct MwXftFont {
     XftFont pub;
     struct MwFont *_Unchecked raster;
     int     ref;
+    int     antialias;
+    int     rgba;
+    int     spacing;
+    int     char_width;
+    int     load_flags;
+    bool    minspace;
+    bool    transform;
     struct MwXftFont *_Nullable next;
 } MwXftFont;
 
@@ -70,14 +77,6 @@ static FT_Face _Nullable xft_face(XftFont *pub)
 {
     return mw_xft_face(mw_xft_impl(pub)->raster);
 }
-
-/* FreeType is reached here only to advance a glyph; the bundled types file
- * covers library init only, so keep this single call at an audited boundary. */
-static int xft_load_glyph(FT_Face face, FT_UInt glyph)
-{
-    return FT_Load_Glyph(face, glyph, FT_LOAD_NO_HINTING | FT_LOAD_NO_BITMAP);
-}
-
 
 static unsigned xft_argb(const XftColor *c)
 { 
@@ -369,11 +368,71 @@ FcPattern *_Nullable XftFontMatch(Display *dpy, int screen, _Xconst FcPattern *p
     FcPattern *__single p = ((FcPattern *__single)(pattern ? FcPatternDuplicate(pattern) : FcPatternCreate()));
     if (!p) { if (result) *result = FcResultNoMatch; return NULL; }
     FcConfigSubstitute(NULL, p, FcMatchPattern);
-    FcDefaultSubstitute(p);
+    XftDefaultSubstitute(dpy, screen, p);
     FcPattern *__single match = ((FcPattern *__single)(FcFontMatch(NULL, p, result)));
     FcPatternDestroy(p);
     return match;
  }
+
+static void xft_fill_info(MwXftFont *f, const FcPattern *pattern)
+{
+    FcBool antialias = True, hinting = True, embolden = False;
+    FcBool autohint = False, minshape = False, embedded = False;
+    FcBool vertical = False, global_advance = True;
+    int rgba = FC_RGBA_UNKNOWN;
+    int hint_style = FC_HINT_FULL;
+    int spacing = FC_PROPORTIONAL;
+    int char_width = 0;
+    if (pattern) {
+        (void)FcPatternGetBool(pattern, FC_ANTIALIAS, 0, &antialias);
+        (void)FcPatternGetBool(pattern, FC_HINTING, 0, &hinting);
+        (void)FcPatternGetBool(pattern, FC_EMBOLDEN, 0, &embolden);
+        (void)FcPatternGetBool(pattern, FC_AUTOHINT, 0, &autohint);
+        (void)FcPatternGetBool(pattern, FC_MINSPACE, 0, &minshape);
+        (void)FcPatternGetBool(pattern, "embeddedbitmap", 0, &embedded);
+        (void)FcPatternGetBool(pattern, FC_VERTICAL_LAYOUT, 0, &vertical);
+        (void)FcPatternGetBool(pattern, FC_GLOBAL_ADVANCE, 0, &global_advance);
+        (void)FcPatternGetInteger(pattern, FC_RGBA, 0, &rgba);
+        (void)FcPatternGetInteger(pattern, FC_HINT_STYLE, 0, &hint_style);
+        (void)FcPatternGetInteger(pattern, FC_SPACING, 0, &spacing);
+        (void)FcPatternGetInteger(pattern, FC_CHAR_WIDTH, 0, &char_width);
+    }
+    if (char_width) spacing = FC_MONO;
+    int flags = FT_LOAD_DEFAULT | FT_LOAD_COLOR;
+    if ((!embedded && antialias)) flags |= FT_LOAD_NO_BITMAP;
+    if (!hinting || hint_style == FC_HINT_NONE) flags |= FT_LOAD_NO_HINTING;
+    if (antialias) {
+        if (FC_HINT_NONE < hint_style && hint_style < FC_HINT_FULL) {
+            flags |= FT_LOAD_TARGET_LIGHT;
+        } else {
+            switch (rgba) {
+            case FC_RGBA_RGB:
+            case FC_RGBA_BGR:
+                flags |= FT_LOAD_TARGET_LCD;
+                break;
+            case FC_RGBA_VRGB:
+            case FC_RGBA_VBGR:
+                flags |= FT_LOAD_TARGET_LCD_V;
+                break;
+            default:
+                break;
+            }
+        }
+    } else {
+        flags |= FT_LOAD_TARGET_MONO;
+    }
+    if (vertical) flags |= FT_LOAD_VERTICAL_LAYOUT;
+    if (autohint) flags |= FT_LOAD_FORCE_AUTOHINT;
+    if (!global_advance) flags |= FT_LOAD_IGNORE_GLOBAL_ADVANCE_WIDTH;
+    (void)embolden;
+    f->antialias = antialias ? 1 : 0;
+    f->rgba = rgba;
+    f->spacing = spacing;
+    f->char_width = char_width;
+    f->load_flags = flags;
+    f->minspace = minshape ? true : false;
+    f->transform = false;
+}
 
 XftFont *_Nullable XftFontOpenPattern(Display *dpy, FcPattern *pattern)
 { 
@@ -393,13 +452,25 @@ XftFont *_Nullable XftFontOpenPattern(Display *dpy, FcPattern *pattern)
     MwXftFont *__single f = ((MwXftFont *__single)(calloc(1, sizeof *f)));
     if (!f) return NULL;
     f->ref = 1;
-    struct MwFont *__single raster = mw_xft_font_open(pattern, px > 0 ? (int)(px + 0.5) : 0, 1);
+    xft_fill_info(f, pattern);
+    struct MwFont *__single raster = mw_xft_font_open(pattern, px > 0 ? (int)(px + 0.5) : 0,
+                                                      f->antialias);
     if (!raster) { free(f); return NULL; }
     f->raster = raster;
-    f->pub.ascent  = mw_xft_ascent(f->raster);
-    f->pub.descent = mw_xft_descent(f->raster);
-    f->pub.height  = f->pub.ascent + f->pub.descent;
-    f->pub.max_advance_width = mw_xft_max_advance(f->raster);
+    FT_Face face = mw_xft_face(raster);
+    if (face && face->size) {
+        f->pub.ascent = (int)(face->size->metrics.ascender >> 6);
+        f->pub.descent = -(int)(face->size->metrics.descender >> 6);
+        if (f->minspace) f->pub.height = f->pub.ascent + f->pub.descent;
+        else f->pub.height = (int)(face->size->metrics.height >> 6);
+        if (f->char_width) f->pub.max_advance_width = f->char_width;
+        else f->pub.max_advance_width = (int)(face->size->metrics.max_advance >> 6);
+    } else {
+        f->pub.ascent  = mw_xft_ascent(f->raster);
+        f->pub.descent = mw_xft_descent(f->raster);
+        f->pub.height  = f->pub.ascent + f->pub.descent;
+        f->pub.max_advance_width = mw_xft_max_advance(f->raster);
+    }
     f->pub.charset = NULL;
     f->pub.pattern = pattern;      /* Xft takes ownership of the pattern */
     f->next = mw_xft_fonts;
@@ -479,43 +550,174 @@ Bool XftCharExists(Display *dpy, XftFont *pub, FcChar32 ucs4)
 
 /* ------------------------------------------------------------ extents */
 
-static void set_extents(XftFont *pub, const char *__sized_by(n) u, int n,
-                        XGlyphInfo *extents)
+/* Exact libXft glyph metric computation: hinted load, rasterization mode from
+ * the pattern's antialias/rgba settings, rendered bitmap dimensions and the
+ * TRUNC(ROUND(advance)) offset. */
+static bool xft_glyph_metrics(XftFont *pub, FT_UInt glyph, XGlyphInfo *out)
 {
+    if (!pub || !out) return false;
+    MwXftFont *__single mf = mw_xft_impl(pub);
+    FT_Face face = xft_face(pub);
+    if (!face || !face->size || !face->num_glyphs) return false;
+    if (glyph >= (FT_UInt)face->num_glyphs) return false;
+    FT_Int32 flags = mf->load_flags;
+    FT_Error err = FT_Load_Glyph(face, glyph, flags);
+    if (err) {
+        if (flags & FT_LOAD_NO_BITMAP)
+            err = FT_Load_Glyph(face, glyph, flags & ~FT_LOAD_NO_BITMAP);
+        if (err) return false;
+    }
+    FT_GlyphSlot slot = face->glyph;
+    if (!slot) return false;
+    FT_Render_Mode mode = FT_RENDER_MODE_MONO;
+    if ((face->face_flags & FT_FACE_FLAG_COLOR) != 0)
+        mode = FT_RENDER_MODE_NORMAL;
+    if (mf->antialias) {
+        switch (mf->rgba) {
+        case FC_RGBA_RGB:
+        case FC_RGBA_BGR:
+            mode = FT_RENDER_MODE_LCD;
+            break;
+        case FC_RGBA_VRGB:
+        case FC_RGBA_VBGR:
+            mode = FT_RENDER_MODE_LCD_V;
+            break;
+        default:
+            mode = FT_RENDER_MODE_NORMAL;
+            break;
+        }
+    }
+    if (slot->format != FT_GLYPH_FORMAT_BITMAP) {
+        if (FT_Render_Glyph(slot, mode) != 0) return false;
+    }
+    FT_Glyph_Metrics *gm = &slot->metrics;
+    int left = (int)(gm->horiBearingX & -64);
+    int right = (int)((gm->horiBearingX + gm->width + 63) & -64);
+    if (mf->spacing >= FC_CHARCELL && !mf->transform &&
+        (right >> 6) > pub->max_advance_width) {
+        int adjust = right - (pub->max_advance_width << 6);
+        if (adjust > left) adjust = left;
+        left -= adjust;
+        right -= adjust;
+    }
+    (void)left;
+    (void)right;
+    short xoff, yoff;
+    if (mf->spacing >= FC_MONO) {
+        if (mf->load_flags & FT_LOAD_VERTICAL_LAYOUT) {
+            xoff = 0;
+            yoff = (short)-(pub->max_advance_width);
+        } else {
+            short trimmed_x = (short)((slot->advance.x + 32) >> 6);
+            xoff = trimmed_x < (short)pub->max_advance_width
+                ? trimmed_x : (short)pub->max_advance_width;
+            yoff = 0;
+        }
+    } else {
+        xoff = (short)((slot->advance.x + 32) >> 6);
+        yoff = (short)(-((slot->advance.y + 32) >> 6));
+    }
+    FT_Bitmap *bitmap = &slot->bitmap;
+    int width = (int)bitmap->width;
+    int height = (int)bitmap->rows;
+    switch (bitmap->pixel_mode) {
+    case FT_PIXEL_MODE_MONO:
+        if (mode == FT_RENDER_MODE_MONO) break;
+        /* fall through */
+    case FT_PIXEL_MODE_GRAY:
+    case FT_PIXEL_MODE_BGRA:
+        break;
+    case FT_PIXEL_MODE_LCD:
+        if (mode != FT_RENDER_MODE_LCD) return false;
+        width /= 3;
+        break;
+    case FT_PIXEL_MODE_LCD_V:
+        if (mode != FT_RENDER_MODE_LCD_V) return false;
+        height /= 3;
+        break;
+    default:
+        return false;
+    }
+    out->width = (unsigned short)width;
+    out->height = (unsigned short)height;
+    out->x = (short)(-slot->bitmap_left);
+    out->y = (short)(slot->bitmap_top);
+    out->xOff = xoff;
+    out->yOff = yoff;
+    return true;
+ }
+
+static void xft_extents_glyphs(Display *dpy, XftFont *pub,
+                               const FT_UInt *__bidi_indexable glyphs, int n,
+                               XGlyphInfo *extents)
+{
+    (void)dpy;
+    if (!extents) return;
     memset(extents, 0, sizeof *extents);
-    if (!pub) return;
-    int w = mw_xft_text_width(mw_xft_impl(pub)->raster, u, n);
-    if (w < 0) w = 0;
-    extents->width  = (unsigned short)w;
-    extents->height = (unsigned short)pub->height;
-    extents->x      = 0;
-    extents->y      = (short)pub->ascent;
-    /* Xft reports the advance in xOff (callers lay text out from it); leaving it
-     * zero made every string measure as zero wide. */
-    extents->xOff   = (short)w;
-    extents->yOff   = 0;
+    if (!pub || !glyphs || n <= 0) return;
+    int x = 0, y = 0;
+    int ol = 0, ot = 0, orr = 0, ob = 0;
+    bool have = false;
+    for (int i = 0; i < n; i++) {
+        XGlyphInfo g;
+        memset(&g, 0, sizeof g);
+        if (!xft_glyph_metrics(pub, glyphs[i], &g)) continue;
+        int left = x - (int)g.x;
+        int top = y - (int)g.y;
+        int right = left + (int)g.width;
+        int bottom = top + (int)g.height;
+        if (!have) {
+            ol = left; ot = top; orr = right; ob = bottom; have = true;
+        } else {
+            if (left < ol) ol = left;
+            if (top < ot) ot = top;
+            if (right > orr) orr = right;
+            if (bottom > ob) ob = bottom;
+        }
+        x += g.xOff;
+        y += g.yOff;
+    }
+    if (!have) return;
+    extents->x = (short)(-ol);
+    extents->y = (short)(-ot);
+    extents->width = (unsigned short)(orr - ol);
+    extents->height = (unsigned short)(ob - ot);
+    extents->xOff = (short)x;
+    extents->yOff = (short)y;
  }
 
 static void text_extents_utf8(Display *dpy, XftFont *pub,
                               const char *__sized_by(len) s, int len,
                               XGlyphInfo *extents)
 {
-    (void)dpy;
     if (!extents) return;
-    if (!pub) { memset(extents, 0, sizeof *extents); return; }
-    if (s) set_extents(pub, s, len, extents);
+    memset(extents, 0, sizeof *extents);
+    if (!pub || !s || len <= 0) return;
+    FT_UInt *__bidi_indexable glyphs =
+        malloc((size_t)len * sizeof *glyphs);
+    if (!glyphs) return;
+    const unsigned char *__bidi_indexable p =
+        mw_xlib_text_bytes((const void *)s, (size_t)len);
+    const unsigned char *__bidi_indexable end = p + len;
+    int n = 0;
+    while (p < end) {
+        uint32_t cp = mw_utf8_next(&p, end);
+        glyphs[n++] = XftCharIndex(dpy, pub, cp);
+    }
+    xft_extents_glyphs(dpy, pub, glyphs, n, extents);
+    free(glyphs);
  }
 
 static void text_extents(Display *dpy, XftFont *pub, const void *s, int len,
                          int bits, XGlyphInfo *extents)
 {
-    (void)dpy;
     if (!extents) return;
-    if (!pub) { memset(extents, 0, sizeof *extents); return; }
+    memset(extents, 0, sizeof *extents);
+    if (!pub || !s || len <= 0) return;
     int n = 0;
     char *__single _Nullable u = to_utf8(s, len, bits, &n);
-    if (!u) { memset(extents, 0, sizeof *extents); return; }
-    set_extents(pub, u, n, extents);
+    if (!u) return;
+    text_extents_utf8(dpy, pub, u, n, extents);
     free(u);
  }
 
@@ -816,10 +1018,92 @@ Bool XftDefaultSet(Display *dpy, FcPattern *defaults)
     return True;
  }
 
+
+static bool xft_default_bool(Display *dpy, const char *__null_terminated object,
+                             bool def)
+{
+    char *raw = dpy ? XGetDefault(dpy, "Xft", object) : NULL;
+    if (!raw) return def;
+    const char *__null_terminated s = mw_xlib_cstr(raw);
+    const char *__bidi_indexable sv = __null_terminated_to_indexable(s);
+    char c0 = sv[0];
+    if (c0 >= 'A' && c0 <= 'Z') c0 = (char)(c0 - 'A' + 'a');
+    if (c0 == 't' || c0 == 'y' || c0 == '1') return true;
+    if (c0 == 'f' || c0 == 'n' || c0 == '0') return false;
+    if (c0 == 'o') {
+        char c1 = sv[1];
+        if (c1 >= 'A' && c1 <= 'Z') c1 = (char)(c1 - 'A' + 'a');
+        if (c1 == 'n') return true;
+    }
+    return def;
+}
+
+static int xft_default_int(Display *dpy, const char *__null_terminated object,
+                           int def)
+{
+    char *raw = dpy ? XGetDefault(dpy, "Xft", object) : NULL;
+    if (!raw) return def;
+    const char *__null_terminated s = mw_xlib_cstr(raw);
+    int i = 0;
+    if (FcNameConstant((const FcChar8 *)s, &i)) return i;
+    return (int)strtol(s, NULL, 0);
+}
+
+static double xft_default_double(Display *dpy, const char *__null_terminated object,
+                                 double def)
+{
+    char *raw = dpy ? XGetDefault(dpy, "Xft", object) : NULL;
+    if (!raw) return def;
+    const char *__null_terminated s = mw_xlib_cstr(raw);
+    return strtod(s, NULL);
+}
+
+static void xft_add_default_bool(FcPattern *pattern, Display *dpy,
+                                 const char *object, bool def)
+{
+    FcBool cur = FcFalse;
+    if (FcPatternGetBool(pattern, object, 0, &cur) == FcResultNoMatch)
+        FcPatternAddBool(pattern, object,
+                         xft_default_bool(dpy, object, def) ? FcTrue : FcFalse);
+}
+
+static void xft_add_default_int(FcPattern *pattern, Display *dpy,
+                                const char *object, int def)
+{
+    int cur = 0;
+    if (FcPatternGetInteger(pattern, object, 0, &cur) == FcResultNoMatch)
+        FcPatternAddInteger(pattern, object, xft_default_int(dpy, object, def));
+}
+
+static void xft_add_default_double(FcPattern *pattern, Display *dpy,
+                                   const char *object, double def)
+{
+    double cur = 0;
+    if (FcPatternGetDouble(pattern, object, 0, &cur) == FcResultNoMatch)
+        FcPatternAddDouble(pattern, object, xft_default_double(dpy, object, def));
+}
+
 void XftDefaultSubstitute(Display *dpy, int screen, FcPattern *pattern)
 { 
-    (void)dpy; (void)screen;
-    if (pattern) FcDefaultSubstitute(pattern);
+    if (!pattern) return;
+    xft_add_default_bool(pattern, dpy, XFT_RENDER, XftDefaultHasRender(dpy));
+    xft_add_default_bool(pattern, dpy, FC_ANTIALIAS, True);
+    xft_add_default_bool(pattern, dpy, FC_EMBOLDEN, False);
+    xft_add_default_bool(pattern, dpy, FC_HINTING, True);
+    xft_add_default_int(pattern, dpy, FC_HINT_STYLE, FC_HINT_FULL);
+    xft_add_default_bool(pattern, dpy, FC_AUTOHINT, False);
+    xft_add_default_int(pattern, dpy, FC_RGBA, FC_RGBA_UNKNOWN);
+    xft_add_default_int(pattern, dpy, FC_LCD_FILTER, FC_LCD_DEFAULT);
+    xft_add_default_bool(pattern, dpy, FC_MINSPACE, False);
+    double dpi = 96.0;
+    if (dpy && screen >= 0 && screen < XScreenCount(dpy) &&
+        XDisplayHeightMM(dpy, screen) > 0)
+        dpi = (double)XDisplayHeight(dpy, screen) * 25.4 /
+              (double)XDisplayHeightMM(dpy, screen);
+    xft_add_default_double(pattern, dpy, FC_DPI, dpi);
+    xft_add_default_double(pattern, dpy, FC_SCALE, 1.0);
+    xft_add_default_int(pattern, dpy, XFT_MAX_GLYPH_MEMORY, 1048576);
+    FcDefaultSubstitute(pattern);
  }
 
 static void draw_glyph_run(XftDraw *draw, _Xconst XftColor *color,
@@ -911,12 +1195,10 @@ Picture XftDrawSrcPicture(XftDraw *draw, _Xconst XftColor *color)
 
 static int ft_glyph_advance(XftFont *pub, FT_UInt glyph)
 { 
-    if (!pub || !glyph) return 0;
-    FT_Face face = xft_face(pub);
-    if (!face) return 0;
-    if (xft_load_glyph(face, glyph) != 0)
-        return 0;
-    return (int)((face->glyph->metrics.horiAdvance + 63) / 64);
+    if (!pub) return 0;
+    XGlyphInfo gi;
+    if (!xft_glyph_metrics(pub, glyph, &gi)) return 0;
+    return gi.xOff;
  }
 
 Bool XftDefaultHasRender(Display *dpy)
@@ -939,16 +1221,35 @@ void XftGlyphExtents(Display *dpy, XftFont *pub,
     if (!extents) return;
     memset(extents, 0, sizeof *extents);
     if (!pub || !glyphs || nglyphs <= 0) return;
-    int w = 0;
-    for (int i = 0; i < nglyphs; i++)
-        w += ft_glyph_advance(pub, glyphs[i]);
-    if (w < 0) w = 0;
-    extents->width  = (unsigned short)w;
-    extents->height = (unsigned short)pub->height;
-    extents->x      = 0;
-    extents->y      = (short)pub->ascent;
-    extents->xOff   = (short)w;
-    extents->yOff   = 0;
+    int x = 0, y = 0;
+    int ol = 0, ot = 0, orr = 0, ob = 0;
+    bool have = false;
+    for (int i = 0; i < nglyphs; i++) {
+        XGlyphInfo g;
+        memset(&g, 0, sizeof g);
+        if (!xft_glyph_metrics(pub, glyphs[i], &g)) continue;
+        int left = x - (int)g.x;
+        int top = y - (int)g.y;
+        int right = left + (int)g.width;
+        int bottom = top + (int)g.height;
+        if (!have) {
+            ol = left; ot = top; orr = right; ob = bottom; have = true;
+        } else {
+            if (left < ol) ol = left;
+            if (top < ot) ot = top;
+            if (right > orr) orr = right;
+            if (bottom > ob) ob = bottom;
+        }
+        x += g.xOff;
+        y += g.yOff;
+    }
+    if (!have) return;
+    extents->x = (short)(-ol);
+    extents->y = (short)(-ot);
+    extents->width = (unsigned short)(orr - ol);
+    extents->height = (unsigned short)(ob - ot);
+    extents->xOff = (short)x;
+    extents->yOff = (short)y;
  }
 
 static void draw_glyph_run(XftDraw *draw, _Xconst XftColor *color,
