@@ -519,6 +519,17 @@ static void probe_extensions(Display *d, Window top)
         printf("ext.keys.kbdctrl=%d,%d,%d,%d,%d,%u\n", kcok,
                ks.bell_percent, ks.bell_pitch, ks.bell_duration,
                ks.global_auto_repeat, (unsigned char)ks.auto_repeats[0]);
+        int ar0 = ks.global_auto_repeat;
+        int aroff = XAutoRepeatOff(d);
+        XSync(d, False);
+        XGetKeyboardControl(d, &ks);
+        int ar1 = ks.global_auto_repeat;
+        int aron = XAutoRepeatOn(d);
+        XSync(d, False);
+        XGetKeyboardControl(d, &ks);
+        int ar2 = ks.global_auto_repeat;
+        printf("ext.keys.autorepeat=%d,%d,%d,%d,%d\n", ar0 != 0,
+               aroff != 0, ar1 == 0, aron != 0, ar2 != 0);
         int sat = -1, sai = -1, sap = -1, saa = -1;
         XGetScreenSaver(d, &sat, &sai, &sap, &saa);
         printf("ext.saver.default=%d,%d,%d,%d\n", sat, sai, sap, saa);
@@ -2228,6 +2239,34 @@ static void check_display(Display *d)
         putchar('\n');
         XrmSetDatabase(d, olddb);
         XrmDestroyDatabase(sdb);
+    }
+
+    /* Pointer/keyboard grab lifecycle on a mapped window. */
+    {
+        XSetWindowAttributes gwsa;
+        memset(&gwsa, 0, sizeof gwsa);
+        gwsa.override_redirect = True;
+        Window gw = XCreateWindow(d, DefaultRootWindow(d), 0, 0, 60, 60, 0,
+                                  CopyFromParent, InputOutput,
+                                  CopyFromParent, CWOverrideRedirect, &gwsa);
+        XMapWindow(d, gw);
+        XSync(d, False);
+        int pg = XGrabPointer(d, gw, False, ButtonPressMask,
+                              GrabModeAsync, GrabModeAsync, None, None,
+                              CurrentTime);
+        XSync(d, False);
+        int up = XUngrabPointer(d, CurrentTime);
+        XSync(d, False);
+        int kg = XGrabKeyboard(d, gw, False, GrabModeAsync, GrabModeAsync,
+                               CurrentTime);
+        XSync(d, False);
+        int uk = XUngrabKeyboard(d, CurrentTime);
+        XGrabServer(d);
+        XUngrabServer(d);
+        XSync(d, False);
+        printf("ext.grab=%d,%d,%d,%d\n", pg == GrabSuccess, up != 0,
+               kg == GrabSuccess, uk != 0);
+        XDestroyWindow(d, gw);
     }
 
     /* Colormap install/select/copy/free operations. */
