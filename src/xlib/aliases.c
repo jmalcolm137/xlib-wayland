@@ -109,7 +109,19 @@ int XChangeKeyboardMapping(Display *d, int first_keycode, int keysyms_per_keycod
 int XSetFontPath(Display *d,
                  char *__null_terminated _Nullable *__counted_by(ndirs) directories,
                  int ndirs)
-{ (void)d; (void)directories; (void)ndirs; return 1; }
+{
+    /* Xwayland's FontPath is fixed at the single "built-ins" entry.  Any
+     * other path list is rejected asynchronously with BadValue, while the
+     * call still returns 1 and leaves the active path unchanged. */
+    bool ok = false;
+    if (ndirs == 1 && directories) {
+        char *__null_terminated _Nullable dir = directories[0];
+        if (dir) ok = strcmp(dir, "built-ins") == 0;
+    }
+    if (!ok)
+        mw_deliver_error(d, BadValue, 51 /* X_SetFontPath */, 0, 0, 0);
+    return 1;
+ }
 char **__null_terminated _Nullable XGetFontPath(Display *d, int *_Nullable npaths)
 {
     (void)d;

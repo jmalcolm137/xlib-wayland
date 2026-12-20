@@ -3116,6 +3116,17 @@ static void check_display(Display *d)
     printf("error.storeColor=%d,%d,%d,%d,%d,%d\n",
            sc1, se1, sc2, se2, sc3, se3);
     last_error = 0;
+    char *badfp[1] = { (char *)"/tmp" };
+    int fpset = XSetFontPath(d, badfp, 1);
+    XSync(d, False);
+    int fperr = last_error;
+    last_error = 0;
+    char *okfp[1] = { (char *)"built-ins" };
+    int fpset2 = XSetFontPath(d, okfp, 1);
+    XSync(d, False);
+    int fperr2 = last_error;
+    printf("error.fontPath=%d,%d,%d,%d\n", fpset, fperr, fpset2, fperr2);
+    last_error = 0;
     XDeleteProperty(d, 0x0badc0de, a1);
     XSync(d, False);
     printf("error.deleteProp=%d\n", last_error);
