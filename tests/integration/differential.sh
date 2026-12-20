@@ -14,6 +14,68 @@ need_cc() {
     command -v cc >/dev/null 2>&1 || skip "a C compiler is required"
 }
 
+# Start a temporary real Xorg server (Xvfb or Xwayland on headless-compositor)
+# strictly as a test-only reference oracle when no X display is provided.
+start_xorg_oracle() {
+    local dnum=""
+    local base=$((50 + ($$ % 40)))
+    for n in $(seq "$base" $((base + 40))); do
+        if [ ! -e "/tmp/.X11-unix/X$n" ] && [ ! -e "/tmp/.X$n-lock" ]; then
+            dnum="$n"
+            break
+        fi
+    done
+    [ -n "$dnum" ] || return 1
+
+    if command -v Xvfb >/dev/null 2>&1; then
+        Xvfb ":$dnum" -ac -noreset >"$WORK/xorg-oracle.log" 2>&1 &
+        XORG_ORACLE_PID=$!
+    elif command -v Xwayland >/dev/null 2>&1 && [ -x "$BUILD/headless-compositor" ]; then
+        local hc_sock="mw-xorg-oracle-$$"
+        local hc_rdir="$WORK/oracle-rt"
+        mkdir -p "$hc_rdir"
+        chmod 700 "$hc_rdir"
+        XDG_RUNTIME_DIR="$hc_rdir" "$BUILD/headless-compositor" \
+            --socket "$hc_sock" --size 640x480 --timeout 600 \
+            --output "$hc_rdir/frame.png" >"$hc_rdir/ready" 2>"$WORK/oracle-hc.log" &
+        XORG_ORACLE_HC_PID=$!
+        for _ in $(seq 1 100); do
+            grep -q READY "$hc_rdir/ready" 2>/dev/null && break
+            kill -0 "$XORG_ORACLE_HC_PID" 2>/dev/null || return 1
+            sleep 0.05
+        done
+        grep -q READY "$hc_rdir/ready" 2>/dev/null || return 1
+        XDG_RUNTIME_DIR="$hc_rdir" WAYLAND_DISPLAY="$hc_sock" \
+            Xwayland ":$dnum" -ac -noreset >"$WORK/xorg-oracle.log" 2>&1 &
+        XORG_ORACLE_PID=$!
+    else
+        return 1
+    fi
+
+    for _ in $(seq 1 10); do
+        if [ -S "/tmp/.X11-unix/X$dnum" ]; then
+            XORG_DISPLAY=":$dnum"
+            return 0
+        fi
+        kill -0 "$XORG_ORACLE_PID" 2>/dev/null || return 1
+        sleep 0.05
+    done
+    # Abstract-only Unix socket environments (e.g. restricted /tmp/.X11-unix):
+    # if the server is still alive after startup, let clients connect via :$dnum.
+    if kill -0 "$XORG_ORACLE_PID" 2>/dev/null; then
+        XORG_DISPLAY=":$dnum"
+        return 0
+    fi
+    return 1
+}
+
+stop_xorg_oracle() {
+    [ -n "${XORG_ORACLE_PID:-}" ] && kill "$XORG_ORACLE_PID" 2>/dev/null || true
+    [ -n "${XORG_ORACLE_HC_PID:-}" ] && kill "$XORG_ORACLE_HC_PID" 2>/dev/null || true
+    XORG_ORACLE_PID=""
+    XORG_ORACLE_HC_PID=""
+}
+
 case "${1:-}" in
 offline)
     need_cc
@@ -38,7 +100,11 @@ offline)
     ;;
 display)
     need_cc
-    [ -n "$XORG_DISPLAY" ] || skip "set MW_XORG_DISPLAY or DISPLAY to a real X server"
+    XORG_ORACLE_PID=""
+    XORG_ORACLE_HC_PID=""
+    if [ -z "$XORG_DISPLAY" ]; then
+        start_xorg_oracle || skip "no Xorg server available (set MW_XORG_DISPLAY or install Xvfb/Xwayland)"
+    fi
     real="$WORK/diff-display-real"
     shim="$WORK/diff-display-shim"
     cc -O2 -Wall -Wextra "$ROOT/tests/test_differential_display.c" \
@@ -48,8 +114,10 @@ display)
     if ! env -u LD_LIBRARY_PATH -u WAYLAND_DISPLAY DISPLAY="$XORG_DISPLAY" \
         "$real" >"$WORK/display.real" 2>"$WORK/display.real.err"; then
         sed 's/^/  real: /' "$WORK/display.real.err" >&2
+        stop_xorg_oracle
         fail "real Xorg libX11 display probe failed"
     fi
+    stop_xorg_oracle
     if ! "$ROOT/tests/with-compositor.sh" "$BUILD/headless-compositor" \
         env LD_LIBRARY_PATH="$LIBPATH" "$shim" \
         >"$WORK/display.shim" 2>"$WORK/display.shim.err"; then
@@ -62,7 +130,7 @@ display)
     echo "display differential: identical ($(wc -l < "$WORK/display.real") lines)"
     ;;
 *)
-    echo "usage: differential.sh offline" >&2
+    echo "usage: differential.sh {offline|display}" >&2
     exit 2
     ;;
 esac

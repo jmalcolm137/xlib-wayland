@@ -104,6 +104,44 @@ static void run_regions(void)
     XDestroyRegion(poly_eo); XDestroyRegion(poly_wr);
     XDestroyRegion(poly_bt); XDestroyRegion(n_eo); XDestroyRegion(n_wr);
     XDestroyRegion(r1); XDestroyRegion(r2); XDestroyRegion(out);
+
+    /* Edge cases: empty clipbox, zero-size rects, negative coords, grow, aliasing */
+    Region e1 = XCreateRegion(), e2 = XCreateRegion();
+    clip.x = 99; clip.y = 99; clip.width = 99; clip.height = 99;
+    XClipBox(e1, &clip);
+    printf("region-empty-clip=%d,%d,%u,%u,eq=%d\n",
+           clip.x, clip.y, clip.width, clip.height, XEqualRegion(e1, e2));
+    XRectangle z1 = { 10, 10, 0, 10 }, z2 = { 10, 10, 10, 0 };
+    XUnionRectWithRegion(&z1, e1, e1);
+    XUnionRectWithRegion(&z2, e1, e1);
+    out_long("region-zero-empty", XEmptyRegion(e1));
+
+    Region neg = XCreateRegion();
+    XRectangle nr = { -20, -10, 30, 20 };
+    XUnionRectWithRegion(&nr, neg, neg);
+    XShrinkRegion(neg, -5, -3); /* negative shrink = grow */
+    XClipBox(neg, &clip);
+    printf("region-grow=%d,%d,%u,%u\n", clip.x, clip.y, clip.width, clip.height);
+
+    Region al = XCreateRegion(), bl = XCreateRegion();
+    XRectangle rA = { 0, 0, 20, 20 }, rB = { 10, 10, 20, 20 };
+    XUnionRectWithRegion(&rA, al, al);
+    XUnionRectWithRegion(&rB, bl, bl);
+    XSubtractRegion(al, bl, al);
+    XClipBox(al, &clip);
+    printf("region-alias-sub=%d,%d,%u,%u,%d,%d\n", clip.x, clip.y, clip.width, clip.height,
+           XPointInRegion(al, 5, 5), XPointInRegion(al, 15, 15));
+    XUnionRectWithRegion(&rA, al, al);
+    XIntersectRegion(al, bl, bl);
+    XClipBox(bl, &clip);
+    printf("region-alias-isect=%d,%d,%u,%u\n", clip.x, clip.y, clip.width, clip.height);
+
+    XPoint pts2[] = { { 0, 0 }, { 10, 10 } };
+    Region p2 = XPolygonRegion(pts2, 2, EvenOddRule);
+    out_long("region-poly2-empty", p2 ? XEmptyRegion(p2) : -1);
+    if (p2) XDestroyRegion(p2);
+    XDestroyRegion(e1); XDestroyRegion(e2); XDestroyRegion(neg);
+    XDestroyRegion(al); XDestroyRegion(bl);
 }
 
 static void xrm_dump(const char *label, XrmDatabase db, const char *name,
@@ -225,6 +263,57 @@ static void check_xrm(void)
     XrmCombineDatabase(cmd, &db, True);
     xrm_dump("xrm-combined-title2", db, "prog.title", "Prog.Title");
 
+    /* Deeper Xrm: ! comments, ?, escapes, Q-API, SearchList, Unique/PermQuark, Merge */
+    XrmDatabase db2 = XrmGetStringDatabase(
+        "! bang comment\n"
+        "a.b.c: exact\n"
+        "a.?.c: qmark\n"
+        "a*c: loose\n"
+        "A.B.C: class_exact\n"
+        "a.esc: line1\\nline2\\t\\040end\n"
+        "a.bslash: foo\\\\bar\n"
+    );
+    xrm_dump("xrm-qmark", db2, "a.x.c", "A.X.C");
+    xrm_dump("xrm-loose", db2, "a.x.y.c", "A.X.Y.C");
+    xrm_dump("xrm-class", db2, "x.y.z", "A.B.C");
+    xrm_dump("xrm-esc", db2, "a.esc", "A.Esc");
+    xrm_dump("xrm-bslash", db2, "a.bslash", "A.Bslash");
+
+    XrmName qnames[4] = { XrmStringToName("a"), XrmStringToName("b"), XrmStringToName("c"), NULLQUARK };
+    XrmClass qclasses[4] = { XrmStringToClass("A"), XrmStringToClass("B"), XrmStringToClass("C"), NULLQUARK };
+    XrmRepresentation qrep = NULLQUARK;
+    XrmValue qval = { 0, NULL };
+    Bool qok = XrmQGetResource(db2, qnames, qclasses, &qrep, &qval);
+    printf("xrm-qget=%d,%s,%s\n", qok, qrep ? XrmQuarkToString(qrep) : "(null)",
+           (qok && qval.addr) ? qval.addr : "(null)");
+
+    XrmBinding qb[2] = { XrmBindTightly, XrmBindTightly };
+    XrmQuark qq[3] = { XrmStringToQuark("qput"), XrmStringToQuark("key"), NULLQUARK };
+    XrmQPutStringResource(&db2, qb, qq, "qval1");
+    xrm_dump("xrm-qputstr", db2, "qput.key", "Qput.Key");
+    XrmValue qv2 = { 6, (XPointer)"qval2" };
+    XrmQPutResource(&db2, qb, qq, XrmStringToQuark("String"), &qv2);
+    xrm_dump("xrm-qputres", db2, "qput.key", "Qput.Key");
+
+    XrmName snames[3] = { XrmStringToName("a"), XrmStringToName("b"), NULLQUARK };
+    XrmClass sclasses[3] = { XrmStringToClass("A"), XrmStringToClass("B"), NULLQUARK };
+    XrmHashTable slist[16];
+    Bool slok = XrmQGetSearchList(db2, snames, sclasses, slist, 16);
+    Bool srok = slok && XrmQGetSearchResource(slist, XrmStringToName("c"),
+                                              XrmStringToClass("C"), &qrep, &qval);
+    printf("xrm-search=%d,%d,%s\n", slok, srok, (srok && qval.addr) ? qval.addr : "(null)");
+
+    XrmQuark uq1 = XrmUniqueQuark(), uq2 = XrmUniqueQuark();
+    printf("xrm-quarks=%d,%d,%d\n", uq1 != uq2,
+           XrmPermStringToQuark("perm.q") == XrmStringToQuark("perm.q"),
+           XrmQuarkToString(NULLQUARK) == NULL);
+    out_str("xrm-locale", XrmLocaleOfDatabase(db2));
+
+    XrmDatabase db3 = XrmGetStringDatabase("m.k: from3\n");
+    XrmMergeDatabases(db3, &db2); /* destroys db3 */
+    xrm_dump("xrm-merge", db2, "m.k", "M.K");
+
+    XrmDestroyDatabase(db2);
     XrmDestroyDatabase(db);
 }
 
@@ -232,7 +321,8 @@ static void check_geometry(void)
 {
     const char *cases[] = {
         "100x200+10+20", "100x200-10-20", "+10-20", "x200+5+6",
-        "100x200", "bad", "100x+10+10", "100x200+10+20junk", ""
+        "100x200", "bad", "100x+10+10", "100x200+10+20junk", "",
+        "=100x200+10+20", "100x200-0-0", "-0+0", "0x0+0+0", "100X200+1+2"
     };
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
         int x = -1, y = -1;
@@ -247,7 +337,8 @@ static void check_keysyms(void)
     const char *names[] = {
         "a", "A", "Return", "BackSpace", "space", "Tab", "Escape",
         "F1", "F35", "Left", "Right", "NoSuchKeysymName", "",
-        "U03B1", "U1F600", "0xFF0D"
+        "U03B1", "U1F600", "0xFF0D", "KP_Enter", "ISO_Left_Tab",
+        "dead_acute", "VoidSymbol", "EuroSign", "Greek_alpha"
     };
     for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) {
         KeySym ks = XStringToKeysym(names[i]);
@@ -268,6 +359,12 @@ static void check_keysyms(void)
     printf("case.u00c9=0x%lx,0x%lx\n", (unsigned long)lower, (unsigned long)upper);
     XConvertCase(0x010003b1, &lower, &upper);
     printf("case.u03b1=0x%lx,0x%lx\n", (unsigned long)lower, (unsigned long)upper);
+    XConvertCase(XK_agrave, &lower, &upper);
+    printf("case.agrave=0x%lx,0x%lx\n", (unsigned long)lower, (unsigned long)upper);
+    XConvertCase(XK_ssharp, &lower, &upper);
+    printf("case.ssharp=0x%lx,0x%lx\n", (unsigned long)lower, (unsigned long)upper);
+    XConvertCase(XK_Greek_alpha, &lower, &upper);
+    printf("case.greek=0x%lx,0x%lx\n", (unsigned long)lower, (unsigned long)upper);
 }
 
 static void check_textprops(void)

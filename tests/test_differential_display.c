@@ -71,6 +71,288 @@ static void query_children(Display *d, Window w, const char *tag)
     if (kids) XFree(kids);
 }
 
+static Bool match_cm_val(Display *d, XEvent *ev, XPointer arg)
+{
+    (void)d;
+    return ev->type == ClientMessage && ev->xclient.data.l[0] == *(long *)arg;
+}
+
+static void check_drawing_and_gc(Display *d, Window root, int s)
+{
+    Visual *vis = DefaultVisual(d, s);
+    int depth = DefaultDepth(d, s);
+    Pixmap pm = XCreatePixmap(d, root, 48, 48, depth);
+    GC gc = XCreateGC(d, pm, 0, NULL);
+
+    /* XDrawRectangle (w+1)x(h+1), XDrawRectangles, XFillRectangles */
+    XSetState(d, gc, 0x000000, 0x000000, GXcopy, AllPlanes);
+    XFillRectangle(d, pm, gc, 0, 0, 48, 48);
+    XSetForeground(d, gc, 0xFFFFFF);
+    XDrawRectangle(d, pm, gc, 2, 2, 6, 6);
+    XRectangle drs[2] = { { 12, 2, 4, 4 }, { 20, 2, 4, 4 } };
+    XDrawRectangles(d, pm, gc, drs, 2);
+    XRectangle frs[2] = { { 28, 2, 4, 4 }, { 34, 2, 4, 4 } };
+    XSetForeground(d, gc, 0x00FF00);
+    XFillRectangles(d, pm, gc, frs, 2);
+
+    /* XDrawPoint, XDrawPoints, XDrawLines, XDrawSegments */
+    XSetForeground(d, gc, 0x112233);
+    XDrawPoint(d, pm, gc, 0, 12);
+    XPoint pts[3] = { { 2, 12 }, { 2, 0 }, { 0, 2 } };
+    XDrawPoints(d, pm, gc, pts, 3, CoordModePrevious);
+    XPoint lpts[3] = { { 10, 12 }, { 6, 0 }, { 0, 4 } };
+    XDrawLines(d, pm, gc, lpts, 3, CoordModePrevious);
+    XSegment segs[1] = { { 22, 12, 26, 12 } };
+    XDrawSegments(d, pm, gc, segs, 1);
+
+    /* XFillArc (ArcPieSlice / ArcChord) & XFillPolygon */
+    XSetArcMode(d, gc, ArcPieSlice);
+    XSetForeground(d, gc, 0xFF0000);
+    XFillArc(d, pm, gc, 2, 20, 14, 14, 0, 360 * 64);
+    XSetFillRule(d, gc, WindingRule);
+    XPoint poly[4] = { { 20, 20 }, { 28, 20 }, { 28, 28 }, { 20, 28 } };
+    XSetForeground(d, gc, 0x0000FF);
+    XFillPolygon(d, pm, gc, poly, 4, Convex, CoordModeOrigin);
+
+    /* XSetRegion & XSetClipMask */
+    Region clipr = XCreateRegion();
+    XRectangle cr = { 32, 20, 6, 6 };
+    XUnionRectWithRegion(&cr, clipr, clipr);
+    XSetRegion(d, gc, clipr);
+    XSetForeground(d, gc, 0xABCDEF);
+    XFillRectangle(d, pm, gc, 30, 18, 12, 12);
+    XSetClipMask(d, gc, None);
+    XDestroyRegion(clipr);
+
+    XSync(d, False);
+    XImage *img = XGetImage(d, pm, 0, 0, 48, 48, AllPlanes, ZPixmap);
+    if (img) {
+        printf("draw2.rect=%d,%d,%d,%d,%d\n",
+               (XGetPixel(img, 2, 2) & 0xFFFFFFUL) == 0xFFFFFF,
+               (XGetPixel(img, 8, 8) & 0xFFFFFFUL) == 0xFFFFFF,
+               (XGetPixel(img, 16, 6) & 0xFFFFFFUL) == 0xFFFFFF,
+               (XGetPixel(img, 30, 4) & 0xFFFFFFUL) == 0x00FF00,
+               (XGetPixel(img, 36, 4) & 0xFFFFFFUL) == 0x00FF00);
+        printf("draw2.pts_lines=%d,%d,%d,%d\n",
+               (XGetPixel(img, 0, 12) & 0xFFFFFFUL) == 0x112233,
+               (XGetPixel(img, 4, 14) & 0xFFFFFFUL) == 0x112233,
+               (XGetPixel(img, 14, 12) & 0xFFFFFFUL) == 0x112233,
+               (XGetPixel(img, 24, 12) & 0xFFFFFFUL) == 0x112233);
+        printf("draw2.arc_poly_clip=%d,%d,%d,%d,%d\n",
+               (XGetPixel(img, 9, 27) & 0xFFFFFFUL) == 0xFF0000,
+               (XGetPixel(img, 2, 20) & 0xFFFFFFUL) == 0x000000,
+               (XGetPixel(img, 24, 24) & 0xFFFFFFUL) == 0x0000FF,
+               (XGetPixel(img, 34, 22) & 0xFFFFFFUL) == 0xABCDEF,
+               (XGetPixel(img, 30, 18) & 0xFFFFFFUL) == 0x000000);
+        XImage *sub = XSubImage(img, 28, 2, 4, 4);
+        if (sub) {
+            XAddPixel(sub, 1);
+            printf("draw2.sub_add=0x%06lx\n", XGetPixel(sub, 1, 1) & 0xFFFFFFUL);
+            XDestroyImage(sub);
+        }
+        XDestroyImage(img);
+    }
+
+    /* All 16 GX raster ops + plane_mask */
+    printf("draw2.gx=");
+    for (int op = 0; op < 16; op++) {
+        XSetFunction(d, gc, GXcopy);
+        XSetForeground(d, gc, 0x336699);
+        XFillRectangle(d, pm, gc, 0, 0, 4, 4);
+        XSetFunction(d, gc, op);
+        XSetForeground(d, gc, 0xF0F0F0);
+        XFillRectangle(d, pm, gc, 0, 0, 4, 4);
+        XSync(d, False);
+        img = XGetImage(d, pm, 0, 0, 4, 4, AllPlanes, ZPixmap);
+        printf("%s%06lx", op ? "," : "", img ? (XGetPixel(img, 1, 1) & 0xFFFFFFUL) : 0UL);
+        if (img) XDestroyImage(img);
+    }
+    putchar('\n');
+    XSetFunction(d, gc, GXcopy);
+    XSetForeground(d, gc, 0x112233);
+    XFillRectangle(d, pm, gc, 0, 0, 8, 8);
+    XSetPlaneMask(d, gc, 0x00FF00);
+    XSetForeground(d, gc, 0xAABBCC);
+    XFillRectangle(d, pm, gc, 0, 0, 8, 8);
+    XSetPlaneMask(d, gc, AllPlanes);
+    XSync(d, False);
+    img = XGetImage(d, pm, 0, 0, 8, 8, AllPlanes, ZPixmap);
+    printf("draw2.planemask=0x%06lx\n", img ? (XGetPixel(img, 2, 2) & 0xFFFFFFUL) : 0UL);
+    if (img) XDestroyImage(img);
+
+    /* XCopyArea self-copy + NoExpose + XCopyPlane + XYBitmap XPutImage + XGetSubImage */
+    XSetForeground(d, gc, 0x110000);
+    XFillRectangle(d, pm, gc, 0, 0, 8, 8);
+    XSetForeground(d, gc, 0x002200);
+    XFillRectangle(d, pm, gc, 8, 0, 8, 8);
+    XSync(d, True);
+    XSetGraphicsExposures(d, gc, True);
+    XCopyArea(d, pm, pm, gc, 0, 0, 16, 8, 4, 0);
+    XSync(d, False);
+    XEvent ev;
+    int got_ne = XCheckTypedEvent(d, NoExpose, &ev);
+    XSetGraphicsExposures(d, gc, False);
+    img = XGetImage(d, pm, 0, 0, 24, 8, AllPlanes, ZPixmap);
+    printf("draw2.selfcopy=ne:%d,0x%06lx,0x%06lx\n", got_ne,
+           img ? (XGetPixel(img, 4, 4) & 0xFFFFFFUL) : 0UL,
+           img ? (XGetPixel(img, 14, 4) & 0xFFFFFFUL) : 0UL);
+    if (img) XDestroyImage(img);
+
+    unsigned char bm_bits[] = { 0x55, 0xAA };
+    Pixmap bm = XCreateBitmapFromData(d, root, (const char *)bm_bits, 8, 2);
+    XSetForeground(d, gc, 0xFFFFFF);
+    XSetBackground(d, gc, 0x112233);
+    XCopyPlane(d, bm, pm, gc, 0, 0, 8, 2, 0, 36, 1);
+    XImage *xyb = XCreateImage(d, vis, 1, XYBitmap, 0, (char *)bm_bits, 8, 2, 8, 1);
+    xyb->bitmap_bit_order = LSBFirst;
+    xyb->byte_order = LSBFirst;
+    XInitImage(xyb);
+    XPutImage(d, pm, gc, xyb, 1, 0, 10, 36, 4, 1);
+    xyb->data = NULL;
+    XDestroyImage(xyb);
+    XImage *dst_im = XCreateImage(d, vis, depth, ZPixmap, 0,
+                                  calloc(16 * 16, 4), 16, 16, 32, 0);
+    XImage *sub_ret = XGetSubImage(d, pm, 0, 36, 14, 2, AllPlanes, ZPixmap, dst_im, 0, 0);
+    printf("draw2.plane_xybm=%d,0x%06lx,0x%06lx,0x%06lx\n", sub_ret == dst_im,
+           XGetPixel(dst_im, 0, 0) & 0xFFFFFFUL,
+           XGetPixel(dst_im, 1, 0) & 0xFFFFFFUL,
+           XGetPixel(dst_im, 10, 0) & 0xFFFFFFUL);
+    XDestroyImage(dst_im);
+
+    /* FillTiled + FillOpaqueStippled + XCreatePixmapFromBitmapData */
+    Pixmap tile = XCreatePixmapFromBitmapData(d, root, (char *)bm_bits, 8, 2,
+                                              0x224466, 0x664422, depth);
+    XSetTSOrigin(d, gc, 0, 0);
+    XSetTile(d, gc, tile);
+    XSetFillStyle(d, gc, FillTiled);
+    XFillRectangle(d, pm, gc, 0, 40, 8, 4);
+    XSetFillStyle(d, gc, FillSolid);
+    XSync(d, False);
+    img = XGetImage(d, pm, 0, 40, 8, 4, AllPlanes, ZPixmap);
+    printf("draw2.tile=0x%06lx,0x%06lx\n",
+           img ? (XGetPixel(img, 0, 0) & 0xFFFFFFUL) : 0UL,
+           img ? (XGetPixel(img, 1, 0) & 0xFFFFFFUL) : 0UL);
+    if (img) XDestroyImage(img);
+
+    /* XCopyGC */
+    GC gc2 = XCreateGC(d, pm, 0, NULL);
+    XSetForeground(d, gc, 0x654321);
+    XSetLineAttributes(d, gc, 4, LineOnOffDash, CapRound, JoinBevel);
+    XCopyGC(d, gc, GCForeground | GCLineWidth | GCLineStyle | GCCapStyle | GCJoinStyle, gc2);
+    XGCValues gv;
+    memset(&gv, 0, sizeof gv);
+    XGetGCValues(d, gc2, GCForeground | GCLineWidth | GCLineStyle | GCCapStyle | GCJoinStyle, &gv);
+    printf("draw2.copygc=0x%lx,%d,%d,%d,%d\n",
+           gv.foreground, gv.line_width, gv.line_style, gv.cap_style, gv.join_style);
+
+    XFreeGC(d, gc2);
+    XFreePixmap(d, tile);
+    XFreePixmap(d, bm);
+    XFreeGC(d, gc);
+    XFreePixmap(d, pm);
+}
+
+static void check_colors_visuals_fonts(Display *d, Window root, int s)
+{
+    Colormap cm = DefaultColormap(d, s);
+    Visual *vis = DefaultVisual(d, s);
+    int depth = DefaultDepth(d, s);
+
+    /* Extended XParseColor, XLookupColor, XAllocNamedColor, XQueryColor(s) */
+    const char *cs[] = { "#f0a", "#123456789abc", "rgb:ff/00/80", "dark slate gray" };
+    for (size_t i = 0; i < sizeof cs / sizeof cs[0]; i++) {
+        XColor c = {0};
+        Status ok = XParseColor(d, cm, cs[i], &c);
+        printf("color2.p%zu=%d,%04x,%04x,%04x\n", i, ok, c.red, c.green, c.blue);
+    }
+    XColor ex = {0}, sc = {0};
+    Status lok = XLookupColor(d, cm, "red", &ex, &sc);
+    XColor an_s = {0}, an_e = {0};
+    Status aok = XAllocNamedColor(d, cm, "blue", &an_s, &an_e);
+    XColor qcs[2];
+    memset(qcs, 0, sizeof qcs);
+    qcs[0].pixel = sc.pixel;
+    qcs[1].pixel = an_s.pixel;
+    XQueryColors(d, cm, qcs, 2);
+    printf("color2.lookup_query=%d,%d,%04x,%04x\n", lok, aok, qcs[1].red, qcs[1].blue);
+
+    /* Visuals & Colormap */
+    XVisualInfo vi;
+    Status mv = XMatchVisualInfo(d, s, depth, TrueColor, &vi);
+    XVisualInfo tmpl = {0};
+    tmpl.screen = s; tmpl.class = TrueColor;
+    int nv = 0;
+    XVisualInfo *vl = XGetVisualInfo(d, VisualScreenMask | VisualClassMask, &tmpl, &nv);
+    printf("vis.match=%d,list=%d\n", mv != 0, vl != NULL && nv > 0);
+    if (vl) XFree(vl);
+    Colormap cm2 = XCreateColormap(d, root, vis, AllocNone);
+    printf("cmap.create=%d\n", cm2 != None);
+    if (cm2) XFreeColormap(d, cm2);
+
+    /* Fonts & UTF8/MB text properties */
+    XFontStruct *fs = XLoadQueryFont(d, "fixed");
+    printf("font.fixed=%d\n", fs != NULL);
+    if (fs) {
+        int tw = XTextWidth(fs, "Hello", 5);
+        int dir = 0, asc = 0, desc = 0;
+        XCharStruct ov = {0};
+        XTextExtents(fs, "Hello", 5, &dir, &asc, &desc, &ov);
+        printf("font.ext=%d,%d,%d\n", tw > 0, asc > 0, ov.width == tw);
+        XFreeFont(d, fs);
+    }
+    char *ulist[2] = { (char *)"hello", (char *)"caf\xc3\xa9" };
+    XTextProperty utp = {0};
+    int ur = Xutf8TextListToTextProperty(d, ulist, 2, XUTF8StringStyle, &utp);
+    char **uback = NULL; int ucnt = 0;
+    int ubr = Xutf8TextPropertyToTextList(d, &utp, &uback, &ucnt);
+    printf("utf8.tp=%d,%d,%d,%d\n", ur, ubr, ucnt,
+           ucnt == 2 && uback && strcmp(uback[0], "hello") == 0 && strcmp(uback[1], "caf\xc3\xa9") == 0);
+    if (uback) XFreeStringList(uback);
+    if (utp.value) XFree(utp.value);
+
+    /* Best sizes & cursors & WMGeometry & misc */
+    unsigned int bw = 0, bh = 0;
+    Status bs1 = XQueryBestSize(d, TileShape, root, 16, 16, &bw, &bh);
+    Status bs2 = XQueryBestTile(d, root, 16, 16, &bw, &bh);
+    Status bs3 = XQueryBestStipple(d, root, 16, 16, &bw, &bh);
+    Status bs4 = XQueryBestCursor(d, root, 16, 16, &bw, &bh);
+    printf("bestsize=%d,%d,%d,%d,%d\n", bs1 != 0, bs2 != 0, bs3 != 0, bs4 != 0, bw > 0 && bh > 0);
+
+    Cursor fc = XCreateFontCursor(d, 2);
+    static const unsigned char cb[2] = { 0xFF, 0xFF };
+    Pixmap cbm = XCreateBitmapFromData(d, root, (const char *)cb, 8, 2);
+    XColor cfg = { 0, 0xFFFF, 0xFFFF, 0xFFFF, 7, 0 }, cbg = { 0, 0, 0, 0, 7, 0 };
+    Cursor pc = XCreatePixmapCursor(d, cbm, cbm, &cfg, &cbg, 1, 1);
+    printf("cursor.create=%d,%d\n", fc != None, pc != None);
+    XFreeCursor(d, pc);
+    XFreeCursor(d, fc);
+    XFreePixmap(d, cbm);
+
+    XSizeHints hints = {0};
+    hints.flags = PBaseSize | PResizeInc;
+    hints.base_width = 10; hints.base_height = 20;
+    hints.width_inc = 8; hints.height_inc = 16;
+    int gx = 0, gy = 0, gw = 0, gh = 0, grav = 0;
+    int gm = XWMGeometry(d, s, "80x24+15+25", "40x12+0+0", 2, &hints,
+                         &gx, &gy, &gw, &gh, &grav);
+    printf("wmgeom=%d,%d,%d,%d,%d,%d\n", gm, gx, gy, gw, gh, grav);
+
+    /* XrmGetDatabase / XrmSetDatabase */
+    XrmInitialize();
+    XrmDatabase my_db = XrmGetStringDatabase("diff.key: val\n");
+    XrmSetDatabase(d, my_db);
+    printf("xrm.dispdb=%d\n", XrmGetDatabase(d) == my_db);
+
+    /* XListExtensions / XGrabServer / XUngrabServer */
+    int next = 0;
+    char **exts = XListExtensions(d, &next);
+    printf("exts.list=%d\n", exts != NULL && next > 0);
+    if (exts) XFreeExtensionList(exts);
+    XGrabServer(d);
+    XUngrabServer(d);
+    XSync(d, False);
+}
+
 static void check_display(Display *d)
 {
     int s = XDefaultScreen(d);
@@ -491,6 +773,71 @@ static void check_display(Display *d)
                ev.xdestroywindow.event == c3 ? "c3" : "top");
     }
     putchar('\n');
+
+    /* Extended core Xlib checks: drawing/GC/images, colors/visuals/fonts,
+     * ICCCM/properties/event predicates. */
+    check_drawing_and_gc(d, root, s);
+    check_colors_visuals_fonts(d, root, s);
+
+    /* Event queue predicates (XEventsQueued, XCheckIfEvent, XPeekIfEvent, XPutBackEvent). */
+    XSetWindowAttributes qswa = {0};
+    qswa.override_redirect = True;
+    qswa.event_mask = StructureNotifyMask | PropertyChangeMask;
+    Window qw = XCreateWindow(d, root, 0, 0, 40, 40, 0, CopyFromParent, InputOutput,
+                              CopyFromParent, CWOverrideRedirect | CWEventMask, &qswa);
+    XSync(d, True);
+    XEvent cm1 = {0}, cm2 = {0};
+    cm1.xclient.type = ClientMessage; cm1.xclient.window = qw;
+    cm1.xclient.format = 32; cm1.xclient.data.l[0] = 101;
+    cm2 = cm1; cm2.xclient.data.l[0] = 202;
+    XSendEvent(d, qw, False, 0, &cm1);
+    XSendEvent(d, qw, False, 0, &cm2);
+    XSync(d, False);
+    long want = 202;
+    XEvent peek_ev = {0}, got_ev = {0};
+    int qn0 = XEventsQueued(d, QueuedAlready);
+    XPeekIfEvent(d, &peek_ev, match_cm_val, (XPointer)&want);
+    int chk_ok = XCheckIfEvent(d, &got_ev, match_cm_val, (XPointer)&want);
+    printf("evq.pred=%d,%ld,%d,%ld,%d\n", qn0, peek_ev.xclient.data.l[0],
+           chk_ok, got_ev.xclient.data.l[0], XEventsQueued(d, QueuedAlready));
+
+    /* Additional ICCCM & property modes (Prepend/Append, 16/32, Rotate, WMHints/Protocols/Transient/IconName) */
+    Atom pa = XInternAtom(d, "MW_DIFF_PA", False);
+    Atom pb = XInternAtom(d, "MW_DIFF_PB", False);
+    XChangeProperty(d, qw, pa, XA_STRING, 8, PropModeReplace, (unsigned char *)"BC", 2);
+    XChangeProperty(d, qw, pa, XA_STRING, 8, PropModePrepend, (unsigned char *)"A", 1);
+    XChangeProperty(d, qw, pa, XA_STRING, 8, PropModeAppend,  (unsigned char *)"DE", 2);
+    unsigned short v16[2] = { 0x1234, 0xABCD };
+    XChangeProperty(d, qw, pb, XA_CARDINAL, 16, PropModeReplace, (unsigned char *)v16, 2);
+    Atom rot[2] = { pa, pb };
+    XRotateWindowProperties(d, qw, rot, 2, 1);
+    Atom rat = None; int raf = 0; unsigned long rni = 0, rba = 0; unsigned char *rdata = NULL;
+    XGetWindowProperty(d, qw, pb, 0, 10, False, XA_STRING, &rat, &raf, &rni, &rba, &rdata);
+    printf("prop2.rot=%d,%lu,%.*s\n", raf, rni, (int)rni, rdata ? (char *)rdata : "");
+    if (rdata) XFree(rdata);
+
+    XWMHints wh = {0};
+    wh.flags = InputHint | StateHint; wh.input = True; wh.initial_state = IconicState;
+    XSetWMHints(d, qw, &wh);
+    XWMHints *gwh = XGetWMHints(d, qw);
+    printf("icccm2.wmhints=%d,%ld,%d\n", gwh != NULL, gwh ? gwh->flags : 0L, gwh ? gwh->initial_state : 0);
+    if (gwh) XFree(gwh);
+
+    Atom protos[2] = { pa, pb };
+    XSetWMProtocols(d, qw, protos, 2);
+    Atom *gp = NULL; int np = 0;
+    Status pok = XGetWMProtocols(d, qw, &gp, &np);
+    printf("icccm2.protos=%d,%d,%d\n", pok, np, np == 2 && gp && gp[0] == pa && gp[1] == pb);
+    if (gp) XFree(gp);
+
+    XSetIconName(d, qw, "diff-icon");
+    char *iname = NULL;
+    Status iok = XGetIconName(d, qw, &iname);
+    printf("icccm2.icon=%d,%s\n", iok, iname ? iname : "(null)");
+    if (iname) XFree(iname);
+
+    XDestroyWindow(d, qw);
+    XSync(d, False);
 }
 
 int main(void)
