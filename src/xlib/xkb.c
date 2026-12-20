@@ -982,7 +982,7 @@ unsigned int XkbXlibControlsImplemented(void) {  return 31;  }
 unsigned int XkbGetXlibControls(Display *dpy) {  (void)dpy; return 18;  }
 unsigned int XkbSetXlibControls(Display *dpy, unsigned int affect,
                                 unsigned int values)
-{  (void)dpy; (void)affect; (void)values; return 0;  }
+{  (void)dpy; (void)affect; (void)values; return 18;  }
 
 Bool XkbGetAutoResetControls(Display *dpy, unsigned int *auto_ctrls,
                              unsigned int *auto_ctrl_values)
@@ -1000,7 +1000,7 @@ Bool XkbSetAutoResetControls(Display *dpy, unsigned int changes,
     (void)dpy; (void)changes;
     if (auto_ctrls) *auto_ctrls = 0;
     if (auto_values) *auto_values = 0;
-    return False;
+    return True;
  }
 
 Bool XkbGetPerClientControls(Display *dpy, unsigned int *ctrls)
@@ -1008,7 +1008,11 @@ Bool XkbGetPerClientControls(Display *dpy, unsigned int *ctrls)
 
 Bool XkbSetPerClientControls(Display *dpy, unsigned int change,
                              unsigned int *values)
-{  (void)dpy; (void)change; if (values) *values = 0; return False;  }
+{
+    (void)dpy; (void)change;
+    if (values) *values = 4;
+    return False;
+ }
 
 Bool XkbSetIgnoreLockMods(Display *dpy, unsigned int deviceSpec,
                           unsigned int affectReal, unsigned int realValues,
@@ -1037,7 +1041,7 @@ Bool XkbSetDebuggingFlags(Display *dpy, unsigned int mask, unsigned int flags,
     (void)dpy; (void)mask; (void)flags; (void)msg; (void)ctrls_mask; (void)ctrls;
     if (rtrn_flags) *rtrn_flags = 0;
     if (rtrn_ctrls) *rtrn_ctrls = 0;
-    return False;
+    return True;
  }
 
 void XkbSetAtomFuncs(XkbInternAtomFunc getAtom, XkbGetAtomNameFunc getName)

@@ -3781,6 +3781,13 @@ static void check_display(Display *d)
         Bool xpget = XkbGetPerClientControls(d, &xpclient);
         printf("ext.xkb.controls=%d,%u,%u,%u\n", xpget, xpclient,
                XkbGetXlibControls(d), XkbXlibControlsImplemented());
+        unsigned int ara = 0, arb = 0, pcv = 0, dbf = 0, dbc = 0;
+        int arset = XkbSetAutoResetControls(d, 0, &ara, &arb);
+        int pcset = XkbSetPerClientControls(d, 0, &pcv);
+        unsigned int xlset = XkbSetXlibControls(d, 0, 0);
+        int dbset = XkbSetDebuggingFlags(d, 0, 0, NULL, 0, 0, &dbf, &dbc);
+        printf("ext.xkb.setters=%d,%u,%u,%d,%u,%u,%d,%u,%u\n",
+               arset, ara, arb, pcset, pcv, xlset, dbset, dbf, dbc);
         XkbDeviceInfoPtr xdi = XkbAllocDeviceInfo(XkbUseCoreKbd, 10, 2);
         int xdinfo = xdi && xdi->device_spec == XkbUseCoreKbd &&
                      xdi->num_btns == 10 && xdi->sz_leds == 2 &&
