@@ -3459,6 +3459,25 @@ static void check_display(Display *d)
         XSync(d, False);
         printf("ext.xkb.arrset=%d,%d,%d,%d,%d,%d,%d\n",
                rg1, rdelay, rint, rset, rdelay2, rint2, rg2);
+
+        int mon_n = 0;
+        XRRMonitorInfo *mons = XRRGetMonitors(d, ew, True, &mon_n);
+        printf("ext.rr.monitors=%d,%d", mons != NULL, mon_n > 0);
+        if (mons && mon_n > 0) printf(",%d", mons[0].primary);
+        putchar('\n');
+        if (mons) XRRFreeMonitors(mons);
+
+        Damage dmg = XDamageCreate(d, ew, XDamageReportRawRectangles);
+        XSync(d, False);
+        XserverRegion dreg = XFixesCreateRegion(d, NULL, 0);
+        XserverRegion dout = XFixesCreateRegion(d, NULL, 0);
+        XDamageAdd(d, ew, dreg);
+        XDamageSubtract(d, dmg, None, dout);
+        XSync(d, False);
+        printf("ext.damage.ops=%d\n", dmg != 0);
+        XDamageDestroy(d, dmg);
+        XFixesDestroyRegion(d, dreg);
+        XFixesDestroyRegion(d, dout);
         XDestroyWindow(d, ew);
         XSync(d, False);
     }
