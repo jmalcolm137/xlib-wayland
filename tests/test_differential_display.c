@@ -2207,6 +2207,54 @@ static void check_display(Display *d)
         XrmDestroyDatabase(sdb);
     }
 
+    /* Cut buffers (client-side Xlib display state). */
+    {
+        int sb0 = XStoreBuffer(d, "buf0", 4, 0);
+        int sb1 = XStoreBuffer(d, "buf1", 4, 1);
+        int n0 = -1, n1 = -1;
+        char *b0 = XFetchBuffer(d, &n0, 0);
+        char *b1 = XFetchBuffer(d, &n1, 1);
+        printf("cut.buffer=%d,%d,%d,%d,%d,%d,%d,%d\n", sb0 != 0,
+               sb1 != 0, b0 != NULL, n0, b0 && n0 == 4 &&
+                   strncmp(b0, "buf0", 4) == 0, b1 != NULL, n1,
+               b1 && n1 == 4 && strncmp(b1, "buf1", 4) == 0);
+        if (b0) XFree(b0);
+        if (b1) XFree(b1);
+        int sby = XStoreBytes(d, "hello", 5);
+        int nby = -1;
+        char *by = XFetchBytes(d, &nby);
+        printf("cut.bytes=%d,%d,%d,%d\n", sby != 0, by != NULL, nby,
+               by && nby == 5 && strncmp(by, "hello", 5) == 0);
+        if (by) XFree(by);
+    }
+
+    /* Legacy single-colormap property helpers. */
+    {
+        XSetWindowAttributes scwa;
+        memset(&scwa, 0, sizeof scwa);
+        scwa.override_redirect = True;
+        Window scw = XCreateWindow(d, DefaultRootWindow(d), 0, 0, 20, 20, 0,
+                                   CopyFromParent, InputOutput,
+                                   CopyFromParent, CWOverrideRedirect, &scwa);
+        XStandardColormap sc;
+        memset(&sc, 0, sizeof sc);
+        sc.colormap = DefaultColormap(d, DefaultScreen(d));
+        sc.red_max = 255; sc.red_mult = 65536;
+        sc.green_max = 255; sc.green_mult = 256;
+        sc.blue_max = 255; sc.blue_mult = 1;
+        sc.visualid = DefaultVisual(d, DefaultScreen(d))->visualid;
+        Atom prop = XInternAtom(d, "MW_DIFF_STD_CMAP", False);
+        XSetStandardColormap(d, scw, &sc, prop);
+        XSync(d, False);
+        XStandardColormap gs;
+        memset(&gs, 0, sizeof gs);
+        int gret = XGetStandardColormap(d, scw, &gs, prop);
+        printf("cut.stdcmap=%d,%d,%d,%ld\n", gret, gret ? gs.colormap ==
+               DefaultColormap(d, DefaultScreen(d)) : 0,
+               gret ? (int)gs.red_max : -1, gret ? (long)gs.green_max : -1L);
+        XDestroyWindow(d, scw);
+    }
+
     /* More XErrorDB category/key lookups. */
     {
         static const char *keys[] = {
