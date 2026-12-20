@@ -747,6 +747,44 @@ static void probe_extensions(Display *d, Window top)
     int tn = XkbTranslateKeySym(d, &tsym, 0, tbuf, sizeof tbuf, &textra);
     printf("ext.keys.xkbsym=%d,%d,%d,%d,%d\n", lok, lks == XK_A,
            lconsumed, tn, tn == 1 && tbuf[0] == 'a');
+    {
+        XSizeHints zh;
+        memset(&zh, 0, sizeof zh);
+        zh.flags = PSize | PMinSize | PMaxSize;
+        zh.width = 123; zh.height = 45;
+        zh.min_width = 50; zh.min_height = 20;
+        zh.max_width = 200; zh.max_height = 100;
+        int sz = XSetZoomHints(d, top, &zh);
+        XSync(d, False);
+        XSizeHints zg;
+        memset(&zg, 0, sizeof zg);
+        int gz = XGetZoomHints(d, top, &zg);
+        printf("ext.wm.zoom=%d,%d,%ld,%d,%d,%d,%d\n", sz != 0, gz != 0,
+               (long)zg.flags, zg.width, zg.height, zg.min_width,
+               zg.max_width);
+        Atom map = XInternAtom(d, "RGB_DEFAULT_MAP", False);
+        XStandardColormap scm[2];
+        memset(scm, 0, sizeof scm);
+        for (int i = 0; i < 2; i++) {
+            scm[i].colormap = DefaultColormap(d, DefaultScreen(d));
+            scm[i].red_max = 255; scm[i].red_mult = 65536;
+            scm[i].green_max = 255; scm[i].green_mult = 256;
+            scm[i].blue_max = 255; scm[i].blue_mult = 1;
+            scm[i].visualid = DefaultVisual(d, DefaultScreen(d))->visualid;
+        }
+        XSetRGBColormaps(d, top, scm, 2, map);
+        XSync(d, False);
+        XStandardColormap *gsc = NULL;
+        int ng = -1;
+        int gr = XGetRGBColormaps(d, top, &gsc, &ng, map);
+        printf("ext.wm.rgb=%d,%d,%d,%d,%d\n", gr != 0, ng,
+               gsc && ng > 0 &&
+                   gsc[0].colormap ==
+                       DefaultColormap(d, DefaultScreen(d)),
+               gsc && ng > 0 && gsc[0].red_max == 255,
+               gsc && ng > 0 && gsc[0].green_max == 255);
+        if (gsc) XFree(gsc);
+    }
 }
 
 static void probe_drawing(Display *d, Window top)
@@ -2073,6 +2111,10 @@ static void check_display(Display *d)
                           : False;
         printf("xrm.display.wild=%d,%d,%u\n", rok2 != 0,
                rv.addr != NULL, (unsigned)rv.size);
+        char *gd = XGetDefault(d, "app", "width");
+        printf("xrm.display.default=%d", gd != NULL);
+        if (gd) printf(",%s", gd);
+        putchar('\n');
         XrmSetDatabase(d, olddb);
         XrmDestroyDatabase(sdb);
     }

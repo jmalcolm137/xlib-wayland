@@ -194,5 +194,5 @@ Compiler evidence gathered with `safecc 0.5.11` and `-fbounds-safety-relaxed-sys
 
 Current verification: `build-safec`, host build, GCC/Clang `-Werror`, unit
 20/20, ABI 20/20, integration 31/31, offline differential 238 identical lines,
-display differential 324 identical lines, `check-unsafe.sh` 5 direct / 0
+display differential 327 identical lines, `check-unsafe.sh` 5 direct / 0
 macro uses.

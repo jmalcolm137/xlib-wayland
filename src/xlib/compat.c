@@ -231,12 +231,20 @@ char *XGetDefault(Display *d, _Xconst char *prog, _Xconst char *name)
 {
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (!prog || !name) return NULL;
-    if (!dp->defaults_db) {
-        const char *__null_terminated ds = dp->xdefaults ?
-            mw_xlib_cstr(dp->xdefaults) : "";
-        dp->defaults_db = XrmGetStringDatabase(ds);
-        if (!dp->defaults_db) return NULL;
+    /* XrmSetDatabase installs the caller's database in the public display
+     * slot; prefer it, as libX11 does, and fall back to the RESOURCE_MANAGER
+     * snapshot when no database is installed. */
+    XrmDatabase db = dp->db;
+    if (!db) {
+        if (!dp->defaults_db) {
+            const char *__null_terminated ds = dp->xdefaults ?
+                mw_xlib_cstr(dp->xdefaults) : "";
+            dp->defaults_db = XrmGetStringDatabase(ds);
+            if (!dp->defaults_db) return NULL;
+        }
+        db = dp->defaults_db;
     }
+    if (!db) return NULL;
     const char *slash = strrchr(prog, '/');
     const char *base = slash ? slash + 1 : prog;
     XrmQuark names[3], classes[3];
@@ -248,7 +256,7 @@ char *XGetDefault(Display *d, _Xconst char *prog, _Xconst char *name)
     classes[2] = NULLQUARK;
     XrmRepresentation type;
     XrmValue v;
-    if (XrmQGetResource(dp->defaults_db, names, classes, &type, &v) && v.addr)
+    if (XrmQGetResource(db, names, classes, &type, &v) && v.addr)
         return v.addr;
     return NULL;
 }
