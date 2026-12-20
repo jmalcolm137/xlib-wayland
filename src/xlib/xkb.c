@@ -32,11 +32,13 @@
 
 Bool XkbLibraryVersion(int *libMajorRtrn, int *libMinorRtrn)
 { 
-    /* The caller passes the version it was compiled against and expects the
-     * library to confirm compatibility; we are that library. */
+    /* The caller passes the version it was compiled against; libX11 returns
+     * True only when its major matches and always reports the library's
+     * version back in both outputs. */
+    Bool compatible = libMajorRtrn && *libMajorRtrn == XkbMajorVersion;
     if (libMajorRtrn) *libMajorRtrn = XkbMajorVersion;
     if (libMinorRtrn) *libMinorRtrn = XkbMinorVersion;
-    return True;
+    return compatible ? True : False;
  }
 
 Bool XkbUseExtension(Display *dpy, int *major_rtrn, int *minor_rtrn)

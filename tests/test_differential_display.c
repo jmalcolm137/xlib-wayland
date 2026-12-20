@@ -3296,6 +3296,18 @@ static void check_display(Display *d)
         XSync(d, False);
         printf("misc.grabs=%d,%d,%d,%d,%d\n", gb, ub, gkey, ukey, allow);
 
+        int kmaj = -1, kmin = -1;
+        int kver0 = XkbLibraryVersion(&kmaj, &kmin);
+        int kmaj2 = XkbMajorVersion, kmin2 = XkbMinorVersion;
+        int kver1 = XkbLibraryVersion(&kmaj2, &kmin2);
+        int umaj = -1, umin = -1;
+        int useext = XkbUseExtension(d, &umaj, &umin);
+        XkbDescPtr ak = XkbAllocKeyboard();
+        printf("misc.xkbver=%d,%d,%d,%d,%d,%d,%d,%d,%d,%d\n",
+               kver0, kmaj, kmin, kver1, kmaj2, kmin2,
+               useext, umaj != -1, ak != NULL, umin != -1);
+        if (ak) XkbFreeKeyboard(ak, 0, True);
+
         Bool det_sup = True;
         int dget0 = XkbGetDetectableAutoRepeat(d, &det_sup);
         Bool det_sup0 = det_sup;
