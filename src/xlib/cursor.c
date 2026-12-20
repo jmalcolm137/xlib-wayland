@@ -203,6 +203,7 @@ static void apply_cursor(Display *d, MwCursor *c)
                     dc->id = mw_alloc_id(d);
                     dc->wl = def;
                     dc->wl_name = strdup("left_ptr");
+                    dc->no_xfixes_name = true;
                     mw_register_cursor(d, dc->id, dc);
                     dp->default_cursor = dc;
                 }

@@ -1,6 +1,7 @@
 /* xshape.c — per-window SHAPE state, tracked locally for bounding/clip.  The
  * XShape* API itself is in libXext (src/xext/xext.c), which calls these. */
 #include "mw_safe.h"
+#include "mw_event.h"
 #include "internal.h"
 #include "mw_ext.h"
 
@@ -11,6 +12,33 @@
 #include <string.h>
 
 void mw_shape_init(Display *d) { (void)d; }
+
+static void shape_notify(Display *d, MwWindow *w, int kind)
+{
+    if (!d || !w || !(w->shape_input_mask & 1UL)) return;
+    XShapeEvent ev;
+    memset(&ev, 0, sizeof ev);
+    ev.type = 64 + ShapeNotify;
+    ev.display = d;
+    ev.window = w->id;
+    ev.kind = kind;
+    if (w->has_shape) {
+        const pixman_box32_t *e = pixman_region32_extents(&w->shape);
+        ev.x = (int)e->x1;
+        ev.y = (int)e->y1;
+        ev.width = (int)(e->x2 - e->x1);
+        ev.height = (int)(e->y2 - e->y1);
+        ev.shaped = True;
+    } else {
+        ev.x = 0;
+        ev.y = 0;
+        ev.width = w->w;
+        ev.height = w->h;
+        ev.shaped = False;
+    }
+    ev.time = mw_now();
+    mw_queue_event(d, mw_event_from_member(&ev));
+}
 
 void mw_shape_combine_rectangles(Display *d, Window dest, int kind, int x_off,
                              int y_off,
@@ -51,6 +79,7 @@ void mw_shape_combine_rectangles(Display *d, Window dest, int kind, int x_off,
     }
     pixman_region32_fini(&add);
     mw_window_damage(w);
+    shape_notify(d, w, kind);
 }
 
 void mw_shape_combine_mask(Display *d, Window dest, int kind, int x_off, int y_off,
@@ -64,6 +93,7 @@ void mw_shape_combine_mask(Display *d, Window dest, int kind, int x_off, int y_o
             if (w->has_shape) pixman_region32_fini(&w->shape);
             w->has_shape = false;
             mw_window_damage(w);
+            shape_notify(d, w, kind);
         }
         return;
     }
@@ -149,9 +179,12 @@ void mw_shape_offset_shape(Display *d, Window dest, int kind, int x_off, int y_o
 {
     (void)kind;
     MwWindow *w = mw_window(d, dest);
-    if (w && w->has_shape) {
-        pixman_region32_translate(&w->shape, x_off, y_off);
-        mw_window_damage(w);
+    if (w) {
+        if (w->has_shape) {
+            pixman_region32_translate(&w->shape, x_off, y_off);
+            mw_window_damage(w);
+        }
+        shape_notify(d, w, kind);
     }
 }
 

@@ -676,45 +676,194 @@ Status XSyncChangeAlarm(Display *dpy, XSyncAlarm alarm, unsigned long mask,
 /* libXext also carries DPMS.  The shim has no power management; report off. */
 Status DPMSInfo(Display *dpy, unsigned short *power_level, unsigned char *state)
 {
-    (void)dpy;
-    if (power_level) *power_level = 0;
-    if (state) *state = 0;
+    (void)dpy; (void)power_level; (void)state;
     return 0;
 }
 
 Bool   DPMSQueryExtension(Display *dpy, int *e, int *r)
-{ (void)dpy; if (e) *e = 0; if (r) *r = 0; return False; }
+{ (void)dpy; (void)e; (void)r; return False; }
 Status DPMSGetVersion(Display *dpy, int *maj, int *min)
-{ (void)dpy; if (maj) *maj = 0; if (min) *min = 0; return 0; }
+{ (void)dpy; (void)maj; (void)min; return 0; }
 Bool   DPMSCapable(Display *dpy) { (void)dpy; return False; }
 Status DPMSSetTimeouts(Display *dpy, unsigned short a, unsigned short b, unsigned short c)
 { (void)dpy; (void)a; (void)b; (void)c; return 0; }
 Bool   DPMSGetTimeouts(Display *dpy, unsigned short *a, unsigned short *b, unsigned short *c)
-{ (void)dpy; if (a) *a = 0; if (b) *b = 0; if (c) *c = 0; return False; }
+{ (void)dpy; (void)a; (void)b; (void)c; return False; }
 Status DPMSEnable(Display *dpy) { (void)dpy; return 0; }
 Status DPMSDisable(Display *dpy) { (void)dpy; return 0; }
 Status DPMSForceLevel(Display *dpy, unsigned short level) { (void)dpy; (void)level; return 0; }
 
 /* ------------------------------------------------------- Xdbe / Xmbuf / misc */
 
-/* Double buffering and multi-buffering have no backend here; the Query*
- * functions report the extension missing, which is how a client skips them. */
+/* Double buffering: back-buffer names are pixmaps associated with their
+ * swap window; SwapBuffers copies the pixmap into the visible window. */
+struct XdbeBuffer {
+    Display *_Nullable dpy;
+    XdbeBackBuffer id;
+    Window window;
+    Pixmap pixmap;
+    struct XdbeBuffer *_Nullable next;
+};
+static struct XdbeBuffer *_Nullable xdbe_buffers;
 
-Status XdbeQueryExtension(Display *dpy, int *e, int *r)
-{ (void)dpy; if (e) *e = 0; if (r) *r = 0; return 0; }
+Status XdbeQueryExtension(Display *dpy, int *major, int *minor)
+{
+    (void)dpy;
+    if (major) *major = 1;
+    if (minor) *minor = 0;
+    return 1;
+}
+
 XdbeBackBuffer XdbeAllocateBackBufferName(Display *dpy, Window w, XdbeSwapAction a)
-{ (void)dpy; (void)w; (void)a; return None; }
+{
+    (void)a;
+    Window root = None;
+    int x = 0, y = 0;
+    unsigned int width = 0, height = 0, bw = 0, depth = 0;
+    if (!XGetGeometry(dpy, w, &root, &x, &y, &width, &height, &bw, &depth))
+        return None;
+    Pixmap pm = XCreatePixmap(dpy, w, width, height, depth);
+    if (pm == None) return None;
+    struct XdbeBuffer *__single b =
+        ((struct XdbeBuffer *__single)(calloc(1, sizeof *b)));
+    if (!b) { XFreePixmap(dpy, pm); return None; }
+    b->dpy = dpy;
+    b->id = (XdbeBackBuffer)pm;
+    b->window = w;
+    b->pixmap = pm;
+    b->next = xdbe_buffers;
+    xdbe_buffers = b;
+    return b->id;
+}
+
 Status XdbeDeallocateBackBufferName(Display *dpy, XdbeBackBuffer b)
-{ (void)dpy; (void)b; return 0; }
-Status XdbeSwapBuffers(Display *dpy, XdbeSwapInfo *i, int n)
-{ (void)dpy; (void)i; (void)n; return 0; }
-Status XdbeBeginIdiom(Display *dpy) { (void)dpy; return 0; }
-Status XdbeEndIdiom(Display *dpy) { (void)dpy; return 0; }
+{
+    struct XdbeBuffer *_Nullable *pp = &xdbe_buffers;
+    while (*pp) {
+        struct XdbeBuffer *cur = *pp;
+        if (cur->dpy == dpy && cur->id == b) {
+            *pp = cur->next;
+            XFreePixmap(dpy, cur->pixmap);
+            free(cur);
+            return 1;
+        }
+        pp = &cur->next;
+    }
+    return 0;
+}
+
+Status XdbeSwapBuffers(Display *dpy, XdbeSwapInfo *info, int n)
+{
+    if (!info || n <= 0) return 1;
+    const unsigned char *__bidi_indexable raw =
+        mw_xlib_text_bytes(info, (size_t)n * sizeof *info);
+    for (int i = 0; i < n; i++) {
+        XdbeSwapInfo sw;
+        _Slice(const unsigned char, sp, raw, (size_t)i * sizeof sw, sizeof sw);
+        (void)sp_n;
+        memcpy(&sw, sp, sizeof sw);
+        Window w = sw.swap_window;
+        for (struct XdbeBuffer *b = xdbe_buffers; b; b = b->next) {
+            if (b->dpy != dpy || b->window != w) continue;
+            Window root = None;
+            int x = 0, y = 0;
+            unsigned int width = 0, height = 0, bw = 0, depth = 0;
+            if (!XGetGeometry(dpy, w, &root, &x, &y, &width, &height, &bw, &depth))
+                break;
+            GC gc = XCreateGC(dpy, w, 0, NULL);
+            if (gc) {
+                XCopyArea(dpy, b->pixmap, w, gc, 0, 0, width, height, 0, 0);
+                XFreeGC(dpy, gc);
+            }
+            break;
+        }
+    }
+    return 1;
+}
+
+Status XdbeBeginIdiom(Display *dpy) { (void)dpy; return 1; }
+Status XdbeEndIdiom(Display *dpy) { (void)dpy; return 1; }
+
 XdbeScreenVisualInfo *_Nullable XdbeGetVisualInfo(Display *dpy, Drawable *screens, int *_Nullable n)
-{ (void)dpy; (void)screens; if (n) *n = 0; return NULL; }
-void XdbeFreeVisualInfo(XdbeScreenVisualInfo *v) { (void)v; }
+{
+    if (!dpy || !screens || !n || *n <= 0) {
+        if (n) *n = 0;
+        return NULL;
+    }
+    int count = *n;
+    int ntotal = 0;
+    XVisualInfo vt;
+    memset(&vt, 0, sizeof vt);
+    XVisualInfo *vinfo = XGetVisualInfo(dpy, 0, &vt, &ntotal);
+    XdbeScreenVisualInfo *__bidi_indexable out =
+        calloc((size_t)count, sizeof *out);
+    if (!out) { if (vinfo) XFree(vinfo); return NULL; }
+    int total = 0;
+    const unsigned char *__bidi_indexable sraw =
+        mw_xlib_text_bytes(screens, (size_t)count * sizeof *screens);
+    int default_screen = XDefaultScreen(dpy);
+    int *__bidi_indexable screen_ids = calloc((size_t)count, sizeof *screen_ids);
+    if (!screen_ids) { free(out); if (vinfo) XFree(vinfo); return NULL; }
+    for (int i = 0; i < count; i++) {
+        Drawable scr = None;
+        _Slice(const unsigned char, sp, sraw, (size_t)i * sizeof scr, sizeof scr);
+        (void)sp_n;
+        memcpy(&scr, sp, sizeof scr);
+        int screen = default_screen;
+        Drawable root = XDefaultRootWindow(dpy);
+        if (scr != root) {
+            for (int s = 0; s < XScreenCount(dpy); s++) {
+                if (XRootWindow(dpy, s) == scr) { screen = s; break; }
+            }
+        }
+        screen_ids[i] = screen;
+        for (int j = 0; vinfo && j < ntotal; j++)
+            if (vinfo[j].screen == screen) total++;
+    }
+    XdbeVisualInfo *__bidi_indexable vis =
+        calloc((size_t)(total ? total : 1), sizeof *vis);
+    if (!vis) {
+        free(screen_ids);
+        free(out);
+        if (vinfo) XFree(vinfo);
+        return NULL;
+    }
+    int at = 0;
+    for (int i = 0; i < count; i++) {
+        out[i].visinfo = vis + at;
+        for (int j = 0; vinfo && j < ntotal; j++) {
+            if (vinfo[j].screen != screen_ids[i]) continue;
+            vis[at].visual = vinfo[j].visualid;
+            vis[at].depth = vinfo[j].depth;
+            vis[at].perflevel = 0;
+            at++;
+            out[i].count++;
+        }
+    }
+    free(screen_ids);
+    if (vinfo) XFree(vinfo);
+    return out;
+}
+void XdbeFreeVisualInfo(XdbeScreenVisualInfo *v)
+{
+    if (!v) return;
+    /* All per-screen visual arrays live in one contiguous allocation whose
+     * base is v[0].visinfo, so freeing it releases every screen's visuals. */
+    free(v->visinfo);
+    free(v);
+}
+
 XdbeBackBufferAttributes *_Nullable XdbeGetBackBufferAttributes(Display *dpy, XdbeBackBuffer b)
-{ (void)dpy; (void)b; return NULL; }
+{
+    Window found = None;
+    for (struct XdbeBuffer *cur = xdbe_buffers; cur; cur = cur->next)
+        if (cur->dpy == dpy && cur->id == b) { found = cur->window; break; }
+    XdbeBackBufferAttributes *__single a =
+        ((XdbeBackBufferAttributes *__single)(calloc(1, sizeof *a)));
+    if (!a) return NULL;
+    a->window = found;
+    return a;
+}
 
 /* Multi-buffering: the extension is absent. */
 Bool XmbufQueryExtension(Display *dpy, int *e, int *r)
@@ -769,16 +918,32 @@ void XmbufClearBufferArea(Display *dpy, Multibuffer b, int x, int y,
 
 /* MIT-SUNDRY-NONSTANDARD and XSecurity. */
 Bool   XMITMiscQueryExtension(Display *dpy, int *e, int *r)
-{ (void)dpy; if (e) *e = 0; if (r) *r = 0; return False; }
+{ (void)dpy; (void)e; (void)r; return False; }
 Status XMITMiscSetBugMode(Display *dpy, int on) { (void)dpy; (void)on; return 0; }
 Bool   XMITMiscGetBugMode(Display *dpy) { (void)dpy; return False; }
 
-Status XSecurityQueryExtension(Display *dpy, int *e, int *r)
-{ (void)dpy; if (e) *e = 0; if (r) *r = 0; return 0; }
-Xauth *_Nullable XSecurityAllocXauth(void) { return NULL; }
+Status XSecurityQueryExtension(Display *dpy, int *maj, int *min)
+{
+    (void)dpy;
+    if (maj) *maj = 1;
+    if (min) *min = 0;
+    return 1;
+}
+Xauth *_Nullable XSecurityAllocXauth(void)
+{
+    return calloc(1, sizeof(Xauth));
+}
 Status XSecurityRevokeAuthorization(Display *dpy, XSecurityAuthorization id)
 { (void)dpy; (void)id; return 0; }
-void   XSecurityFreeXauth(Xauth *a) { (void)a; }
+void   XSecurityFreeXauth(Xauth *a)
+{
+    if (!a) return;
+    free(a->address);
+    free(a->number);
+    free(a->name);
+    free(a->data);
+    free(a);
+}
 Xauth *_Nullable XSecurityGenerateAuthorization(Display *dpy, Xauth *auth,
                                       unsigned long mask,
                                       XSecurityAuthorizationAttributes *attributes,
@@ -896,7 +1061,7 @@ Bool XGEQueryVersion(Display *dpy, int *major, int *minor)
  * extension missing and every request fails, as libXext does against a
  * server without them. */
 Bool XagQueryVersion(Display *dpy, int *maj, int *min)
-{ (void)dpy; if (maj) *maj = 0; if (min) *min = 0; return False; }
+{ (void)dpy; (void)maj; (void)min; return False; }
 Status XagCreateEmbeddedApplicationGroup(Display *dpy, VisualID root_visual,
                                          Colormap cmap, unsigned long black,
                                          unsigned long white, XAppGroup *ret)
@@ -919,7 +1084,7 @@ Status XagDestroyAssociation(Display *dpy, Window window)
 { (void)dpy; (void)window; return 0; }
 
 Bool XcupQueryVersion(Display *dpy, int *maj, int *min)
-{ (void)dpy; if (maj) *maj = 0; if (min) *min = 0; return False; }
+{ (void)dpy; (void)maj; (void)min; return False; }
 Status XcupGetReservedColormapEntries(Display *dpy, int screen, XColor *_Nullable *colors,
                                       int *ncolors)
 { (void)dpy; (void)screen; if (colors) *colors = NULL; if (ncolors) *ncolors = 0; return 0; }
@@ -928,26 +1093,21 @@ Status XcupStoreColors(Display *dpy, Colormap cmap, XColor *colors, int ncolors)
 
 Bool XeviQueryExtension(Display *dpy) { (void)dpy; return False; }
 Status XeviQueryVersion(Display *dpy, int *maj, int *min)
-{ (void)dpy; if (maj) *maj = 0; if (min) *min = 0; return 0; }
+{ (void)dpy; (void)maj; (void)min; return 0; }
 Status XeviGetVisualInfo(Display *dpy, VisualID *query, int nquery,
                          ExtendedVisualInfo *_Nullable *info, int *ninfo)
 {
-    (void)dpy; (void)query; (void)nquery;
-    if (info) *info = NULL;
-    if (ninfo) *ninfo = 0;
-    return BadImplementation;
+    (void)dpy; (void)query; (void)nquery; (void)info; (void)ninfo;
+    return 0;
 }
 
 Bool XLbxQueryExtension(Display *dpy, int *request, int *event_base, int *error_base)
 {
-    (void)dpy;
-    if (request) *request = 0;
-    if (event_base) *event_base = 0;
-    if (error_base) *error_base = 0;
+    (void)dpy; (void)request; (void)event_base; (void)error_base;
     return False;
 }
 Bool XLbxQueryVersion(Display *dpy, int *maj, int *min)
-{ (void)dpy; if (maj) *maj = 0; if (min) *min = 0; return False; }
+{ (void)dpy; (void)maj; (void)min; return False; }
 int XLbxGetEventBase(Display *dpy) { (void)dpy; return -1; }
 
 /* XTest-1 (not XTEST): every call returns -1, "extension not present". */

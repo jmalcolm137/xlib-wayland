@@ -74,19 +74,46 @@ int XCirculateSubwindows(Display *d, Window w, int direction)
     if (direction == LowerHighest) return XCirculateSubwindowsDown(d, w);
     return 1;
 }
+static bool window_rects_overlap(const MwWindow *a, const MwWindow *b)
+{
+    return a->x < b->x + b->w && b->x < a->x + a->w &&
+           a->y < b->y + b->h && b->y < a->y + a->h;
+}
+
 int XCirculateSubwindowsUp(Display *d, Window w)
 {
     MwWindow *__single win = ((MwWindow *__single)(mw_window(d, w)));
-    if (win) { /* raise the bottom-most child */ 
-        MwWindow *__single c = ((MwWindow *__single)(win->children));
-        if (c) XRaiseWindow(d, c->id);
+    if (!win) return 1;
+    /* Raise the lowest mapped child that is occluded by a higher sibling. */
+    for (MwWindow *__single c = ((MwWindow *__single)(win->children));
+         c; c = c->next_sib) {
+        if (!c->mapped) continue;
+        for (MwWindow *__single o = ((MwWindow *__single)(c->next_sib));
+             o; o = o->next_sib) {
+            if (o->mapped && window_rects_overlap(c, o)) {
+                XRaiseWindow(d, c->id);
+                return 1;
+            }
+        }
     }
     return 1;
 }
 int XCirculateSubwindowsDown(Display *d, Window w)
 {
     MwWindow *__single win = ((MwWindow *__single)(mw_window(d, w)));
-    if (win && win->last_child) XLowerWindow(d, win->last_child->id);
+    if (!win) return 1;
+    /* Lower the highest mapped child that obscures a lower sibling. */
+    for (MwWindow *__single c = ((MwWindow *__single)(win->last_child));
+         c; c = c->prev_sib) {
+        if (!c->mapped) continue;
+        for (MwWindow *__single o = ((MwWindow *__single)(c->prev_sib));
+             o; o = o->prev_sib) {
+            if (o->mapped && window_rects_overlap(c, o)) {
+                XLowerWindow(d, c->id);
+                return 1;
+            }
+        }
+    }
     return 1;
 }
 

@@ -210,8 +210,32 @@ uint32_t *_Nullable mw_xfixes_cursor_pixels(Display *d, int *w, int *h,
                                             int *xhot, int *yhot,
                                             unsigned long *serial, Atom *name)
 {
-    MwCursor *c = mw_cursor(d, MWD(d)->cursor_shown);
-    if (!c) return NULL;
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
+    MwCursor *c = mw_cursor(d, dp->cursor_shown);
+    if (!c) {
+        c = dp->default_cursor;
+        if (!c) {
+            Cursor id = mw_cursor_load_named(d, "left_ptr");
+            if (id == None) id = mw_cursor_load_named(d, "default");
+            if (id != None) {
+                c = mw_cursor(d, id);
+                if (c) {
+                    c->no_xfixes_name = true;
+                    dp->default_cursor = c;
+                }
+            }
+        }
+    }
+    if (!c) {
+        /* No theme is installed: the server still has a default cursor. */
+        uint32_t *__single px = malloc(sizeof(uint32_t));
+        if (!px) return NULL;
+        px[0] = 0;
+        *w = 1; *h = 1; *xhot = 0; *yhot = 0;
+        *serial = 1;
+        *name = None;
+        return px;
+    }
     uint32_t *px = mw_cursor_pixels(d, c, w, h, xhot, yhot);
     if (!px) return NULL;
     *serial = c->id;

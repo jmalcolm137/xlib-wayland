@@ -396,8 +396,33 @@ int XAllocNamedColor(Display *d, Colormap cmap, _Xconst char *spec,
 
 /* --------------------------------------------------------------- visuals */
 
-XVisualInfo *_Nullable XGetVisualInfo(Display *d, long vinfo_mask, XVisualInfo *vinfo,
-                                      int *nitems)
+static bool visual_matches(long mask, XVisualInfo *__single tmpl,
+                           Visual *v, int depth)
+{
+    if ((mask & VisualIDMask) && tmpl->visualid != v->visualid)
+        return false;
+    if ((mask & VisualScreenMask) && tmpl->screen != 0)
+        return false;
+    if ((mask & VisualDepthMask) && tmpl->depth != depth)
+        return false;
+    if ((mask & VisualClassMask) && tmpl->class != v->class)
+        return false;
+    if ((mask & VisualRedMaskMask) && tmpl->red_mask != v->red_mask)
+        return false;
+    if ((mask & VisualGreenMaskMask) && tmpl->green_mask != v->green_mask)
+        return false;
+    if ((mask & VisualBlueMaskMask) && tmpl->blue_mask != v->blue_mask)
+        return false;
+    if ((mask & VisualColormapSizeMask) && tmpl->colormap_size != 256)
+        return false;
+    if ((mask & VisualBitsPerRGBMask) && tmpl->bits_per_rgb != 8)
+        return false;
+    return true;
+}
+
+XVisualInfo *__counted_by(*nitems) _Nullable
+XGetVisualInfo(Display *d, long vinfo_mask, XVisualInfo *vinfo,
+               int *nitems)
 {
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     Visual *vs[2] = { &dp->visual, &dp->visual32 };
@@ -407,23 +432,7 @@ XVisualInfo *_Nullable XGetVisualInfo(Display *d, long vinfo_mask, XVisualInfo *
     int n = 0;
     for (int i = 0; i < 2; i++) {
         Visual *v = vs[i];
-        if ((vinfo_mask & VisualIDMask) && vinfo->visualid != v->visualid)
-            continue;
-        if ((vinfo_mask & VisualScreenMask) && vinfo->screen != 0)
-            continue;
-        if ((vinfo_mask & VisualDepthMask) && vinfo->depth != vdepths[i])
-            continue;
-        if ((vinfo_mask & VisualClassMask) && vinfo->class != v->class)
-            continue;
-        if ((vinfo_mask & VisualRedMaskMask) && vinfo->red_mask != v->red_mask)
-            continue;
-        if ((vinfo_mask & VisualGreenMaskMask) && vinfo->green_mask != v->green_mask)
-            continue;
-        if ((vinfo_mask & VisualBlueMaskMask) && vinfo->blue_mask != v->blue_mask)
-            continue;
-        if ((vinfo_mask & VisualColormapSizeMask) && vinfo->colormap_size != 256)
-            continue;
-        if ((vinfo_mask & VisualBitsPerRGBMask) && vinfo->bits_per_rgb != 8)
+        if (vinfo_mask != 0 && !visual_matches(vinfo_mask, vinfo, v, vdepths[i]))
             continue;
         out[n].visual = v;
         out[n].visualid = v->visualid;

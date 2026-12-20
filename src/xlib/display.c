@@ -745,7 +745,7 @@ char *XDisplayName(_Xconst char *__null_terminated _Nullable string)
  }
 
 int XSetCloseDownMode(Display *d, int mode)
-{  (void)d; (void)mode; return 0;  }
+{  (void)d; (void)mode; return 1;  }
 
 int XScreenNumberOfScreen(Screen *screen)
 {  (void)screen; return 0;  }

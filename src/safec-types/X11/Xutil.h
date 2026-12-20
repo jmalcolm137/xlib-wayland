@@ -129,8 +129,9 @@ void XSetRGBColormaps(Display *dpy, Window w,
                       XStandardColormap *__counted_by_or_null(count) stdcmaps,
                       int count, Atom property);
 
-XVisualInfo *_Nullable XGetVisualInfo(Display *d, long vinfo_mask,
-                                      XVisualInfo *vinfo, int *nitems);
+XVisualInfo *__counted_by(*nitems) _Nullable
+XGetVisualInfo(Display *d, long vinfo_mask,
+               XVisualInfo *vinfo, int *nitems);
 Bool XEqualRegion(Region r1, Region r2);
 Bool XPointInRegion(Region r, int x, int y);
 int XShrinkRegion(Region r, int dx, int dy);

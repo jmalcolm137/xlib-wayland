@@ -470,7 +470,7 @@ int XRemoveHost(Display *d, XHostAddress *h) {  (void)d; (void)h; return 1;  }
 int XEnableAccessControl(Display *d) {  (void)d; return 1;  }
 int XDisableAccessControl(Display *d) {  (void)d; return 1;  }
 XHostAddress *XListHosts(Display *d, int *nhosts, Bool *state)
-{  (void)d; if (nhosts) *nhosts = 0; if (state) *state = True; return NULL;  }
+{  (void)d; if (nhosts) *nhosts = 0; if (state) *state = False; return NULL;  }
 
 int XAddToSaveSet(Display *d, Window w) {  (void)d; (void)w; return 1;  }
 int XRemoveFromSaveSet(Display *d, Window w) {  (void)d; (void)w; return 1;  }

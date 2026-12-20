@@ -16,6 +16,15 @@
 #include <X11/extensions/sync.h>
 #include <X11/extensions/Xdamage.h>
 #include <X11/extensions/Xcomposite.h>
+#include <X11/extensions/Xdbe.h>
+#include <X11/extensions/dpms.h>
+#include <X11/extensions/MITMisc.h>
+#include <X11/extensions/security.h>
+#include <X11/extensions/Xcup.h>
+#include <X11/extensions/XEVI.h>
+#include <X11/extensions/Xag.h>
+#include <X11/extensions/XLbx.h>
+#include <X11/extensions/Xge.h>
 #include <X11/extensions/Xinerama.h>
 #include <X11/extensions/panoramiXext.h>
 #include <X11/extensions/XInput2.h>
@@ -712,6 +721,262 @@ static void probe_extensions(Display *d, Window top)
         putchar('\n');
     }
     XDestroyWindow(d, sw);
+    {
+        int sev = -7, ser = -7;
+        int sok = XShapeQueryExtension(d, &sev, &ser);
+        printf("ext.shape.bases=%d,%d,%d\n", sok, sev, ser);
+        XSetWindowAttributes sna;
+        memset(&sna, 0, sizeof sna);
+        sna.override_redirect = True;
+        Window snw = XCreateWindow(d, DefaultRootWindow(d), 0, 0, 40, 30,
+                                   0, CopyFromParent, InputOutput,
+                                   CopyFromParent, CWOverrideRedirect, &sna);
+        XSelectInput(d, snw, StructureNotifyMask);
+        XMapWindow(d, snw);
+        XSync(d, False);
+        XEvent se;
+        while (XCheckTypedWindowEvent(d, snw, MapNotify, &se)) { }
+        XShapeSelectInput(d, snw, ShapeNotifyMask);
+        XSync(d, False);
+        XRectangle snr = { 2, 3, 10, 12 };
+        XShapeCombineRectangles(d, snw, ShapeBounding, 0, 0, &snr, 1,
+                                ShapeSet, Unsorted);
+        XSync(d, False);
+        int snok = XCheckTypedWindowEvent(d, snw, sev + ShapeNotify, &se);
+        printf("ext.shape.notify.set=%d", snok);
+        if (snok) {
+            XShapeEvent *xse = (XShapeEvent *)&se;
+            printf(",%d,%d,%d,%d,%d,%d,%d", xse->kind, xse->x, xse->y,
+                   xse->width, xse->height, xse->shaped, xse->time != 0);
+        }
+        putchar('\n');
+        XShapeCombineMask(d, snw, ShapeBounding, 0, 0, None, ShapeSet);
+        XSync(d, False);
+        snok = XCheckTypedWindowEvent(d, snw, sev + ShapeNotify, &se);
+        printf("ext.shape.notify.reset=%d", snok);
+        if (snok) {
+            XShapeEvent *xse = (XShapeEvent *)&se;
+            printf(",%d,%d,%d,%d,%d,%d,%d", xse->kind, xse->x, xse->y,
+                   xse->width, xse->height, xse->shaped, xse->time != 0);
+        }
+        putchar('\n');
+        XShapeOffsetShape(d, snw, ShapeBounding, 5, 6);
+        XSync(d, False);
+        snok = XCheckTypedWindowEvent(d, snw, sev + ShapeNotify, &se);
+        printf("ext.shape.notify.off=%d", snok);
+        if (snok) {
+            XShapeEvent *xse = (XShapeEvent *)&se;
+            printf(",%d,%d,%d,%d,%d,%d,%d", xse->kind, xse->x, xse->y,
+                   xse->width, xse->height, xse->shaped, xse->time != 0);
+        }
+        putchar('\n');
+        XShapeCombineRectangles(d, snw, ShapeClip, 0, 0, &snr, 1,
+                                ShapeSet, Unsorted);
+        XSync(d, False);
+        snok = XCheckTypedWindowEvent(d, snw, sev + ShapeNotify, &se);
+        printf("ext.shape.notify.clip=%d", snok);
+        if (snok) {
+            XShapeEvent *xse = (XShapeEvent *)&se;
+            printf(",%d,%d,%d,%d,%d,%d,%d", xse->kind, xse->x, xse->y,
+                   xse->width, xse->height, xse->shaped, xse->time != 0);
+        }
+        putchar('\n');
+        XDestroyWindow(d, snw);
+    }
+    {
+        int a = -7, b = -7;
+        int r = DPMSQueryExtension(d, &a, &b);
+        printf("ext.missing.dpms.q=%d,%d,%d\n", r, a, b);
+        int maj = -7, min = -7;
+        r = DPMSGetVersion(d, &maj, &min);
+        printf("ext.missing.dpms.v=%d,%d,%d\n", r, maj, min);
+        unsigned short pl = 99;
+        unsigned char st = 99;
+        r = DPMSInfo(d, &pl, &st);
+        printf("ext.missing.dpms.info=%d,%u,%u\n", r, pl, st);
+        r = XMITMiscQueryExtension(d, &a, &b);
+        printf("ext.missing.mit=%d,%d,%d\n", r, a, b);
+        maj = -7; min = -7;
+        r = XcupQueryVersion(d, &maj, &min);
+        printf("ext.missing.cup=%d,%d,%d\n", r, maj, min);
+        maj = -7; min = -7;
+        r = XeviQueryVersion(d, &maj, &min);
+        printf("ext.missing.evi.v=%d,%d,%d\n", r, maj, min);
+        ExtendedVisualInfo *einfo = (ExtendedVisualInfo *)(intptr_t)0x1234;
+        int eninf = -7;
+        r = XeviGetVisualInfo(d, NULL, 0, &einfo, &eninf);
+        printf("ext.missing.evi.get=%d,%d,%d\n", r, eninf,
+               einfo == (ExtendedVisualInfo *)(intptr_t)0x1234);
+        maj = -7; min = -7;
+        r = XagQueryVersion(d, &maj, &min);
+        printf("ext.missing.ag=%d,%d,%d\n", r, maj, min);
+        maj = -7; min = -7;
+        r = XLbxQueryVersion(d, &maj, &min);
+        printf("ext.missing.lbx.v=%d,%d,%d\n", r, maj, min);
+        a = -7; b = -7;
+        int c = -7;
+        r = XLbxQueryExtension(d, &c, &a, &b);
+        printf("ext.missing.lbx.q=%d,%d,%d,%d\n", r, c, a, b);
+    }
+    {
+        int gev = -7, ger = -7;
+        int gor = XGEQueryExtension(d, &gev, &ger);
+        int gmaj = -7, gmin = -7;
+        int gver = XGEQueryVersion(d, &gmaj, &gmin);
+        printf("ext.ge=%d,%d,%d,%d,%d,%d\n", gor, gev, ger, gver, gmaj, gmin);
+        int smaj = -7, smin = -7;
+        int sor = XSecurityQueryExtension(d, &smaj, &smin);
+        Xauth *xa = XSecurityAllocXauth();
+        printf("ext.sec=%d,%d,%d,%d", sor, smaj, smin, xa != NULL);
+        if (xa) {
+            printf(",%d,%d,%d,%d", xa->address_length == 0,
+                   xa->number_length == 0, xa->name_length == 0,
+                   xa->data_length == 0);
+            XSecurityFreeXauth(xa);
+        }
+        putchar('\n');
+        int dmaj = -7, dmin = -7;
+        int dor = XdbeQueryExtension(d, &dmaj, &dmin);
+        int nvis = 1;
+        Drawable vscr = DefaultRootWindow(d);
+        XdbeScreenVisualInfo *dvi = XdbeGetVisualInfo(d, &vscr, &nvis);
+        int dvok = 0;
+        if (dvi && nvis == 1) {
+            VisualID dv = XVisualIDFromVisual(DefaultVisual(d, DefaultScreen(d)));
+            int dd = DefaultDepth(d, DefaultScreen(d));
+            int have_def = 0, perfok = 1, total = 0;
+            for (int i = 0; i < nvis; i++) {
+                for (int j = 0; j < dvi[i].count; j++) {
+                    total++;
+                    if (dvi[i].visinfo[j].perflevel != 0) perfok = 0;
+                    if (dvi[i].visinfo[j].visual == dv &&
+                        dvi[i].visinfo[j].depth == dd) have_def = 1;
+                }
+            }
+            dvok = dvi->count > 0 && total > 0 && have_def && perfok;
+            XdbeFreeVisualInfo(dvi);
+        }
+        printf("ext.dbe.q=%d,%d,%d,%d\n", dor, dmaj, dmin, dvok);
+        int dbid = XdbeBeginIdiom(d);
+        int deid = XdbeEndIdiom(d);
+        XSetWindowAttributes dba;
+        memset(&dba, 0, sizeof dba);
+        dba.override_redirect = True;
+        Window dbw = XCreateWindow(d, DefaultRootWindow(d), 0, 0, 20, 20,
+                                   0, CopyFromParent, InputOutput,
+                                   CopyFromParent, CWOverrideRedirect, &dba);
+        XMapWindow(d, dbw);
+        XSync(d, False);
+        XdbeBackBuffer bb = XdbeAllocateBackBufferName(d, dbw, XdbeBackground);
+        XdbeBackBufferAttributes *ba0 = XdbeGetBackBufferAttributes(d, 0);
+        XdbeBackBufferAttributes *bax = XdbeGetBackBufferAttributes(d, bb);
+        int b0ok = ba0 != NULL && ba0->window == None;
+        int bxok = bax != NULL && bax->window == dbw;
+        if (ba0) XFree(ba0);
+        if (bax) XFree(bax);
+        unsigned long dpix = 0;
+        int dsw = 0;
+        if (bb != None && bb != dbw) {
+            GC dgc = XCreateGC(d, bb, 0, NULL);
+            XSetForeground(d, dgc, 0xff0000);
+            XFillRectangle(d, bb, dgc, 0, 0, 20, 20);
+            XdbeSwapInfo dswi = { dbw, XdbeBackground };
+            dsw = XdbeSwapBuffers(d, &dswi, 1);
+            XSync(d, False);
+            XImage *dim = XGetImage(d, dbw, 0, 0, 20, 20, AllPlanes, ZPixmap);
+            if (dim) {
+                dpix = XGetPixel(dim, 5, 5) & 0xffffffUL;
+                XDestroyImage(dim);
+            }
+            XFreeGC(d, dgc);
+        }
+        printf("ext.dbe.ops=%d,%d,%d,%d,%d,%d,%06lx\n",
+               dbid, deid, bb != None && bb != dbw, b0ok, bxok, dsw, dpix);
+        int dfree = bb != None ? XdbeDeallocateBackBufferName(d, bb) : 0;
+        printf("ext.dbe.free=%d\n", dfree);
+        XDestroyWindow(d, dbw);
+    }
+
+    {
+        unsigned bw = 0, bh = 0;
+        int br = XQueryBestSize(d, TileShape, DefaultRootWindow(d), 5, 6,
+                                &bw, &bh);
+        printf("core.best=%d,%u,%u", br, bw, bh);
+        br = XQueryBestSize(d, StippleShape, DefaultRootWindow(d), 33, 21,
+                            &bw, &bh);
+        printf(",%d,%u,%u", br, bw, bh);
+        br = XQueryBestCursor(d, DefaultRootWindow(d), 300, 200, &bw, &bh);
+        printf(",%d,%u,%u\n", br, bw, bh);
+        int nh = -1;
+        Bool hstate = False;
+        XHostAddress *hosts = XListHosts(d, &nh, &hstate);
+        printf("core.hosts=%d,%d,%d\n", hosts != NULL, nh > 0, hstate);
+        if (hosts) XFree(hosts);
+        Display *cd = XOpenDisplay(NULL);
+        if (cd) {
+            int m1 = XSetCloseDownMode(cd, RetainTemporary);
+            int m2 = XSetCloseDownMode(cd, RetainPermanent);
+            int m3 = XSetCloseDownMode(cd, DestroyAll);
+            printf("core.closedown=%d,%d,%d\n", m1, m2, m3);
+            XCloseDisplay(cd);
+        }
+        XSetWindowAttributes cwa;
+        memset(&cwa, 0, sizeof cwa);
+        cwa.override_redirect = True;
+        Window cp = XCreateWindow(d, DefaultRootWindow(d), 0, 0, 100, 100,
+                                  0, CopyFromParent, InputOutput,
+                                  CopyFromParent, CWOverrideRedirect, &cwa);
+        XMapWindow(d, cp);
+        Window o1 = XCreateSimpleWindow(d, cp, 0, 0, 20, 20, 0, 0, 0);
+        Window o2 = XCreateSimpleWindow(d, cp, 10, 10, 20, 20, 0, 0, 0);
+        Window o3 = XCreateSimpleWindow(d, cp, 20, 20, 20, 20, 0, 0, 0);
+        XMapWindow(d, o1);
+        XMapWindow(d, o2);
+        XMapWindow(d, o3);
+        XSync(d, False);
+        Window cro = None, crp = None, *cch = NULL;
+        unsigned int cnc = 0;
+        XQueryTree(d, cp, &cro, &crp, &cch, &cnc);
+        printf("core.circ.init=");
+        for (unsigned int i = 0; i < cnc; i++)
+            printf("%s%d", i ? "," : "",
+                   cch[i] == o1 ? 1 : cch[i] == o2 ? 2 : 3);
+        putchar('\n');
+        if (cch) XFree(cch);
+        cch = NULL; cnc = 0;
+        XCirculateSubwindowsUp(d, cp);
+        XSync(d, False);
+        XQueryTree(d, cp, &cro, &crp, &cch, &cnc);
+        printf("core.circ.up=");
+        for (unsigned int i = 0; i < cnc; i++)
+            printf("%s%d", i ? "," : "",
+                   cch[i] == o1 ? 1 : cch[i] == o2 ? 2 : 3);
+        putchar('\n');
+        if (cch) XFree(cch);
+        cch = NULL; cnc = 0;
+        XCirculateSubwindowsDown(d, cp);
+        XSync(d, False);
+        XQueryTree(d, cp, &cro, &crp, &cch, &cnc);
+        printf("core.circ.down=");
+        for (unsigned int i = 0; i < cnc; i++)
+            printf("%s%d", i ? "," : "",
+                   cch[i] == o1 ? 1 : cch[i] == o2 ? 2 : 3);
+        putchar('\n');
+        if (cch) XFree(cch);
+        cch = NULL; cnc = 0;
+        XUnmapWindow(d, o2);
+        XSync(d, False);
+        XCirculateSubwindowsUp(d, cp);
+        XSync(d, False);
+        XQueryTree(d, cp, &cro, &crp, &cch, &cnc);
+        printf("core.circ.unmap=");
+        for (unsigned int i = 0; i < cnc; i++)
+            printf("%s%d", i ? "," : "",
+                   cch[i] == o1 ? 1 : cch[i] == o2 ? 2 : 3);
+        putchar('\n');
+        if (cch) XFree(cch);
+        XDestroyWindow(d, cp);
+    }
 
     XRectangle ra_a[1] = { { 0, 0, 10, 10 } };
     XRectangle rb_b[1] = { { 5, 5, 10, 10 } };
@@ -731,6 +996,81 @@ static void probe_extensions(Display *d, Window top)
     putchar('\n');
     XFixesDestroyRegion(d, fra);
     XFixesDestroyRegion(d, frb);
+    {
+        XRectangle xr1 = { 5, 6, 7, 8 };
+        XserverRegion xreg = XFixesCreateRegion(d, &xr1, 1);
+        XRectangle xr2 = { 1, 2, 3, 4 };
+        XFixesSetRegion(d, xreg, &xr2, 1);
+        int xn = -1;
+        XRectangle *xo = XFixesFetchRegion(d, xreg, &xn);
+        printf("ext.fixes.set=%d,%d", xn, xo != NULL);
+        if (xo && xn > 0)
+            printf(",%d,%d,%u,%u", xo[0].x, xo[0].y,
+                   xo[0].width, xo[0].height);
+        putchar('\n');
+        if (xo) XFree(xo);
+        XserverRegion xdst = XFixesCreateRegion(d, NULL, 0);
+        XRectangle xr3 = { 10, 10, 5, 5 };
+        XFixesSetRegion(d, xreg, &xr3, 1);
+        XFixesExpandRegion(d, xdst, xreg, 1, 2, 3, 4);
+        xn = -1;
+        xo = XFixesFetchRegion(d, xdst, &xn);
+        printf("ext.fixes.expand=%d", xn);
+        if (xo && xn > 0)
+            printf(",%d,%d,%u,%u", xo[0].x, xo[0].y,
+                   xo[0].width, xo[0].height);
+        putchar('\n');
+        if (xo) XFree(xo);
+        static const char xbits[4] = { 0x0f, 0x0f, 0x30, 0x30 };
+        Pixmap xbm = XCreateBitmapFromData(d, DefaultRootWindow(d), xbits, 8, 4);
+        XserverRegion xbreg = XFixesCreateRegionFromBitmap(d, xbm);
+        xn = -1;
+        xo = XFixesFetchRegion(d, xbreg, &xn);
+        printf("ext.fixes.bitmap=%d", xn);
+        if (xo && xn > 0)
+            printf(",%d,%d,%u,%u", xo[0].x, xo[0].y,
+                   xo[0].width, xo[0].height);
+        putchar('\n');
+        if (xo) XFree(xo);
+        XFixesDestroyRegion(d, xbreg);
+        XFreePixmap(d, xbm);
+        Pixmap xpm = XCreatePixmap(d, DefaultRootWindow(d), 10, 10,
+                                   (unsigned)DefaultDepth(d, DefaultScreen(d)));
+        GC xgc = XCreateGC(d, xpm, 0, NULL);
+        Pixmap xcm = XCreateBitmapFromData(d, DefaultRootWindow(d), xbits, 8, 4);
+        XSetClipMask(d, xgc, xcm);
+        XSetClipOrigin(d, xgc, 2, 3);
+        XserverRegion xgreg = XFixesCreateRegionFromGC(d, xgc);
+        xn = -1;
+        xo = XFixesFetchRegion(d, xgreg, &xn);
+        printf("ext.fixes.gc=%d", xn);
+        if (xo && xn > 0)
+            printf(",%d,%d,%u,%u", xo[0].x, xo[0].y,
+                   xo[0].width, xo[0].height);
+        putchar('\n');
+        if (xo) XFree(xo);
+        XFixesDestroyRegion(d, xgreg);
+        XFreeGC(d, xgc);
+        XFreePixmap(d, xpm);
+        XFreePixmap(d, xcm);
+        XFixesDestroyRegion(d, xreg);
+        XFixesDestroyRegion(d, xdst);
+        int dm0 = XFixesGetClientDisconnectMode(d);
+        XFixesSetClientDisconnectMode(d, 1);
+        int dm1 = XFixesGetClientDisconnectMode(d);
+        XFixesSetClientDisconnectMode(d, 0);
+        int dm2 = XFixesGetClientDisconnectMode(d);
+        printf("ext.fixes.disconnect=%d,%d,%d\n", dm0, dm1, dm2);
+        XFixesCursorImage *xci = XFixesGetCursorImage(d);
+        printf("ext.fixes.cursorimage=%d", xci != NULL);
+        if (xci) {
+            printf(",%d,%d,%d,%d,%d,%d", xci->width > 0, xci->height > 0,
+                   xci->xhot < xci->width, xci->yhot < xci->height,
+                   xci->pixels != NULL, xci->name != NULL);
+            XFree(xci);
+        }
+        putchar('\n');
+    }
 
     int min_kc = 0, max_kc = 0;
     XDisplayKeycodes(d, &min_kc, &max_kc);

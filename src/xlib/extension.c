@@ -28,7 +28,7 @@ static const MwExtOps mw_ext_table[] = {
     { "RENDER",          138, 0, 142, render_enabled,
       mw_render_request, mw_render_reply, mw_render_read,
       mw_render_dispatch_async },
-    { "SHAPE",           139, 64, 64, NULL, NULL, NULL, NULL, NULL },
+    { "SHAPE",           139, 64, 0, NULL, NULL, NULL, NULL, NULL },
     { "RANDR",           140, 90, 90, NULL, NULL, NULL, NULL, NULL },
     { "XFIXES",          141, MW_XFIXES_EVENT_BASE, MW_XFIXES_ERROR_BASE,
       NULL, NULL, NULL, NULL, NULL },
@@ -40,6 +40,7 @@ static const MwExtOps mw_ext_table[] = {
       NULL, NULL, NULL, NULL, NULL },
     { "Composite",       145, 0, 0, NULL, NULL, NULL, NULL, NULL },
     { "XINERAMA",        146, 0, 0, NULL, NULL, NULL, NULL, NULL },
+    { "Generic Event Extension", 128, 0, 0, NULL, NULL, NULL, NULL, NULL },
 };
 
 #define MW_EXT_COUNT (sizeof(mw_ext_table) / sizeof(mw_ext_table[0]))
