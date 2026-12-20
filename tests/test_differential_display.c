@@ -927,6 +927,26 @@ static void probe_extensions(Display *d, Window top)
            (unsigned long)XkbKeycodeToKeysym(d, kc, 0, 1),
            (unsigned long)XkbKeysymToModifiers(d, XK_a));
     {
+        int kper = -1;
+        KeySym *akmap = XGetKeyboardMapping(d, kc, 1, &kper);
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+        KeySym ck0 = XKeycodeToKeysym(d, kc, 0);
+        KeySym ck2 = XKeycodeToKeysym(d, kc, 2);
+        XKeyEvent lkev;
+        memset(&lkev, 0, sizeof lkev);
+        lkev.display = d;
+        lkev.keycode = kc;
+        KeySym lk2 = XLookupKeysym(&lkev, 2);
+#pragma GCC diagnostic pop
+        printf("ext.keys.coremap=%d,%d,%d,%d,%d,%d\n", kper,
+               akmap != NULL && akmap[0] == ck0 && akmap[1] == XK_A,
+               ck2 == 0, lk2 == 0,
+               XkbKeycodeToKeysym(d, kc, 1, 0) == 0,
+               XkbKeycodeToKeysym(d, kc, 1, 1) == 0);
+        if (akmap) XFree(akmap);
+    }
+    {
         XKeyEvent kev;
         memset(&kev, 0, sizeof kev);
         kev.type = KeyPress;

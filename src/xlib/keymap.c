@@ -415,13 +415,13 @@ static unsigned int consumed_core(Display *d, KeyCode kc, unsigned int state)
 /* One entry of the core keysym table, laid out as Xorg's X server does:
  * G1L1 G1L2 G2L1 G2L2 G1L3 G1L4 G2L3 G2L4.  A key with one group repeats it
  * for group 2. */
-#define MW_CORE_SYMS_PER_KEY 8
+#define MW_CORE_SYMS_PER_KEY 7
 static KeySym core_sym(Display *d, KeyCode kc, int index)
 {
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
     if (!dp->xkb_keymap || index < 0 || index >= MW_CORE_SYMS_PER_KEY) return NoSymbol;
-    static const int grp[8] = { 0, 0, 1, 1, 0, 0, 1, 1 };
-    static const int lvl[8] = { 0, 1, 0, 1, 2, 3, 2, 3 };
+    static const int grp[7] = { 0, 0, 1, 1, 0, 0, 1 };
+    static const int lvl[7] = { 0, 1, 0, 1, 2, 3, 2 };
     xkb_keycode_t key = (xkb_keycode_t)kc;
     xkb_layout_index_t ng = xkb_keymap_num_layouts_for_key(dp->xkb_keymap, key);
     if (ng == 0) return NoSymbol;
@@ -429,6 +429,28 @@ static KeySym core_sym(Display *d, KeyCode kc, int index)
     KeySym syms[8];
     int n = keymap_get_syms(dp->xkb_keymap, key, g, (xkb_level_index_t)lvl[index], syms, 8);
     return n > 0 ? syms[0] : NoSymbol;
+ }
+
+/* Real libX11's deprecated XKeycodeToKeysym maps indices 0..3 to (group,
+ * level) pairs without wrapping past the available keyboard groups. */
+static KeySym core_sym_group(Display *d, KeyCode kc, int group, int level)
+{
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
+    if (!dp->xkb_keymap || group < 0 || level < 0) return NoSymbol;
+    if ((xkb_layout_index_t)group >= xkb_keymap_num_layouts(dp->xkb_keymap))
+        return NoSymbol;
+    KeySym syms[8];
+    int n = keymap_get_syms(dp->xkb_keymap, (xkb_keycode_t)kc,
+                            (xkb_layout_index_t)group,
+                            (xkb_level_index_t)level, syms, 8);
+    return n > 0 ? syms[0] : NoSymbol;
+ }
+
+static KeySym keysym_index(Display *d, KeyCode kc, int index)
+{
+    if (index >= 0 && index <= 3)
+        return core_sym_group(d, kc, index >> 1, index & 1);
+    return core_sym(d, kc, index);
  }
 
 KeySym mw_keycode_to_keysym(Display *d, KeyCode kc, int index)
@@ -443,10 +465,10 @@ KeySym mw_keycode_to_keysym(Display *d, KeyCode kc, int index)
  }
 
 KeySym XKeycodeToKeysym(Display *d, KeyCode kc, int index)
-{  return core_sym(d, kc, index);  }
+{  return keysym_index(d, kc, index);  }
 
 KeySym XLookupKeysym(XKeyEvent *event, int index)
-{  return core_sym(event->display, event->keycode, index);  }
+{  return keysym_index(event->display, event->keycode, index);  }
 
 KeyCode mw_keysym_to_keycode(Display *d, KeySym ks)
 {

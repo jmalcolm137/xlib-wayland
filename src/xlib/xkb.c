@@ -129,7 +129,9 @@ static KeySym xkb_first_keysym(struct xkb_keymap *km, xkb_keycode_t kc,
 KeySym XkbKeycodeToKeysym(Display *dpy, KeyCode kc, int group, int level)
 {
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(dpy)));
-    if (!dp->xkb_keymap) return NoSymbol;
+    if (!dp->xkb_keymap || group < 0 || level < 0) return NoSymbol;
+    if ((xkb_layout_index_t)group >= xkb_keymap_num_layouts(dp->xkb_keymap))
+        return NoSymbol;
     return xkb_first_keysym(dp->xkb_keymap, (xkb_keycode_t)kc,
                             (xkb_layout_index_t)group,
                             (xkb_level_index_t)level);
