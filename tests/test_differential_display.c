@@ -1093,6 +1093,23 @@ static void probe_drawing(Display *d, Window top)
     printf("draw.fillarc.ret=%d\n", farc != 0);
     fingerprint_image(d, pm, 64, 36, "draw.fillarc");
 
+    /* Core fixed-font text and image text (XDrawImageString also paints the
+     * character cell background). */
+    XSetForeground(d, gc, 0UL);
+    XFillRectangle(d, pm, gc, 0, 0, 64, 36);
+    XSetForeground(d, gc, 0xffffffUL);
+    XFontStruct *dfont = XLoadQueryFont(d, "fixed");
+    if (dfont) {
+        XSetFont(d, gc, dfont->fid);
+        XDrawString(d, pm, gc, 2, 12, "Hello", 5);
+        XDrawImageString(d, pm, gc, 2, 28, "Ag@i", 4);
+        XSync(d, False);
+        fingerprint_image(d, pm, 64, 36, "draw.text");
+        XFreeFont(d, dfont);
+    } else {
+        printf("draw.text=no-font\n");
+    }
+
     /* XCopyPlane from a 1-bit bitmap with foreground/background colours. */
     static const char bits[2] = { 0x05, 0x02 };
     Pixmap bm = XCreateBitmapFromData(d, top, bits, 8, 2);
@@ -1551,6 +1568,22 @@ static void check_display(Display *d)
                              GCFunction, &gcv);
     printf("gc.values=%d,%lu,%lu,%d,%d\n", gcvok, gcv.foreground,
            gcv.background, gcv.line_width, gcv.function);
+    GC gd = XCreateGC(d, pm, 0, NULL);
+    XGCValues dv;
+    memset(&dv, 0, sizeof dv);
+    int dgres = XGetGCValues(d, gd, GCForeground | GCBackground | GCFont |
+                                      GCTile | GCStipple | GCGraphicsExposures,
+                             &dv);
+    XGCValues dv2, dv3;
+    memset(&dv2, 0, sizeof dv2);
+    memset(&dv3, 0, sizeof dv3);
+    int dgdash = XGetGCValues(d, gd, GCDashList, &dv2);
+    int dgclip = XGetGCValues(d, gd, GCClipMask, &dv3);
+    printf("gc.defaults=%d,%lu,%lu,%d,%d,%d,%d,%d,%d,%d\n", dgres,
+           dv.foreground, dv.background, dv.font == (Font)~0UL,
+           dv.tile == (Pixmap)~0UL, dv.stipple == (Pixmap)~0UL,
+           dv.graphics_exposures, dgdash, dgclip, dgres != 0);
+    XFreeGC(d, gd);
     XFillRectangle(d, pm, gc, 0, 0, 40, 30);
     XSetFunction(d, gc, GXcopy);
     XSetForeground(d, gc, alloc2.pixel);

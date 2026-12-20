@@ -337,6 +337,9 @@ struct _XGC {
     int            ts_x_origin;
     int            ts_y_origin;
     Font           font;
+    bool           font_explicit;
+    bool           tile_explicit;
+    bool           stipple_explicit;
     int            subwindow_mode;
     Bool           graphics_exposures;
     int            clip_x_origin;

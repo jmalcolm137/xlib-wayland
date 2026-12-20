@@ -97,7 +97,9 @@ struct _XGC *_Nullable mw_create_gc_internal(Display *d, Drawable dr,
     gc->function = GXcopy;
     gc->plane_mask = AllPlanes;
     gc->foreground = MWSCR(d)->black_pixel;
-    gc->background = MWSCR(d)->white_pixel;
+    /* The X server's default GC background value is pixel 1 (not the
+     * screen's white pixel); clients normally set GCBackground explicitly. */
+    gc->background = 1;
     gc->line_width = 0;
     gc->line_style = LineSolid;
     gc->cap_style = CapButt;
@@ -125,8 +127,8 @@ struct _XGC *_Nullable mw_create_gc_internal(Display *d, Drawable dr,
         if (mask & GCFillStyle)         gc->fill_style = v->fill_style;
         if (mask & GCFillRule)          gc->fill_rule = v->fill_rule;
         if (mask & GCArcMode)           gc->arc_mode = v->arc_mode;
-        if (mask & GCTile)              gc->tile = v->tile;
-        if (mask & GCStipple)           gc->stipple = v->stipple;
+        if (mask & GCTile)              { gc->tile = v->tile; gc->tile_explicit = true; }
+        if (mask & GCStipple)           { gc->stipple = v->stipple; gc->stipple_explicit = true; }
         if (mask & GCTileStipXOrigin)   gc->ts_x_origin = v->ts_x_origin;
         if (mask & GCTileStipYOrigin)   gc->ts_y_origin = v->ts_y_origin;
         if (mask & GCSubwindowMode)     gc->subwindow_mode = v->subwindow_mode;
@@ -137,6 +139,7 @@ struct _XGC *_Nullable mw_create_gc_internal(Display *d, Drawable dr,
         if (mask & GCDashOffset)        gc->dash_offset = v->dash_offset;
         if (mask & GCDashList)          gc->dashes = v->dashes;
     }
+    if (v && (mask & GCFont)) gc->font_explicit = true;
     MwXFont *__single xf = ((MwXFont *__single)((v && (mask & GCFont)) ? mw_font(d, v->font) : NULL));
     mw_gc_set_xfont(d, gc, xf ? xf : mw_default_font(d));
     mw_register_gc(d, gc->gid, gc);
@@ -164,11 +167,11 @@ int XChangeGC(Display *d, GC gc, unsigned long mask, XGCValues *v)
     if (mask & GCFillStyle)         gc->fill_style = v->fill_style;
     if (mask & GCFillRule)          gc->fill_rule = v->fill_rule;
     if (mask & GCArcMode)           gc->arc_mode = v->arc_mode;
-    if (mask & GCTile)              gc->tile = v->tile;
-    if (mask & GCStipple)           gc->stipple = v->stipple;
+    if (mask & GCTile)              { gc->tile = v->tile; gc->tile_explicit = true; }
+    if (mask & GCStipple)           { gc->stipple = v->stipple; gc->stipple_explicit = true; }
     if (mask & GCTileStipXOrigin)   gc->ts_x_origin = v->ts_x_origin;
     if (mask & GCTileStipYOrigin)   gc->ts_y_origin = v->ts_y_origin;
-    if (mask & GCFont)              mw_gc_set_xfont(d, gc, mw_font(d, v->font));
+    if (mask & GCFont)              { gc->font_explicit = true; mw_gc_set_xfont(d, gc, mw_font(d, v->font)); }
     if (mask & GCSubwindowMode)     gc->subwindow_mode = v->subwindow_mode;
     if (mask & GCGraphicsExposures) gc->graphics_exposures = v->graphics_exposures;
     if (mask & GCClipXOrigin)       gc->clip_x_origin = v->clip_x_origin;
@@ -194,6 +197,9 @@ int XCopyGC(Display *d, GC src, unsigned long mask, GC dest)
     CP(line_width, GCLineWidth); CP(line_style, GCLineStyle);
     CP(cap_style, GCCapStyle); CP(join_style, GCJoinStyle);
     CP(fill_style, GCFillStyle); CP(fill_rule, GCFillRule);
+    if (mask & GCTile) dest->tile_explicit = src->tile_explicit;
+    if (mask & GCStipple) dest->stipple_explicit = src->stipple_explicit;
+    if (mask & GCFont) dest->font_explicit = src->font_explicit;
     CP(arc_mode, GCArcMode);
     CP(tile, GCTile); CP(stipple, GCStipple);
     CP(ts_x_origin, GCTileStipXOrigin); CP(ts_y_origin, GCTileStipYOrigin);
@@ -248,6 +254,9 @@ Status XGetGCValues(Display *d, GC gc, unsigned long mask, XGCValues *v)
     (void)d;
     if (!gc || !v) return 0;
     memset(v, 0, sizeof *v);
+    /* Xorg libX11 reports failure for the two components its wire query
+     * cannot retrieve (clip mask and dash list). */
+    if (mask & (GCClipMask | GCDashList)) return 0;
     if (mask & GCFunction)          v->function = gc->function;
     if (mask & GCPlaneMask)         v->plane_mask = gc->plane_mask;
     if (mask & GCForeground)        v->foreground = gc->foreground;
@@ -259,12 +268,17 @@ Status XGetGCValues(Display *d, GC gc, unsigned long mask, XGCValues *v)
     if (mask & GCFillStyle)         v->fill_style = gc->fill_style;
     if (mask & GCFillRule)          v->fill_rule = gc->fill_rule;
     if (mask & GCArcMode)           v->arc_mode = gc->arc_mode;
-    if (mask & GCTile)              v->tile = gc->tile;
-    if (mask & GCStipple)           v->stipple = gc->stipple;
+    if (mask & GCTile)              v->tile = gc->tile_explicit ? gc->tile : ~0UL;
+    if (mask & GCStipple)           v->stipple = gc->stipple_explicit ? gc->stipple : ~0UL;
     if (mask & GCTileStipXOrigin)   v->ts_x_origin = gc->ts_x_origin;
     if (mask & GCTileStipYOrigin)   v->ts_y_origin = gc->ts_y_origin;
-    if (mask & GCFont)              v->font = gc->font;
+    if (mask & GCFont)              v->font = gc->font_explicit ? gc->font : ~0UL;
     if (mask & GCClipMask)          v->clip_mask = gc->clip_mask;
+    if (mask & GCSubwindowMode)     v->subwindow_mode = gc->subwindow_mode;
+    if (mask & GCGraphicsExposures) v->graphics_exposures = gc->graphics_exposures;
+    if (mask & GCDashOffset)        v->dash_offset = gc->dash_offset;
+    if (mask & GCClipXOrigin)       v->clip_x_origin = gc->clip_x_origin;
+    if (mask & GCClipYOrigin)       v->clip_y_origin = gc->clip_y_origin;
     return 1;
  }
 
@@ -292,8 +306,8 @@ int XSetLineAttributes(Display *d, GC gc, unsigned int lw, int ls, int cap, int 
 int XSetFillStyle(Display *d, GC gc, int fs) {  (void)d; gc->fill_style = fs; return 1;  }
 int XSetFillRule(Display *d, GC gc, int fr) {  (void)d; gc->fill_rule = fr; return 1;  }
 int XSetArcMode(Display *d, GC gc, int am) {  (void)d; gc->arc_mode = am; return 1;  }
-int XSetStipple(Display *d, GC gc, Pixmap p) {  (void)d; gc->stipple = p; return 1;  }
-int XSetTile(Display *d, GC gc, Pixmap p) {  (void)d; gc->tile = p; return 1;  }
+int XSetStipple(Display *d, GC gc, Pixmap p) {  (void)d; gc->stipple = p; gc->stipple_explicit = true; return 1;  }
+int XSetTile(Display *d, GC gc, Pixmap p) {  (void)d; gc->tile = p; gc->tile_explicit = true; return 1;  }
 int XSetTSOrigin(Display *d, GC gc, int x, int y) {  (void)d; gc->ts_x_origin = x; gc->ts_y_origin = y; return 1;  }
 int XSetSubwindowMode(Display *d, GC gc, int m) {  (void)d; gc->subwindow_mode = m; return 1;  }
 int XSetGraphicsExposures(Display *d, GC gc, Bool b) {  (void)d; gc->graphics_exposures = b; return 1;  }

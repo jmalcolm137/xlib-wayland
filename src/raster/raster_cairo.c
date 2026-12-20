@@ -7,6 +7,7 @@
 #include <stdatomic.h>
 #include "raster.h"
 #include "trace.h"
+#include "mw_font6x13.h"
 
 #include <fontconfig/fontconfig.h>
 #include <cairo.h>
@@ -1345,6 +1346,7 @@ struct MwFont {
     FT_Face             _Unchecked _Nullable ft_m;    /* private face for stable metrics */
     int                 pixel_size;
     int                 ascent, descent, max_width;
+    bool                fixed_bitmap;     /* exact Xorg 6x13 core bitmap font */
     struct MwFontCache *_Nullable cache;   /* lazily computed advance widths */
 };
 
@@ -1584,6 +1586,8 @@ MwFont *_Nullable mw_font_create(const char *__null_terminated _Nullable pattern
     bool fixed_core = family[0] && (strcasecmp(family, "fixed") == 0 ||
                                     strcasecmp(family, "6x13") == 0 ||
                                     strcasecmp(family, "cursor") == 0);
+    bool fixed_bitmap = family[0] && (strcasecmp(family, "fixed") == 0 ||
+                                      strcasecmp(family, "6x13") == 0);
     if (fixed_core)
         px = 9;   /* Xorg's built-in 6x13 core fixed advance/height metrics */
     if (px <= 0) px = pixel_size_hint > 0 ? pixel_size_hint : 14;
@@ -1611,7 +1615,14 @@ MwFont *_Nullable mw_font_create(const char *__null_terminated _Nullable pattern
      * glyphs un-antialiased; other emulated core fonts default to grayscale
      * antialiasing unless MW_NO_AA=1 is set. */
     int aa = fixed_core ? 0 : (mw_getenv("MW_NO_AA") ? 0 : 1);
-    return font_from_match(font_match(pat), px, aa);
+    MwFont *__single _Nullable f = font_from_match(font_match(pat), px, aa);
+    if (f && fixed_bitmap) {
+        f->fixed_bitmap = true;
+        f->ascent = 11;
+        f->descent = 2;
+        f->max_width = 6;
+    }
+    return f;
  }
 
 /* The Xft path: match the caller's own fontconfig pattern so weight, slant and
@@ -1671,6 +1682,7 @@ static int ft_load_metrics(const MwFont *f, unsigned int ch)
  * table. */
 int mw_font_char_width(const MwFont *f, unsigned int ch)
 {
+    if (f && f->fixed_bitmap) return 6;
     if (!f || !f->ft_m || !f->cache) return 0;
     if (ch < 256 && f->cache->wcache[ch] >= 0) return f->cache->wcache[ch];
     int adv = 0;
@@ -1781,6 +1793,35 @@ void mw_show_utf8(MwCanvas *c, MwFont *f, const char *__sized_by(len) s _Noescap
                   int len, int x, int y)
 {
     if (!c || !f || !s) return;
+
+    if (f->fixed_bitmap) {
+        /* The core X11 fixed font is one-bit 6x13 glyphs.  Emit each set
+         * glyph pixel as an exact 1x1 integer path so the result matches the
+         * Xorg server's core text scanlines, including under raster ops. */
+        int slen_fixed = (int)utf8_input_len(s, len);
+        double px_fixed = x;
+        cairo_new_path(c->cr);
+        for (int i = 0; i < slen_fixed; ) {
+            unsigned int cp = 0;
+            int n = utf8_next(s, slen_fixed, i, &cp);
+            if (n <= 0) break;
+            if (cp < 256) {
+                const unsigned char *rows = mw_fixed6x13_rows[cp];
+                for (int row = 0; row < 13; row++) {
+                    unsigned char bits = rows[row];
+                    for (int col = 0; col < 6; col++) {
+                        if (bits & (0x80u >> col))
+                            cairo_rectangle(c->cr, px_fixed + col,
+                                            (double)(y - 11 + row), 1.0, 1.0);
+                    }
+                }
+            }
+            px_fixed += 6.0;
+            i += n;
+        }
+        mw_fill_path(c);
+        return;
+    }
 
     if (f->scaled) cairo_set_scaled_font(c->cr, f->scaled);
     else { cairo_set_font_face(c->cr, f->face); cairo_set_font_size(c->cr, f->pixel_size); }

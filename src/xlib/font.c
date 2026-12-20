@@ -1009,6 +1009,7 @@ int XTextExtents16(XFontStruct *fs,
 
 int XSetFont(Display *d, GC gc, Font font)
 {
+    gc->font_explicit = true;
     mw_gc_set_xfont(d, gc, mw_font(d, font));
     return 1;
  }
