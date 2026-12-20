@@ -191,7 +191,7 @@ mw_shape_get_rectangles(Display *d, Window w, int kind, int *count,
     (void)kind;
     MwWindow *win = mw_window(d, w);
     if (count) *count = 0;
-    if (ordering) *ordering = 0;
+    if (ordering) *ordering = YXBanded;
     if (!win) return NULL;
     /* A copy, not a struct assignment: the fini below would otherwise free
      * the window's live shape. */

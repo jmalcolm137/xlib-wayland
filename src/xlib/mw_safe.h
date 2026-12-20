@@ -57,15 +57,6 @@ static inline char *__null_terminated mw_xlib_cstr(char *p)
 {
     __unsafe { return __unsafe_forge_null_terminated(char *, p); }
 }
-/* Xorg/XFixes const plain-char* ABI strings include the anonymous public
- * XFixesCursorImage.name field, which cannot be restated with a Safe C
- * terminator annotation in a types file without changing the system typedef.
- * This zero-cost retag is the only ABI-compatible way to read such fields as
- * NUL-terminated strings. */
-static inline const char *__null_terminated mw_xlib_const_cstr(const char *p)
-{
-    __unsafe { return __unsafe_forge_null_terminated(const char *, p); }
-}
 /* Xlib also exposes mutable char* parameters/fields while callers pass string
  * literals or borrowed constant strings.  The real header fixes those plain
  * char* types (XStoreName, XTextProperty.value, XClassHint, ...); restoring a
@@ -166,18 +157,6 @@ mw_xlib_u32_mut(void *_Unchecked p, size_t n)
     (void)n;
     /* Public Xlib/Xorg ABI pointer+length or plain-pointer view; Safe C cannot express the installed signature, zero-cost. */
     __unsafe { return __unsafe_forge_bidi_indexable(uint32_t *, p, n); }
-}
-/* Public XRandR gamma ramps are caller-visible uint16_t arrays paired with a
- * size argument; real <X11/extensions/Xrandr.h> has no Safe C bounds and the
- * returned XRRCrtcGamma struct cannot be restated without breaking its
- * anonymous public layout.  This zero-cost view preserves the Xorg ABI once
- * callers supply the validated ramp length. */
-static inline const uint16_t *__bidi_indexable
-mw_xlib_u16_view(const void *_Unchecked p, size_t n)
-{
-    (void)n;
-    /* Public XRandR gamma-ramp pointer+size ABI view; Xorg header lacks Safe C bounds, zero-cost. */
-    __unsafe { return __unsafe_forge_bidi_indexable(const uint16_t *, p, n); }
 }
 /* Public Xlib wide-character strings (XwcLookupString results, preedit text,
  * formula strings) arrive as untagged wchar_t* without a Safe C terminator

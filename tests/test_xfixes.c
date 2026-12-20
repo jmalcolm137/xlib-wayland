@@ -125,8 +125,7 @@ int main(void)
     ci_raw = XFixesGetCursorImage(d);
     ci = ci_raw;
     CHECK(ci && ci->name &&
-          !strcmp(mw_xlib_const_cstr(ci->name),
-                  "mw-test-cursor"));
+          !strcmp(ci->name, "mw-test-cursor"));
     if (ci) XFree(ci);
 
     XDefineCursor(d, w, shape);
@@ -135,8 +134,7 @@ int main(void)
     if (ci) {
         CHECK(ci->width > 0 && ci->height > 0 && ci->cursor_serial == shape);
         CHECK(ci->name &&
-              !strcmp(mw_xlib_const_cstr(ci->name),
-                      "left_ptr"));
+              !strcmp(ci->name, "left_ptr"));
         unsigned long opaque = 0;
         const long *__bidi_indexable cpix =
             mw_xlib_long_view(ci->pixels,

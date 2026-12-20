@@ -41,10 +41,11 @@ display)
     [ -n "$XORG_DISPLAY" ] || skip "set MW_XORG_DISPLAY or DISPLAY to a real X server"
     real="$WORK/diff-display-real"
     shim="$WORK/diff-display-shim"
+    xlibs="-lX11 -lXfixes -lXrandr -lXrender -lXext -lXdamage -lXcomposite -lXinerama -lXcursor -lXft"
     cc -O2 -Wall -Wextra "$ROOT/tests/test_differential_display.c" \
-        -lX11 -o "$real"
+        $xlibs -o "$real"
     cc -O2 -Wall -Wextra "$ROOT/tests/test_differential_display.c" \
-        -L"$BUILD" -Wl,-rpath,"$BUILD" -lX11 -o "$shim"
+        -L"$BUILD" -Wl,-rpath,"$BUILD" $xlibs -o "$shim"
     if ! env -u LD_LIBRARY_PATH -u WAYLAND_DISPLAY DISPLAY="$XORG_DISPLAY" \
         "$real" >"$WORK/display.real" 2>"$WORK/display.real.err"; then
         sed 's/^/  real: /' "$WORK/display.real.err" >&2

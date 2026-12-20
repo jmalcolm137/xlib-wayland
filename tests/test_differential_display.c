@@ -8,6 +8,16 @@
 #include <X11/Xatom.h>
 #include <X11/Xresource.h>
 #include <X11/cursorfont.h>
+#include <X11/extensions/Xfixes.h>
+#include <X11/extensions/Xrandr.h>
+#include <X11/extensions/Xrender.h>
+#include <X11/extensions/shape.h>
+#include <X11/extensions/XShm.h>
+#include <X11/extensions/Xdamage.h>
+#include <X11/extensions/Xcomposite.h>
+#include <X11/extensions/Xinerama.h>
+#include <X11/XKBlib.h>
+#include <X11/keysym.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -127,6 +137,178 @@ static void bbox_image(Display *d, Drawable dr, int w, int h,
             }
     printf("%s=%d,%d,%d,%d,%d\n", tag, x0, y0, x1, y1, n > 0);
     XDestroyImage(im);
+}
+
+static void probe_extensions(Display *d, Window top)
+{
+    int ev = 0, err = 0, maj = 0, min = 0, ok;
+    ok = XFixesQueryExtension(d, &ev, &err);
+    int q = XFixesQueryVersion(d, &maj, &min);
+    printf("ext.xfixes=%d,%d,%d.%d\n", ok != 0, q != 0, maj, min);
+    ok = XRenderQueryExtension(d, &ev, &err);
+    q = XRenderQueryVersion(d, &maj, &min);
+    printf("ext.xrender=%d,%d,%d.%d\n", ok != 0, q != 0, maj, min);
+    ok = XShapeQueryExtension(d, &ev, &err);
+    q = XShapeQueryVersion(d, &maj, &min);
+    printf("ext.shape=%d,%d,%d.%d\n", ok != 0, q != 0, maj, min);
+    ok = XDamageQueryExtension(d, &ev, &err);
+    q = XDamageQueryVersion(d, &maj, &min);
+    printf("ext.damage=%d,%d,%d.%d\n", ok != 0, q != 0, maj, min);
+    ok = XCompositeQueryExtension(d, &ev, &err);
+    q = XCompositeQueryVersion(d, &maj, &min);
+    printf("ext.composite=%d,%d,%d.%d\n", ok != 0, q != 0, maj, min);
+    ok = XRRQueryExtension(d, &ev, &err);
+    q = XRRQueryVersion(d, &maj, &min);
+    printf("ext.xrandr=%d,%d,%d,%d\n", ok != 0, q != 0, maj == 1,
+           min >= 2);
+    ok = XShmQueryExtension(d);
+    int pixmaps = -1;
+    q = XShmQueryVersion(d, &maj, &min, &pixmaps);
+    printf("ext.xshm=%d,%d,%d.%d\n", ok != 0, q != 0, maj, min);
+
+    int xi_ev = 0, xi_err = 0;
+    int xi_act = 0;
+    ok = XineramaQueryExtension(d, &xi_ev, &xi_err);
+    if (ok) xi_act = XineramaIsActive(d);
+    int nsc = 0;
+    XineramaScreenInfo *sc = XineramaQueryScreens(d, &nsc);
+    printf("ext.xinerama=%d,%d,%d,%d\n", ok != 0, xi_act != 0,
+           nsc > 0, sc != NULL);
+    if (sc) XFree(sc);
+
+    int op = 0;
+    maj = 0; min = 0;
+    ok = XkbQueryExtension(d, &op, &ev, &err, &maj, &min);
+    printf("ext.xkb=%d,%d.%d,%d,%d\n", ok != 0, maj, min, op != 0,
+           ev != 0);
+
+    Visual *vis = DefaultVisual(d, DefaultScreen(d));
+    XRenderPictFormat *pf = XRenderFindVisualFormat(d, vis);
+    printf("ext.render.visual=%d", pf != NULL);
+    if (pf)
+        printf(",%d,%d,%d,%d,%d,%d", pf->type, pf->depth,
+               pf->direct.red, pf->direct.green, pf->direct.blue,
+               pf->direct.alpha);
+    putchar('\n');
+    XRenderPictFormat *af = XRenderFindStandardFormat(d, PictStandardARGB32);
+    printf("ext.render.argb=%d", af != NULL);
+    if (af)
+        printf(",%d,%d,%d,%d,%d,%d", af->type, af->depth,
+               af->direct.red, af->direct.green, af->direct.blue,
+               af->direct.alpha);
+    putchar('\n');
+    if (pf) {
+        Picture pic = XRenderCreatePicture(d, top, pf, 0, NULL);
+        printf("ext.render.picture=%d\n", pic != None);
+        if (pic != None) XRenderFreePicture(d, pic);
+    }
+
+    XRectangle rr[2] = { { 10, 20, 30, 40 }, { 40, 30, 20, 20 } };
+    XserverRegion reg = XFixesCreateRegion(d, rr, 2);
+    int nr = 0;
+    XRectangle *rects = XFixesFetchRegion(d, reg, &nr);
+    printf("ext.fixes.region=%d,%d", reg != None, nr);
+    if (rects) {
+        for (int i = 0; i < nr && i < 4; i++)
+            printf(",%d:%d,%u,%u", rects[i].x, rects[i].y,
+                   rects[i].width, rects[i].height);
+        XFree(rects);
+    }
+    putchar('\n');
+    XFixesTranslateRegion(d, reg, 5, -3);
+    nr = 0;
+    rects = XFixesFetchRegion(d, reg, &nr);
+    printf("ext.fixes.translate=%d", nr);
+    if (rects) {
+        for (int i = 0; i < nr && i < 4; i++)
+            printf(",%d:%d,%u,%u", rects[i].x, rects[i].y,
+                   rects[i].width, rects[i].height);
+        XFree(rects);
+    }
+    putchar('\n');
+    XserverRegion ereg = XFixesCreateRegion(d, NULL, 0);
+    XFixesRegionExtents(d, ereg, reg);
+    int ner = 0;
+    XRectangle *erects = XFixesFetchRegion(d, ereg, &ner);
+    printf("ext.fixes.extents=%d,%d", ereg != None, ner);
+    if (erects && ner > 0)
+        printf(",%d:%d,%u,%u", erects[0].x, erects[0].y,
+               erects[0].width, erects[0].height);
+    putchar('\n');
+    if (erects) XFree(erects);
+    XFixesDestroyRegion(d, ereg);
+    XFixesDestroyRegion(d, reg);
+
+    Cursor cur = XCreateFontCursor(d, XC_left_ptr);
+    Atom catom = None;
+    const char *cname = XFixesGetCursorName(d, cur, &catom);
+    printf("ext.fixes.cursor.name=");
+    if (cname) printf("%s\n", cname); else printf("(null)\n");
+    XFixesSetCursorName(d, cur, "diff-ext-cursor");
+    XSync(d, False);
+    cname = XFixesGetCursorName(d, cur, &catom);
+    printf("ext.fixes.cursor.renamed=%d", cname != NULL);
+    if (cname) printf(",%s", cname);
+    putchar('\n');
+    XFreeCursor(d, cur);
+
+    XSetWindowAttributes swa;
+    memset(&swa, 0, sizeof swa);
+    swa.override_redirect = True;
+    Window sw = XCreateWindow(d, top, 0, 0, 80, 80, 0,
+                              CopyFromParent, InputOutput, CopyFromParent,
+                              CWOverrideRedirect, &swa);
+    XMapWindow(d, sw);
+    XSync(d, False);
+    XRectangle sr[2] = { { 10, 10, 20, 20 }, { 20, 20, 20, 20 } };
+    XShapeCombineRectangles(d, sw, ShapeBounding, 0, 0, sr, 2, ShapeSet,
+                            Unsorted);
+    XSync(d, False);
+    int nsh = 0, ord = 0;
+    XRectangle *srects = XShapeGetRectangles(d, sw, ShapeBounding, &nsh, &ord);
+    printf("ext.shape.rects=%d,%d,%d", srects != NULL, nsh, ord);
+    if (srects) {
+        for (int i = 0; i < nsh && i < 4; i++)
+            printf(",%d:%d,%u,%u", srects[i].x, srects[i].y,
+                   srects[i].width, srects[i].height);
+        XFree(srects);
+    }
+    putchar('\n');
+    XShapeOffsetShape(d, sw, ShapeBounding, 5, 0);
+    XSync(d, False);
+    Bool bs = False, cs = False;
+    int xb = 0, yb = 0, xc = 0, yc = 0;
+    unsigned wb = 0, hb = 0, wc = 0, hc = 0;
+    int qok = XShapeQueryExtents(d, sw, &bs, &xb, &yb, &wb, &hb,
+                                 &cs, &xc, &yc, &wc, &hc);
+    printf("ext.shape.extents=%d,%d,%d,%d,%u,%u,%d\n", qok, bs, xb, wb,
+           hb, cs, xc);
+    XShapeCombineMask(d, sw, ShapeBounding, 0, 0, None, ShapeSet);
+    XSync(d, False);
+    qok = XShapeQueryExtents(d, sw, &bs, &xb, &yb, &wb, &hb,
+                             &cs, &xc, &yc, &wc, &hc);
+    printf("ext.shape.reset=%d,%d,%u,%u\n", qok, bs, wb, hb);
+    XDestroyWindow(d, sw);
+
+    Damage dam = XDamageCreate(d, top, XDamageReportRawRectangles);
+    printf("ext.damage.create=%d\n", dam != None);
+    if (dam != None) XDamageDestroy(d, dam);
+
+    maj = 0; min = 0;
+    int qkey = XQueryKeymap(d, (char[32]){ 0 });
+    KeyCode kc = XKeysymToKeycode(d, XK_a);
+    printf("ext.keys.map=%d,%d,%lu,%lu,%lu\n", qkey, kc != 0,
+           (unsigned long)XkbKeycodeToKeysym(d, kc, 0, 0),
+           (unsigned long)XkbKeycodeToKeysym(d, kc, 0, 1),
+           (unsigned long)XkbKeysymToModifiers(d, XK_a));
+    XkbDescPtr map = XkbGetMap(d, XkbAllClientInfoMask, XkbUseCoreKbd);
+    printf("ext.keys.xkbmap=%d\n", map != NULL);
+    if (map) XkbFreeKeyboard(map, XkbAllComponentsMask, True);
+    XkbStateRec xst;
+    memset(&xst, 0, sizeof xst);
+    int sret = XkbGetState(d, XkbUseCoreKbd, &xst);
+    printf("ext.keys.state=%d,%d,%u,%u,%u\n", sret, xst.group,
+           xst.locked_mods, xst.base_mods, xst.latched_mods);
 }
 
 static void probe_drawing(Display *d, Window top)
@@ -1788,6 +1970,7 @@ static void check_display(Display *d)
     }
 
     probe_drawing(d, top);
+    probe_extensions(d, top);
 
 
     /* Window background clear paints the configured pixel. */

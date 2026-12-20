@@ -130,9 +130,9 @@ int main(void)
         CHECK(XRRGetCrtcGammaSize(d, crtc) == 256);
         XRRCrtcGamma *__single gam = ((XRRCrtcGamma *__single)(XRRGetCrtcGamma(d, crtc)));
         CHECK(gam && gam->size == 256 &&
-              mw_xlib_u16_view(gam->red, 256)[0] == 0 &&
-              mw_xlib_u16_view(gam->green, 256)[255] == 65535 &&
-              mw_xlib_u16_view(gam->blue, 256)[128] > 32000);
+              gam->red && gam->red[0] == 0 &&
+              gam->green && gam->green[255] == 65535 &&
+              gam->blue && gam->blue[128] > 32000);
         if (gam) XRRFreeGamma(gam);
         XRRPanning *__single pan = ((XRRPanning *__single)(XRRGetPanning(d, r2, crtc)));
         CHECK(pan && pan->width == 0 && pan->height == 0 &&

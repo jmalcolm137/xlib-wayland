@@ -298,11 +298,15 @@ XRRCrtcGamma * _Nullable XRRAllocGamma(int size)
 {
     XRRCrtcGamma *__single g = ((XRRCrtcGamma *__single)(malloc(sizeof *g)));
     if (!g) return NULL;
-    g->size = size;
-    g->red   = calloc((size_t)size, sizeof(unsigned short));
-    g->green = calloc((size_t)size, sizeof(unsigned short));
-    g->blue  = calloc((size_t)size, sizeof(unsigned short));
-    if (!g->red || !g->green || !g->blue) { XRRFreeGamma(g); return NULL; }
+    unsigned short *red = calloc((size_t)size, sizeof(unsigned short));
+    unsigned short *green = calloc((size_t)size, sizeof(unsigned short));
+    unsigned short *blue = calloc((size_t)size, sizeof(unsigned short));
+    if (!red || !green || !blue) {
+        free(red); free(green); free(blue); free(g);
+        return NULL;
+    }
+    *g = (XRRCrtcGamma){ .size = size, .red = red,
+                         .green = green, .blue = blue };
     return g;
 }
 
@@ -338,10 +342,8 @@ XRRCrtcGamma *_Nullable XRRGetCrtcGamma(Display *d, RRCrtc crtc)
         green[i] = v;
         blue[i] = v;
     }
-    g->size = GAMMA_SIZE;
-    g->red = red;
-    g->green = green;
-    g->blue = blue;
+    *g = (XRRCrtcGamma){ .size = GAMMA_SIZE, .red = red,
+                         .green = green, .blue = blue };
     return g;
 }
 void XRRSetCrtcGamma(Display *d, RRCrtc crtc, XRRCrtcGamma *gamma)

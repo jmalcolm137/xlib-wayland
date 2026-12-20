@@ -2,6 +2,15 @@
 #include_next <X11/extensions/Xrandr.h>
 #ifdef __SAFE_C__
 #pragma clang safe_c types
+#ifndef MW_SAFEC_XRRCrtcGamma
+#define MW_SAFEC_XRRCrtcGamma
+struct _XRRCrtcGamma {
+    int size;
+    unsigned short *__counted_by_or_null(size) _Nullable red;
+    unsigned short *__counted_by_or_null(size) _Nullable green;
+    unsigned short *__counted_by_or_null(size) _Nullable blue;
+};
+#endif
 void XRRFreeScreenResources(XRRScreenResources *r);
 void XRRFreeProviderResources(XRRProviderResources *r);
 void XRRFreeProviderInfo(XRRProviderInfo *info);
