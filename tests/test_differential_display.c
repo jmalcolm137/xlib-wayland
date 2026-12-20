@@ -291,6 +291,27 @@ static void probe_extensions(Display *d, Window top)
                af->direct.red, af->direct.green, af->direct.blue,
                af->direct.alpha);
     putchar('\n');
+    int rfmt_count = 0;
+    while (XRenderFindFormat(d, 0, NULL, rfmt_count) != NULL) rfmt_count++;
+    XRenderPictFormat ft;
+    memset(&ft, 0, sizeof ft);
+    ft.type = PictTypeDirect;
+    ft.depth = 24;
+    XRenderPictFormat *f24a = XRenderFindFormat(
+        d, PictFormatType | PictFormatDepth, &ft, 0);
+    XRenderPictFormat *f24b = XRenderFindFormat(
+        d, PictFormatType | PictFormatDepth, &ft, 1);
+    ft.depth = 16;
+    XRenderPictFormat *f16 = XRenderFindFormat(
+        d, PictFormatType | PictFormatDepth, &ft, 0);
+    ft.depth = 15;
+    XRenderPictFormat *f15 = XRenderFindFormat(
+        d, PictFormatType | PictFormatDepth, &ft, 0);
+    printf("ext.render.formats=%d,%d,%d,%d,%d\n", rfmt_count,
+           f24a != NULL && f24a->type == PictTypeDirect && f24a->depth == 24,
+           f24b != NULL && f24b->type == PictTypeDirect && f24b->depth == 24,
+           f16 != NULL && f16->type == PictTypeDirect && f16->depth == 16,
+           f15 != NULL && f15->type == PictTypeDirect && f15->depth == 15);
     if (pf) {
         Picture pic = XRenderCreatePicture(d, top, pf, 0, NULL);
         printf("ext.render.picture=%d\n", pic != None);

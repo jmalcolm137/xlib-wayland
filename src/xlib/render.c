@@ -2379,7 +2379,43 @@ static void build_pict_formats(Display *d,
 {
     memset(rep, 0, sizeof *rep);
     rep->type = 1; /* X_Reply */
-    size_t nformats = 6;
+    /* Xorg/Wayland's Render format list, in server order.  The six formats
+     * used by the shim's drawing paths keep their internal FMT_* ids; the
+     * remaining direct layouts use ids 7..27 so FindFormat/query callers see
+     * the same depth/component table as the real server. */
+    static const struct {
+        int id, depth;
+        unsigned rs, rm, gs, gm, bs, bm, as, am;
+    } formats[] = {
+        { FMT_A1,      1,  0,   0,  0,   0,  0,   0,  0,   1 },
+        { FMT_A8,      8,  0,   0,  0,   0,  0,   0,  0, 255 },
+        { FMT_ARGB32, 32, 16, 255,  8, 255,  0, 255, 24, 255 },
+        { FMT_XRGB32, 32, 16, 255,  8, 255,  0, 255,  0,   0 },
+        { 7,          32,  8, 255, 16, 255, 24, 255,  0, 255 },
+        { FMT_XBGR32, 32,  8, 255, 16, 255, 24, 255,  0,   0 },
+        { FMT_RGB24,  24, 16, 255,  8, 255,  0, 255,  0,   0 },
+        { 8,          24,  0, 255,  8, 255, 16, 255,  0,   0 },
+        { 9,          15,  8,  15,  4,  15,  0,  15,  0,   0 },
+        { 10,         15,  0,  15,  4,  15,  8,  15,  0,   0 },
+        { 11,         15, 10,  31,  5,  31,  0,  31,  0,   0 },
+        { 12,         15,  0,  31,  5,  31, 10,  31,  0,   0 },
+        { 13,         16,  8,  15,  4,  15,  0,  15,  0,   0 },
+        { 14,         16,  0,  15,  4,  15,  8,  15,  0,   0 },
+        { 15,         16, 10,  31,  5,  31,  0,  31,  0,   0 },
+        { 16,         16,  0,  31,  5,  31, 10,  31,  0,   0 },
+        { 17,         16, 10,  31,  5,  31,  0,  31, 15,   1 },
+        { 18,         16,  0,  31,  5,  31, 10,  31, 15,   1 },
+        { 19,         16, 11,  31,  5,  63,  0,  31,  0,   0 },
+        { 20,         16,  0,  31,  5,  31, 11,  31,  0,   0 },
+        { 21,         16,  8,  15,  4,  15,  0,  15, 12,  15 },
+        { 22,         16,  0,  15,  4,  15,  8,  15, 12,  15 },
+        { 23,         32,  0, 255,  8, 255, 16, 255,  0,   0 },
+        { 24,         32, 20, 1023, 10, 1023, 0, 1023, 30, 3 },
+        { 25,         32, 20, 1023, 10, 1023, 0, 1023,  0, 0 },
+        { 26,         32,  0, 1023, 10, 1023, 20, 1023, 30, 3 },
+        { 27,         32,  0, 1023, 10, 1023, 20, 1023,  0, 0 },
+    };
+    size_t nformats = sizeof formats / sizeof formats[0];
     size_t payload = nformats * sz_xPictFormInfo
                    + sz_xPictScreen + 2 * (sz_xPictDepth + sz_xPictVisual)
                    + 4 /* subpixel */;
@@ -2388,27 +2424,22 @@ static void build_pict_formats(Display *d,
     size_t off = 0;
 
     xPictFormInfo fi;
-/* In xDirectFormat the component fields hold the bit shifts and the *Mask
- * fields hold the component value masks (the X server's Mask() convention),
- * e.g. ARGB32 is red=16,redMask=0xff; green=8,greenMask=0xff; ... Consumers
- * such as cairo reconstruct a pixel mask as (mask << shift). */
-#define PUTFORM(fmt_id, dep, rs, rm, gs, gm, bs, bm, as, am) do {   \
-        memset(&fi, 0, sizeof fi);                                  \
-        fi.id = (fmt_id); fi.type = PictTypeDirect; fi.depth = (dep); \
-        fi.direct.red = (rs); fi.direct.redMask = (rm);             \
-        fi.direct.green = (gs); fi.direct.greenMask = (gm);         \
-        fi.direct.blue = (bs); fi.direct.blueMask = (bm);           \
-        fi.direct.alpha = (as); fi.direct.alphaMask = (am);         \
-        memcpy(&buf[off], &fi, sizeof fi);                          \
-        off += sz_xPictFormInfo;                                    \
-    } while (0)
-    PUTFORM(FMT_ARGB32, 32, 16, 0xff, 8, 0xff, 0, 0xff, 24, 0xff);
-    PUTFORM(FMT_RGB24,  24, 16, 0xff, 8, 0xff, 0, 0xff,  0, 0);
-    PUTFORM(FMT_A8,      8,  0, 0,    0, 0,    0, 0,     0, 0xff);
-    PUTFORM(FMT_A1,      1,  0, 0,    0, 0,    0, 0,     0, 0x01);
-    PUTFORM(FMT_XRGB32, 32, 16, 0xff, 8, 0xff, 0, 0xff,  0, 0);
-    PUTFORM(FMT_XBGR32, 32,  0, 0xff, 8, 0xff, 16, 0xff, 0, 0);
-#undef PUTFORM
+    for (size_t i = 0; i < nformats; i++) {
+        memset(&fi, 0, sizeof fi);
+        fi.id = (CARD32)formats[i].id;
+        fi.type = PictTypeDirect;
+        fi.depth = (CARD8)formats[i].depth;
+        fi.direct.red = (CARD16)formats[i].rs;
+        fi.direct.redMask = (CARD16)formats[i].rm;
+        fi.direct.green = (CARD16)formats[i].gs;
+        fi.direct.greenMask = (CARD16)formats[i].gm;
+        fi.direct.blue = (CARD16)formats[i].bs;
+        fi.direct.blueMask = (CARD16)formats[i].bm;
+        fi.direct.alpha = (CARD16)formats[i].as;
+        fi.direct.alphaMask = (CARD16)formats[i].am;
+        memcpy(&buf[off], &fi, sizeof fi);
+        off += sz_xPictFormInfo;
+    }
 
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
 
