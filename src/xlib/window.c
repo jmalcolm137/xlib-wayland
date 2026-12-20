@@ -793,10 +793,52 @@ static void expose_area_tree(MwWindow *win, int x, int y, int w, int h)
     }
  }
 
+static void apply_child_gravity(Display *d, MwWindow *par, int dw, int dh)
+{
+    if (!d || !par || (dw == 0 && dh == 0)) return;
+    for (MwWindow *__single c = ((MwWindow *__single)(par->children)); c; c = c->next_sib) {
+        int dx = 0, dy = 0;
+        switch (c->win_gravity) {
+        case UnmapGravity:
+            if (c->mapped) mw_unmap_window(d, c);
+            continue;
+        case NorthWestGravity:
+        case StaticGravity:
+            continue;
+        case NorthGravity:     dx = dw / 2; dy = 0; break;
+        case NorthEastGravity: dx = dw;     dy = 0; break;
+        case WestGravity:      dx = 0;      dy = dh / 2; break;
+        case CenterGravity:    dx = dw / 2; dy = dh / 2; break;
+        case EastGravity:      dx = dw;     dy = dh / 2; break;
+        case SouthWestGravity: dx = 0;      dy = dh; break;
+        case SouthGravity:     dx = dw / 2; dy = dh; break;
+        case SouthEastGravity: dx = dw;     dy = dh; break;
+        default: continue;
+        }
+        if (dx == 0 && dy == 0) continue;
+        c->x += dx;
+        c->y += dy;
+        XGravityEvent ge;
+        if (c->event_mask & StructureNotifyMask) {
+            memset(&ge, 0, sizeof ge);
+            ge.type = GravityNotify; ge.display = d; ge.event = c->id;
+            ge.window = c->id; ge.x = c->x; ge.y = c->y;
+            mw_put_event(d, mw_event_from_member(&ge));
+        }
+        if (par->event_mask & SubstructureNotifyMask) {
+            memset(&ge, 0, sizeof ge);
+            ge.type = GravityNotify; ge.display = d; ge.event = par->id;
+            ge.window = c->id; ge.x = c->x; ge.y = c->y;
+            mw_put_event(d, mw_event_from_member(&ge));
+        }
+    }
+}
+
 static void window_resize(MwWindow *win, int x, int y, int w, int h)
 { 
+    int old_w = win->w, old_h = win->h;
     win->x = x; win->y = y;
-    bool resized = (w != win->w || h != win->h);
+    bool resized = (w != old_w || h != old_h);
     win->w = w; win->h = h;
     /* Resizing discards the window's contents (ForgetGravity is the default,
      * and what Motif's widgets ask for) and a server then exposes the whole
@@ -806,6 +848,7 @@ static void window_resize(MwWindow *win, int x, int y, int w, int h)
      * so partial exposes left the new area (and the scroll bar) unpainted
      * until something else forced a redraw. */
     if (resized) {
+        apply_child_gravity(win->d, win, w - old_w, h - old_h);
         win->surface_valid = false;
         if (win->tl) mw_toplevel_set_size(win->tl, w, h);
     }
@@ -891,6 +934,14 @@ Window XCreateWindow(Display *d, Window parent, int x, int y,
                      Visual *visual, unsigned long valuemask,
                      XSetWindowAttributes *attributes)
 { 
+    if (width == 0 || height == 0) {
+        mw_deliver_error(d, BadValue, X_CreateWindow, 0, parent, 0);
+        return None;
+    }
+    if (c_class == InputOnly && (border_width != 0 || depth != 0)) {
+        mw_deliver_error(d, BadMatch, X_CreateWindow, 0, parent, 0);
+        return None;
+    }
     MwWindow *__single w = ((MwWindow *__single)(mw_create_window(d, parent, x, y, (int)width, (int)height,
                                    (int)border_width, depth, c_class, visual,
                                    valuemask, attributes)));
@@ -918,7 +969,11 @@ int XDestroyWindow(Display *d, Window w)
 { 
     mw_render_drain(d);
     MwWindow *__single win = ((MwWindow *__single)(mw_window(d, w)));
-    if (win && !is_root(d, win)) mw_destroy_window(d, win);   /* root: no-op */
+    if (!win) {
+        mw_bad_resource(d, BadWindow, X_DestroyWindow, w);
+        return 0;
+    }
+    if (!is_root(d, win)) mw_destroy_window(d, win);   /* root: no-op */
     return 1;
  }
 
@@ -1135,6 +1190,7 @@ int XRaiseWindow(Display *d, Window w)
     MwWindow *__single par = ((MwWindow *__single)(win->parent));
     unlink_child(win);
     link_top(par, win);
+    dispatch_configure_notify(d, win);
     mw_window_damage(par);
     return 1;
  }
@@ -1147,6 +1203,58 @@ int XLowerWindow(Display *d, Window w)
     MwWindow *__single par = ((MwWindow *__single)(win->parent));
     unlink_child(win);
     link_bottom(par, win);
+    dispatch_configure_notify(d, win);
+    mw_window_damage(par);
+    return 1;
+ }
+
+int mw_circulate_subwindows(Display *d, Window w, int direction)
+{
+    MwWindow *__single par = ((MwWindow *__single)(mw_window(d, w)));
+    if (!par) { mw_bad_resource(d, BadWindow, X_CirculateWindow, w); return 0; }
+    MwWindow *__single target = NULL;
+    int place = PlaceOnTop;
+    if (direction == RaiseLowest) {
+        /* Lowest mapped child occluded by a higher mapped sibling, or fallback
+         * to lowest child if none overlap. */
+        for (MwWindow *__single c = ((MwWindow *__single)(par->children)); c; c = c->next_sib) {
+            if (!c->mapped) continue;
+            for (MwWindow *__single hi = c->next_sib; hi; hi = hi->next_sib) {
+                if (hi->mapped && windows_overlap(hi, c)) { target = c; break; }
+            }
+            if (target) break;
+        }
+        place = PlaceOnTop;
+    } else if (direction == LowerHighest) {
+        for (MwWindow *__single c = ((MwWindow *__single)(par->last_child)); c; c = c->prev_sib) {
+            if (!c->mapped) continue;
+            for (MwWindow *__single lo = c->prev_sib; lo; lo = lo->prev_sib) {
+                if (lo->mapped && windows_overlap(c, lo)) { target = c; break; }
+            }
+            if (target) break;
+        }
+        place = PlaceOnBottom;
+    } else {
+        mw_deliver_error(d, BadValue, X_CirculateWindow, 0, w, 0);
+        return 0;
+    }
+    if (!target) return 1;
+    unlink_child(target);
+    if (place == PlaceOnTop) link_top(par, target);
+    else link_bottom(par, target);
+    XCirculateEvent ce;
+    if (target->event_mask & StructureNotifyMask) {
+        memset(&ce, 0, sizeof ce);
+        ce.type = CirculateNotify; ce.display = d; ce.event = target->id;
+        ce.window = target->id; ce.place = place;
+        mw_put_event(d, mw_event_from_member(&ce));
+    }
+    if (par->event_mask & SubstructureNotifyMask) {
+        memset(&ce, 0, sizeof ce);
+        ce.type = CirculateNotify; ce.display = d; ce.event = par->id;
+        ce.window = target->id; ce.place = place;
+        mw_put_event(d, mw_event_from_member(&ce));
+    }
     mw_window_damage(par);
     return 1;
  }
@@ -1166,6 +1274,25 @@ MwWindow *__single win = ((MwWindow *__single)(mw_window(d, w)));
             return 0;
         }
     MwWindow *__single old = ((MwWindow *__single)(win->parent));
+    bool was_mapped = win->mapped;
+
+    /* Per X11 protocol: if the window is mapped, UnmapNotify is emitted before
+     * reparenting, then ReparentNotify, then MapNotify (no ConfigureNotify). */
+    if (was_mapped) {
+        XUnmapEvent ue;
+        if (win->event_mask & StructureNotifyMask) {
+            memset(&ue, 0, sizeof ue);
+            ue.type = UnmapNotify; ue.display = d; ue.event = win->id;
+            ue.window = win->id; ue.from_configure = False;
+            mw_put_event(d, mw_event_from_member(&ue));
+        }
+        if (old && (old->event_mask & SubstructureNotifyMask)) {
+            memset(&ue, 0, sizeof ue);
+            ue.type = UnmapNotify; ue.display = d; ue.event = old->id;
+            ue.window = win->id; ue.from_configure = False;
+            mw_put_event(d, mw_event_from_member(&ue));
+        }
+    }
 
     unlink_child(win);
     link_top(par, win);
@@ -1225,7 +1352,22 @@ MwWindow *__single win = ((MwWindow *__single)(mw_window(d, w)));
         mw_put_event(d, mw_event_from_member(&re));
     }
 
-    dispatch_configure_notify(d, win);
+    if (was_mapped) {
+        XMapEvent me;
+        if (win->event_mask & StructureNotifyMask) {
+            memset(&me, 0, sizeof me);
+            me.type = MapNotify; me.display = d; me.event = win->id;
+            me.window = win->id; me.override_redirect = win->override_redirect;
+            mw_put_event(d, mw_event_from_member(&me));
+        }
+        if (par->event_mask & SubstructureNotifyMask) {
+            memset(&me, 0, sizeof me);
+            me.type = MapNotify; me.display = d; me.event = par->id;
+            me.window = win->id; me.override_redirect = win->override_redirect;
+            mw_put_event(d, mw_event_from_member(&me));
+        }
+    }
+
     mw_window_damage(win);
     return 1;
  }
@@ -1469,7 +1611,7 @@ int XSetWindowColormap(Display *d, Window w, Colormap cmap)
 
 int XSetInputFocus(Display *d, Window w, int revert_to, Time time)
 { 
-    (void)revert_to; (void)time;
+    (void)time;
     if (MW_TRACE())
         fprintf(stderr, "MW: XSetInputFocus -> 0x%lx\n", w);
     /* None and PointerRoot (0 and 1) are not windows. */
@@ -1480,13 +1622,20 @@ int XSetInputFocus(Display *d, Window w, int revert_to, Time time)
     }
     mw_set_focus(d, win);
     MWD(d)->focus_explicit = true;
+    MWD(d)->focus_is_pointer_root = (w == PointerRoot);
+    MWD(d)->focus_revert_to = revert_to;
     return 1;
  }
 
 int XGetInputFocus(Display *d, Window *focus, int *revert_to)
 { 
-    if (focus) *focus = MWD(d)->kbd_focus ? MWD(d)->kbd_focus->id : None;
-    if (revert_to) *revert_to = RevertToParent;
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
+    if (focus) {
+        if (dp->kbd_focus) *focus = dp->kbd_focus->id;
+        else if (dp->focus_is_pointer_root) *focus = PointerRoot;
+        else *focus = None;
+    }
+    if (revert_to) *revert_to = dp->focus_explicit ? dp->focus_revert_to : RevertToParent;
     return 1;
  }
 

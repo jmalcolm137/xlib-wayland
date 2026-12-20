@@ -83,15 +83,15 @@ Status XTextPropertyToStringList(XTextProperty *tp, char **_Nullable *list_rtrn,
     if (!list_rtrn || !count_rtrn) return 0;
     *list_rtrn = NULL;
     *count_rtrn = 0;
-    if (!tp || tp->format != 8 || tp->encoding != XA_STRING || !tp->value)
+    if (!tp || tp->format != 8 || tp->encoding != XA_STRING)
         return 0;
     if (tp->nitems == 0) {
-        char **__single v = ((char **__single)(calloc(1, sizeof(char *))));
-        if (!v) return 0;
-        *list_rtrn = v;
+        *list_rtrn = NULL;
         *count_rtrn = 0;
         return 1;
     }
+    if (!tp->value)
+        return 0;
     /* NUL-separated; the last string need not end in a NUL (libX11 counts
      * NULs + 1, so "foo" from XStoreName is one string, not none). */
     const unsigned char *__bidi_indexable val =

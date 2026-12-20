@@ -964,7 +964,8 @@ static void check_shared_store(Display *d, Window w)
     XFree(data); data = NULL;
     XGetWindowProperty(d, root, ok, 0, 100, False, XA_ATOM,
                        &at, &af, &ni, &ba, &data);
-    CHECK(ni == 0 && data == NULL && at == XA_STRING && ba == 5);
+    CHECK(ni == 0 && data != NULL && at == XA_STRING && ba == 5);
+    XFree(data); data = NULL;
     /* not on an ordinary window */
     XGetWindowProperty(d, w, ok, 0, 100, False, AnyPropertyType,
                        &at, &af, &ni, &ba, &data);

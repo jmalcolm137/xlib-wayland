@@ -70,24 +70,15 @@ void XFlushGC(Display *d, GC gc) { (void)d; (void)gc; }
 
 int XCirculateSubwindows(Display *d, Window w, int direction)
 {
-    if (direction == RaiseLowest) return XCirculateSubwindowsUp(d, w);
-    if (direction == LowerHighest) return XCirculateSubwindowsDown(d, w);
-    return 1;
+    return mw_circulate_subwindows(d, w, direction);
 }
 int XCirculateSubwindowsUp(Display *d, Window w)
 {
-    MwWindow *__single win = ((MwWindow *__single)(mw_window(d, w)));
-    if (win) { /* raise the bottom-most child */ 
-        MwWindow *__single c = ((MwWindow *__single)(win->children));
-        if (c) XRaiseWindow(d, c->id);
-    }
-    return 1;
+    return mw_circulate_subwindows(d, w, RaiseLowest);
 }
 int XCirculateSubwindowsDown(Display *d, Window w)
 {
-    MwWindow *__single win = ((MwWindow *__single)(mw_window(d, w)));
-    if (win && win->last_child) XLowerWindow(d, win->last_child->id);
-    return 1;
+    return mw_circulate_subwindows(d, w, LowerHighest);
 }
 
 int XRestackWindows(Display *d, Window *__counted_by(n) windows, int n)

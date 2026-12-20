@@ -225,7 +225,7 @@ char *_Nullable XKeysymToString(KeySym ks)
                 unsigned long cp = ks & 0xffffff;
                 e->ks = ks;
                 if (cp > 0xffff)
-                    snprintf(e->name, sizeof e->name, "U%06lX", cp);
+                    snprintf(e->name, sizeof e->name, "U%08lX", cp);
                 else
                     snprintf(e->name, sizeof e->name, "U%04lX", cp);
                 ksnames[knnames++] = e;
@@ -589,6 +589,10 @@ static char xmodifiers_empty[] = "";
  * Cyrillic, Armenian, Unicode keysyms ...), not just ASCII. */
 void XConvertCase(KeySym sym, KeySym *lower, KeySym *upper)
 {
+    /* libX11 folds Unicode Latin-1 keysyms (0x01000000..0x010000ff) into
+     * Latin-1 before case conversion. */
+    if (sym >= 0x01000000 && sym <= 0x010000ff)
+        sym &= 0xff;
     *lower = (KeySym)xkb_keysym_to_lower((xkb_keysym_t)sym);
     *upper = (KeySym)xkb_keysym_to_upper((xkb_keysym_t)sym);
  }

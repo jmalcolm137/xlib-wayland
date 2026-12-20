@@ -246,7 +246,8 @@ static void check_keysyms(void)
 {
     const char *names[] = {
         "a", "A", "Return", "BackSpace", "space", "Tab", "Escape",
-        "F1", "F35", "Left", "Right", "NoSuchKeysymName", ""
+        "F1", "F35", "Left", "Right", "NoSuchKeysymName", "",
+        "U03B1", "U1F600", "0xFF0D"
     };
     for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) {
         KeySym ks = XStringToKeysym(names[i]);
@@ -261,6 +262,12 @@ static void check_keysyms(void)
     printf("case.A=0x%lx,0x%lx\n", (unsigned long)lower, (unsigned long)upper);
     XConvertCase(XK_Return, &lower, &upper);
     printf("case.Return=0x%lx,0x%lx\n", (unsigned long)lower, (unsigned long)upper);
+    XConvertCase(0x010000e9, &lower, &upper);
+    printf("case.u00e9=0x%lx,0x%lx\n", (unsigned long)lower, (unsigned long)upper);
+    XConvertCase(0x010000c9, &lower, &upper);
+    printf("case.u00c9=0x%lx,0x%lx\n", (unsigned long)lower, (unsigned long)upper);
+    XConvertCase(0x010003b1, &lower, &upper);
+    printf("case.u03b1=0x%lx,0x%lx\n", (unsigned long)lower, (unsigned long)upper);
 }
 
 static void check_textprops(void)
@@ -309,6 +316,29 @@ static void check_textprops(void)
     ok = XStringListToTextProperty(bad, 2, &tp);
     printf("text-props.bad=%d\n", ok);
     if (ok && tp.value) XFree(tp.value);
+
+    /* Empty XTextProperty (nitems == 0, value == NULL) must succeed with 0 strings. */
+    memset(&tp, 0, sizeof tp);
+    tp.encoding = XA_STRING;
+    tp.format = 8;
+    tp.nitems = 0;
+    tp.value = NULL;
+    strs = NULL;
+    count = -1;
+    back = XTextPropertyToStringList(&tp, &strs, &count);
+    printf("text-props.from-empty=%d,%d,%d\n", back, count, strs != NULL);
+    if (back && strs) XFreeStringList(strs);
+
+    /* Non-8 format must fail cleanly. */
+    unsigned char raw[] = "hi";
+    tp.encoding = XA_STRING;
+    tp.format = 16;
+    tp.nitems = 1;
+    tp.value = raw;
+    strs = NULL;
+    count = -1;
+    back = XTextPropertyToStringList(&tp, &strs, &count);
+    printf("text-props.fmt16=%d\n", back);
 }
 
 static void check_allocators(void)

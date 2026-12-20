@@ -96,8 +96,8 @@ struct _XGC *_Nullable mw_create_gc_internal(Display *d, Drawable dr,
     gc->gid = mw_alloc_id(d);
     gc->function = GXcopy;
     gc->plane_mask = AllPlanes;
-    gc->foreground = MWSCR(d)->black_pixel;
-    gc->background = MWSCR(d)->white_pixel;
+    gc->foreground = 0;
+    gc->background = 1;
     gc->line_width = 0;
     gc->line_style = LineSolid;
     gc->cap_style = CapButt;
@@ -247,6 +247,8 @@ Status XGetGCValues(Display *d, GC gc, unsigned long mask, XGCValues *v)
 { 
     (void)d;
     if (!gc || !v) return 0;
+    /* Xlib spec: GCClipMask and GCDashList cannot be queried via XGetGCValues. */
+    if (mask & (GCClipMask | GCDashList)) return 0;
     memset(v, 0, sizeof *v);
     if (mask & GCFunction)          v->function = gc->function;
     if (mask & GCPlaneMask)         v->plane_mask = gc->plane_mask;
@@ -264,7 +266,11 @@ Status XGetGCValues(Display *d, GC gc, unsigned long mask, XGCValues *v)
     if (mask & GCTileStipXOrigin)   v->ts_x_origin = gc->ts_x_origin;
     if (mask & GCTileStipYOrigin)   v->ts_y_origin = gc->ts_y_origin;
     if (mask & GCFont)              v->font = gc->font;
-    if (mask & GCClipMask)          v->clip_mask = gc->clip_mask;
+    if (mask & GCSubwindowMode)     v->subwindow_mode = gc->subwindow_mode;
+    if (mask & GCGraphicsExposures) v->graphics_exposures = gc->graphics_exposures;
+    if (mask & GCClipXOrigin)       v->clip_x_origin = gc->clip_x_origin;
+    if (mask & GCClipYOrigin)       v->clip_y_origin = gc->clip_y_origin;
+    if (mask & GCDashOffset)        v->dash_offset = gc->dash_offset;
     return 1;
  }
 
@@ -372,13 +378,22 @@ int XSetRegion(Display *d, GC gc, Region r)
 static void after_draw(Display *d, Drawable dr)
 { 
     MwWindow *__single win = ((MwWindow *__single)(mw_window(d, dr)));
-    if (win) mw_window_damage(win);
+    if (win) {
+        mw_window_damage(win);
+    } else if (MWD(d)->damages) {
+        MwPixmap *__single pm = ((MwPixmap *__single)(mw_pixmap(d, dr)));
+        if (pm) mw_xdamage_notify(d, dr, 0, 0, pm->w, pm->h);
+    }
  }
 
 static void after_draw_rect(Display *d, Drawable dr, int x, int y, int w, int h)
 { 
     MwWindow *__single win = ((MwWindow *__single)(mw_window(d, dr)));
-    if (win) mw_window_damage_rect(win, x, y, w, h);
+    if (win) {
+        mw_window_damage_rect(win, x, y, w, h);
+    } else if (MWD(d)->damages && mw_pixmap(d, dr)) {
+        mw_xdamage_notify(d, dr, x, y, w, h);
+    }
  }
 
 int XDrawPoint(Display *d, Drawable dr, GC gc, int x, int y)
@@ -666,17 +681,24 @@ int XCopyArea(Display *d, Drawable src, Drawable dst, GC gc,
     int sw, sh, dh2;
     mw_render_drain(d);
     MwSurface *__single ss = ((MwSurface *__single)(mw_drawable_surface(d, src, &sw, &sh, &dh2)));
+    if (!ss) {
+        mw_bad_resource(d, BadDrawable, X_CopyArea, src);
+        return 0;
+    }
     int cw = (int)w, ch = (int)h;
     int orig_dx = dx, orig_dy = dy;
     bool clipped = false;
-    if (!ss || !clip_to_source(sw, sh, &sx, &sy, &cw, &ch, &dx, &dy, &clipped)) {
-        send_copy_exposures(d, dst, gc, MW_X_CopyArea, ss != NULL && clipped,
+    if (!clip_to_source(sw, sh, &sx, &sy, &cw, &ch, &dx, &dy, &clipped)) {
+        send_copy_exposures(d, dst, gc, MW_X_CopyArea, clipped,
                             orig_dx, orig_dy, (int)w, (int)h);
-        return ss != NULL;
+        return 1;
     }
     int dw, dhh;
     MwCanvas *__single c = ((MwCanvas *__single)(mw_canvas_for_drawable(d, dst, gc, &dw, &dhh)));
-    if (!c) return 0;
+    if (!c) {
+        mw_bad_resource(d, BadDrawable, X_CopyArea, dst);
+        return 0;
+    }
     mw_canvas_copy(c, ss, sx, sy, dx, dy, cw, ch);
     mw_canvas_end(c);
     after_draw_rect(d, dst, dx, dy, cw, ch);
@@ -693,19 +715,26 @@ int XCopyPlane(Display *d, Drawable src, Drawable dst, GC gc,
     int sw, sh, dep;
     mw_render_drain(d);
     MwSurface *__single ss = ((MwSurface *__single)(mw_drawable_surface(d, src, &sw, &sh, &dep)));
+    if (!ss) {
+        mw_bad_resource(d, BadDrawable, X_CopyPlane, src);
+        return 0;
+    }
     /* plane has exactly one bit set; its index selects the bit. */
     int bit = plane ? __builtin_ctzl(plane) : 0;
     int cw = (int)w, ch = (int)h;
     int orig_dx = dx, orig_dy = dy;
     bool clipped = false;
-    if (!ss || !clip_to_source(sw, sh, &sx, &sy, &cw, &ch, &dx, &dy, &clipped)) {
-        send_copy_exposures(d, dst, gc, MW_X_CopyPlane, ss != NULL && clipped,
+    if (!clip_to_source(sw, sh, &sx, &sy, &cw, &ch, &dx, &dy, &clipped)) {
+        send_copy_exposures(d, dst, gc, MW_X_CopyPlane, clipped,
                             orig_dx, orig_dy, (int)w, (int)h);
-        return ss != NULL;
+        return 1;
     }
     int dw, dhh;
     MwCanvas *__single c = ((MwCanvas *__single)(mw_canvas_for_drawable(d, dst, gc, &dw, &dhh)));
-    if (!c) return 0;
+    if (!c) {
+        mw_bad_resource(d, BadDrawable, X_CopyPlane, dst);
+        return 0;
+    }
     mw_canvas_copy_plane(c, ss, sx, sy, dx, dy, cw, ch, bit,
                          (uint32_t)gc->foreground, (uint32_t)gc->background);
     mw_canvas_end(c);

@@ -483,12 +483,14 @@ int XFreePixmap(Display *d, Pixmap p)
 {
     mw_render_drain(d);
     MwPixmap *__single pm = ((MwPixmap *__single)(mw_pixmap(d, p)));
-    if (pm) {
-        if (pm->surface) mw_surface_destroy(pm->surface);
-        if (MWD(d)->damages) mw_xdamage_drawable_gone(d, p);
-        mw_unregister(d, p);
-        free(pm);
+    if (!pm) {
+        mw_bad_resource(d, BadPixmap, X_FreePixmap, p);
+        return 0;
     }
+    if (pm->surface) mw_surface_destroy(pm->surface);
+    if (MWD(d)->damages) mw_xdamage_drawable_gone(d, p);
+    mw_unregister(d, p);
+    free(pm);
     return 1;
  }
 

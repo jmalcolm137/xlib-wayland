@@ -98,9 +98,28 @@ int main(void)
         if (!got) usleep(10000);
     }
 
-    printf("COMPOSITE:rgba=%d cm=%d composite=%d xcomp=%d.%d damage=%d renderfmt=%d alpha=%02x notify=%d\n",
-           rgba_ok, comp_ok, composite, cmaj, cmin, damage, renderfmt, alpha, got);
+    /* Pixmap drawing must also emit XDamageNotify when tracked by a Damage. */
+    int got_pm = 0;
+    if (damage) {
+        Pixmap pm = XCreatePixmap(d, root, 16, 16, 24);
+        GC pgc = XCreateGC(d, pm, 0, NULL);
+        Damage pdm = XDamageCreate(d, pm, XDamageReportNonEmpty);
+        XSync(d, True);
+        XFillRectangle(d, pm, pgc, 0, 0, 8, 8);
+        XSync(d, False);
+        while (XPending(d)) {
+            XEvent e;
+            XNextEvent(d, &e);
+            if (e.type == deb) got_pm = 1;
+        }
+        XDamageDestroy(d, pdm);
+        XFreeGC(d, pgc);
+        XFreePixmap(d, pm);
+    }
+
+    printf("COMPOSITE:rgba=%d cm=%d composite=%d xcomp=%d.%d damage=%d renderfmt=%d alpha=%02x notify=%d pm_notify=%d\n",
+           rgba_ok, comp_ok, composite, cmaj, cmin, damage, renderfmt, alpha, got, got_pm);
 
     return (rgba_ok && comp_ok && composite && damage && renderfmt &&
-            alpha < 0xff && got) ? 0 : 1;
+            alpha < 0xff && got && got_pm) ? 0 : 1;
 }

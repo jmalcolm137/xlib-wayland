@@ -288,7 +288,7 @@ static void check_display(Display *d)
     XFreeGC(d, gc);
     XFreePixmap(d, pm);
 
-    /* Error codes for bad window operations. */
+    /* Error codes for bad window and resource operations. */
     XSetErrorHandler(error_handler);
     last_error = 0;
     XWindowAttributes ba_attr;
@@ -304,11 +304,113 @@ static void check_display(Display *d)
                      &(XWindowChanges){ .sibling = 0x0badc0de, .stack_mode = Above });
     XSync(d, False);
     printf("error.configureSibling=%d\n", last_error);
+    last_error = 0;
+    char *bad_atom = XGetAtomName(d, 0);
+    XSync(d, False);
+    printf("error.badAtom=%d,%d\n", bad_atom != NULL, last_error);
+    if (bad_atom) XFree(bad_atom);
+    last_error = 0;
+    XFreePixmap(d, 0x0badbeef);
+    XSync(d, False);
+    printf("error.freePixmap=%d\n", last_error);
+    last_error = 0;
+    XCopyArea(d, 0x0badbeef, top, DefaultGC(d, s), 0, 0, 1, 1, 0, 0);
+    XSync(d, False);
+    printf("error.copyArea=%d\n", last_error);
+    last_error = 0;
+    XFreeCursor(d, 0x0badbeef);
+    XSync(d, False);
+    printf("error.freeCursor=%d\n", last_error);
+    last_error = 0;
+    (void)XCreateWindow(d, top, 0, 0, 10, 10, 2, 0, InputOnly, CopyFromParent, 0, NULL);
+    XSync(d, False);
+    printf("error.inputOnlyBorder=%d\n", last_error);
+    last_error = 0;
+    (void)XCreateSimpleWindow(d, top, 0, 0, 0, 10, 0, 0, 0);
+    XSync(d, False);
+    printf("error.zeroWidth=%d\n", last_error);
     XSetErrorHandler(NULL);
 
-    XDestroyWindow(d, c3);
-    XDestroyWindow(d, c2);
+    /* Property type mismatch still allocates a NUL-terminated buffer. */
+    at = None; af = -1; ni = 0; ba = 0; prop = NULL;
+    gr = XGetWindowProperty(d, top, a1, 0, 64, False, XA_CARDINAL,
+                            &at, &af, &ni, &ba, &prop);
+    printf("prop.typemismatch=%d,%d,%lu,%lu,%d\n",
+           gr, af, ni, ba, prop != NULL);
+    if (prop) XFree(prop);
+
+    /* GC defaults and XGetGCValues rules. */
+    GC dgc = XCreateGC(d, top, 0, NULL);
+    XGCValues gcv;
+    memset(&gcv, 0, sizeof gcv);
+    int gok = XGetGCValues(d, dgc, GCForeground | GCBackground | GCSubwindowMode |
+                           GCGraphicsExposures | GCClipXOrigin | GCClipYOrigin, &gcv);
+    printf("gc.defaults=%d,%lu,%lu,%d,%d,%d,%d\n", gok,
+           gcv.foreground, gcv.background, gcv.subwindow_mode,
+           gcv.graphics_exposures, gcv.clip_x_origin, gcv.clip_y_origin);
+    printf("gc.reject=%d,%d\n",
+           XGetGCValues(d, dgc, GCClipMask, &gcv),
+           XGetGCValues(d, dgc, GCDashList, &gcv));
+    XSetClipOrigin(d, dgc, 7, 9);
+    XSetSubwindowMode(d, dgc, IncludeInferiors);
+    memset(&gcv, 0, sizeof gcv);
+    gok = XGetGCValues(d, dgc, GCClipXOrigin | GCClipYOrigin | GCSubwindowMode, &gcv);
+    printf("gc.updated=%d,%d,%d,%d\n", gok,
+           gcv.clip_x_origin, gcv.clip_y_origin, gcv.subwindow_mode);
+    XFreeGC(d, dgc);
+
+    /* WinGravity child repositioning on parent resize. */
+    XSetWindowAttributes grav_a;
+    memset(&grav_a, 0, sizeof grav_a);
+    grav_a.win_gravity = SouthEastGravity;
+    XChangeWindowAttributes(d, c2, CWWinGravity, &grav_a);
+    XMoveResizeWindow(d, c2, 10, 20, 40, 25);
+    XSync(d, False);
+    XResizeWindow(d, top, 180, 150);
+    XSync(d, False);
+    print_geom(d, c2, "c2.gravity");
+
+    /* CirculateSubwindows emits CirculateNotify and restacks. */
+    XSelectInput(d, top, StructureNotifyMask | SubstructureNotifyMask);
+    XSelectInput(d, c1, StructureNotifyMask);
+    XMoveResizeWindow(d, c1, 10, 10, 50, 50);
+    XMoveResizeWindow(d, c2, 20, 20, 50, 50);
+    XSync(d, True);
+    XCirculateSubwindows(d, top, RaiseLowest);
+    XSync(d, False);
+    XEvent ev;
+    int got_circ = XCheckTypedWindowEvent(d, top, CirculateNotify, &ev);
+    printf("circ.notify=%d,%d\n", got_circ, got_circ ? ev.xcirculate.place : -1);
+
+    /* Reparenting a mapped child emits UnmapNotify, ReparentNotify, MapNotify. */
+    XSync(d, True);
+    XReparentWindow(d, c1, c2, 5, 6);
+    XSync(d, False);
+    printf("reparent.events=");
+    int rne = 0;
+    while (XPending(d) > 0) {
+        XNextEvent(d, &ev);
+        if (ev.type != UnmapNotify && ev.type != ReparentNotify &&
+            ev.type != MapNotify && ev.type != ConfigureNotify)
+            continue;
+        if (rne++) putchar(',');
+        if (ev.type == UnmapNotify) printf("Unmap(%d)", ev.xunmap.event == c1);
+        else if (ev.type == ReparentNotify) printf("Reparent(%d,%d,%d)", ev.xreparent.event == c1, ev.xreparent.x, ev.xreparent.y);
+        else if (ev.type == MapNotify) printf("Map(%d)", ev.xmap.event == c1);
+        else printf("Configure");
+    }
+    putchar('\n');
+
+    /* Input focus PointerRoot + revert_to roundtrip. */
+    XSetInputFocus(d, PointerRoot, RevertToNone, CurrentTime);
+    Window foc = 0;
+    int rev = -1;
+    XGetInputFocus(d, &foc, &rev);
+    printf("focus.pr=%d,%d\n", foc == PointerRoot, rev);
+
     XDestroyWindow(d, c1);
+    XDestroyWindow(d, c2);
+    XDestroyWindow(d, c3);
     XDestroyWindow(d, top);
     XSync(d, False);
 }

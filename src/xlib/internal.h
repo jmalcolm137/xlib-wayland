@@ -735,6 +735,8 @@ typedef struct _XDisplay {
     MwWindow                   *_Nullable ptr_focus;            /* deepest window */
     MwWindow                   *_Nullable kbd_focus;            /* XSetInputFocus target */
     bool                        focus_explicit;
+    bool                        focus_is_pointer_root;
+    int                         focus_revert_to;
     /* Mouse wheel: Wayland reports scroll as axis events, but X clients expect
      * the wheel buttons (4/5, 6/7).  Accumulate per axis and emit one click per
      * detent in ptr_frame (see input.c). */
@@ -1215,6 +1217,7 @@ int       mw_draw_utf8(Display *d, Drawable dr, GC gc, int x, int y,
 void      mw_selection_owner_destroyed(Display *d, Window w);
 bool      mw_window_is_viewable(MwWindow *win);
 void      mw_window_move_resize(MwWindow *win, int x, int y, int w, int h);
+int       mw_circulate_subwindows(Display *d, Window w, int direction);
 void      mw_window_wm_resize(MwWindow *win, int w, int h);
 void      mw_window_ensure_surface(MwWindow *win);
 MwWindow *_Nullable mw_any_mapped_toplevel(Display *d, MwWindow *avoid);

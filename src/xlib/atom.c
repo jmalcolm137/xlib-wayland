@@ -404,7 +404,11 @@ Status XInternAtoms(Display *d,
 char *_Nullable XGetAtomName(Display *d, Atom a)
 {
     char *__null_terminated _Nullable n = mw_atom_name(d, a);
-    return n ? mw_abi_str(mw_strdup(n)) : NULL;
+    if (!n) {
+        mw_bad_resource(d, BadAtom, X_GetAtomName, a);
+        return NULL;
+    }
+    return mw_abi_str(mw_strdup(n));
  }
 
 /* Builds a caller-owned raw char** name list from an Atom array. */
@@ -711,7 +715,9 @@ int XGetWindowProperty(Display *d, Window w, Atom property, long long_offset,
         if (actual_format_return) *actual_format_return = p->format;
         if (nitems_return) *nitems_return = 0;
         if (bytes_after_return) *bytes_after_return = (unsigned long)p->nbytes;
-        if (prop_return) *prop_return = NULL;
+        /* libX11 always allocates a 1-byte NUL buffer when the property exists,
+         * even on a type mismatch where 0 items are returned. */
+        if (prop_return) *prop_return = calloc(1, 1);
         rc = Success; goto done;
     }
     size_t unit = p->format == 8 ? 1 : p->format == 16 ? 2 : 4;
