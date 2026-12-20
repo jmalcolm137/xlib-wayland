@@ -154,20 +154,20 @@ needs the span/array types described above.
   full default configuration builds with zero errors, including the headless
   compositor and every test executable.
 
-## Remaining escape inventory (8 bare tokens, 0 macro uses)
+## Remaining escape inventory (5 bare tokens, 0 macro uses)
 
-`scripts/check-unsafe.sh` now reports 8 direct `__unsafe` tokens and no
+`scripts/check-unsafe.sh` now reports 5 direct `__unsafe` tokens and no
 macro uses.  Each remaining token is a single consolidated ABI boundary:
 
 | File | Tokens | Reason removal would violate ABI / Safe C limits |
 | --- | ---: | --- |
-| `src/xlib/mw_safe.h` | 1 | Public Xorg headers declare plain `char *`, `void *` and `wchar_t *` strings/lists/byte buffers without Safe C terminator or counted bounds; Safe C forbids the required cross-type/terminator retags and the installed signatures cannot change. |
-| `src/xlib/resource.c` | 2 | `Xresource.h` exposes raw pointer typedefs (`XrmQuarkList`, `XrmBindingList`, `XrmHashTable`, argv) and opaque packed handles/closure slots; no count/terminator annotations are possible in the installed headers, and pointer-holding array views cannot be forged outside `__unsafe`. |
-| `src/xlib/xim.c` | 2 | The public XIM varargs ABI fixes slot types/terminators (`va_arg` itself requires `__unsafe`), and long attribute/opaque callback slots carry pointers. XIMText is restated as an equivalently laid-out one-member wrapper struct so its multi-byte arm is checked. |
-| `src/xlib/mw_event.h` | 2 | `XEvent` is an untagged public union holding pointers; Safe C rejects member pointer casts and partial byte copies ("copied or cleared only whole"), while `XSendEvent`/event callers legitimately pass smaller member structs. |
+| `src/xlib/mw_safe.h` | 1 | Single audited view builder for public Xorg plain `char *`, `void *` and `wchar_t *` strings/lists/byte buffers lacking Safe C terminator or counted bounds; installed signatures cannot change. |
+| `src/xlib/resource.c` | 1 | Single audited Xrm view builder covers raw pointer typedefs (`XrmQuarkList`, `XrmBindingList`, `XrmHashTable`, argv), opaque packed handles/closure slots, and the NULLQUARK-terminated list scan; installed headers lack counts/terminators. |
+| `src/xlib/xim.c` | 1 | Single audited XIM ABI operation covers long/opaque pointer slots and the public varargs reader (`va_arg` itself requires `__unsafe`); XIMText is restated as an equivalently laid-out wrapper struct. |
+| `src/xlib/mw_event.h` | 1 | Single audited XEvent ABI operation covers untagged pointer-holding public union member casts/cookie payload and the required arm-sized union byte copy (Safe C rejects partial copies of pointer-holding unions). |
 | `src/xlib/mw_locale.c` | 1 | `XLocaleOfIM` must observe an application's `setlocale`; Safe C rejects all `setlocale` types-file contracts, and no other libc API returns the current locale name. |
 
 Current verification: `build-safec`, host build, GCC/Clang `-Werror`, unit
 20/20, ABI 20/20, integration 31/31, offline differential 238 identical lines,
-display differential 312 identical lines, `check-unsafe.sh` 8 direct / 0
+display differential 313 identical lines, `check-unsafe.sh` 5 direct / 0
 macro uses.

@@ -72,15 +72,15 @@ static void xim_set_display_ic(Display *d, struct _XIC *_Nullable ic)
     dp->text_input_ic = ic;
 }
 
-/* XIM attributes are passed through libX11's legacy variadic C ABI and long
+/* XIM attributes pass through libX11's legacy variadic C ABI and long
  * attribute slots: real <X11/Xlib.h> stores XIMCallback*, XPoint*,
  * XRectangle*, XFontSet, nested-argument lists and void* client data in plain
  * "long" fields, while XIMProc/XICProc and callback data use opaque XIM and
- * XPointer pointer identities.  Safe C has no integer-to-pointer
- * representation for this ABI and cannot inspect va_arg types; changing
- * those public field types would break Xlib/Xt ABI.  This single audited
- * pointer view restores all declared pointer types with a zero-cost
- * bit-preserving retag; all dereferences remain checked. */
+ * XPointer identities.  Safe C has no integer-to-pointer representation and
+ * forbids va_arg outside an audited unsafe block; changing those public
+ * field/prototype types would break Xlib/Xt ABI.  This single audited ABI
+ * operation restores all declared pointer types and reads each fixed varargs
+ * slot with zero-cost bit-preserving retags; all dereferences stay checked. */
 struct XimPointerViews {
     XIM im;
     XPointer xpointer;
@@ -92,23 +92,71 @@ struct XimPointerViews {
     void *__single _Nullable ptr;
     const XIMPreeditDrawCallbackStruct *__single _Nullable preedit_draw;
 };
-static struct XimPointerViews xim_pointer_views(uintptr_t bits, size_t off)
+struct XimAbiViews {
+    struct XimPointerViews ptrs;
+    struct MwVaArg va;
+};
+/* One audited ABI operation covers both the opaque long/callback pointer
+ * retags and the variadic XIM/Xt slot reader.  Safe C has no integer-to-
+ * pointer expression and requires every va_arg call to be inside an audited
+ * unsafe block; the public XIM/Xt ABI fixes both representations and cannot
+ * carry typed pointers or counts. */
+static struct XimAbiViews xim_abi_views(uintptr_t bits, size_t off,
+                                       va_list *_Nullable ap,
+                                       enum MwVaKind kind)
 {
-    struct XimPointerViews v = {0};
+    struct XimAbiViews r = {0};
     __unsafe {
         uintptr_t addr = bits + off;
-        v.im = __unsafe_forge_single(XIM, (void *)addr);
-        v.xpointer = __unsafe_forge_single(XPointer, (void *)addr);
-        v.cb = __unsafe_forge_single(XIMCallback *, (void *)addr);
-        v.point = __unsafe_forge_single(const XPoint *, (void *)addr);
-        v.rect = __unsafe_forge_single(const XRectangle *, (void *)addr);
-        v.fontset = __unsafe_forge_single(XFontSet, (void *)addr);
-        v.args = __unsafe_forge_single(const MwArg *, (void *)addr);
-        v.ptr = __unsafe_forge_single(void *, (void *)addr);
-        v.preedit_draw = __unsafe_forge_single(
+        r.ptrs.im = __unsafe_forge_single(XIM, (void *)addr);
+        r.ptrs.xpointer = __unsafe_forge_single(XPointer, (void *)addr);
+        r.ptrs.cb = __unsafe_forge_single(XIMCallback *, (void *)addr);
+        r.ptrs.point = __unsafe_forge_single(const XPoint *, (void *)addr);
+        r.ptrs.rect = __unsafe_forge_single(const XRectangle *, (void *)addr);
+        r.ptrs.fontset = __unsafe_forge_single(XFontSet, (void *)addr);
+        r.ptrs.args = __unsafe_forge_single(const MwArg *, (void *)addr);
+        r.ptrs.ptr = __unsafe_forge_single(void *, (void *)addr);
+        r.ptrs.preedit_draw = __unsafe_forge_single(
             const XIMPreeditDrawCallbackStruct *, (void *)addr);
+        if (ap) {
+            switch (kind) {
+            case MW_VA_KEY:
+                r.va.key = __unsafe_forge_single(
+                    const char *__null_terminated,
+                    (void *)va_arg(*ap, const char *));
+                break;
+            case MW_VA_VALUE:
+                r.va.value = __unsafe_forge_single(void *,
+                    (void *)va_arg(*ap, void *));
+                break;
+            case MW_VA_CB:
+                r.va.cb = __unsafe_forge_single(XIMCallback *,
+                    (void *)va_arg(*ap, XIMCallback *));
+                break;
+            case MW_VA_STYLES_OUT:
+                r.va.styles_out = __unsafe_forge_single(
+                    XIMStyles *_Nullable *,
+                    (void *)va_arg(*ap, XIMStyles **));
+                break;
+            case MW_VA_VALUES_OUT:
+                r.va.values_out = __unsafe_forge_single(
+                    XIMValuesList *_Nullable *,
+                    (void *)va_arg(*ap, XIMValuesList **));
+                break;
+            case MW_VA_DISCARD:
+                (void)va_arg(*ap, XPointer);
+                break;
+            case MW_VA_LONG:
+                r.va.l = va_arg(*ap, long);
+                break;
+            }
+        }
     }
-    return v;
+    return r;
+}
+static struct XimPointerViews xim_pointer_views(uintptr_t bits, size_t off)
+{
+    return xim_abi_views(bits, off, NULL, MW_VA_KEY).ptrs;
 }
 static XIMCallback *__single _Nullable xim_long_cb(long value)
 {
@@ -191,47 +239,12 @@ bool mw_xim_preedit_text(XPointer call, char *__counted_by(cap) out, size_t cap)
 
 /* Legacy XGetIMValues/XSetICValues/XCreateIC varargs ABI: real Xlib.h
  * declares "..." with attribute names that determine each argument type and
- * terminating NULL, but Safe C cannot inspect va_arg types or counts.  One
- * audited reader (declared in internal.h for the Xt/XIM varargs family)
- * extracts the fixed protocol slots; callers receive typed result fields and
- * continue with checked values. */
+ * terminating NULL, but Safe C cannot inspect va_arg types or counts.  The
+ * shared audited XIM ABI operation extracts the fixed protocol slots; callers
+ * receive typed result fields and continue with checked values. */
 struct MwVaArg mw_va_read(va_list *ap, enum MwVaKind kind)
 {
-    struct MwVaArg r = {0};
-    /* The public XIM variadic ABI fixes each slot type and has no count or
-     * bounds that Safe C can inspect, so the raw va_arg extraction lives in
-     * this single zero-cost audited switch. */
-    __unsafe {
-        switch (kind) {
-        case MW_VA_KEY:
-            r.key = __unsafe_forge_single(const char *__null_terminated,
-                (void *)va_arg(*ap, const char *));
-            break;
-        case MW_VA_VALUE:
-            r.value = __unsafe_forge_single(void *,
-                (void *)va_arg(*ap, void *));
-            break;
-        case MW_VA_CB:
-            r.cb = __unsafe_forge_single(XIMCallback *,
-                (void *)va_arg(*ap, XIMCallback *));
-            break;
-        case MW_VA_STYLES_OUT:
-            r.styles_out = __unsafe_forge_single(XIMStyles *_Nullable *,
-                (void *)va_arg(*ap, XIMStyles **));
-            break;
-        case MW_VA_VALUES_OUT:
-            r.values_out = __unsafe_forge_single(XIMValuesList *_Nullable *,
-                (void *)va_arg(*ap, XIMValuesList **));
-            break;
-        case MW_VA_DISCARD:
-            (void)va_arg(*ap, XPointer);
-            break;
-        case MW_VA_LONG:
-            r.l = va_arg(*ap, long);
-            break;
-        }
-    }
-    return r;
+    return xim_abi_views(0, 0, ap, kind).va;
 }
 
 /* Stores a typed getter result through the legacy raw output pointer. */

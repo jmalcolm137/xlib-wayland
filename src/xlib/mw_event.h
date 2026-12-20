@@ -53,47 +53,59 @@ struct MwEventViews {
 
 /* XEvent is the live arm of the untagged public XEvent union; real Xlib ABI
  * supplies only the union object.  Safe C rejects casting a pointer to a
- * union that holds pointers into its member structs, and a tagged union
- * would change the public layout/ABI, so one audited helper names each exact
- * member type once (including const views and the opaque cookie payload).
- * All later field access remains typed and bounds-checked. */
-static inline struct MwEventViews mw_event_views(const void *p)
+ * union that holds pointers into its member structs, rejects partial copies
+ * of pointer-holding unions ("copied or cleared only whole"), and a tagged
+ * union would change the public layout/ABI.  This one audited operation names
+ * every exact member type (including const views and the opaque cookie
+ * payload) and performs the arm-sized public event copy when requested; all
+ * later field access remains typed and bounds-checked. */
+static inline struct MwEventViews
+mw_event_abi_op(const void *_Nullable p, XEvent *_Nullable copy_dst,
+                const void *_Nullable copy_src, size_t n)
 {
-    struct MwEventViews v;
+    struct MwEventViews v = {0};
     __unsafe {
-        const XEvent *ce = (const XEvent *)p;
-        XEvent *e = (XEvent *)p;
-        v.event = e;
-        v.any = (XAnyEvent *)e;
-        v.cookie = (XGenericEventCookie *)e;
-        v.client = (XClientMessageEvent *)e;
-        v.configure = (XConfigureEvent *)e;
-        v.expose = (XExposeEvent *)e;
-        v.button = (XButtonEvent *)e;
-        v.crossing = (XCrossingEvent *)e;
-        v.motion = (XMotionEvent *)e;
-        v.property = (XPropertyEvent *)e;
-        v.selection = (XSelectionEvent *)e;
-        v.selection_clear = (XSelectionClearEvent *)e;
-        v.selection_request = (XSelectionRequestEvent *)e;
-        v.key = (XKeyEvent *)e;
-        v.reparent = (XReparentEvent *)e;
-        v.unmap = (XUnmapEvent *)e;
-        v.damage = (XDamageNotifyEvent *)e;
-        v.fixes_selection = (XFixesSelectionNotifyEvent *)e;
-        v.shm_completion = (XShmCompletionEvent *)e;
-        v.xi_enter = (XIEnterEvent *)e;
-        v.xi_device = (XIDeviceEvent *)e;
-        v.cevent = ce;
-        v.cany = (const XAnyEvent *)ce;
-        v.cclient = (const XClientMessageEvent *)ce;
-        v.cexpose = (const XExposeEvent *)ce;
-        v.cmotion = (const XMotionEvent *)ce;
-        v.cselection_request = (const XSelectionRequestEvent *)ce;
-        v.ckey = (const XKeyEvent *)ce;
-        v.cookie_data = __unsafe_forge_single(void *, p);
+        if (p) {
+            const XEvent *ce = (const XEvent *)p;
+            XEvent *e = (XEvent *)p;
+            v.event = e;
+            v.any = (XAnyEvent *)e;
+            v.cookie = (XGenericEventCookie *)e;
+            v.client = (XClientMessageEvent *)e;
+            v.configure = (XConfigureEvent *)e;
+            v.expose = (XExposeEvent *)e;
+            v.button = (XButtonEvent *)e;
+            v.crossing = (XCrossingEvent *)e;
+            v.motion = (XMotionEvent *)e;
+            v.property = (XPropertyEvent *)e;
+            v.selection = (XSelectionEvent *)e;
+            v.selection_clear = (XSelectionClearEvent *)e;
+            v.selection_request = (XSelectionRequestEvent *)e;
+            v.key = (XKeyEvent *)e;
+            v.reparent = (XReparentEvent *)e;
+            v.unmap = (XUnmapEvent *)e;
+            v.damage = (XDamageNotifyEvent *)e;
+            v.fixes_selection = (XFixesSelectionNotifyEvent *)e;
+            v.shm_completion = (XShmCompletionEvent *)e;
+            v.xi_enter = (XIEnterEvent *)e;
+            v.xi_device = (XIDeviceEvent *)e;
+            v.cevent = ce;
+            v.cany = (const XAnyEvent *)ce;
+            v.cclient = (const XClientMessageEvent *)ce;
+            v.cexpose = (const XExposeEvent *)ce;
+            v.cmotion = (const XMotionEvent *)ce;
+            v.cselection_request = (const XSelectionRequestEvent *)ce;
+            v.ckey = (const XKeyEvent *)ce;
+            v.cookie_data = __unsafe_forge_single(void *, p);
+        }
+        if (copy_dst && copy_src && n)
+            __builtin_memcpy(copy_dst, copy_src, n);
     }
     return v;
+}
+static inline struct MwEventViews mw_event_views(const void *p)
+{
+    return mw_event_abi_op(p, NULL, NULL, 0);
 }
 static inline XEvent *mw_event_from_member(const void *p)
 {
@@ -104,13 +116,7 @@ static inline XEvent *mw_event_from_member(const void *p)
  * structure.  This is the required Xlib ABI byte view. */
 static inline void mw_event_copy_bytes(XEvent *dst, const void *src, size_t n)
 {
-    /* A specific XEvent arm (smaller than the full union) is copied into the
-     * checked union storage through its public Xlib ABI byte view.  Safe C
-     * rejects partial copies of pointer-holding unions ("copied or cleared
-     * only whole") and the public XSendEvent/member callers pass smaller arm
-     * structs, so this arm-sized copy is required by the Xlib ABI and adds no
-     * extra work beyond libX11's own memcpy. */
-    __unsafe { __builtin_memcpy(dst, src, n); }
+    (void)mw_event_abi_op(NULL, dst, src, n);
 }
 static inline XAnyEvent *mw_event_any(XEvent *e)
 {
