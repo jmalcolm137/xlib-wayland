@@ -3377,6 +3377,92 @@ static void check_display(Display *d)
         XSync(d, False);
     }
     {
+        /* Window region from shape, RandR screen resources, Render gradients
+         * and XKB auto-repeat-rate round trip. */
+        Window ew;
+        XSetWindowAttributes ewa;
+        memset(&ewa, 0, sizeof ewa);
+        ewa.override_redirect = True;
+        ew = XCreateWindow(d, DefaultRootWindow(d), 0, 0, 40, 30, 0,
+                           CopyFromParent, InputOutput, CopyFromParent,
+                           CWOverrideRedirect, &ewa);
+        XMapWindow(d, ew);
+        XSync(d, False);
+        XserverRegion wr = XFixesCreateRegionFromWindow(
+            d, ew, WindowRegionBounding);
+        int wnr = 0;
+        XRectangle *wr_rects = wr ? XFixesFetchRegion(d, wr, &wnr) : NULL;
+        printf("ext.fixes.winregion=%d,%d", wr != None, wnr);
+        if (wr_rects && wnr > 0)
+            printf(",%d,%d,%u,%u", wr_rects[0].x, wr_rects[0].y,
+                   wr_rects[0].width, wr_rects[0].height);
+        putchar('\n');
+        if (wr_rects) XFree(wr_rects);
+        if (wr) XFixesDestroyRegion(d, wr);
+
+        XRRScreenResources *res = XRRGetScreenResources(d, ew);
+        printf("ext.rr.res=%d", res != NULL);
+        if (res) {
+            printf(",%d,%d,%d", res->noutput > 0, res->nmode > 0,
+                   res->ncrtc > 0);
+            if (res->noutput > 0) {
+                XRROutputInfo *o = XRRGetOutputInfo(d, res, res->outputs[0]);
+                printf(",oo=%d,%d,%d", o != NULL, o ? o->connection : -1,
+                       o && o->name && o->nameLen > 0);
+                if (o) XRRFreeOutputInfo(o);
+            }
+            if (res->ncrtc > 0) {
+                XRRCrtcInfo *c = XRRGetCrtcInfo(d, res, res->crtcs[0]);
+                printf(",cc=%d,%d", c != NULL,
+                       c ? (c->width > 0 && c->height > 0) : 0);
+                if (c) XRRFreeCrtcInfo(c);
+            }
+            XRRFreeScreenResources(res);
+        }
+        putchar('\n');
+
+        XRenderPictFormat *agfmt =
+            XRenderFindStandardFormat(d, PictStandardARGB32);
+        printf("ext.render.argb32=%d", agfmt != NULL);
+        if (agfmt) {
+            XRenderColor stops[2] = {
+                { 0xffff, 0, 0, 0xffff }, { 0, 0, 0xffff, 0xffff }
+            };
+            XFixed fs[2] = { 0, 0x10000 };
+            XLinearGradient lg = { { 0, 0 }, { 16 << 16, 0 } };
+            Picture lgpic = XRenderCreateLinearGradient(d, &lg, fs, stops, 2);
+            XRadialGradient rgrad = {
+                { 8 << 16, 8 << 16, 8 << 16 },
+                { 8 << 16, 8 << 16, 0 }
+            };
+            Picture rgpic = XRenderCreateRadialGradient(d, &rgrad, fs,
+                                                        stops, 2);
+            XSync(d, False);
+            printf(",%d,%d", lgpic != 0, rgpic != 0);
+            if (lgpic) XRenderFreePicture(d, lgpic);
+            if (rgpic) XRenderFreePicture(d, rgpic);
+        }
+        putchar('\n');
+
+        int rdelay = -1, rint = -1;
+        int rg1 = XkbGetAutoRepeatRate(d, XkbUseCoreKbd,
+                                       (unsigned *)&rdelay,
+                                       (unsigned *)&rint);
+        int rset = XkbSetAutoRepeatRate(d, XkbUseCoreKbd, 250, 40);
+        XSync(d, False);
+        int rdelay2 = -1, rint2 = -1;
+        int rg2 = XkbGetAutoRepeatRate(d, XkbUseCoreKbd,
+                                       (unsigned *)&rdelay2,
+                                       (unsigned *)&rint2);
+        XkbSetAutoRepeatRate(d, XkbUseCoreKbd, (unsigned)rdelay,
+                             (unsigned)rint);
+        XSync(d, False);
+        printf("ext.xkb.arrset=%d,%d,%d,%d,%d,%d,%d\n",
+               rg1, rdelay, rint, rset, rdelay2, rint2, rg2);
+        XDestroyWindow(d, ew);
+        XSync(d, False);
+    }
+    {
         const char *badpath = "/tmp/mw_diff_xbm_invalid.xbm";
         FILE *bf = fopen(badpath, "w");
         if (bf) {
