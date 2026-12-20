@@ -231,5 +231,5 @@ retagged through the shared string view builder.
 
 Current verification: `build-safec`, host build, GCC/Clang `-Werror`, unit
 20/20, ABI 20/20, integration 31/31, offline differential 238 identical lines,
-display differential 506 identical lines, `check-unsafe.sh` 3 direct / 0
+display differential 507 identical lines, `check-unsafe.sh` 3 direct / 0
 macro uses.

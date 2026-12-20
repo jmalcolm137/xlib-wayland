@@ -678,6 +678,22 @@ static void probe_extensions(Display *d, Window top)
         printf("ext.pointer.mapping=%d", npmap);
         for (int i = 0; i < npmap && i < 12; i++) printf(",%u", pmap[i]);
         putchar('\n');
+        unsigned char pswap[10];
+        memset(pswap, 0, sizeof pswap);
+        for (int i = 0; i < 10 && i < npmap; i++) pswap[i] = pmap[i];
+        unsigned char tmpm = pswap[0]; pswap[0] = pswap[1]; pswap[1] = tmpm;
+        int pmset = XSetPointerMapping(d, pswap, 10);
+        XSync(d, False);
+        unsigned char pgot[10];
+        memset(pgot, 0, sizeof pgot);
+        int pmgot = XGetPointerMapping(d, pgot, 10);
+        int pmsame = pmgot == 10 && memcmp(pgot, pswap, 10) == 0;
+        XSetPointerMapping(d, pmap, 10);
+        XSync(d, False);
+        memset(pgot, 0, sizeof pgot);
+        XGetPointerMapping(d, pgot, 10);
+        int pmrest = memcmp(pgot, pmap, 10) == 0;
+        printf("ext.pointer.setmap=%d,%d,%d\n", pmset, pmsame, pmrest);
         printf("ext.pointer.motionbuf=%lu\n",
                (unsigned long)XDisplayMotionBufferSize(d));
         unsigned int tw = 0, th = 0, sw = 0, sh = 0;

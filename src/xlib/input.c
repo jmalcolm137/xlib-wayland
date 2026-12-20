@@ -1329,17 +1329,38 @@ int XGetPointerControl(Display *d, int *_Nullable accel_num,
 int XGetPointerMapping(Display *d,
                        unsigned char *__counted_by_or_null(nmap) map, int nmap)
 {
-    (void)d;
-    /* Xwayland exposes the core 10-button identity mapping.  As in Xlib, the
-     * return value is the full map length regardless of the caller's buffer. */
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
+    /* Xwayland exposes the core 10-button mapping.  As in Xlib, the return
+     * value is the full map length regardless of the caller's buffer. */
     int n = nmap > 10 ? 10 : nmap;
     if (n < 0) n = 0;
     for (int i = 0; map && i < n; i++)
-        map[i] = (unsigned char)(i + 1);
+        map[i] = dp ? dp->ptr_mapping[i] : (unsigned char)(i + 1);
     return 10;
 }
 
 int XSetPointerMapping(Display *d,
                        _Xconst unsigned char *__counted_by(nmap) map, int nmap)
-{ (void)d;(void)map;(void)nmap; return MappingSuccess; }
+{
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
+    /* The core request's map length is fixed at 10; other lengths are a
+     * BadValue with the length as the error value.  Duplicate nonzero button
+     * values are also rejected with BadValue and leave the mapping unchanged. */
+    if (nmap != 10) {
+        mw_deliver_error(d, BadValue, 116 /* X_SetPointerMapping */, 0,
+                         (XID)nmap, 0);
+        return MappingSuccess;
+    }
+    if (!map || !dp) return MappingSuccess;
+    for (int i = 0; i < 10; i++) {
+        for (int j = i + 1; j < 10; j++) {
+            if (map[i] != 0 && map[i] == map[j]) {
+                mw_deliver_error(d, BadValue, 116, 0, (XID)map[i], 0);
+                return MappingSuccess;
+            }
+        }
+    }
+    for (int i = 0; i < 10; i++) dp->ptr_mapping[i] = map[i];
+    return MappingSuccess;
+}
 

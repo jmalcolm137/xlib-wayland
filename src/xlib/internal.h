@@ -901,6 +901,7 @@ typedef struct _XDisplay {
 
     /* input state */
     int                         ptr_x, ptr_y;         /* root coords */
+    unsigned char               ptr_mapping[10];      /* XGet/SetPointerMapping */
     unsigned int                ptr_state;            /* button/mod mask */
     MwWindow                   *_Nullable ptr_window;           /* toplevel under pointer */
     MwWindow                   *_Nullable ptr_focus;            /* deepest window */

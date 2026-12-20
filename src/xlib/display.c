@@ -558,6 +558,7 @@ Display *_Nullable XOpenDisplay(_Xconst char *__null_terminated _Nullable displa
 
     dp->ptr_x = sw / 2;
     dp->ptr_y = sh / 2;
+    for (int i = 0; i < 10; i++) dp->ptr_mapping[i] = (unsigned char)(i + 1);
     dp->owns_display = true;
     dp->serial = 1;
     dp->refcnt = 1;
