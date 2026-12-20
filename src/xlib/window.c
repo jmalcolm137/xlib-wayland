@@ -482,6 +482,7 @@ static void destroy_tree(Display *d, MwWindow *win, bool top)
                          free(p->data); free(p); }
     if (win->surface) mw_surface_destroy(win->surface);
     if (win->has_shape) pixman_region32_fini(&win->shape);
+    if (win->has_input_shape) pixman_region32_fini(&win->input_shape);
     mw_unregister(d, win->id);
     free(win);
  }

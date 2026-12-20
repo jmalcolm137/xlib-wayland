@@ -355,6 +355,12 @@ Display *_Nullable XOpenDisplay(_Xconst char *__null_terminated _Nullable displa
     dp->ptr_accel_num = 2;
     dp->ptr_accel_denom = 1;
     dp->ptr_threshold = 4;
+    dp->key_click_percent = 0;
+    dp->bell_percent = 50;
+    dp->bell_pitch = 400;
+    dp->bell_duration = 100;
+    dp->led_mask = 0;
+    dp->led_mode = LedModeOff;
 
     dp->proto_major_version = 11;
     dp->proto_minor_version = 0;

@@ -13,6 +13,7 @@
 
 void mw_shape_init(Display *d) { (void)d; }
 
+
 static void shape_notify(Display *d, MwWindow *w, int kind)
 {
     if (!d || !w || !(w->shape_input_mask & 1UL)) return;
@@ -22,8 +23,10 @@ static void shape_notify(Display *d, MwWindow *w, int kind)
     ev.display = d;
     ev.window = w->id;
     ev.kind = kind;
-    if (w->has_shape) {
-        const pixman_box32_t *e = pixman_region32_extents(&w->shape);
+    bool *__single has = kind == ShapeInput ? &w->has_input_shape : &w->has_shape;
+    pixman_region32_t *reg = kind == ShapeInput ? &w->input_shape : &w->shape;
+    if (*has) {
+        const pixman_box32_t *e = pixman_region32_extents(reg);
         ev.x = (int)e->x1;
         ev.y = (int)e->y1;
         ev.width = (int)(e->x2 - e->x1);
@@ -48,10 +51,13 @@ void mw_shape_combine_rectangles(Display *d, Window dest, int kind, int x_off,
     (void)ordering;
     MwWindow *w = mw_window(d, dest);
     if (!w) return;
-    if (kind != ShapeBounding && kind != ShapeClip) return;
-    if (!w->has_shape) {
-        pixman_region32_init_rect(&w->shape, 0, 0, (unsigned)w->w, (unsigned)w->h);
-        w->has_shape = true;
+    if (kind != ShapeBounding && kind != ShapeClip && kind != ShapeInput)
+        return;
+    bool *__single has = kind == ShapeInput ? &w->has_input_shape : &w->has_shape;
+    pixman_region32_t *reg = kind == ShapeInput ? &w->input_shape : &w->shape;
+    if (!*has) {
+        pixman_region32_init_rect(reg, 0, 0, (unsigned)w->w, (unsigned)w->h);
+        *has = true;
     }
     pixman_region32_t add;
     pixman_region32_init(&add);
@@ -63,15 +69,15 @@ void mw_shape_combine_rectangles(Display *d, Window dest, int kind, int x_off,
                                        rects[i].width,
                                        rects[i].height);
     switch (op) {
-    case ShapeSet:      pixman_region32_copy(&w->shape, &add); break;
-    case ShapeUnion:    pixman_region32_union(&w->shape, &w->shape, &add); break;
-    case ShapeIntersect:pixman_region32_intersect(&w->shape, &w->shape, &add); break;
-    case ShapeSubtract: pixman_region32_subtract(&w->shape, &w->shape, &add); break;
+    case ShapeSet:      pixman_region32_copy(reg, &add); break;
+    case ShapeUnion:    pixman_region32_union(reg, reg, &add); break;
+    case ShapeIntersect:pixman_region32_intersect(reg, reg, &add); break;
+    case ShapeSubtract: pixman_region32_subtract(reg, reg, &add); break;
     case ShapeInvert: {
         pixman_region32_t inv;
         pixman_region32_init(&inv);
-        pixman_region32_subtract(&inv, &add, &w->shape);
-        pixman_region32_copy(&w->shape, &inv);
+        pixman_region32_subtract(&inv, &add, reg);
+        pixman_region32_copy(reg, &inv);
         pixman_region32_fini(&inv);
         break;
     }
@@ -87,14 +93,15 @@ void mw_shape_combine_mask(Display *d, Window dest, int kind, int x_off, int y_o
 {
     MwWindow *__single w = ((MwWindow *__single)(mw_window(d, dest)));
     if (!w) return;
-    if (kind != ShapeBounding && kind != ShapeClip) return;
+    if (kind != ShapeBounding && kind != ShapeClip && kind != ShapeInput)
+        return;
     if (src == None) {
-        if (kind == ShapeBounding) {
-            if (w->has_shape) pixman_region32_fini(&w->shape);
-            w->has_shape = false;
-            mw_window_damage(w);
-            shape_notify(d, w, kind);
-        }
+        bool *__single has = kind == ShapeInput ? &w->has_input_shape : &w->has_shape;
+        pixman_region32_t *reg = kind == ShapeInput ? &w->input_shape : &w->shape;
+        if (*has) pixman_region32_fini(reg);
+        *has = false;
+        mw_window_damage(w);
+        shape_notify(d, w, kind);
         return;
     }
     mw_render_drain(d);
@@ -148,12 +155,14 @@ void mw_shape_combine_mask(Display *d, Window dest, int kind, int x_off, int y_o
 void mw_shape_combine_shape(Display *d, Window dest, int kind, int x_off, int y_off,
                         Window src, int src_kind, int op)
 {
-    (void)src_kind;
     MwWindow *s = mw_window(d, src);
-    if (s && s->has_shape) {
+    bool shaped = s && (src_kind == ShapeInput ? s->has_input_shape : s->has_shape);
+    pixman_region32_t *sreg = s && src_kind == ShapeInput ? &s->input_shape :
+                              s ? &s->shape : NULL;
+    if (s && sreg && shaped) {
         int n = 0;
         const pixman_box32_t *__bidi_indexable boxes =
-            mw_pixman_boxes_view(&s->shape, &n);
+            mw_pixman_boxes_view(sreg, &n);
         XRectangle *__bidi_indexable rects = NULL;
         if (n > 0 && boxes) {
             rects = malloc((size_t)n * sizeof *rects);
@@ -177,12 +186,15 @@ void mw_shape_combine_shape(Display *d, Window dest, int kind, int x_off, int y_
 
 void mw_shape_offset_shape(Display *d, Window dest, int kind, int x_off, int y_off)
 {
-    (void)kind;
     MwWindow *w = mw_window(d, dest);
     if (w) {
-        if (w->has_shape) {
-            pixman_region32_translate(&w->shape, x_off, y_off);
-            mw_window_damage(w);
+        if (kind == ShapeBounding || kind == ShapeClip || kind == ShapeInput) {
+            bool shaped = kind == ShapeInput ? w->has_input_shape : w->has_shape;
+            pixman_region32_t *reg = kind == ShapeInput ? &w->input_shape : &w->shape;
+            if (shaped) {
+                pixman_region32_translate(reg, x_off, y_off);
+                mw_window_damage(w);
+            }
         }
         shape_notify(d, w, kind);
     }
@@ -235,7 +247,6 @@ XRectangle *__counted_by(*count) _Nullable
 mw_shape_get_rectangles(Display *d, Window w, int kind, int *count,
                         int *ordering)
 {
-    (void)kind;
     MwWindow *win = mw_window(d, w);
     if (count) *count = 0;
     if (ordering) *ordering = YXBanded;
@@ -243,7 +254,9 @@ mw_shape_get_rectangles(Display *d, Window w, int kind, int *count,
     /* A copy, not a struct assignment: the fini below would otherwise free
      * the window's live shape. */
     pixman_region32_t reg;
-    if (win->has_shape) { pixman_region32_init(&reg); pixman_region32_copy(&reg, &win->shape); }
+    bool shaped = kind == ShapeInput ? win->has_input_shape : win->has_shape;
+    pixman_region32_t *src = kind == ShapeInput ? &win->input_shape : &win->shape;
+    if (shaped) { pixman_region32_init(&reg); pixman_region32_copy(&reg, src); }
     else pixman_region32_init_rect(&reg, 0, 0, (unsigned)win->w, (unsigned)win->h);
     int n = 0;
     const pixman_box32_t *__bidi_indexable boxes =

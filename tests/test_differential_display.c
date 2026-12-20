@@ -217,6 +217,20 @@ static void probe_extensions(Display *d, Window top)
         printf("ext.composite.detail=%d,%d,%d,%d,%d\n",
                XCompositeVersion() == XCOMPOSITE_VERSION, cp != None, cg,
                cg && cww == 40 && chh == 30, bcempty);
+        Window cov = XCompositeGetOverlayWindow(d, cw);
+        XWindowAttributes coa;
+        memset(&coa, 0, sizeof coa);
+        int cog = XGetWindowAttributes(d, cov, &coa);
+        Window coroot = None, copar = None, *coch = NULL;
+        unsigned int conoc = 0;
+        XQueryTree(d, cov, &coroot, &copar, &coch, &conoc);
+        printf("ext.composite.overlay=%d,%d,%d,%d,%d,%d\n",
+               cov != None, cov != DefaultRootWindow(d), cog,
+               coa.override_redirect,
+               coa.width == DisplayWidth(d, DefaultScreen(d)),
+               copar == DefaultRootWindow(d));
+        if (coch) XFree(coch);
+        XCompositeReleaseOverlayWindow(d, cw);
         if (cp != None) XFreePixmap(d, cp);
         XCompositeUnredirectWindow(d, cw, CompositeRedirectAutomatic);
         XDestroyWindow(d, cw);
@@ -541,6 +555,97 @@ static void probe_extensions(Display *d, Window top)
             free(hdata);
         }
         putchar('\n');
+        XcursorImages *ximgs = XcursorImagesCreate(1);
+        printf("ext.xcursor.imageset=%d", ximgs != NULL);
+        if (ximgs) {
+            XcursorImagesSetName(ximgs, "mw-diff-xcursor");
+            printf(",%d,%s", ximgs->nimage,
+                   ximgs->name ? ximgs->name : "(null)");
+            XcursorImage *xim = XcursorImageCreate(16, 8);
+            if (xim) {
+                xim->xhot = 2;
+                xim->yhot = 3;
+                xim->delay = 50;
+                for (int i = 0; i < 16 * 8; i++)
+                    xim->pixels[i] = 0xff000000u | (unsigned)i;
+                ximgs->images[0] = xim;
+                ximgs->nimage = 1;
+            }
+            const char *xpath = "/tmp/mw_diff_xcursor_file";
+            unlink(xpath);
+            int xsave = XcursorFilenameSaveImages(xpath, ximgs);
+            XcursorImage *xld = XcursorFilenameLoadImage(xpath, 16);
+            printf(",%d,%d", xsave, xld != NULL);
+            if (xld) {
+                printf(",%u,%u,%u,%u,%u,%08x", xld->width, xld->height,
+                       xld->xhot, xld->yhot, xld->delay,
+                       xld->pixels[5]);
+                XcursorImageDestroy(xld);
+            }
+            XcursorImages *xli = XcursorFilenameLoadImages(xpath, 16);
+            printf(",%d", xli != NULL);
+            if (xli) {
+                printf(",%d", xli->nimage);
+                if (xli->nimage > 0 && xli->images[0])
+                    printf(",%u,%08x", xli->images[0]->width,
+                           xli->images[0]->pixels[5]);
+                XcursorImagesDestroy(xli);
+            }
+            XcursorImages *xla = XcursorFilenameLoadAllImages(xpath);
+            printf(",%d", xla != NULL);
+            if (xla) {
+                printf(",%d", xla->nimage);
+                XcursorImagesDestroy(xla);
+            }
+            unlink(xpath);
+            XcursorImagesDestroy(ximgs);
+        }
+        putchar('\n');
+        printf("ext.xcursor.missing=%d\n",
+               XcursorFilenameLoadImage("/tmp/mw_no_such_xcursor_file", 16) != NULL);
+        XcursorBool xtc0 = XcursorGetThemeCore(d);
+        XcursorBool xts = XcursorSetThemeCore(d, True);
+        XcursorBool xtc1 = XcursorGetThemeCore(d);
+        XcursorSetThemeCore(d, False);
+        printf("ext.xcursor.themecore=%d,%d,%d\n", xtc0, xts, xtc1);
+        printf("ext.xcursor.shape=%d,%d\n",
+               XcursorLibraryShape("left_ptr"),
+               XcursorLibraryShape("no_such_cursor_name_xyz"));
+        Window xcw = XCreateSimpleWindow(d, DefaultRootWindow(d), 0, 0,
+                                         20, 20, 0, 0, 0);
+        XcursorImage *xci = XcursorImageCreate(8, 8);
+        if (xci) {
+            xci->xhot = 1;
+            xci->yhot = 1;
+            for (int i = 0; i < 64; i++) xci->pixels[i] = 0xff112233u;
+            Cursor xcur = XcursorImageLoadCursor(d, xci);
+            printf("ext.xcursor.loadcur=%d", xcur != None);
+            if (xcur) XFreeCursor(d, xcur);
+            XcursorImages *xis = XcursorImagesCreate(1);
+            xis->images[0] = xci;
+            xis->nimage = 1;
+            Cursor xcur2 = XcursorImagesLoadCursor(d, xis);
+            printf(",%d", xcur2 != None);
+            if (xcur2) XFreeCursor(d, xcur2);
+            XcursorCursors *xcs = XcursorImagesLoadCursors(d, xis);
+            printf(",%d", xcs != NULL);
+            if (xcs) {
+                XcursorAnimate *xan = XcursorAnimateCreate(xcs);
+                Cursor xa1 = XcursorAnimateNext(xan);
+                Cursor xa2 = XcursorAnimateNext(xan);
+                Cursor xa3 = XcursorAnimateNext(xan);
+                printf(",%d,%d,%d", xa1 != None, xa2 == xa1, xa3 == xa1);
+                XcursorAnimateDestroy(xan);
+                XcursorCursorsDestroy(xcs);
+            }
+            putchar('\n');
+            xis->images[0] = NULL;
+            XcursorImagesDestroy(xis);
+            XcursorImageDestroy(xci);
+        } else {
+            printf("ext.xcursor.loadcur=0\n");
+        }
+        XDestroyWindow(d, xcw);
     }
     {
         static const char xftpat[] =
@@ -642,6 +747,53 @@ static void probe_extensions(Display *d, Window top)
         }
         putchar('\n');
         XDestroyWindow(d, xw);
+        FcPattern *xfi_bad = XftNameParse("DejaVu Sans:pixelsize=16");
+        XftFontInfo *xfi0 = XftFontInfoCreate(d, xfi_bad);
+        printf("ext.xft.fi.unmatched=%d\n", xfi0 != NULL);
+        if (xfi0) XftFontInfoDestroy(d, xfi0);
+        FcResult xfr = FcResultNoMatch;
+        FcPattern *xmatched = XftFontMatch(d, DefaultScreen(d), xfi_bad, &xfr);
+        XftFontInfo *xfi1 = XftFontInfoCreate(d, xmatched);
+        XftFontInfo *xfi2 = XftFontInfoCreate(d, xmatched);
+        printf("ext.xft.fi=%d,%d,%d,%d\n", xfi1 != NULL, xfi2 != NULL,
+               XftFontInfoEqual(xfi1, xfi2),
+               XftFontInfoHash(xfi1) == XftFontInfoHash(xfi2));
+        if (xfi1) XftFontInfoDestroy(d, xfi1);
+        if (xfi2) XftFontInfoDestroy(d, xfi2);
+        Window xwd = XCreateSimpleWindow(d, DefaultRootWindow(d), 0, 0,
+                                         40, 30, 0, 0, 0);
+        XftDraw *xdb = XftDrawCreateBitmap(d, xwd);
+        printf("ext.xft.drawbitmap=%d,%d,%d\n", xdb != NULL,
+               XftDrawDisplay(xdb) == d, XftDrawDrawable(xdb) == xwd);
+        if (xdb) XftDrawDestroy(xdb);
+        XftDraw *xda = XftDrawCreateAlpha(d, xwd, 24);
+        printf("ext.xft.drawalpha=%d,%d\n", xda != NULL,
+               XftDrawDrawable(xda) == xwd);
+        if (xda) XftDrawDestroy(xda);
+        XftDraw *xdc = XftDrawCreate(d, xwd, DefaultVisual(d, DefaultScreen(d)),
+                                     DefaultColormap(d, DefaultScreen(d)));
+        int xcrc = 0, xccs = 0, xcrs = 0;
+        if (xdc) {
+            XRectangle xclips[2] = { { 0, 0, 20, 30 }, { 30, 0, 10, 30 } };
+            xcrc = XftDrawSetClipRectangles(xdc, 0, 0, xclips, 2);
+            xccs = XftDrawSetClip(xdc, None);
+            Region xreg = XCreateRegion();
+            XRectangle xrr = { 0, 0, 10, 10 };
+            XUnionRectWithRegion(&xrr, xreg, xreg);
+            xcrs = XftDrawSetClip(xdc, xreg);
+            XDestroyRegion(xreg);
+            XftDrawSetSubwindowMode(xdc, IncludeInferiors);
+            XftDrawDestroy(xdc);
+        }
+        printf("ext.xft.clip=%d,%d,%d\n", xcrc, xccs, xcrs);
+        XftFont *xxlfd = XftFontOpenXlfd(
+            d, DefaultScreen(d),
+            "-misc-fixed-medium-r-normal--13-120-75-75-c-70-iso8859-1");
+        printf("ext.xft.xlfdopen=%d,%d,%d\n", xxlfd != NULL,
+               xxlfd != NULL && xxlfd->ascent > 0,
+               xxlfd != NULL && xxlfd->descent >= 0);
+        if (xxlfd) XftFontClose(d, xxlfd);
+        XDestroyWindow(d, xwd);
     }
 
     XSetWindowAttributes swa;
@@ -719,6 +871,23 @@ static void probe_extensions(Display *d, Window top)
             printf("%lu", XShapeInputSelected(d, sw));
         }
         putchar('\n');
+    }
+    XShapeSelectInput(d, sw, 0);
+    XSync(d, False);
+    {
+        XRectangle sinp = { 2, 3, 10, 12 };
+        XShapeCombineRectangles(d, sw, ShapeInput, 0, 0, &sinp, 1,
+                                ShapeSet, Unsorted);
+        XSync(d, False);
+        int nsi = -1, ordi = -1;
+        XRectangle *sir = XShapeGetRectangles(d, sw, ShapeInput, &nsi,
+                                              &ordi);
+        printf("ext.shape.inputkind=%d,%d,%d", sir != NULL, nsi, ordi);
+        if (sir && nsi > 0)
+            printf(",%d,%d,%u,%u", sir[0].x, sir[0].y,
+                   sir[0].width, sir[0].height);
+        putchar('\n');
+        if (sir) XFree(sir);
     }
     XDestroyWindow(d, sw);
     {
@@ -976,6 +1145,164 @@ static void probe_extensions(Display *d, Window top)
         putchar('\n');
         if (cch) XFree(cch);
         XDestroyWindow(d, cp);
+        int gx = 0, gy = 0, gw = 0, gh = 0;
+        int g1 = XGeometry(d, DefaultScreen(d), "100x50+10+20", NULL,
+                           0, 0, 0, 0, 0, &gx, &gy, &gw, &gh);
+        printf("core.geom.pos=%d,%d,%d,%d,%d\n", g1, gx, gy, gw, gh);
+        g1 = XGeometry(d, DefaultScreen(d), "100x50-10-20", NULL,
+                       0, 0, 0, 0, 0, &gx, &gy, &gw, &gh);
+        printf("core.geom.neg=%d,%d,%d,%d\n", g1,
+               gx == DisplayWidth(d, DefaultScreen(d)) - 10,
+               gy == DisplayHeight(d, DefaultScreen(d)) - 20,
+               gw == 100 && gh == 50);
+        static const char pfbits[4] = { 0x0f, 0x0f, 0x30, 0x30 };
+        Pixmap pfpm = XCreatePixmapFromBitmapData(d, DefaultRootWindow(d),
+                                                  (char *)pfbits, 8, 4,
+                                                  0xffff, 0x0000, 24);
+        printf("core.pixfrombitmap=%d", pfpm != None);
+        if (pfpm) {
+            fingerprint_image(d, pfpm, 8, 4, "pm");
+            XFreePixmap(d, pfpm);
+        } else {
+            putchar('\n');
+        }
+        int dw = 80, dh = 48;
+        Pixmap dpm = XCreatePixmap(d, DefaultRootWindow(d), dw, dh, 24);
+        GC dgc = XCreateGC(d, dpm, 0, NULL);
+        XSetForeground(d, dgc, 0);
+        XFillRectangle(d, dpm, dgc, 0, 0, dw, dh);
+        XSetForeground(d, dgc, 0xffffff);
+        XSetBackground(d, dgc, 0);
+        XPoint dpts[] = { { 5, 5 }, { 15, 5 }, { 15, 15 }, { 5, 15 } };
+        XDrawLines(d, dpm, dgc, dpts, 4, CoordModeOrigin);
+        XSync(d, False);
+        fingerprint_image(d, dpm, dw, dh, "draw2.lines");
+        XSetForeground(d, dgc, 0);
+        XFillRectangle(d, dpm, dgc, 0, 0, dw, dh);
+        XSetForeground(d, dgc, 0x00ff00);
+        XSegment dsegs[] = { { 2, 2, 30, 10 }, { 10, 20, 40, 20 } };
+        XDrawSegments(d, dpm, dgc, dsegs, 2);
+        XSync(d, False);
+        fingerprint_image(d, dpm, dw, dh, "draw2.segs");
+        XSetForeground(d, dgc, 0);
+        XFillRectangle(d, dpm, dgc, 0, 0, dw, dh);
+        XSetForeground(d, dgc, 0x0000ff);
+        XRectangle drcs[] = { { 3, 4, 20, 10 }, { 30, 5, 15, 25 } };
+        XDrawRectangles(d, dpm, dgc, drcs, 2);
+        XSync(d, False);
+        fingerprint_image(d, dpm, dw, dh, "draw2.rects");
+        XSetForeground(d, dgc, 0);
+        XFillRectangle(d, dpm, dgc, 0, 0, dw, dh);
+        XSetForeground(d, dgc, 0xff0000);
+        XArc darcs[] = { { 5, 5, 30, 20, 0, 180 * 64 },
+                         { 40, 5, 20, 30, 270 * 64, 90 * 64 } };
+        XDrawArcs(d, dpm, dgc, darcs, 2);
+        XSync(d, False);
+        fingerprint_image(d, dpm, dw, dh, "draw2.arcs");
+        XSetForeground(d, dgc, 0);
+        XFillRectangle(d, dpm, dgc, 0, 0, dw, dh);
+        XFillArcs(d, dpm, dgc, darcs, 2);
+        XSync(d, False);
+        fingerprint_image(d, dpm, dw, dh, "draw2.fillarcs");
+        XSetForeground(d, dgc, 0);
+        XFillRectangle(d, dpm, dgc, 0, 0, dw, dh);
+        XSetForeground(d, dgc, 0xffffff);
+        XSetLineAttributes(d, dgc, 3, LineOnOffDash, CapRound, JoinBevel);
+        XSetDashes(d, dgc, 2, "\5\3", 2);
+        XDrawLine(d, dpm, dgc, 2, 30, 78, 30);
+        XSync(d, False);
+        fingerprint_image(d, dpm, dw, dh, "draw2.dash");
+        XSetLineAttributes(d, dgc, 1, LineSolid, CapButt, JoinMiter);
+        XSetForeground(d, dgc, 0);
+        XFillRectangle(d, dpm, dgc, 0, 0, dw, dh);
+        XSetForeground(d, dgc, 0xffffff);
+        XSetClipRectangles(d, dgc, 2, 2, drcs, 2, Unsorted);
+        XSetForeground(d, dgc, 0x00ffff);
+        XFillRectangle(d, dpm, dgc, 0, 0, dw, dh);
+        XSync(d, False);
+        fingerprint_image(d, dpm, dw, dh, "draw2.cliprect");
+        XSetClipMask(d, dgc, None);
+        XSetForeground(d, dgc, 0);
+        XFillRectangle(d, dpm, dgc, 0, 0, dw, dh);
+        XSetForeground(d, dgc, 0xffffff);
+        XSetClipOrigin(d, dgc, 5, 5);
+        XRectangle dcr = { 0, 0, 10, 10 };
+        XSetClipRectangles(d, dgc, 0, 0, &dcr, 1, Unsorted);
+        XSetClipOrigin(d, dgc, 20, 10);
+        XFillRectangle(d, dpm, dgc, 0, 0, dw, dh);
+        XSync(d, False);
+        fingerprint_image(d, dpm, dw, dh, "draw2.cliporigin");
+        XSetClipMask(d, dgc, None);
+        XSetClipOrigin(d, dgc, 0, 0);
+        GC dgc2 = XCreateGC(d, dpm, 0, NULL);
+        XSetForeground(d, dgc2, 0x123456);
+        XSetLineAttributes(d, dgc2, 4, LineDoubleDash,
+                           CapProjecting, JoinRound);
+        XCopyGC(d, dgc2, GCForeground | GCLineWidth | GCLineStyle |
+                        GCCapStyle | GCJoinStyle, dgc);
+        XGCValues dgv;
+        memset(&dgv, 0, sizeof dgv);
+        int dgvr = XGetGCValues(d, dgc, GCForeground | GCLineWidth |
+                                GCLineStyle | GCCapStyle | GCJoinStyle, &dgv);
+        printf("draw2.copygc=%d,%lu,%d,%d,%d,%d,%d\n",
+               dgvr, dgv.foreground, dgv.line_width, dgv.line_style,
+               dgv.cap_style, dgv.join_style, XGContextFromGC(dgc) != 0);
+        XFreeGC(d, dgc2);
+        XSetForeground(d, dgc, 0);
+        XFillRectangle(d, dpm, dgc, 0, 0, dw, dh);
+        XSetForeground(d, dgc, 0xffffff);
+        XFontStruct *dfs = XLoadQueryFont(d, "fixed");
+        if (dfs) {
+            GC dtgc = XCreateGC(d, dpm, 0, NULL);
+            XSetFont(d, dtgc, dfs->fid);
+            XSetForeground(d, dtgc, 0xffff);
+            XTextItem dti;
+            memset(&dti, 0, sizeof dti);
+            dti.chars = "Hello";
+            dti.nchars = 5;
+            XDrawText(d, dpm, dtgc, 2, 12, &dti, 1);
+            XChar2b dc2[2] = { { 0, 'H' }, { 0, 'i' } };
+            XTextItem16 dti16;
+            memset(&dti16, 0, sizeof dti16);
+            dti16.chars = dc2;
+            dti16.nchars = 2;
+            XDrawText16(d, dpm, dtgc, 2, 30, &dti16, 1);
+            XSync(d, False);
+            fingerprint_image(d, dpm, dw, dh, "draw2.text");
+            XFreeGC(d, dtgc);
+            XFreeFont(d, dfs);
+        } else {
+            printf("draw2.text=nofont\n");
+        }
+        XFreeGC(d, dgc);
+        XFreePixmap(d, dpm);
+        XKeyboardState kbs0;
+        memset(&kbs0, 0, sizeof kbs0);
+        XGetKeyboardControl(d, &kbs0);
+        XKeyboardControl kbc;
+        memset(&kbc, 0, sizeof kbc);
+        kbc.bell_percent = 75;
+        kbc.bell_pitch = 500;
+        kbc.bell_duration = 120;
+        kbc.key_click_percent = 30;
+        XChangeKeyboardControl(d, KBBellPercent | KBBellPitch |
+                               KBBellDuration | KBKeyClickPercent, &kbc);
+        XSync(d, False);
+        XKeyboardState kbs1;
+        memset(&kbs1, 0, sizeof kbs1);
+        XGetKeyboardControl(d, &kbs1);
+        printf("core.kbctrl=%d,%d,%u,%u,%d\n", kbs1.bell_percent,
+               kbs1.bell_pitch, kbs1.bell_duration, kbs1.key_click_percent,
+               kbs0.bell_percent == 50 && kbs0.bell_pitch == 400);
+        XKeyboardControl kbr;
+        memset(&kbr, 0, sizeof kbr);
+        kbr.bell_percent = kbs0.bell_percent;
+        kbr.bell_pitch = (int)kbs0.bell_pitch;
+        kbr.bell_duration = (int)kbs0.bell_duration;
+        kbr.key_click_percent = kbs0.key_click_percent;
+        XChangeKeyboardControl(d, KBBellPercent | KBBellPitch |
+                               KBBellDuration | KBKeyClickPercent, &kbr);
+        XSync(d, False);
     }
 
     XRectangle ra_a[1] = { { 0, 0, 10, 10 } };

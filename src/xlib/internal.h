@@ -511,6 +511,8 @@ struct MwWindow {
 
     bool            has_shape;
     pixman_region32_t shape;
+    bool            has_input_shape;
+    pixman_region32_t input_shape;
     unsigned long   shape_input_mask;   /* ShapeNotifyMask selection */
 
     bool            pointer_inside;
@@ -1050,6 +1052,13 @@ typedef struct _XDisplay {
     int                         ptr_accel_num;
     int                         ptr_accel_denom;
     int                         ptr_threshold;
+    /* XChangeKeyboardControl/XGetKeyboardControl state; defaults match Xorg. */
+    int                         key_click_percent;
+    int                         bell_percent;
+    unsigned int                bell_pitch;
+    unsigned int                bell_duration;
+    unsigned long               led_mask;
+    int                         led_mode;
     bool                        closed;
     bool                        event_loop_dispatched;
     unsigned long               serial;

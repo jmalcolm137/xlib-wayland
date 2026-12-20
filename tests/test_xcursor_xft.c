@@ -367,8 +367,14 @@ int main(void)
     CHECK(fs && fs->nfont == 0);
     if (fs) FcFontSetDestroy(fs);
 
-    /* XftFontInfo* + XftFontOpenInfo */
-    FcPattern *__single pat = fc_name_parse("monospace:size=12");
+    /* XftFontInfo* + XftFontOpenInfo.  Real libXft requires a pattern that
+     * has been matched (with FC_FILE), not a bare FcNameParse result. */
+    FcPattern *__single nm = fc_name_parse("monospace:size=12");
+    FcResult fres;
+    memset(&fres, 0, sizeof fres);
+    FcPattern *__single pat = XftFontMatch(d, s, nm, &fres);
+    FcPatternDestroy(nm);
+    CHECK(pat != NULL);
     XftFontInfo *__single fi1 = ((XftFontInfo *__single)(XftFontInfoCreate(d, pat)));
     XftFontInfo *__single fi2 = ((XftFontInfo *__single)(XftFontInfoCreate(d, pat)));
     CHECK(fi1 && fi2 && XftFontInfoEqual(fi1, fi2) &&

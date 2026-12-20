@@ -1641,6 +1641,9 @@ XftFontInfo *_Nullable XftFontInfoCreate(Display *dpy, _Xconst FcPattern *patter
 { 
     (void)dpy;
     if (!pattern) return NULL;
+    FcChar8 *__null_terminated _Nullable file = NULL;
+    if (FcPatternGetString(pattern, FC_FILE, 0, &file) != FcResultMatch)
+        return NULL;
     XftFontInfo *__single fi = ((XftFontInfo *__single)(calloc(1, sizeof *fi)));
     if (!fi) return NULL;
     fi->pattern = FcPatternDuplicate(pattern);

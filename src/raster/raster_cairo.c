@@ -932,12 +932,25 @@ void mw_set_snap(MwCanvas *c, int on)
  }
 
 static void arc_path(cairo_t *cr, double x, double y, double w, double h,
-                     double a1, double a2, int mode)
+                     double a1, double a2, int mode, bool extend)
 {
     double cx = x + w / 2.0, cy = y + h / 2.0;
     double rx = w / 2.0, ry = h / 2.0;
     double s = -(a1) * M_PI / (64.0 * 180.0);
     double e = -(a1 + a2) * M_PI / (64.0 * 180.0);
+    if (extend && mode == -1 && fabs(a2) < 360.0 * 64.0 - 0.5) {
+        long long q = 90LL * 64LL;
+        long long sa = (long long)llround(a1);
+        long long ea = (long long)llround(a1 + a2);
+        bool start_axis = (((sa % q) + q) % q) == 0;
+        bool end_axis = (((ea % q) + q) % q) == 0;
+        double speed_s = hypot(rx * sin(s), ry * cos(s));
+        double speed_e = hypot(rx * sin(e), ry * cos(e));
+        double ds = start_axis && speed_s > 0 ? 0.5 / speed_s : 0;
+        double de = end_axis && speed_e > 0 ? 0.5 / speed_e : 0;
+        if (a2 >= 0) { s += ds; e -= de; }
+        else         { s -= ds; e += de; }
+    }
     cairo_new_sub_path(cr);
     cairo_save(cr);
     cairo_translate(cr, cx, cy);
@@ -975,7 +988,7 @@ void mw_arc(MwCanvas *c, double x, double y, double w, double h,
         cairo_restore(cr);
         cairo_close_path(cr);
     } else {
-        arc_path(cr, x, y, w, h, a1, a2, mode);
+        arc_path(cr, x, y, w, h, a1, a2, mode, mode == -1 && c->thin);
         if (mode == ArcChord) cairo_close_path(cr);
     }
  }

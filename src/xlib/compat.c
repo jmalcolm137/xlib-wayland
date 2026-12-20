@@ -264,20 +264,40 @@ char *XGetDefault(Display *d, _Xconst char *prog, _Xconst char *name)
 /* ------------------------------------------------------- keyboard/pointer */
 
 int XChangeKeyboardControl(Display *d, unsigned long mask, XKeyboardControl *v)
-{ 
-    /* Only auto-repeat has a meaning here; the rest (key click, bell, LEDs)
-     * has no Wayland equivalent, so accept it silently. */
+{
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
+    if (v && dp) {
+        if (mask & KBKeyClickPercent) dp->key_click_percent = v->key_click_percent;
+        if (mask & KBBellPercent)     dp->bell_percent = v->bell_percent;
+        if (mask & KBBellPitch)       dp->bell_pitch = (unsigned int)v->bell_pitch;
+        if (mask & KBBellDuration)    dp->bell_duration = (unsigned int)v->bell_duration;
+        if (mask & KBLedMode)         dp->led_mode = v->led_mode;
+        if (mask & KBLed) {
+            if (v->led) dp->led_mask |= 1UL;
+            else        dp->led_mask &= ~1UL;
+        }
+    }
     if ((mask & KBAutoRepeatMode) && v)
         mw_keyboard_set_autorepeat(d, v->auto_repeat_mode);
     return 1;
  }
 
 int XGetKeyboardControl(Display *d, XKeyboardState *s)
-{ 
+{
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
+    if (!s) return 0;
     memset(s, 0, sizeof *s);
-    s->bell_percent = 50;
-    s->bell_pitch = 400;
-    s->bell_duration = 100;
+    if (dp) {
+        s->key_click_percent = dp->key_click_percent;
+        s->bell_percent = dp->bell_percent;
+        s->bell_pitch = dp->bell_pitch;
+        s->bell_duration = dp->bell_duration;
+        s->led_mask = dp->led_mask;
+    } else {
+        s->bell_percent = 50;
+        s->bell_pitch = 400;
+        s->bell_duration = 100;
+    }
     s->global_auto_repeat = mw_keyboard_autorepeat_mode(d);
     memset(s->auto_repeats, 0xff, sizeof s->auto_repeats);
     /* Keycodes 0..7 are invalid in core X, so the first repeat byte is clear. */
