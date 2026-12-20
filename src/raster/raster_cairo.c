@@ -237,7 +237,13 @@ struct MwCanvas {
     bool       thin;            /* line width 0: X's "thin" lines */
     bool       not_last;        /* CapNotLast: a thin line omits its last point */
     uint32_t   plane_mask;      /* X plane mask (RGB bits) */
+    uint32_t   fg_argb;         /* current foreground ARGB */
+    uint32_t   bg_argb;         /* current background ARGB (LineDoubleDash) */
     bool       has_clip;        /* non-trivial clip installed */
+    bool       double_dash;     /* LineDoubleDash: paint odd dashes in bg */
+    double    *__bidi_indexable _Nullable bg_dashes;
+    int        bg_ndash;
+    double     bg_dash_off;
 };
 
 /* ----------------------------------------------------- bitwise raster ops
@@ -535,6 +541,7 @@ void mw_canvas_end(MwCanvas *c)
     if (!c) return;
     cairo_destroy(c->cr);
     if (c->surface) cairo_surface_mark_dirty(c->surface->cs);
+    free(c->bg_dashes);
     free(c);
  }
 
@@ -546,11 +553,17 @@ void mw_set_operator(MwCanvas *c, int gx_function)
 
 void mw_set_source_argb(MwCanvas *c, uint32_t argb)
 {
+    c->fg_argb = argb;
     double a = ((argb >> 24) & 0xff) / 255.0;
     double r = ((argb >> 16) & 0xff) / 255.0;
     double g = ((argb >>  8) & 0xff) / 255.0;
     double b = ((argb      ) & 0xff) / 255.0;
     cairo_set_source_rgba(c->cr, r, g, b, a);
+ }
+
+void mw_set_background_argb(MwCanvas *c, uint32_t argb)
+{
+    c->bg_argb = argb;
  }
 
 /* Converts the legacy dash byte array into a Cairo dash array. */
@@ -582,6 +595,11 @@ void mw_set_line(MwCanvas *c, int width, int line_style, int cap, int join,
     }
     cairo_set_line_join(c->cr, lj);
 
+    free(c->bg_dashes);
+    c->bg_dashes = NULL;
+    c->bg_ndash = 0;
+    c->double_dash = false;
+
     if ((line_style == LineOnOffDash /*2*/ || line_style == LineDoubleDash /*3*/)
         && dashes && ndash > 0) {
         int n = ndash;
@@ -606,6 +624,22 @@ void mw_set_line(MwCanvas *c, int width, int line_style, int cap, int join,
              * (see thin_subpath), so the pattern starts half a pixel early. */
             if (width <= 0 && total > 0) off = fmod(off - 0.5 + total, total);
             cairo_set_dash(c->cr, d, n, off);
+            if (line_style == LineDoubleDash && total > 0) {
+                /* Rotate the dash pattern by 1 entry (duplicating if odd) so
+                 * the odd dashes are stroked disjointly in the background. */
+                int bn = (n & 1) ? n * 2 : n;
+                double *__bidi_indexable _Nullable bd = calloc((size_t)bn, sizeof(double));
+                if (bd) {
+                    for (int i = 0; i < bn; i++)
+                        bd[i] = d[(i + 1) % n];
+                    double btotal = (n & 1) ? total * 2.0 : total;
+                    double boff = fmod(off - d[0] + btotal * 2.0, btotal);
+                    c->bg_dashes = bd;
+                    c->bg_ndash = bn;
+                    c->bg_dash_off = boff;
+                    c->double_dash = true;
+                }
+            }
             if (n > 16) free(d);
         }
     } else {
@@ -724,6 +758,24 @@ void mw_fill_path(MwCanvas *c)
 
 void mw_stroke_path(MwCanvas *c)
 {
+    if (c->double_dash && c->bg_dashes && c->bg_ndash > 0) {
+        cairo_path_t *saved = cairo_copy_path(c->cr);
+        if (canvas_uses_rop(c)) rop_solid(c, true);
+        else cairo_stroke(c->cr);
+        if (saved) {
+            uint32_t fg = c->fg_argb;
+            cairo_save(c->cr);
+            cairo_append_path(c->cr, saved);
+            cairo_set_dash(c->cr, c->bg_dashes, c->bg_ndash, c->bg_dash_off);
+            mw_set_source_argb(c, c->bg_argb);
+            if (canvas_uses_rop(c)) rop_solid(c, true);
+            else cairo_stroke(c->cr);
+            cairo_restore(c->cr);
+            c->fg_argb = fg;
+            cairo_path_destroy(saved);
+        }
+        return;
+    }
     if (canvas_uses_rop(c)) { rop_solid(c, true); return; }
     cairo_stroke(c->cr);
  }

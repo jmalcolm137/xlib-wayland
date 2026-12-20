@@ -41,6 +41,7 @@ void mw_apply_gc(MwCanvas *c, Display *d, struct _XGC *gc)
     (void)d;
     mw_set_operator(c, gc->function);
     mw_set_source_argb(c, 0xff000000u | (uint32_t)(gc->foreground & 0xffffff));
+    mw_set_background_argb(c, 0xff000000u | (uint32_t)(gc->background & 0xffffff));
     mw_set_line(c, gc->line_width, gc->line_style, gc->cap_style, gc->join_style,
                 gc->dash_offset,
                 gc->dash_list ? gc->dash_list : &gc->dashes,

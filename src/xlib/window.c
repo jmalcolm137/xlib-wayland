@@ -458,17 +458,17 @@ static void destroy_tree(Display *d, MwWindow *win, bool top)
     }
 
     MwWindow *__single par = ((MwWindow *__single)(win->parent));
-    if (par && (par->event_mask & SubstructureNotifyMask)) {
-        XDestroyWindowEvent de;
-        memset(&de, 0, sizeof de);
-        de.type = DestroyNotify; de.display = d; de.event = par->id;
-        de.window = win->id;
-        mw_put_event(d, mw_event_from_member(&de));
-    }
     if (win->event_mask & StructureNotifyMask) {
         XDestroyWindowEvent de;
         memset(&de, 0, sizeof de);
         de.type = DestroyNotify; de.display = d; de.event = win->id;
+        de.window = win->id;
+        mw_put_event(d, mw_event_from_member(&de));
+    }
+    if (par && (par->event_mask & SubstructureNotifyMask)) {
+        XDestroyWindowEvent de;
+        memset(&de, 0, sizeof de);
+        de.type = DestroyNotify; de.display = d; de.event = par->id;
         de.window = win->id;
         mw_put_event(d, mw_event_from_member(&de));
     }
@@ -1084,9 +1084,27 @@ int XConfigureWindow(Display *d, Window w, unsigned int value_mask,
     int width = win->w, height = win->h;
     if (value_mask & CWX) x = values->x;
     if (value_mask & CWY) y = values->y;
-    if (value_mask & CWWidth) width = values->width;
-    if (value_mask & CWHeight) height = values->height;
-    if (value_mask & CWBorderWidth) win->border_width = values->border_width;
+    if (value_mask & CWWidth) {
+        if (values->width <= 0) {
+            mw_deliver_error(d, BadValue, X_ConfigureWindow, 0, w, 0);
+            return 0;
+        }
+        width = values->width;
+    }
+    if (value_mask & CWHeight) {
+        if (values->height <= 0) {
+            mw_deliver_error(d, BadValue, X_ConfigureWindow, 0, w, 0);
+            return 0;
+        }
+        height = values->height;
+    }
+    if (value_mask & CWBorderWidth) {
+        if (win->input_only && values->border_width != 0) {
+            mw_deliver_error(d, BadMatch, X_ConfigureWindow, 0, w, 0);
+            return 0;
+        }
+        win->border_width = values->border_width;
+    }
     if (value_mask & (CWX | CWY | CWWidth | CWHeight))
         mw_window_move_resize(win, x, y, width, height);
     if ((value_mask & CWStackMode) && win->parent) {
@@ -1160,6 +1178,10 @@ int XResizeWindow(Display *d, Window w, unsigned int width, unsigned int height)
 { 
     MwWindow *__single win = ((MwWindow *__single)(mw_window(d, w)));
     if (!win) { mw_bad_resource(d, BadWindow, X_ConfigureWindow, w); return 0; }
+    if (width == 0 || height == 0) {
+        mw_deliver_error(d, BadValue, X_ConfigureWindow, 0, w, 0);
+        return 0;
+    }
     mw_window_move_resize(win, win->x, win->y, (int)width, (int)height);
     dispatch_configure_notify(d, win);
     return 1;
@@ -1170,6 +1192,10 @@ int XMoveResizeWindow(Display *d, Window w, int x, int y,
 { 
     MwWindow *__single win = ((MwWindow *__single)(mw_window(d, w)));
     if (!win) { mw_bad_resource(d, BadWindow, X_ConfigureWindow, w); return 0; }
+    if (width == 0 || height == 0) {
+        mw_deliver_error(d, BadValue, X_ConfigureWindow, 0, w, 0);
+        return 0;
+    }
     mw_window_move_resize(win, x, y, (int)width, (int)height);
     /* window_resize() has already exposed the window; exposing
      * the whole window here as well made every widget repaint from scratch on
@@ -1263,9 +1289,18 @@ int mw_circulate_subwindows(Display *d, Window w, int direction)
  * events as the untagged XEvent union. */
 int XReparentWindow(Display *d, Window w, Window parent, int x, int y)
 {
-MwWindow *__single win = ((MwWindow *__single)(mw_window(d, w)));
+    MwWindow *__single win = ((MwWindow *__single)(mw_window(d, w)));
+    if (!win) { mw_bad_resource(d, BadWindow, X_ReparentWindow, w); return 0; }
     MwWindow *__single par = ((MwWindow *__single)(mw_window(d, parent)));
-    if (!win || !par || win == par) return 0;
+    if (!par) { mw_bad_resource(d, BadWindow, X_ReparentWindow, parent); return 0; }
+    if (win == par) {
+        mw_deliver_error(d, BadMatch, X_ReparentWindow, 0, w, 0);
+        return 0;
+    }
+    if (par->input_only && !win->input_only) {
+        mw_deliver_error(d, BadMatch, X_ReparentWindow, 0, w, 0);
+        return 0;
+    }
     /* Into one of its own inferiors is BadMatch: it would make a cycle (and
      * every walk up the tree would loop forever). */
     for (MwWindow *__single a = ((MwWindow *__single)(par)); a; a = a->parent)
@@ -1380,7 +1415,11 @@ static void clear_win_rect(MwWindow *win, int x, int y, int w, int h)
 int XClearWindow(Display *d, Window w)
 { 
     MwWindow *__single win = ((MwWindow *__single)(mw_window(d, w)));
-    if (!win || win->input_only) return 0;
+    if (!win) { mw_bad_resource(d, BadWindow, X_ClearArea, w); return 0; }
+    if (win->input_only) {
+        mw_deliver_error(d, BadMatch, X_ClearArea, 0, w, 0);
+        return 0;
+    }
     if (win->surface || win->background_pixmap != None) {
         mw_window_ensure_surface(win);
         clear_win_rect(win, 0, 0, win->w, win->h);
@@ -1393,7 +1432,11 @@ int XClearArea(Display *d, Window w, int x, int y,
                unsigned int width, unsigned int height, Bool exposures)
 { 
     MwWindow *__single win = ((MwWindow *__single)(mw_window(d, w)));
-    if (!win || win->input_only) return 0;
+    if (!win) { mw_bad_resource(d, BadWindow, X_ClearArea, w); return 0; }
+    if (win->input_only) {
+        mw_deliver_error(d, BadMatch, X_ClearArea, 0, w, 0);
+        return 0;
+    }
     /* In long long: a huge width or offset must not wrap past the clamps. */
     long long lx = x, ly = y;
     long long cw = width ? (long long)width : win->w - lx;
@@ -1491,6 +1534,13 @@ int XChangeWindowAttributes(Display *d, Window w, unsigned long mask,
         return 0;
     }
     if (!attr) return 0;
+    if (win->input_only &&
+        (mask & (CWBackPixmap | CWBackPixel | CWBorderPixmap | CWBorderPixel |
+                 CWBitGravity | CWBackingStore | CWBackingPlanes |
+                 CWBackingPixel | CWSaveUnder | CWColormap))) {
+        mw_deliver_error(d, BadMatch, X_ChangeWindowAttributes, 0, w, 0);
+        return 0;
+    }
     if (mask & CWBackPixel)    { win->background_pixel = attr->background_pixel; win->background_pixmap = None; win->have_background = true; }
     if (mask & CWBackPixmap)   { win->background_pixmap = attr->background_pixmap; if (attr->background_pixmap != None) win->have_background = true; }
     if (mask & CWBorderPixel)  win->border_pixel = attr->border_pixel;

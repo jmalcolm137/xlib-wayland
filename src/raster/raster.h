@@ -68,6 +68,7 @@ void mw_canvas_end(MwCanvas *c);
 /* GC state. */
 void mw_set_operator(MwCanvas *c, int gx_function);
 void mw_set_source_argb(MwCanvas *c, uint32_t argb);
+void mw_set_background_argb(MwCanvas *c, uint32_t argb);
 void mw_set_line(MwCanvas *c, int width, int line_style, int cap, int join,
                  int dash_offset,
                  const char *__counted_by_or_null(ndash) _Nullable dashes,

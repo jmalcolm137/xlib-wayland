@@ -408,11 +408,89 @@ static void check_display(Display *d)
     XGetInputFocus(d, &foc, &rev);
     printf("focus.pr=%d,%d\n", foc == PointerRoot, rev);
 
+    /* InputOnly & resize/configure/reparent/GetImage validation errors. */
+    Window io = XCreateWindow(d, top, 0, 0, 20, 20, 0, 0, InputOnly,
+                              CopyFromParent, 0, NULL);
+    XSetErrorHandler(error_handler);
+    last_error = 0;
+    XSetWindowAttributes io_bad;
+    memset(&io_bad, 0, sizeof io_bad);
+    io_bad.background_pixel = 0;
+    XChangeWindowAttributes(d, io, CWBackPixel, &io_bad);
+    XSync(d, False);
+    printf("error.ioBackPixel=%d\n", last_error);
+    last_error = 0;
+    XClearArea(d, io, 0, 0, 10, 10, False);
+    XSync(d, False);
+    printf("error.ioClear=%d\n", last_error);
+    last_error = 0;
+    XResizeWindow(d, top, 0, 10);
+    XSync(d, False);
+    printf("error.resizeZero=%d\n", last_error);
+    last_error = 0;
+    XConfigureWindow(d, top, CWWidth, &(XWindowChanges){ .width = 0 });
+    XSync(d, False);
+    printf("error.configZero=%d\n", last_error);
+    last_error = 0;
+    XReparentWindow(d, c3, io, 0, 0);
+    XSync(d, False);
+    printf("error.reparentIntoIO=%d\n", last_error);
+    Pixmap oob_pm = XCreatePixmap(d, top, 16, 16, DefaultDepth(d, s));
+    last_error = 0;
+    XImage *oob = XGetImage(d, oob_pm, 10, 10, 10, 10, AllPlanes, ZPixmap);
+    XSync(d, False);
+    printf("error.getImageOOB=%d,%d\n", oob != NULL, last_error);
+    if (oob) XDestroyImage(oob);
+    last_error = 0;
+    XImage *neg = XGetImage(d, oob_pm, -1, 0, 8, 8, AllPlanes, ZPixmap);
+    XSync(d, False);
+    printf("error.getImageNeg=%d,%d\n", neg != NULL, last_error);
+    if (neg) XDestroyImage(neg);
+    XSetErrorHandler(NULL);
+
+    /* LineDoubleDash paints even dashes in fg and odd dashes in bg. */
+    GC ddgc = XCreateGC(d, oob_pm, 0, NULL);
+    XSetForeground(d, ddgc, 0x000000);
+    XFillRectangle(d, oob_pm, ddgc, 0, 0, 16, 16);
+    char dashes[2] = { 4, 4 };
+    XSetDashes(d, ddgc, 0, dashes, 2);
+    XSetLineAttributes(d, ddgc, 1, LineDoubleDash, CapButt, JoinMiter);
+    XSetForeground(d, ddgc, 0xFF0000);
+    XSetBackground(d, ddgc, 0x0000FF);
+    XDrawLine(d, oob_pm, ddgc, 0, 5, 16, 5);
+    XSync(d, False);
+    XImage *ddimg = XGetImage(d, oob_pm, 0, 0, 16, 16, AllPlanes, ZPixmap);
+    if (ddimg) {
+        printf("draw.doubledash=0x%06lx,0x%06lx,0x%06lx\n",
+               XGetPixel(ddimg, 1, 5) & 0xFFFFFFUL,
+               XGetPixel(ddimg, 5, 5) & 0xFFFFFFUL,
+               XGetPixel(ddimg, 9, 5) & 0xFFFFFFUL);
+        XDestroyImage(ddimg);
+    }
+    XFreeGC(d, ddgc);
+    XFreePixmap(d, oob_pm);
+    XDestroyWindow(d, io);
+
+    /* DestroyNotify order: child StructureNotify before parent SubstructureNotify. */
+    XSelectInput(d, c3, StructureNotifyMask);
+    XSync(d, True);
     XDestroyWindow(d, c1);
     XDestroyWindow(d, c2);
-    XDestroyWindow(d, c3);
     XDestroyWindow(d, top);
     XSync(d, False);
+    printf("destroy.order=");
+    int dn = 0;
+    while (XPending(d) > 0) {
+        XNextEvent(d, &ev);
+        if (ev.type != DestroyNotify) continue;
+        if (ev.xdestroywindow.window != c3 && ev.xdestroywindow.window != top)
+            continue;
+        if (dn++) putchar(',');
+        printf("%s(%s)",
+               ev.xdestroywindow.window == c3 ? "c3" : "top",
+               ev.xdestroywindow.event == c3 ? "c3" : "top");
+    }
+    putchar('\n');
 }
 
 int main(void)
