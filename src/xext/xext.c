@@ -587,9 +587,65 @@ Status XSyncQueryCounter(Display *dpy, XSyncCounter counter, XSyncValue *value)
 Status XSyncAwait(Display *dpy, XSyncWaitCondition *list, int n)
 { (void)dpy; (void)list; (void)n; return 1; }
 
+struct XsyncSystemIdCache {
+    Display *_Nullable dpy;
+    XSyncCounter ids[10];
+    struct XsyncSystemIdCache *_Nullable next;
+};
+static struct XsyncSystemIdCache *_Nullable xsync_system_ids;
+static char xsync_name_dev9[] = "DEVICEIDLETIME 9";
+static char xsync_name_dev8[] = "DEVICEIDLETIME 8";
+static char xsync_name_dev7[] = "DEVICEIDLETIME 7";
+static char xsync_name_dev6[] = "DEVICEIDLETIME 6";
+static char xsync_name_dev5[] = "DEVICEIDLETIME 5";
+static char xsync_name_dev4[] = "DEVICEIDLETIME 4";
+static char xsync_name_dev3[] = "DEVICEIDLETIME 3";
+static char xsync_name_dev2[] = "DEVICEIDLETIME 2";
+static char *xsync_device_names[8] = {
+    xsync_name_dev9, xsync_name_dev8, xsync_name_dev7, xsync_name_dev6,
+    xsync_name_dev5, xsync_name_dev4, xsync_name_dev3, xsync_name_dev2
+};
+static char xsync_name_idle[] = "IDLETIME";
+static char xsync_name_server[] = "SERVERTIME";
+
 XSyncSystemCounter *_Nullable XSyncListSystemCounters(Display *dpy, int *_Nullable n)
-{ (void)dpy; if (n) *n = 0; return NULL; }
-void XSyncFreeSystemCounterList(XSyncSystemCounter *list) { (void)list; }
+{
+    (void)dpy;
+    if (n) *n = 0;
+    if (!dpy) return NULL;
+    struct XsyncSystemIdCache *cache = NULL;
+    for (struct XsyncSystemIdCache *c = xsync_system_ids; c; c = c->next)
+        if (c->dpy == dpy) { cache = c; break; }
+    if (!cache) {
+        cache = calloc(1, sizeof *cache);
+        if (!cache) return NULL;
+        cache->dpy = dpy;
+        for (int i = 0; i < 10; i++) {
+            XSyncValue v;
+            XSyncIntToValue(&v, 0);
+            cache->ids[i] = XSyncCreateCounter(dpy, v);
+        }
+        cache->next = xsync_system_ids;
+        xsync_system_ids = cache;
+    }
+    XSyncSystemCounter *__bidi_indexable list =
+        calloc(10, sizeof *list);
+    if (!list) return NULL;
+    XSyncValue res;
+    XSyncIntsToValue(&res, 4, 0);
+    for (int i = 0; i < 10; i++) {
+        list[i].name = i < 8 ? xsync_device_names[i] :
+                       i == 8 ? xsync_name_idle : xsync_name_server;
+        list[i].counter = cache->ids[i];
+        list[i].resolution = res;
+    }
+    if (n) *n = 10;
+    return list;
+}
+void XSyncFreeSystemCounterList(XSyncSystemCounter *list)
+{
+    free(list);
+}
 
 XSyncAlarm XSyncCreateAlarm(Display *dpy, unsigned long mask,
                             XSyncAlarmAttributes *attr)
@@ -1029,7 +1085,7 @@ Status XSyncResetFence(Display *dpy, XSyncFence fence)
     return ok;
 }
 Status XSyncSetPriority(Display *dpy, XID id, int priority)
-{ (void)dpy; (void)id; (void)priority; return 0; }
+{ (void)dpy; (void)id; (void)priority; return 1; }
 /* Every client has the default priority, 0. */
 Status XSyncGetPriority(Display *dpy, XID id, int *priority)
 { (void)dpy; (void)id; if (priority) *priority = 0; return 1; }

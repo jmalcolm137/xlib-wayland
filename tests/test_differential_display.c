@@ -4577,6 +4577,130 @@ static void check_display(Display *d)
                    (unsigned)srots, scur == cur, st != 0, tcur != 0);
             if (cfg) XRRFreeScreenConfigInfo(cfg);
         }
+        {
+            XRRScreenResources *sres =
+                XRRGetScreenResourcesCurrent(d, DefaultRootWindow(d));
+            printf("ext.rr.statehead=%d", sres != NULL);
+            if (sres && sres->ncrtc > 0 && sres->noutput > 0) {
+                RRCrtc scrtc = sres->crtcs[0];
+                RROutput sout = sres->outputs[0];
+                RROutput sold = XRRGetOutputPrimary(d, DefaultRootWindow(d));
+                XRRSetOutputPrimary(d, DefaultRootWindow(d), None);
+                XSync(d, False);
+                RROutput snone = XRRGetOutputPrimary(d, DefaultRootWindow(d));
+                XRRSetOutputPrimary(d, DefaultRootWindow(d), sout);
+                XSync(d, False);
+                RROutput sset = XRRGetOutputPrimary(d, DefaultRootWindow(d));
+                printf(",prim=%d,%d,%d", snone == None, sset == sout,
+                       sold == sout || sold == None);
+                XRRSetOutputPrimary(d, DefaultRootWindow(d), sold);
+                XSync(d, False);
+
+                int gs = XRRGetCrtcGammaSize(d, scrtc);
+                XRRCrtcGamma *gorig = XRRGetCrtcGamma(d, scrtc);
+                int gok = 0;
+                if (gorig && gs > 1) {
+                    XRRCrtcGamma *gnew = XRRAllocGamma(gs);
+                    if (gnew) {
+                        for (int i = 0; i < gs; i++) {
+                            gnew->red[i] = (unsigned short)(i * 257);
+                            gnew->green[i] =
+                                (unsigned short)(65535 - i * 257);
+                            gnew->blue[i] = (unsigned short)(i * 513);
+                        }
+                        XRRSetCrtcGamma(d, scrtc, gnew);
+                        XSync(d, False);
+                        XRRCrtcGamma *gafter = XRRGetCrtcGamma(d, scrtc);
+                        if (gafter && gafter->size == gs &&
+                            gafter->red[gs / 2] ==
+                                gnew->red[gs / 2] &&
+                            gafter->green[gs - 1] ==
+                                gnew->green[gs - 1] &&
+                            gafter->blue[gs / 3] ==
+                                gnew->blue[gs / 3])
+                            gok = 1;
+                        if (gafter) XRRFreeGamma(gafter);
+                        XRRFreeGamma(gnew);
+                    }
+                    XRRSetCrtcGamma(d, scrtc, gorig);
+                    XSync(d, False);
+                }
+                printf(",gamma=%d,%d", gs == 256, gok);
+                if (gorig) XRRFreeGamma(gorig);
+
+                XRRScreenConfiguration *scfg =
+                    XRRGetScreenInfo(d, DefaultRootWindow(d));
+                int sc1 = -1, sc2 = -1;
+                if (scfg) {
+                    short rate = XRRConfigCurrentRate(scfg);
+                    sc1 = XRRSetScreenConfig(d, scfg,
+                                             DefaultRootWindow(d), 0,
+                                             RR_Rotate_0, CurrentTime);
+                    sc2 = XRRSetScreenConfigAndRate(d, scfg,
+                                                    DefaultRootWindow(d), 0,
+                                                    RR_Rotate_0, rate,
+                                                    CurrentTime);
+                    XRRFreeScreenConfigInfo(scfg);
+                }
+                RRMode mode = sres->nmode > 0 ? sres->modes[0].id : None;
+                int sc3 = XRRSetCrtcConfig(d, sres, scrtc, CurrentTime,
+                                           0, 0, mode, RR_Rotate_0,
+                                           &sout, 1);
+                XSync(d, False);
+                printf(",set=%d,%d,%d", sc1 == 0, sc2 == 0, sc3 == 0);
+
+                Atom sprop = XInternAtom(d, "MW_DIFF_OUTPUT_PROP", False);
+                Atom stype = XInternAtom(d, "INTEGER", False);
+                long pvals[2] = { 33, 44 };
+                XRRDeleteOutputProperty(d, sout, sprop);
+                XRRConfigureOutputProperty(d, sout, sprop, False, False,
+                                           2, pvals);
+                XRRChangeOutputProperty(d, sout, sprop, stype, 32,
+                                        PropModeReplace,
+                                        (unsigned char *)pvals, 2);
+                XSync(d, False);
+                int np = -1, hasp = 0;
+                Atom *lprops = XRRListOutputProperties(d, sout, &np);
+                if (lprops) {
+                    for (int i = 0; i < np; i++)
+                        if (lprops[i] == sprop) hasp = 1;
+                    XFree(lprops);
+                }
+                XRRPropertyInfo *qpi =
+                    XRRQueryOutputProperty(d, sout, sprop);
+                int qpok = qpi && qpi->num_values == 2 &&
+                           qpi->values && qpi->values[0] == 33 &&
+                           qpi->values[1] == 44;
+                if (qpi) XFree(qpi);
+                Atom at = None;
+                int af = 0;
+                unsigned long ni = 0, ba = 0;
+                unsigned char *gp = NULL;
+                int gpr = XRRGetOutputProperty(d, sout, sprop, 0, 10,
+                                               False, False,
+                                               AnyPropertyType, &at, &af,
+                                               &ni, &ba, &gp);
+                int gpok = gpr == Success && at == stype && af == 32 &&
+                           ni == 2 && ba == 0 && gp &&
+                           ((long *)gp)[0] == 33 &&
+                           ((long *)gp)[1] == 44;
+                if (gp) XFree(gp);
+                XRRDeleteOutputProperty(d, sout, sprop);
+                XSync(d, False);
+                int np2 = -1, hasp2 = 0;
+                Atom *lprops2 = XRRListOutputProperties(d, sout, &np2);
+                if (lprops2) {
+                    for (int i = 0; i < np2; i++)
+                        if (lprops2[i] == sprop) hasp2 = 1;
+                    XFree(lprops2);
+                }
+                printf(",prop=%d,%d,%d,%d,%d\n", hasp, qpok, gpok,
+                       np2 == np - 1, !hasp2);
+            } else {
+                putchar('\n');
+            }
+            if (sres) XRRFreeScreenResources(sres);
+        }
 
         XRenderPictFormat *agfmt =
             XRenderFindStandardFormat(d, PictStandardARGB32);
@@ -4684,7 +4808,62 @@ static void check_display(Display *d)
         int ar = XSyncQueryAlarm(d, al, &out);
         printf("ext.sync.alarm=%d,%d,%d,%u\n", al != 0, ar,
                out.trigger.test_type, XSyncValueLow32(out.trigger.wait_value));
+        XSyncAlarmAttributes chg;
+        memset(&chg, 0, sizeof chg);
+        XSyncIntToValue(&chg.trigger.wait_value, 15);
+        int chg_ok = XSyncChangeAlarm(d, al, XSyncCAValue, &chg);
+        int chg_q = XSyncQueryAlarm(d, al, &out);
+        printf("ext.sync.alarmchange=%d,%d,%u\n", chg_ok, chg_q,
+               XSyncValueLow32(out.trigger.wait_value));
         printf("ext.sync.alarmd=%d\n", XSyncDestroyAlarm(d, al));
+        int spr = -1;
+        int spg = XSyncGetPriority(d, None, &spr);
+        int sps = XSyncSetPriority(d, None, 5);
+        printf("ext.sync.prio=%d,%d,%d\n", spg, spr, sps);
+        int nsys = -1;
+        XSyncSystemCounter *sysc = XSyncListSystemCounters(d, &nsys);
+        int has_idle = 0, has_server = 0, has_dev = 0, resok = 1;
+        if (sysc) {
+            for (int i = 0; i < nsys; i++) {
+                if (sysc[i].name && strcmp(sysc[i].name, "IDLETIME") == 0)
+                    has_idle = 1;
+                if (sysc[i].name && strcmp(sysc[i].name, "SERVERTIME") == 0)
+                    has_server = 1;
+                if (sysc[i].name &&
+                    strncmp(sysc[i].name, "DEVICEIDLETIME", 14) == 0)
+                    has_dev++;
+                if (XSyncValueLow32(sysc[i].resolution) != 4 ||
+                    XSyncValueHigh32(sysc[i].resolution) != 0)
+                    resok = 0;
+            }
+            XSyncFreeSystemCounterList(sysc);
+        }
+        printf("ext.sync.sys=%d,%d,%d,%d,%d,%d\n", sysc != NULL, nsys,
+               has_idle, has_server, has_dev, resok);
+        XSyncValue av;
+        XSyncIntToValue(&av, 0);
+        XSyncCounter ac = XSyncCreateCounter(d, av);
+        XSyncWaitCondition wc;
+        memset(&wc, 0, sizeof wc);
+        wc.trigger.counter = ac;
+        wc.trigger.value_type = XSyncAbsolute;
+        wc.trigger.test_type = XSyncPositiveComparison;
+        wc.trigger.wait_value = av;
+        wc.event_threshold = av;
+        int aw = XSyncAwait(d, &wc, 1);
+        printf("ext.sync.await=%d,%d\n", aw, XSyncDestroyCounter(d, ac));
+        XSyncFence sf = XSyncCreateFence(d, DefaultRootWindow(d), False);
+        Bool sft = True;
+        int sfq1 = XSyncQueryFence(d, sf, &sft);
+        int sftr = XSyncTriggerFence(d, sf);
+        int sfq2 = XSyncQueryFence(d, sf, &sft);
+        int sfaw = XSyncAwaitFence(d, &sf, 1);
+        int sfrs = XSyncResetFence(d, sf);
+        int sfq3 = XSyncQueryFence(d, sf, &sft);
+        int sfds = XSyncDestroyFence(d, sf);
+        printf("ext.sync.fence=%d,%d,%d,%d,%d,%d,%d,%d,%d,%d\n",
+               sf != None, sfq1, sftr, sfq2, sft, sfaw, sfrs, sfq3, sft,
+               sfds);
 
         XShmSegmentInfo shi;
         memset(&shi, 0, sizeof shi);

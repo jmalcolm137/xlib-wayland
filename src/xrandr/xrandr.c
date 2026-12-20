@@ -18,6 +18,102 @@
     (RR_Rotate_0 | RR_Rotate_90 | RR_Rotate_180 | RR_Rotate_270 | \
      RR_Reflect_X | RR_Reflect_Y)
 
+/* Per-display state the compositor keeps for RandR writes. */
+struct XrrPrimary {
+    Display *_Nullable dpy;
+    RROutput primary;
+    struct XrrPrimary *_Nullable next;
+};
+static struct XrrPrimary *_Nullable xrr_primaries;
+
+static RROutput *_Nullable xrr_primary_slot(Display *dpy)
+{
+    for (struct XrrPrimary *p = xrr_primaries; p; p = p->next)
+        if (p->dpy == dpy) return &p->primary;
+    struct XrrPrimary *__single p =
+        ((struct XrrPrimary *__single)(calloc(1, sizeof *p)));
+    if (!p) return NULL;
+    p->dpy = dpy;
+    p->primary = 3;
+    p->next = xrr_primaries;
+    xrr_primaries = p;
+    return &p->primary;
+}
+
+struct XrrGammaEntry {
+    Display *_Nullable dpy;
+    RRCrtc crtc;
+    int size;
+    unsigned short *__bidi_indexable red;
+    unsigned short *__bidi_indexable green;
+    unsigned short *__bidi_indexable blue;
+    struct XrrGammaEntry *_Nullable next;
+};
+static struct XrrGammaEntry *_Nullable xrr_gammas;
+
+struct XrrOutputProp {
+    Display *_Nullable dpy;
+    RROutput output;
+    Atom property;
+    Atom type;
+    int format;
+    int nitems;
+    size_t nbytes;
+    unsigned char *__bidi_indexable _Nullable data;
+    Bool pending;
+    Bool range;
+    Bool immutable;
+    int num_values;
+    long *__bidi_indexable _Nullable values;
+    struct XrrOutputProp *_Nullable next;
+};
+static struct XrrOutputProp *_Nullable xrr_output_props;
+
+static struct XrrOutputProp *_Nullable xrr_find_prop(Display *dpy,
+                                                     RROutput output,
+                                                     Atom property)
+{
+    for (struct XrrOutputProp *p = xrr_output_props; p; p = p->next)
+        if (p->dpy == dpy && p->output == output && p->property == property)
+            return p;
+    return NULL;
+}
+
+static struct XrrOutputProp *_Nullable xrr_get_prop(Display *dpy,
+                                                    RROutput output,
+                                                    Atom property,
+                                                    bool create)
+{
+    struct XrrOutputProp *p = xrr_find_prop(dpy, output, property);
+    if (p || !create) return p;
+    struct XrrOutputProp *__single np =
+        ((struct XrrOutputProp *__single)(calloc(1, sizeof *np)));
+    if (!np) return NULL;
+    np->dpy = dpy;
+    np->output = output;
+    np->property = property;
+    np->next = xrr_output_props;
+    xrr_output_props = np;
+    return np;
+}
+
+
+static void xrr_remove_prop(Display *dpy, RROutput output, Atom property)
+{
+    struct XrrOutputProp *_Nullable *pp = &xrr_output_props;
+    while (*pp) {
+        struct XrrOutputProp *p = *pp;
+        if (p->dpy == dpy && p->output == output && p->property == property) {
+            *pp = p->next;
+            free(p->data);
+            free(p->values);
+            free(p);
+            return;
+        }
+        pp = &p->next;
+    }
+}
+
 
 Bool XRRQueryExtension(Display *d, int *event_base, int *error_base)
 {
@@ -208,7 +304,11 @@ void XRRFreeCrtcInfo(XRRCrtcInfo *c)
 }
 
 RROutput XRRGetOutputPrimary(Display *d, Window w)
-{ (void)d; (void)w; return 3; }
+{
+    (void)w;
+    RROutput *slot = d ? xrr_primary_slot(d) : NULL;
+    return slot ? *slot : 0;
+}
 
 void XRRSelectInput(Display *d, Window w, int mask) { (void)d; (void)w; (void)mask; }
 
@@ -333,28 +433,87 @@ void XRRFreeGamma(XRRCrtcGamma *gamma)
 int XRRGetCrtcGammaSize(Display *d, RRCrtc crtc) { (void)d; (void)crtc; return GAMMA_SIZE; }
 XRRCrtcGamma *_Nullable XRRGetCrtcGamma(Display *d, RRCrtc crtc)
 {
-    (void)d; (void)crtc;
     XRRCrtcGamma *g = malloc(sizeof *g);
     if (!g) return NULL;
-    unsigned short *red = calloc(GAMMA_SIZE, sizeof *red);
-    unsigned short *green = calloc(GAMMA_SIZE, sizeof *green);
-    unsigned short *blue = calloc(GAMMA_SIZE, sizeof *blue);
+    int size = GAMMA_SIZE;
+    const unsigned short *__bidi_indexable sr = NULL;
+    const unsigned short *__bidi_indexable sg = NULL;
+    const unsigned short *__bidi_indexable sb = NULL;
+    for (struct XrrGammaEntry *e = xrr_gammas; e; e = e->next) {
+        if (e->dpy == d && e->crtc == crtc) {
+            size = e->size;
+            sr = e->red;
+            sg = e->green;
+            sb = e->blue;
+            break;
+        }
+    }
+    unsigned short *__bidi_indexable red = calloc((size_t)size, sizeof *red);
+    unsigned short *__bidi_indexable green = calloc((size_t)size, sizeof *green);
+    unsigned short *__bidi_indexable blue = calloc((size_t)size, sizeof *blue);
     if (!red || !green || !blue) {
         free(red); free(green); free(blue); free(g);
         return NULL;
     }
-    for (int i = 0; i < GAMMA_SIZE; i++) {
-        unsigned short v = (unsigned short)(i * 65535 / (GAMMA_SIZE - 1));
-        red[i] = v;
-        green[i] = v;
-        blue[i] = v;
+    for (int i = 0; i < size; i++) {
+        if (sr && sg && sb) {
+            red[i] = sr[i];
+            green[i] = sg[i];
+            blue[i] = sb[i];
+        } else {
+            unsigned short v = (unsigned short)(i * 65535 / (size > 1 ? size - 1 : 1));
+            red[i] = v;
+            green[i] = v;
+            blue[i] = v;
+        }
     }
-    *g = (XRRCrtcGamma){ .size = GAMMA_SIZE, .red = red,
+    *g = (XRRCrtcGamma){ .size = size, .red = red,
                          .green = green, .blue = blue };
     return g;
 }
 void XRRSetCrtcGamma(Display *d, RRCrtc crtc, XRRCrtcGamma *gamma)
-{ (void)d; (void)crtc; (void)gamma; }
+{
+    if (!d || crtc == None || !gamma || gamma->size <= 0 ||
+        gamma->size != GAMMA_SIZE || !gamma->red || !gamma->green ||
+        !gamma->blue)
+        return;
+    struct XrrGammaEntry *e = NULL;
+    for (struct XrrGammaEntry *it = xrr_gammas; it; it = it->next)
+        if (it->dpy == d && it->crtc == crtc) { e = it; break; }
+    unsigned short *__bidi_indexable red =
+        malloc((size_t)gamma->size * sizeof *red);
+    unsigned short *__bidi_indexable green =
+        malloc((size_t)gamma->size * sizeof *green);
+    unsigned short *__bidi_indexable blue =
+        malloc((size_t)gamma->size * sizeof *blue);
+    if (!red || !green || !blue) {
+        free(red); free(green); free(blue);
+        return;
+    }
+    const unsigned short *__bidi_indexable src_r = gamma->red;
+    const unsigned short *__bidi_indexable src_g = gamma->green;
+    const unsigned short *__bidi_indexable src_b = gamma->blue;
+    for (int i = 0; i < gamma->size; i++) {
+        red[i] = src_r[i];
+        green[i] = src_g[i];
+        blue[i] = src_b[i];
+    }
+    if (!e) {
+        e = calloc(1, sizeof *e);
+        if (!e) { free(red); free(green); free(blue); return; }
+        e->dpy = d;
+        e->crtc = crtc;
+        e->next = xrr_gammas;
+        xrr_gammas = e;
+    }
+    free(e->red);
+    free(e->green);
+    free(e->blue);
+    e->size = gamma->size;
+    e->red = red;
+    e->green = green;
+    e->blue = blue;
+}
 
 int XRRGetOutputProperty(Display *dpy, RROutput output, Atom property,
                          long offset, long length, Bool delete, Bool pending,
@@ -362,33 +521,83 @@ int XRRGetOutputProperty(Display *dpy, RROutput output, Atom property,
                          unsigned long *nitems, unsigned long *bytes_after,
                          unsigned char *_Nullable *prop)
 {
-    (void)output; (void)delete; (void)pending; (void)req_type;
-    Atom emu = XInternAtom(dpy, "RANDR Emulation", False);
-    Atom nd = XInternAtom(dpy, "non-desktop", False);
+    (void)delete; (void)pending;
     if (actual_type)   *actual_type = None;
     if (actual_format) *actual_format = 0;
     if (nitems)        *nitems = 0;
     if (bytes_after)   *bytes_after = 0;
     if (prop)          *prop = NULL;
-    if (property != emu && property != nd) return BadName;
-    if (offset < 0) return BadValue;
-    if (length <= 0) return Success;
-    if (offset > 0) {
+    Atom emu = XInternAtom(dpy, "RANDR Emulation", False);
+    Atom nd = XInternAtom(dpy, "non-desktop", False);
+    struct XrrOutputProp *cp = xrr_find_prop(dpy, output, property);
+    if (property == emu || property == nd) {
+        if (offset < 0) return BadValue;
+        if (req_type != AnyPropertyType && req_type != None &&
+            req_type != XA_INTEGER)
+            return BadMatch;
+        if (length <= 0) return Success;
+        if (offset > 0) {
+            if (actual_type)   *actual_type = XA_INTEGER;
+            if (actual_format) *actual_format = 32;
+            return Success;
+        }
+        long *__bidi_indexable value = calloc(1, sizeof(long));
+        if (!value) return BadAlloc;
+        value[0] = property == emu ? 1 : 0;
         if (actual_type)   *actual_type = XA_INTEGER;
         if (actual_format) *actual_format = 32;
+        if (nitems)        *nitems = 1;
+        if (prop)          *prop = (unsigned char *)value;
+        else free(value);
         return Success;
     }
-    long *__bidi_indexable value = calloc(1, sizeof(long));
-    if (!value) return BadAlloc;
-    value[0] = property == emu ? 1 : 0;
-    if (actual_type)   *actual_type = XA_INTEGER;
-    if (actual_format) *actual_format = 32;
-    if (nitems)        *nitems = 1;
-    if (prop)          *prop = (unsigned char *)value;
-    else free(value);
+    if (!cp || cp->type == None || !cp->data || cp->format == 0)
+        return BadName;
+    if (offset < 0 || length < 0) return BadValue;
+    if (req_type != AnyPropertyType && req_type != None &&
+        req_type != cp->type)
+        return BadMatch;
+    size_t itemsize = (size_t)(cp->format / 8);
+    size_t start = (size_t)offset * 4;
+    if (start > cp->nbytes) start = cp->nbytes;
+    size_t remain = cp->nbytes - start;
+    size_t take = length == 0 ? remain : (size_t)length * 4;
+    if (take > remain) take = remain;
+    size_t actual_items = take / itemsize;
+    size_t out_bytes = actual_items * itemsize;
+    size_t alloc = 0;
+    size_t elem = cp->format == 8 ? 1 : cp->format == 16 ? 2 : sizeof(long);
+    alloc = actual_items * elem;
+    if (cp->format != 32) alloc = (alloc + 3) & ~(size_t)3;
+    unsigned char *__bidi_indexable out = NULL;
+    if (alloc) {
+        out = calloc(alloc, 1);
+        if (!out) return BadAlloc;
+        for (size_t i = 0; i < actual_items; i++) {
+            if (cp->format == 8) {
+                out[i] = cp->data[start + i];
+            } else if (cp->format == 16) {
+                unsigned short v = 0;
+                for (size_t k = 0; k < 2; k++)
+                    ((unsigned char *)&v)[k] = cp->data[start + i * 2 + k];
+                memcpy(out + i * elem, &v, 2);
+            } else {
+                uint32_t u = 0;
+                for (size_t k = 0; k < 4; k++)
+                    ((unsigned char *)&u)[k] = cp->data[start + i * 4 + k];
+                long v = (long)u;
+                memcpy(out + i * elem, &v, sizeof(long));
+            }
+        }
+    }
+    if (actual_type)   *actual_type = cp->type;
+    if (actual_format) *actual_format = cp->format;
+    if (nitems)        *nitems = (unsigned long)actual_items;
+    if (bytes_after)   *bytes_after = (unsigned long)(cp->nbytes - start - out_bytes);
+    if (prop) *prop = out;
+    else free(out);
     return Success;
 }
-
 Status XRRSetCrtcConfig(Display *dpy, XRRScreenResources *res, RRCrtc crtc,
                         Time timestamp, int x, int y, RRMode mode,
                         Rotation rotation, RROutput *outputs, int noutputs)
@@ -399,7 +608,11 @@ Status XRRSetCrtcConfig(Display *dpy, XRRScreenResources *res, RRCrtc crtc,
 }
 
 void XRRSetOutputPrimary(Display *dpy, Window window, RROutput output)
-{ (void)dpy; (void)window; (void)output; }
+{
+    (void)window;
+    RROutput *slot = dpy ? xrr_primary_slot(dpy) : NULL;
+    if (slot) *slot = output;
+}
 
 /* RandR 1.4 providers.  The compositor owns the single output, so there is no
  * display-provider indirection to report: hand back an empty provider list.
@@ -450,13 +663,18 @@ int XRRSetProviderOffloadSink(Display *dpy, XID provider, XID sink_provider)
  * output, so changes are dropped and queries find nothing. */
 Atom * _Nullable XRRListOutputProperties(Display *dpy, RROutput output, int *nprop)
 {
-    (void)output;
-    if (nprop) *nprop = 0;
-    Atom *__bidi_indexable list = malloc(2 * sizeof(Atom));
+    int extra = 0;
+    for (struct XrrOutputProp *p = xrr_output_props; p; p = p->next)
+        if (p->dpy == dpy && p->output == output && p->type != None) extra++;
+    if (nprop) *nprop = 2 + extra;
+    Atom *__bidi_indexable list = malloc((size_t)(2 + extra) * sizeof(Atom));
     if (!list) return NULL;
     list[0] = XInternAtom(dpy, "RANDR Emulation", False);
     list[1] = XInternAtom(dpy, "non-desktop", False);
-    if (nprop) *nprop = 2;
+    int at = 2;
+    for (struct XrrOutputProp *p = xrr_output_props; p; p = p->next)
+        if (p->dpy == dpy && p->output == output && p->type != None)
+            list[at++] = p->property;
     return list;
 }
 
@@ -465,7 +683,8 @@ XRRPropertyInfo * _Nullable XRRQueryOutputProperty(Display *dpy, RROutput output
     (void)output;
     Atom emu = XInternAtom(dpy, "RANDR Emulation", False);
     Atom nd = XInternAtom(dpy, "non-desktop", False);
-    if (property != emu && property != nd) return NULL;
+    struct XrrOutputProp *cp = xrr_find_prop(dpy, output, property);
+    if (property != emu && property != nd && !cp) return NULL;
     struct RrPropertyBlock {
         XRRPropertyInfo info;
         long values[2];
@@ -478,28 +697,109 @@ XRRPropertyInfo * _Nullable XRRQueryOutputProperty(Display *dpy, RROutput output
         block->values[1] = 1;
         block->info.num_values = 2;
         block->info.values = block->values;
+    } else if (cp) {
+        block->info.pending = cp->pending;
+        block->info.range = cp->range;
+        block->info.immutable = cp->immutable;
+        block->info.num_values = cp->num_values;
+        if (cp->num_values > 0 && cp->values) {
+            long *__bidi_indexable vals =
+                malloc((size_t)cp->num_values * sizeof *vals);
+            if (!vals) { free(block); return NULL; }
+            for (int i = 0; i < cp->num_values; i++) vals[i] = cp->values[i];
+            block->info.values = vals;
+        }
     }
     return &block->info;
- }
+}
 
 void XRRConfigureOutputProperty(Display *dpy, RROutput output, Atom property,
                                 Bool pending, Bool range, int num_values,
-                                long *values)
+                                long *__counted_by_or_null(num_values) values)
 {
-    (void)dpy; (void)output; (void)property; (void)pending; (void)range;
-    (void)num_values; (void)values;
+    struct XrrOutputProp *p = xrr_get_prop(dpy, output, property, true);
+    if (!p) return;
+    p->pending = pending;
+    p->range = range;
+    p->immutable = False;
+    free(p->values);
+    p->values = NULL;
+    p->num_values = 0;
+    if (num_values > 0 && values) {
+        long *__bidi_indexable vals = malloc((size_t)num_values * sizeof *vals);
+        if (!vals) return;
+        for (int i = 0; i < num_values; i++) vals[i] = values[i];
+        p->values = vals;
+        p->num_values = num_values;
+    }
 }
 
 void XRRChangeOutputProperty(Display *dpy, RROutput output, Atom property,
                              Atom type, int format, int mode,
                              _Xconst unsigned char *data, int nelements)
 {
-    (void)dpy; (void)output; (void)property; (void)type; (void)format;
-    (void)mode; (void)data; (void)nelements;
+    if (!dpy || nelements < 0 || (format != 8 && format != 16 && format != 32))
+        return;
+    if (nelements > 0 && !data) return;
+    size_t itemsize = (size_t)(format / 8);
+    if ((size_t)nelements > SIZE_MAX / itemsize) return;
+    size_t newbytes = (size_t)nelements * itemsize;
+    struct XrrOutputProp *p = xrr_get_prop(dpy, output, property, true);
+    if (!p) return;
+    unsigned char *__bidi_indexable buf =
+        calloc(newbytes ? newbytes : 1, 1);
+    if (!buf) return;
+    if (newbytes && nelements > 0 && data) {
+        const unsigned char *__bidi_indexable src =
+            mw_xlib_text_bytes((const void *)data,
+                               (size_t)nelements *
+                               (format == 8 ? 1 : format == 16 ? 2 : sizeof(long)));
+        for (int i = 0; i < nelements; i++) {
+            if (format == 8) {
+                buf[(size_t)i] = src[(size_t)i];
+            } else if (format == 16) {
+                unsigned short v = 0;
+                memcpy(&v, src + (size_t)i * sizeof(short), sizeof(short));
+                memcpy(buf + (size_t)i * 2, &v, 2);
+            } else {
+                long v = 0;
+                memcpy(&v, src + (size_t)i * sizeof(long), sizeof(long));
+                uint32_t u = (uint32_t)v;
+                memcpy(buf + (size_t)i * 4, &u, 4);
+            }
+        }
+    }
+    if ((mode == PropModeAppend || mode == PropModePrepend) &&
+        p->data && p->nbytes) {
+        if (p->nbytes > SIZE_MAX - newbytes) { free(buf); return; }
+        size_t total = p->nbytes + newbytes;
+        unsigned char *__bidi_indexable comb = calloc(total, 1);
+        if (!comb) { free(buf); return; }
+        if (mode == PropModeAppend) {
+            for (size_t i = 0; i < p->nbytes; i++) comb[i] = p->data[i];
+            for (size_t i = 0; i < newbytes; i++) comb[p->nbytes + i] = buf[i];
+        } else {
+            for (size_t i = 0; i < newbytes; i++) comb[i] = buf[i];
+            for (size_t i = 0; i < p->nbytes; i++) comb[newbytes + i] = p->data[i];
+        }
+        free(buf);
+        buf = comb;
+        newbytes = total;
+        nelements = (int)(newbytes / itemsize);
+    } else {
+        free(p->data);
+    }
+    p->data = buf;
+    p->nbytes = newbytes;
+    p->nitems = nelements;
+    p->type = type;
+    p->format = format;
+}
+void XRRDeleteOutputProperty(Display *dpy, RROutput output, Atom property)
+{
+    xrr_remove_prop(dpy, output, property);
 }
 
-void XRRDeleteOutputProperty(Display *dpy, RROutput output, Atom property)
-{ (void)dpy; (void)output; (void)property; }
 
 Atom * _Nullable XRRListProviderProperties(Display *dpy, RRProvider provider, int *nprop)
 {
