@@ -2,6 +2,7 @@
 #define _GNU_SOURCE
 #include "mw_safe.h"
 #include "internal.h"
+#include <X11/Xproto.h>
 #include "xcursor_io.h"
 
 #include <wayland-cursor.h>
@@ -133,14 +134,16 @@ Cursor XCreateGlyphCursor(Display *d, Font source_font, Font mask_font,
 int XFreeCursor(Display *d, Cursor cursor)
 { 
     MwCursor *__single c = ((MwCursor *__single)(mw_cursor(d, cursor)));
-    if (c) {
-        if (c->img_buffer) wl_buffer_destroy(c->img_buffer);
-        if (c->created_surface && c->surface) wl_surface_destroy(c->surface);
-        free(c->img_pixels);
-        free(c->wl_name);
-        mw_unregister(d, cursor);
-        free(c);
+    if (!c) {
+        mw_bad_resource(d, BadCursor, X_FreeCursor, cursor);
+        return 1;
     }
+    if (c->img_buffer) wl_buffer_destroy(c->img_buffer);
+    if (c->created_surface && c->surface) wl_surface_destroy(c->surface);
+    free(c->img_pixels);
+    free(c->wl_name);
+    mw_unregister(d, cursor);
+    free(c);
     return 1;
  }
 

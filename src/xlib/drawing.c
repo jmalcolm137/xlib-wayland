@@ -41,6 +41,7 @@ void mw_apply_gc(MwCanvas *c, Display *d, struct _XGC *gc)
     (void)d;
     mw_set_operator(c, gc->function);
     mw_set_source_argb(c, 0xff000000u | (uint32_t)(gc->foreground & 0xffffff));
+    mw_set_background_argb(c, 0xff000000u | (uint32_t)(gc->background & 0xffffff));
     mw_set_line(c, gc->line_width, gc->line_style, gc->cap_style, gc->join_style,
                 gc->dash_offset,
                 gc->dash_list ? gc->dash_list : &gc->dashes,
@@ -96,7 +97,7 @@ struct _XGC *_Nullable mw_create_gc_internal(Display *d, Drawable dr,
     gc->gid = mw_alloc_id(d);
     gc->function = GXcopy;
     gc->plane_mask = AllPlanes;
-    gc->foreground = MWSCR(d)->black_pixel;
+    gc->foreground = 0;
     /* The X server's default GC background value is pixel 1 (not the
      * screen's white pixel); clients normally set GCBackground explicitly. */
     gc->background = 1;
@@ -386,13 +387,22 @@ int XSetRegion(Display *d, GC gc, Region r)
 static void after_draw(Display *d, Drawable dr)
 { 
     MwWindow *__single win = ((MwWindow *__single)(mw_window(d, dr)));
-    if (win) mw_window_damage(win);
+    if (win) {
+        mw_window_damage(win);
+    } else if (MWD(d)->damages) {
+        MwPixmap *__single pm = ((MwPixmap *__single)(mw_pixmap(d, dr)));
+        if (pm) mw_xdamage_notify(d, dr, 0, 0, pm->w, pm->h);
+    }
  }
 
 static void after_draw_rect(Display *d, Drawable dr, int x, int y, int w, int h)
 { 
     MwWindow *__single win = ((MwWindow *__single)(mw_window(d, dr)));
-    if (win) mw_window_damage_rect(win, x, y, w, h);
+    if (win) {
+        mw_window_damage_rect(win, x, y, w, h);
+    } else if (MWD(d)->damages && mw_pixmap(d, dr)) {
+        mw_xdamage_notify(d, dr, x, y, w, h);
+    }
  }
 
 int XDrawPoint(Display *d, Drawable dr, GC gc, int x, int y)
@@ -707,17 +717,24 @@ int XCopyArea(Display *d, Drawable src, Drawable dst, GC gc,
     int sw, sh, dh2;
     mw_render_drain(d);
     MwSurface *__single ss = ((MwSurface *__single)(mw_drawable_surface(d, src, &sw, &sh, &dh2)));
+    if (!ss) {
+        mw_bad_resource(d, BadDrawable, X_CopyArea, src);
+        return 1;
+    }
     int cw = (int)w, ch = (int)h;
     int orig_dx = dx, orig_dy = dy;
     bool clipped = false;
-    if (!ss || !clip_to_source(sw, sh, &sx, &sy, &cw, &ch, &dx, &dy, &clipped)) {
-        send_copy_exposures(d, dst, gc, MW_X_CopyArea, ss != NULL && clipped,
+    if (!clip_to_source(sw, sh, &sx, &sy, &cw, &ch, &dx, &dy, &clipped)) {
+        send_copy_exposures(d, dst, gc, MW_X_CopyArea, clipped,
                             orig_dx, orig_dy, (int)w, (int)h);
-        return ss != NULL;
+        return 1;
     }
     int dw, dhh;
     MwCanvas *__single c = ((MwCanvas *__single)(mw_canvas_for_drawable(d, dst, gc, &dw, &dhh)));
-    if (!c) return 0;
+    if (!c) {
+        mw_bad_resource(d, BadDrawable, X_CopyArea, dst);
+        return 1;
+    }
     mw_canvas_copy(c, ss, sx, sy, dx, dy, cw, ch);
     mw_canvas_end(c);
     after_draw_rect(d, dst, dx, dy, cw, ch);
@@ -734,19 +751,26 @@ int XCopyPlane(Display *d, Drawable src, Drawable dst, GC gc,
     int sw, sh, dep;
     mw_render_drain(d);
     MwSurface *__single ss = ((MwSurface *__single)(mw_drawable_surface(d, src, &sw, &sh, &dep)));
+    if (!ss) {
+        mw_bad_resource(d, BadDrawable, X_CopyPlane, src);
+        return 1;
+    }
     /* plane has exactly one bit set; its index selects the bit. */
     int bit = plane ? __builtin_ctzl(plane) : 0;
     int cw = (int)w, ch = (int)h;
     int orig_dx = dx, orig_dy = dy;
     bool clipped = false;
-    if (!ss || !clip_to_source(sw, sh, &sx, &sy, &cw, &ch, &dx, &dy, &clipped)) {
-        send_copy_exposures(d, dst, gc, MW_X_CopyPlane, ss != NULL && clipped,
+    if (!clip_to_source(sw, sh, &sx, &sy, &cw, &ch, &dx, &dy, &clipped)) {
+        send_copy_exposures(d, dst, gc, MW_X_CopyPlane, clipped,
                             orig_dx, orig_dy, (int)w, (int)h);
-        return ss != NULL;
+        return 1;
     }
     int dw, dhh;
     MwCanvas *__single c = ((MwCanvas *__single)(mw_canvas_for_drawable(d, dst, gc, &dw, &dhh)));
-    if (!c) return 0;
+    if (!c) {
+        mw_bad_resource(d, BadDrawable, X_CopyPlane, dst);
+        return 1;
+    }
     mw_canvas_copy_plane(c, ss, sx, sy, dx, dy, cw, ch, bit,
                          (uint32_t)gc->foreground, (uint32_t)gc->background);
     mw_canvas_end(c);

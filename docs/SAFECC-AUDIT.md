@@ -250,8 +250,13 @@ The read-only `setlocale(category, NULL)` query used by `mw_locale.c` is
 accepted by Safe C and now needs no escape block; its returned static name is
 retagged through the shared string view builder.
 
-Current verification: `build-safec`, host build, GCC/Clang `-Werror`, unit
-20/20, ABI 20/20, integration 31/31, offline differential 238 identical lines,
-display differential 621 identical lines, `check-unsafe.sh` 3 direct / 0
-macro uses, necessity check 27 rejected alternatives + 2 accepted checked
-lowerings.
+Current verification: `build-safec`, host build, GCC/Clang `-Werror`, 75/75
+meson tests (unit 24/24, ABI 20/20, integration 31/31), and six differential
+suites all byte-identical to real Xorg libX11: offline 242 lines, display 621,
+extensions 28, core-extra 23, XKB 8, and core-more 71 lines.  The new suites
+cover window stacking/gravity/circulate/reparent/focus/error validation,
+GC/drawing and double-dash/plane-mask/region clipping, keyboard remapping and
+keysym-to-UCS4 tables, IM/IC focus/reset/lookup paths, extension rendering and
+XKB allocation/geometry/device helpers.  `check-unsafe.sh` is 3 direct / 0
+macro uses; the necessity check reproduces 27 rejected alternatives + 2
+accepted checked lowerings.

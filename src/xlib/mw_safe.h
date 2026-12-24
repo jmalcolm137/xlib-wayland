@@ -140,6 +140,12 @@ static inline char *__null_terminated mw_xlib_cstr(char *p)
     memcpy(&q, &p, sizeof q);
     return q;
 }
+static inline const char *__null_terminated mw_xlib_cstr_const(const char *p)
+{
+    const char *__null_terminated q;
+    memcpy(&q, &p, sizeof q);
+    return q;
+}
 /* Xlib also exposes mutable char* parameters/fields while callers pass string
  * literals or borrowed constant strings.  The real header fixes those plain
  * char* types (XStoreName, XTextProperty.value, XClassHint, ...); restoring a

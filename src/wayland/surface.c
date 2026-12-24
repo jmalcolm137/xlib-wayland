@@ -1410,7 +1410,9 @@ static void tl_configure(void *data, struct xdg_toplevel *t, int32_t w, int32_t 
         unsigned char statebuf[64];
         size_t take = states->size;
         if (take > sizeof statebuf) take = sizeof statebuf;
-        memcpy(statebuf, states->data, take);
+        const unsigned char *__bidi_indexable sp =
+            mw_xlib_text_bytes(states->data, (unsigned long)take);
+        memcpy(statebuf, sp, take);
         for (size_t si = 0; si + sizeof(uint32_t) <= take;
              si += sizeof(uint32_t)) {
             uint32_t s = 0;

@@ -13,6 +13,7 @@
 #include <errno.h>
 #include <unistd.h>
 #include <wchar.h>
+#include <X11/Xproto.h>
 #include <xkbcommon/xkbcommon-compose.h>
 
 /* Typed views over the XModifierKeymap keycode matrix.  Xorg's public
@@ -419,7 +420,10 @@ static unsigned int consumed_core(Display *d, KeyCode kc, unsigned int state)
 static KeySym core_sym(Display *d, KeyCode kc, int index)
 {
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
-    if (!dp->xkb_keymap || index < 0 || index >= MW_CORE_SYMS_PER_KEY) return NoSymbol;
+    if (index < 0 || index >= MW_CORE_SYMS_PER_KEY) return NoSymbol;
+    if (dp->key_override_valid[kc])
+        return dp->key_override[(int)kc * MW_CORE_SYMS_PER_KEY + index];
+    if (!dp->xkb_keymap) return NoSymbol;
     static const int grp[7] = { 0, 0, 1, 1, 0, 0, 1 };
     static const int lvl[7] = { 0, 1, 0, 1, 2, 3, 2 };
     xkb_keycode_t key = (xkb_keycode_t)kc;
@@ -436,6 +440,18 @@ static KeySym core_sym(Display *d, KeyCode kc, int index)
 static KeySym core_sym_group(Display *d, KeyCode kc, int group, int level)
 {
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
+    if (dp->key_override_valid[kc] && group >= 0 && level >= 0) {
+        int idx = -1;
+        if (group == 0) {
+            static const int lv0[4] = { 0, 1, 4, 5 };
+            if (level < 4) idx = lv0[level];
+        } else if (group == 1) {
+            static const int lv1[3] = { 2, 3, 6 };
+            if (level < 3) idx = lv1[level];
+        }
+        if (idx >= 0)
+            return dp->key_override[(int)kc * MW_CORE_SYMS_PER_KEY + idx];
+    }
     if (!dp->xkb_keymap || group < 0 || level < 0) return NoSymbol;
     if ((xkb_layout_index_t)group >= xkb_keymap_num_layouts(dp->xkb_keymap))
         return NoSymbol;
@@ -456,6 +472,9 @@ static KeySym keysym_index(Display *d, KeyCode kc, int index)
 KeySym mw_keycode_to_keysym(Display *d, KeyCode kc, int index)
 {
     XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
+    if (dp->key_override_valid[kc] &&
+        index >= 0 && index < MW_CORE_SYMS_PER_KEY)
+        return dp->key_override[(int)kc * MW_CORE_SYMS_PER_KEY + index];
     if (!dp->xkb_keymap) return NoSymbol;
     KeySym syms[8];
     int n = keymap_get_syms(dp->xkb_keymap, (xkb_keycode_t)kc, 0,
@@ -632,12 +651,44 @@ static char xmodifiers_empty[] = "";
  * Cyrillic, Armenian, Unicode keysyms ...), not just ASCII. */
 void XConvertCase(KeySym sym, KeySym *lower, KeySym *upper)
 {
+    /* libX11 folds Unicode Latin-1 keysyms (0x01000000..0x010000ff) into
+     * Latin-1 before case conversion. */
+    if (sym >= 0x01000000 && sym <= 0x010000ff)
+        sym &= 0xff;
     *lower = (KeySym)xkb_keysym_to_lower((xkb_keysym_t)sym);
     *upper = (KeySym)xkb_keysym_to_upper((xkb_keysym_t)sym);
  }
 
 int XRefreshKeyboardMapping(XMappingEvent *e)
 {  (void)e; return 1;  }
+
+int mw_change_keyboard_mapping(Display *d, int first_keycode,
+                               int keysyms_per_keycode,
+                               KeySym *__counted_by((size_t)nkeycodes * (size_t)keysyms_per_keycode) keysyms,
+                               int nkeycodes)
+{
+    if (!d || !keysyms || first_keycode < 8 || keysyms_per_keycode <= 0 ||
+        nkeycodes <= 0)
+        return 0;
+    XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
+    for (int i = 0; i < nkeycodes; i++) {
+        int kc = first_keycode + i;
+        if (kc < 8 || kc > 255) {
+            mw_deliver_error(d, BadValue, X_ChangeKeyboardMapping, 0,
+                             (XID)first_keycode, 0);
+            return 0;
+        }
+        dp->key_override_valid[kc] = 1;
+        for (int j = 0; j < MW_CORE_SYMS_PER_KEY; j++) {
+            dp->key_override[kc * MW_CORE_SYMS_PER_KEY + j] =
+                j < keysyms_per_keycode
+                    ? keysyms[(size_t)i * (size_t)keysyms_per_keycode + (size_t)j]
+                    : NoSymbol;
+        }
+    }
+    /* libX11 builds and sends the request but always returns 0. */
+    return 0;
+ }
 
 /* Returns the effective X locale modifier list, or NULL only on failure.
  *
@@ -819,9 +870,36 @@ MW_EXPORT int XkbLookupKeyBinding(Display *d, KeySym ks, unsigned int st,
                                   char *buf, int n, int *nret)
 {  (void)d; (void)ks; (void)st; (void)buf; (void)n; if (nret) *nret = 0; return 0;  }
 
+#include "keysym_ucs4.h"
+
+/* Xorg libX11 maps keysyms to Unicode with the X11 keysym compatibility
+ * tables rather than xkbcommon's keysym rules: control codes 1..0xff map to
+ * themselves, legacy keysyms 0x100..0x20ac use the X11 table, function and
+ * unassigned keysyms map to zero, and Unicode keysyms (0x01000000 range)
+ * strip the prefix. */
+static unsigned int keysym_legacy_ucs4(unsigned long ks)
+{
+    size_t lo = 0;
+    size_t hi = sizeof mw_keysym_ucs4_legacy / sizeof mw_keysym_ucs4_legacy[0];
+    while (lo < hi) {
+        size_t mid = lo + (hi - lo) / 2;
+        if (ks < mw_keysym_ucs4_legacy[mid].ks) hi = mid;
+        else if (ks > mw_keysym_ucs4_legacy[mid].ks) lo = mid + 1;
+        else return mw_keysym_ucs4_legacy[mid].ucs;
+    }
+    return 0;
+}
+
 MW_EXPORT unsigned int KeySymToUcs4(KeySym keysym)
 {
-    return (unsigned int)xkb_keysym_to_utf32((xkb_keysym_t)keysym);
+    unsigned long ks = (unsigned long)keysym;
+    if ((ks & 0xff000000UL) == 0x01000000UL)
+        return (unsigned int)(ks & 0xffffffUL);
+    if (ks >= 0x01 && ks <= 0xff)
+        return (unsigned int)ks;
+    if (ks >= 0x100 && ks <= 0x20ac)
+        return keysym_legacy_ucs4(ks);
+    return 0;
  }
 
 /* Allocates Xlib's XModifierKeymap struct and keycode matrix. */

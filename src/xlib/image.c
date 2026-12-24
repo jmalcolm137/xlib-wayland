@@ -316,7 +316,16 @@ XImage *_Nullable XGetImage(Display *d, Drawable dr, int x, int y,
     mw_render_drain(d);
     int dw, dh, depth;
     MwSurface *_Nullable s = mw_drawable_surface(d, dr, &dw, &dh, &depth);
-    if (!s) return NULL;
+    if (!s) {
+        mw_bad_resource(d, BadDrawable, X_GetImage, dr);
+        return NULL;
+    }
+    if (x < 0 || y < 0 ||
+        (long long)x + (long long)width > (long long)dw ||
+        (long long)y + (long long)height > (long long)dh) {
+        mw_deliver_error(d, BadMatch, X_GetImage, 0, dr, 0);
+        return NULL;
+    }
     Visual *__single vis = ((Visual *__single)(depth >= 32 ? &MWD(d)->visual32 : &MWD(d)->visual));
     XImage *_Nullable img = mw_create_image_alloc(d, vis, (unsigned int)depth,
                                         format == XYPixmap ? ZPixmap : format,
@@ -514,12 +523,14 @@ int XFreePixmap(Display *d, Pixmap p)
 {
     mw_render_drain(d);
     MwPixmap *__single pm = ((MwPixmap *__single)(mw_pixmap(d, p)));
-    if (pm) {
-        if (pm->surface) mw_surface_destroy(pm->surface);
-        if (MWD(d)->damages) mw_xdamage_drawable_gone(d, p);
-        mw_unregister(d, p);
-        free(pm);
+    if (!pm) {
+        mw_bad_resource(d, BadPixmap, X_FreePixmap, p);
+        return 1;
     }
+    if (pm->surface) mw_surface_destroy(pm->surface);
+    if (MWD(d)->damages) mw_xdamage_drawable_gone(d, p);
+    mw_unregister(d, p);
+    free(pm);
     return 1;
  }
 

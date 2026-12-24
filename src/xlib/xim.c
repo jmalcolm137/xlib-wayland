@@ -1596,7 +1596,7 @@ int XwcLookupString(XIC ic, XKeyEvent *event,
 char *XmbResetIC(XIC xic)
 {
     struct _XIC *__single ic = ((struct _XIC *__single)(xic));
-    if (!ic) return mw_abi_str(mw_strdup(""));
+    if (!ic) return NULL;
     char *__single out = NULL;
     if (ic->preedit_active && ic->preedit && ic->preedit[0])
         out = mw_abi_str(mw_strdup(ic->preedit));
@@ -1609,7 +1609,7 @@ char *XmbResetIC(XIC xic)
             ti_enable(d);
         }
     }
-    return out ? out : mw_abi_str(mw_strdup(""));
+    return out;
  }
 
 char *Xutf8ResetIC(XIC ic) { return XmbResetIC(ic); }

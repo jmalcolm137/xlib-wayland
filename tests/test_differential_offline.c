@@ -15,6 +15,8 @@
 #include <unistd.h>
 #include <fcntl.h>
 
+extern unsigned int KeySymToUcs4(KeySym keysym);
+
 static int checks, failures;
 
 static void out_str(const char *name, const char *s)
@@ -348,6 +350,17 @@ static void check_keysyms(void)
                (unsigned long)case_syms[i], (unsigned long)lower,
                (unsigned long)upper);
     }
+    XConvertCase(0x010000e9, &lower, &upper);
+    printf("case.latin1=0x%lx,0x%lx\n", (unsigned long)lower,
+           (unsigned long)upper);
+    const KeySym ucs_syms[] = {
+        XK_a, XK_Return, XK_BackSpace, XK_EuroSign, XK_Greek_alpha,
+        XK_Cyrillic_A, 0x010000e9, 0x0101f600, 0x01000000
+    };
+    printf("keysym.ucs4=");
+    for (size_t i = 0; i < sizeof ucs_syms / sizeof ucs_syms[0]; i++)
+        printf("%s%u", i ? "," : "", KeySymToUcs4(ucs_syms[i]));
+    putchar('\n');
     const KeySym unicode_syms[] = {
         0x01000000UL, 0x01000001UL, 0x010000ffUL, 0x01000100UL,
         0x0100ffffUL, 0x01010000UL, 0x01010001UL, 0x01020acUL,
@@ -621,6 +634,14 @@ static void check_regions_extra(void)
     printf("region-extra.offsetempty=%d\n", XEmptyRegion(r));
     XDestroyRegion(empty);
     XDestroyRegion(r);
+    Region gr = XCreateRegion();
+    XRectangle grr = { -20, -10, 30, 20 };
+    XUnionRectWithRegion(&grr, gr, gr);
+    XShrinkRegion(gr, -5, -3);
+    XClipBox(gr, &clip);
+    printf("region-extra.grow=%d,%d,%u,%u\n", clip.x, clip.y,
+           clip.width, clip.height);
+    XDestroyRegion(gr);
 }
 
 static void check_textprops_extra(void)
@@ -656,6 +677,17 @@ static void check_textprops_extra(void)
         if (list) XFreeStringList(list);
     }
     if (tp.value) XFree(tp.value);
+
+    memset(&tp, 0, sizeof tp);
+    tp.encoding = XA_STRING;
+    tp.format = 8;
+    tp.nitems = 0;
+    tp.value = NULL;
+    list = NULL;
+    count = -1;
+    s = XTextPropertyToStringList(&tp, &list, &count);
+    printf("text-extra.from-empty=%d,%d,%d\n", s, count, list != NULL);
+    if (list) XFreeStringList(list);
 
     printf("locale.supports=%d\n", XSupportsLocale() != 0);
 }

@@ -15,6 +15,11 @@
 #define _XkbClientMapRec __mw_safe_system__XkbClientMapRec
 #define XkbClientMapRec __mw_safe_system_XkbClientMapRec
 #define XkbClientMapPtr __mw_safe_system_XkbClientMapPtr
+#define _XkbServerMapRec __mw_safe_system__XkbServerMapRec
+#define XkbServerMapRec __mw_safe_system_XkbServerMapRec
+#define XkbServerMapPtr __mw_safe_system_XkbServerMapPtr
+#define _XkbGeometry __mw_safe_system__XkbGeometry
+#define XkbGeometryPtr __mw_safe_system_XkbGeometryPtr
 #define _XkbDesc __mw_safe_system__XkbDesc
 #define XkbDescRec __mw_safe_system_XkbDescRec
 #define XkbDescPtr __mw_safe_system_XkbDescPtr
@@ -31,6 +36,11 @@
 #undef _XkbClientMapRec
 #undef XkbClientMapRec
 #undef XkbClientMapPtr
+#undef _XkbServerMapRec
+#undef XkbServerMapRec
+#undef XkbServerMapPtr
+#undef _XkbGeometry
+#undef XkbGeometryPtr
 #undef _XkbDesc
 #undef XkbDescRec
 #undef XkbDescPtr
@@ -64,6 +74,20 @@ typedef struct _XkbClientMapRec {
     XkbSymMapRec   *__counted_by_or_null(256) _Nullable key_sym_map;
     unsigned char  *modmap;
 } XkbClientMapRec, *XkbClientMapPtr;
+
+typedef struct _XkbServerMapRec {
+    unsigned short  num_acts;
+    unsigned short  size_acts;
+    XkbAction      *__counted_by_or_null(size_acts) _Nullable acts;
+    XkbBehavior    *__counted_by_or_null(256) _Nullable behaviors;
+    unsigned short *__counted_by_or_null(256) _Nullable key_acts;
+    unsigned char  *__counted_by_or_null(256) _Nullable explicit;
+    unsigned char   vmods[XkbNumVirtualMods];
+    unsigned short *__counted_by_or_null(256) _Nullable vmodmap;
+} XkbServerMapRec, *XkbServerMapPtr;
+
+struct _XkbGeometry;
+typedef struct _XkbGeometry *XkbGeometryPtr;
 
 typedef struct _XkbDesc {
     struct _XDisplay *dpy;

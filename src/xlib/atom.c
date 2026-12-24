@@ -404,7 +404,11 @@ Status XInternAtoms(Display *d,
 char *_Nullable XGetAtomName(Display *d, Atom a)
 {
     char *__null_terminated _Nullable n = mw_atom_name(d, a);
-    return n ? mw_abi_str(mw_strdup(n)) : NULL;
+    if (!n) {
+        mw_bad_resource(d, BadAtom, X_GetAtomName, a);
+        return NULL;
+    }
+    return mw_abi_str(mw_strdup(n));
  }
 
 /* Builds a caller-owned raw char** name list from an Atom array. */

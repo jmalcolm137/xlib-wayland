@@ -70,51 +70,15 @@ void XFlushGC(Display *d, GC gc) { (void)d; (void)gc; }
 
 int XCirculateSubwindows(Display *d, Window w, int direction)
 {
-    if (direction == RaiseLowest) return XCirculateSubwindowsUp(d, w);
-    if (direction == LowerHighest) return XCirculateSubwindowsDown(d, w);
-    return 1;
+    return mw_circulate_subwindows(d, w, direction);
 }
-static bool window_rects_overlap(const MwWindow *a, const MwWindow *b)
-{
-    return a->x < b->x + b->w && b->x < a->x + a->w &&
-           a->y < b->y + b->h && b->y < a->y + a->h;
-}
-
 int XCirculateSubwindowsUp(Display *d, Window w)
 {
-    MwWindow *__single win = ((MwWindow *__single)(mw_window(d, w)));
-    if (!win) return 1;
-    /* Raise the lowest mapped child that is occluded by a higher sibling. */
-    for (MwWindow *__single c = ((MwWindow *__single)(win->children));
-         c; c = c->next_sib) {
-        if (!c->mapped) continue;
-        for (MwWindow *__single o = ((MwWindow *__single)(c->next_sib));
-             o; o = o->next_sib) {
-            if (o->mapped && window_rects_overlap(c, o)) {
-                XRaiseWindow(d, c->id);
-                return 1;
-            }
-        }
-    }
-    return 1;
+    return mw_circulate_subwindows(d, w, RaiseLowest);
 }
 int XCirculateSubwindowsDown(Display *d, Window w)
 {
-    MwWindow *__single win = ((MwWindow *__single)(mw_window(d, w)));
-    if (!win) return 1;
-    /* Lower the highest mapped child that obscures a lower sibling. */
-    for (MwWindow *__single c = ((MwWindow *__single)(win->last_child));
-         c; c = c->prev_sib) {
-        if (!c->mapped) continue;
-        for (MwWindow *__single o = ((MwWindow *__single)(c->prev_sib));
-             o; o = o->prev_sib) {
-            if (o->mapped && window_rects_overlap(c, o)) {
-                XLowerWindow(d, c->id);
-                return 1;
-            }
-        }
-    }
-    return 1;
+    return mw_circulate_subwindows(d, w, LowerHighest);
 }
 
 int XRestackWindows(Display *d, Window *__counted_by(n) windows, int n)
@@ -130,8 +94,9 @@ int XRestackWindows(Display *d, Window *__counted_by(n) windows, int n)
 }
 
 int XChangeKeyboardMapping(Display *d, int first_keycode, int keysyms_per_keycode,
-                           KeySym *keysyms, int nkeycodes)
-{ (void)d; (void)first_keycode; (void)keysyms_per_keycode; (void)keysyms; (void)nkeycodes; return 1; }
+                           KeySym *__counted_by((size_t)nkeycodes * (size_t)keysyms_per_keycode) keysyms,
+                           int nkeycodes)
+{ return mw_change_keyboard_mapping(d, first_keycode, keysyms_per_keycode, keysyms, nkeycodes); }
 
 int XSetFontPath(Display *d,
                  char *__null_terminated _Nullable *__counted_by(ndirs) directories,

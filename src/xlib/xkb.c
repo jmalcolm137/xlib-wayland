@@ -254,7 +254,6 @@ static bool fn(elem **arr, unsigned int *cap, unsigned int want) \
     *cap = want; \
     return true; \
 }
-XKB_GROW_FN(xkb_grow_actions, XkbAction, 0xffff)
 XKB_GROW_FN(xkb_grow_sym_interp, XkbSymInterpretRec, 0xffff)
 
 #define XKB_KEYS_ARRAY(field, size) \
@@ -307,23 +306,50 @@ Status XkbAllocServerMap(XkbDescPtr xkb, unsigned int which, unsigned int nActio
     if (!s) return BadAlloc;
     if (which & XkbKeyActionsMask) {
         unsigned int want = nActions ? nActions + 1 : 1;   /* acts[0] is NoAction */
-        unsigned int cap = s->size_acts;
-        if (!xkb_grow_actions(&s->acts, &cap, want))
-            return BadAlloc;
-        s->size_acts = (unsigned short)cap;
+        if (want > s->size_acts) {
+            unsigned int nsz = s->size_acts ? s->size_acts * 2 : 64;
+            while (nsz < want) nsz *= 2;
+            if (nsz > 0xffffu) return BadAlloc;
+            XkbAction *na = calloc(nsz, sizeof *na);
+            if (!na) return BadAlloc;
+            if (s->acts && s->num_acts > 0)
+                for (int i = 0; i < s->num_acts; i++)
+                    na[i] = s->acts[i];
+            free(s->acts);
+            _Set(s->acts, s->size_acts, na, (unsigned short)nsz);
+        }
         if (s->num_acts == 0) s->num_acts = 1;
-        if (!XKB_KEYS_ARRAY(s->key_acts, sizeof(unsigned short)))
-            return BadAlloc;
+        if (!s->key_acts) {
+            unsigned short *__counted_by(MW_XKB_NKEYS) ka =
+                calloc(MW_XKB_NKEYS, sizeof *ka);
+            if (!ka) return BadAlloc;
+            s->key_acts = ka;
+        }
     }
-    if ((which & XkbKeyBehaviorsMask) &&
-        !XKB_KEYS_ARRAY(s->behaviors, sizeof(XkbBehavior)))
-        return BadAlloc;
-    if ((which & XkbExplicitComponentsMask) &&
-        !XKB_KEYS_ARRAY(s->explicit, 1))
-        return BadAlloc;
-    if ((which & XkbVirtualModMapMask) &&
-        !XKB_KEYS_ARRAY(s->vmodmap, sizeof(unsigned short)))
-        return BadAlloc;
+    if (which & XkbKeyBehaviorsMask) {
+        if (!s->behaviors) {
+            XkbBehavior *__counted_by(MW_XKB_NKEYS) ba =
+                calloc(MW_XKB_NKEYS, sizeof *ba);
+            if (!ba) return BadAlloc;
+            s->behaviors = ba;
+        }
+    }
+    if (which & XkbExplicitComponentsMask) {
+        if (!s->explicit) {
+            unsigned char *__counted_by(MW_XKB_NKEYS) ex =
+                calloc(MW_XKB_NKEYS, sizeof *ex);
+            if (!ex) return BadAlloc;
+            s->explicit = ex;
+        }
+    }
+    if (which & XkbVirtualModMapMask) {
+        if (!s->vmodmap) {
+            unsigned short *__counted_by(MW_XKB_NKEYS) vm =
+                calloc(MW_XKB_NKEYS, sizeof *vm);
+            if (!vm) return BadAlloc;
+            s->vmodmap = vm;
+        }
+    }
     return Success;
  }
 
@@ -398,11 +424,34 @@ Status XkbAllocGeometry(XkbDescPtr xkb, XkbGeometrySizesPtr sizes)
     return xkb->geom ? Success : BadAlloc;
  }
 
-/* Geometry is not modelled: the shim never loads a keyboard description, so
- * these are unreachable in practice and returning NULL is the documented
- * "could not allocate" result. */
 XkbColorPtr _Nullable     XkbAddGeomColor(XkbGeometryPtr geom, _Xconst char *spec, unsigned int pixel)
-{  (void)geom; (void)spec; (void)pixel; return NULL;  }
+{
+    if (!geom || !spec) return NULL;
+    const char *__null_terminated spec_t = mw_xlib_cstr_const(spec);
+    for (int i = 0; i < geom->num_colors; i++) {
+        if (geom->colors && geom->colors[i].spec &&
+            strcmp(mw_xlib_cstr(geom->colors[i].spec), spec_t) == 0)
+            return &geom->colors[i];
+    }
+    if (geom->num_colors >= geom->sz_colors) {
+        unsigned short nsz = (unsigned short)(geom->sz_colors ? geom->sz_colors * 2 : 8);
+        XkbColorPtr nc = calloc(nsz, sizeof *nc);
+        if (!nc) return NULL;
+        if (geom->colors && geom->num_colors > 0)
+            for (int i = 0; i < geom->num_colors; i++)
+                nc[i] = geom->colors[i];
+        free(geom->colors);
+        _Set(geom->colors, geom->sz_colors, nc, nsz);
+    }
+    if (!geom->colors) return NULL;
+    XkbColorPtr c = &geom->colors[geom->num_colors];
+    c->pixel = pixel;
+    char *__null_terminated _Nullable dup = mw_strdup(spec_t);
+    if (!dup) return NULL;
+    c->spec = mw_abi_str(dup);
+    geom->num_colors++;
+    return c;
+ }
 XkbDoodadPtr _Nullable    XkbAddGeomDoodad(XkbGeometryPtr geom, XkbSectionPtr section, Atom name)
 {  (void)geom; (void)section; (void)name; return NULL;  }
 XkbKeyPtr _Nullable       XkbAddGeomKey(XkbRowPtr row)
@@ -414,7 +463,44 @@ XkbOverlayPtr _Nullable   XkbAddGeomOverlay(XkbSectionPtr section, Atom name, in
 XkbOverlayRowPtr _Nullable XkbAddGeomOverlayRow(XkbOverlayPtr overlay, int row_under, int sz_keys)
 {  (void)overlay; (void)row_under; (void)sz_keys; return NULL;  }
 XkbPropertyPtr _Nullable  XkbAddGeomProperty(XkbGeometryPtr geom, _Xconst char *name, _Xconst char *value)
-{  (void)geom; (void)name; (void)value; return NULL;  }
+{
+    if (!geom || !name || !value) return NULL;
+    const char *__null_terminated name_t = mw_xlib_cstr_const(name);
+    const char *__null_terminated value_t = mw_xlib_cstr_const(value);
+    for (int i = 0; i < geom->num_properties; i++) {
+        if (geom->properties && geom->properties[i].name &&
+            strcmp(mw_xlib_cstr(geom->properties[i].name), name_t) == 0) {
+            char *__null_terminated _Nullable nv = mw_strdup(value_t);
+            if (!nv) return NULL;
+            free(geom->properties[i].value);
+            geom->properties[i].value = mw_abi_str(nv);
+            return &geom->properties[i];
+        }
+    }
+    if (geom->num_properties >= geom->sz_properties) {
+        unsigned short nsz = (unsigned short)(geom->sz_properties ? geom->sz_properties * 2 : 8);
+        XkbPropertyPtr np = calloc(nsz, sizeof *np);
+        if (!np) return NULL;
+        if (geom->properties && geom->num_properties > 0)
+            for (int i = 0; i < geom->num_properties; i++)
+                np[i] = geom->properties[i];
+        free(geom->properties);
+        _Set(geom->properties, geom->sz_properties, np, nsz);
+    }
+    if (!geom->properties) return NULL;
+    XkbPropertyPtr pr = &geom->properties[geom->num_properties];
+    char *__null_terminated _Nullable dn = mw_strdup(name_t);
+    char *__null_terminated _Nullable dv = mw_strdup(value_t);
+    if (!dn || !dv) {
+        free(dn); free(dv);
+        pr->name = NULL; pr->value = NULL;
+        return NULL;
+    }
+    pr->name = mw_abi_str(dn);
+    pr->value = mw_abi_str(dv);
+    geom->num_properties++;
+    return pr;
+ }
 XkbRowPtr _Nullable       XkbAddGeomRow(XkbSectionPtr section, int sz_keys)
 {  (void)section; (void)sz_keys; return NULL;  }
 XkbSectionPtr _Nullable   XkbAddGeomSection(XkbGeometryPtr geom, Atom name, int sz_rows,
@@ -644,10 +730,56 @@ Bool XkbSetIndicatorMap(Display *dpy, unsigned long which, XkbDescPtr desc)
 {  (void)dpy; (void)which; (void)desc; return False;  }
 
 KeySym *_Nullable XkbResizeKeySyms(XkbDescPtr desc, int forKey, int symsNeeded)
-{  (void)desc; (void)forKey; (void)symsNeeded; return NULL;  }
+{
+    if (!desc || !desc->map || forKey < desc->min_key_code ||
+        forKey > desc->max_key_code || forKey < 0 || forKey >= MW_XKB_NKEYS ||
+        symsNeeded < 0)
+        return NULL;
+    if (!desc->map->key_sym_map) return NULL;
+    int need = desc->map->num_syms + symsNeeded;
+    if (need > desc->map->size_syms) {
+        int nsz = desc->map->size_syms ? desc->map->size_syms * 2 : 64;
+        while (nsz < need) nsz *= 2;
+        KeySym *ns = calloc((size_t)nsz, sizeof *ns);
+        if (!ns) return NULL;
+        if (desc->map->syms && desc->map->num_syms > 0)
+            for (int i = 0; i < desc->map->num_syms; i++)
+                ns[i] = desc->map->syms[i];
+        free(desc->map->syms);
+        _Set(desc->map->syms, desc->map->size_syms, ns, (unsigned short)nsz);
+    }
+    if (!desc->map->syms) return NULL;
+    int off = desc->map->num_syms;
+    desc->map->key_sym_map[forKey].offset = (unsigned short)off;
+    desc->map->num_syms += symsNeeded;
+    return &desc->map->syms[off];
+ }
 
 XkbAction *_Nullable XkbResizeKeyActions(XkbDescPtr desc, int forKey, int actsNeeded)
-{  (void)desc; (void)forKey; (void)actsNeeded; return NULL;  }
+{
+    if (!desc || !desc->server || forKey < desc->min_key_code ||
+        forKey > desc->max_key_code || forKey < 0 || forKey >= MW_XKB_NKEYS ||
+        actsNeeded < 0)
+        return NULL;
+    if (!desc->server->key_acts) return NULL;
+    int need = desc->server->num_acts + actsNeeded;
+    if (need > desc->server->size_acts) {
+        int nsz = desc->server->size_acts ? desc->server->size_acts * 2 : 64;
+        while (nsz < need) nsz *= 2;
+        XkbAction *na = calloc((size_t)nsz, sizeof *na);
+        if (!na) return NULL;
+        if (desc->server->acts && desc->server->num_acts > 0)
+            for (int i = 0; i < desc->server->num_acts; i++)
+                na[i] = desc->server->acts[i];
+        free(desc->server->acts);
+        _Set(desc->server->acts, desc->server->size_acts, na, (unsigned short)nsz);
+    }
+    if (!desc->server->acts) return NULL;
+    int off = desc->server->num_acts;
+    desc->server->key_acts[forKey] = (unsigned short)off;
+    desc->server->num_acts += actsNeeded;
+    return &desc->server->acts[off];
+ }
 
 /* ----------------------------------------------------------- state / controls
  *
@@ -817,10 +949,31 @@ XkbDescPtr _Nullable XkbGetKeyboard(Display *dpy, unsigned int which, unsigned i
 
 unsigned int XkbKeysymToModifiers(Display *dpy, KeySym ks)
 { 
-    /* No modifier-key mapping is modelled; callers fall back to the core
-     * modifier map. */
-    (void)dpy; (void)ks;
-    return 0;
+    if (!dpy || ks == NoSymbol) return 0;
+    XModifierKeymap *mm = XGetModifierMapping(dpy);
+    if (!mm) return 0;
+    if (!mm->modifiermap || mm->max_keypermod <= 0) {
+        XFreeModifiermap(mm);
+        return 0;
+    }
+    unsigned int mask = 0;
+    KeyCode want_kc = XKeysymToKeycode(dpy, ks);
+    unsigned char *__bidi_indexable mods =
+        mw_xlib_bytes_mut(mm->modifiermap,
+                          (size_t)8 * (size_t)mm->max_keypermod);
+    for (int m = 0; m < 8; m++) {
+        for (int j = 0; j < mm->max_keypermod; j++) {
+            KeyCode kc = (KeyCode)mods[(size_t)m * (size_t)mm->max_keypermod + (size_t)j];
+            if (!kc) continue;
+            if ((want_kc && kc == want_kc) ||
+                XkbKeycodeToKeysym(dpy, kc, 0, 0) == ks) {
+                mask |= (1u << m);
+                break;
+            }
+        }
+    }
+    XFreeModifiermap(mm);
+    return mask;
  }
 
 Bool XkbTranslateKeyCode(XkbDescPtr xkb, KeyCode keycode, unsigned int modifiers,
@@ -1112,7 +1265,34 @@ XkbKeyTypePtr _Nullable XkbAddKeyType(XkbDescPtr xkb, Atom name, int map_count,
 
 Status XkbInitCanonicalKeyTypes(XkbDescPtr xkb, unsigned int which,
                                 int keypadVMod)
-{  (void)xkb; (void)which; (void)keypadVMod; return BadImplementation;  }
+{
+    (void)keypadVMod;
+    if (!xkb) return BadMatch;
+    if (!xkb->map || !xkb->map->types || xkb->map->size_types < XkbNumRequiredTypes) {
+        Status st = XkbAllocClientMap(xkb, XkbKeyTypesMask, XkbNumRequiredTypes);
+        if (st != Success) return st;
+    }
+    if (!xkb->map || !xkb->map->types) return BadAlloc;
+    if (which & XkbOneLevelMask) {
+        xkb->map->types[XkbOneLevelIndex].num_levels = 1;
+        xkb->map->types[XkbOneLevelIndex].mods.mask = 0;
+    }
+    if (which & XkbTwoLevelMask) {
+        xkb->map->types[XkbTwoLevelIndex].num_levels = 2;
+        xkb->map->types[XkbTwoLevelIndex].mods.mask = ShiftMask;
+    }
+    if (which & XkbAlphabeticMask) {
+        xkb->map->types[XkbAlphabeticIndex].num_levels = 2;
+        xkb->map->types[XkbAlphabeticIndex].mods.mask = ShiftMask | LockMask;
+    }
+    if (which & XkbKeypadMask) {
+        xkb->map->types[XkbKeypadIndex].num_levels = 2;
+        xkb->map->types[XkbKeypadIndex].mods.mask = ShiftMask;
+    }
+    if (xkb->map->num_types < XkbNumRequiredTypes)
+        xkb->map->num_types = XkbNumRequiredTypes;
+    return Success;
+ }
 
 Status XkbResizeKeyType(XkbDescPtr xkb, int type_ndx, int map_count,
                         Bool want_preserve, int new_num_lvls)
@@ -1225,17 +1405,28 @@ XkbDeviceLedInfoPtr _Nullable XkbAddDeviceLedInfo(XkbDeviceInfoPtr devi,
                                         unsigned int ledClass,
                                         unsigned int ledId)
 {
-    if (!devi || !devi->leds || devi->sz_leds == 0) return NULL;
-    XkbDeviceLedInfoPtr leds = devi->leds;
-    for (unsigned int i = 0; i < devi->num_leds; i++)
-        if (leds[i].led_class == ledClass && leds[i].led_id == ledId)
-            return &leds[i];
-    if (devi->num_leds >= devi->sz_leds) return NULL;
-    unsigned int idx = devi->num_leds++;
-    memset(&leds[idx], 0, sizeof leds[idx]);
-    leds[idx].led_class = (unsigned short)ledClass;
-    leds[idx].led_id = (unsigned short)ledId;
-    return &leds[idx];
+    if (!devi) return NULL;
+    for (unsigned short i = 0; i < devi->num_leds; i++) {
+        if (devi->leds && devi->leds[i].led_class == ledClass &&
+            devi->leds[i].led_id == ledId)
+            return &devi->leds[i];
+    }
+    if (devi->num_leds >= devi->sz_leds) {
+        unsigned short nsz = (unsigned short)(devi->sz_leds ? devi->sz_leds * 2 : 4);
+        XkbDeviceLedInfoPtr nl = calloc(nsz, sizeof *nl);
+        if (!nl) return NULL;
+        if (devi->leds && devi->num_leds > 0)
+            for (unsigned int i = 0; i < devi->num_leds; i++)
+                nl[i] = devi->leds[i];
+        free(devi->leds);
+        _Set(devi->leds, devi->sz_leds, nl, nsz);
+    }
+    if (!devi->leds) return NULL;
+    XkbDeviceLedInfoPtr li = &devi->leds[devi->num_leds++];
+    memset(li, 0, sizeof *li);
+    li->led_class = (unsigned short)ledClass;
+    li->led_id = (unsigned short)ledId;
+    return li;
  }
 
 XkbDeviceInfoPtr _Nullable XkbGetDeviceInfo(Display *dpy, unsigned int which,
@@ -1320,7 +1511,25 @@ Bool XkbSetDeviceLedInfo(Display *dpy, XkbDeviceInfoPtr devi,
 
 Status XkbResizeDeviceButtonActions(XkbDeviceInfoPtr devi,
                                     unsigned int newTotal)
-{  (void)devi; (void)newTotal; return BadImplementation;  }
+{
+    if (!devi) return BadMatch;
+    if (newTotal > 0xffffu) return BadAlloc;
+    if (newTotal == 0) {
+        free(devi->btn_acts);
+        devi->btn_acts = NULL;
+        devi->num_btns = 0;
+        return Success;
+    }
+    XkbAction *na = calloc(newTotal, sizeof *na);
+    if (!na) return BadAlloc;
+    unsigned int copy = devi->num_btns < newTotal ? devi->num_btns : newTotal;
+    if (devi->btn_acts && copy > 0)
+        for (unsigned int i = 0; i < copy; i++)
+            na[i] = devi->btn_acts[i];
+    free(devi->btn_acts);
+    _Set(devi->btn_acts, devi->num_btns, na, (unsigned short)newTotal);
+    return Success;
+ }
 
 /* Free helpers */
 
@@ -1343,12 +1552,18 @@ void XkbFreeIndicatorMaps(XkbDescPtr xkb) {  (void)xkb;  }
 
 void XkbFreeDeviceInfo(XkbDeviceInfoPtr devi, unsigned int which, Bool freeDevI)
 {
-    (void)which;
     if (!devi) return;
+    if (which & XkbXI_ButtonActionsMask) {
+        free(devi->btn_acts);
+        _Set(devi->btn_acts, devi->num_btns, NULL, 0);
+    }
+    if (which & XkbXI_IndicatorsMask) {
+        free(devi->leds);
+        _Set(devi->leds, devi->sz_leds, NULL, 0);
+        devi->num_leds = 0;
+    }
     if (freeDevI) {
         free(devi->name);
-        free(devi->btn_acts);
-        free(devi->leds);
         free(devi);
     }
  }
@@ -1469,4 +1684,25 @@ void XkbFreeGeomShapes(XkbGeometryPtr geom, int first, int count, Bool freeAll)
 {  (void)geom; (void)first; (void)count; (void)freeAll;  }
 
 void XkbFreeGeometry(XkbGeometryPtr geom, unsigned int which, Bool freeMap)
-{  (void)which; if (freeMap) free(geom);  }
+{
+    if (!geom) return;
+    if (which & XkbGeomPropertiesMask) {
+        if (geom->properties)
+            for (int i = 0; i < geom->num_properties; i++) {
+                free(geom->properties[i].name);
+                free(geom->properties[i].value);
+            }
+        free(geom->properties);
+        _Set(geom->properties, geom->sz_properties, NULL, 0);
+        geom->num_properties = 0;
+    }
+    if (which & XkbGeomColorsMask) {
+        if (geom->colors)
+            for (int i = 0; i < geom->num_colors; i++)
+                free(geom->colors[i].spec);
+        free(geom->colors);
+        _Set(geom->colors, geom->sz_colors, NULL, 0);
+        geom->num_colors = 0;
+    }
+    if (freeMap) free(geom);
+ }

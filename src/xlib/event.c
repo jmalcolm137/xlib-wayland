@@ -857,7 +857,7 @@ void mw_send_configure_notify_to(Display *d, MwWindow *win, Window event)
     ce.width = win->w;
     ce.height = win->h;
     ce.border_width = win->border_width;
-    ce.above = None;
+    ce.above = win->prev_sib ? win->prev_sib->id : None;
     ce.override_redirect = win->override_redirect;
     ce.serial = MWD(d)->serial++;
     mw_put_event(d, mw_event_from_member(&ce));

@@ -901,6 +901,9 @@ typedef struct _XDisplay {
     struct xkb_compose_state   *_Unchecked _Nullable xkb_compose_state;
     XModifierKeymap            *_Unchecked _Nullable modmap;
     int                         keymap_inited;
+    /* Client-requested XChangeKeyboardMapping overrides (7 core columns). */
+    KeySym                      key_override[256 * 7];
+    unsigned char               key_override_valid[256];
 
     /* input state */
     int                         ptr_x, ptr_y;         /* root coords */
@@ -910,6 +913,7 @@ typedef struct _XDisplay {
     MwWindow                   *_Nullable ptr_focus;            /* deepest window */
     MwWindow                   *_Nullable kbd_focus;            /* XSetInputFocus target */
     bool                        focus_explicit;
+    bool                        focus_is_pointer_root;
     int                         focus_revert_to;                /* XGetInputFocus revert_to */
     /* Mouse wheel: Wayland reports scroll as axis events, but X clients expect
      * the wheel buttons (4/5, 6/7).  Accumulate per axis and emit one click per
@@ -1375,8 +1379,13 @@ int       mw_draw_utf8(Display *d, Drawable dr, GC gc, int x, int y,
                        const char *__sized_by(length) s, int length,
                        int fill_bg);
 void      mw_selection_owner_destroyed(Display *d, Window w);
+int       mw_change_keyboard_mapping(Display *d, int first_keycode,
+                                     int keysyms_per_keycode,
+                                     KeySym *__counted_by((size_t)nkeycodes * (size_t)keysyms_per_keycode) keysyms,
+                                     int nkeycodes);
 bool      mw_window_is_viewable(MwWindow *win);
 void      mw_window_move_resize(MwWindow *win, int x, int y, int w, int h);
+int       mw_circulate_subwindows(Display *d, Window w, int direction);
 void      mw_window_wm_resize(MwWindow *win, int w, int h);
 void      mw_window_ensure_surface(MwWindow *win);
 MwWindow *_Nullable mw_any_mapped_toplevel(Display *d, MwWindow *avoid);

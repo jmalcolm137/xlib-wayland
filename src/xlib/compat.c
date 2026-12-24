@@ -99,17 +99,17 @@ Status XTextPropertyToStringList(XTextProperty *tp,
     if (!list_rtrn || !count_rtrn) return 0;
     /* Xorg leaves the caller's output arguments untouched when the
      * XTextProperty is not a valid STRING property. */
-    if (!tp || tp->format != 8 || tp->encoding != XA_STRING || !tp->value)
+    if (!tp || tp->format != 8 || tp->encoding != XA_STRING)
         return 0;
-    *list_rtrn = NULL;
-    *count_rtrn = 0;
     if (tp->nitems == 0) {
-        char **__single v = ((char **__single)(calloc(1, sizeof(char *))));
-        if (!v) return 0;
-        *list_rtrn = mw_xlib_strlist(&v[0]);
+        *list_rtrn = NULL;
         *count_rtrn = 0;
         return 1;
     }
+    if (!tp->value)
+        return 0;
+    *list_rtrn = NULL;
+    *count_rtrn = 0;
     /* NUL-separated; the last string need not end in a NUL (libX11 counts
      * NULs + 1, so "foo" from XStoreName is one string, not none). */
     const unsigned char *__bidi_indexable val =
@@ -379,7 +379,15 @@ int XForceScreenSaver(Display *d, int mode) {  (void)d; (void)mode; return 1;  }
 int XActivateScreenSaver(Display *d) {  (void)d; return 1;  }
 int XResetScreenSaver(Display *d) {  (void)d; return 1;  }
 
-int XNoOp(Display *d) {  (void)d; return 1;  }
+int XNoOp(Display *d)
+{
+    if (d) {
+        XDisplayImpl *__single dp = ((XDisplayImpl *__single)(MWD(d)));
+        dp->request++;
+        if (dp->serial < dp->request) dp->serial = dp->request;
+    }
+    return 1;
+ }
 
 int (*_Nullable XSetAfterFunction(Display *d, int (*proc)(Display *)))(Display *)
 {
@@ -396,8 +404,16 @@ int XAllocColorPlanes(Display *d, Colormap cmap, Bool contig,
                       unsigned long *_Nullable gmask,
                       unsigned long *_Nullable bmask)
 { 
-    (void)d; (void)cmap; (void)contig; (void)pixels; (void)ncolors;
+    (void)contig; (void)pixels; (void)ncolors;
     (void)nreds; (void)ngreens; (void)nblues;
+    MwColormap *__single cm = ((MwColormap *__single)(mw_colormap(d, cmap)));
+    int cls = MWD(d)->visual.class;
+    if (cm) {
+        Visual *__single _Nullable v = cm->visual;
+        if (v) cls = v->class;
+    }
+    if (cls != PseudoColor && cls != DirectColor && cls != GrayScale)
+        return 0;
     if (rmask) *rmask = 0x00ff0000;
     if (gmask) *gmask = 0x0000ff00;
     if (bmask) *bmask = 0x000000ff;
